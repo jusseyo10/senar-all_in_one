@@ -652,7 +652,12 @@ export default function SimulatorWorkspace({
         const isSkillTurn = log.title.startsWith("스킬 턴");
         pushNewGroup(isSkillTurn ? "skill_turn" : "basic_turn", log.title, log, false);
       } else if (log.kind === "skill") {
-        if (last && last.kind === "skill_turn" && last.items.length === 0) {
+        if (
+          last &&
+          ((last.kind === "skill_turn" && last.items.length === 0) ||
+            ((last.kind === "skill_turn" || last.kind === "basic_turn") &&
+              log.title.includes("[패시브]")))
+        ) {
           last.items.push(log);
         } else {
           pushNewGroup("skill_turn", `스킬 턴 · ${log.title}`, log);

@@ -1281,15 +1281,18 @@ function compilePetStats(
         undispellable: true,
       });
     } else {
+      const mappedStat = k === "attack_pct" ? "all_atk_pct" : k === "defense_pct" ? "def_pct" : k;
+      // 제오의 '모든 공격력 증가' 등 전투 시작 시 턴제 버프로 적용되는 펫 버프는 턴제(3턴)로 구분
+      const isPetTurnBuff = pet.name === "제오" && mappedStat === "all_atk_pct";
       cheerMods.push({
         key: `pet_${pet.name}_${k}`,
         label: `${pet.name} 응원`,
         kind: "buff",
-        stat: k === "attack_pct" ? "all_atk_pct" : k === "defense_pct" ? "def_pct" : k,
+        stat: mappedStat,
         value: v,
-        turns: 99,
+        turns: isPetTurnBuff ? 3 : 99,
         baseChance: 100,
-        undispellable: true,
+        undispellable: !isPetTurnBuff,
       });
     }
   }

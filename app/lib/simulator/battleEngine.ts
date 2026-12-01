@@ -357,11 +357,43 @@ export function runNvsNBattle(params: {
   let activeTurnCounteredSides: Set<SimSide> | null = null;
   let activeCounterEligibleExtras: Set<string> | null = null;
 
-  const runTurnDeque = (initialAction: () => void) => {
+  const cancelReservedIfCCed = () => {
+    for (const u of units) {
+      if (!u.alive || !isUnitCrowdControlled(u)) continue;
+      const ccs = u.fifoMods
+        .filter((m) => m.kind === "cc")
+        .map((m) => m.label)
+        .join(", ");
+      const ownedSkillIds = new Set<string>([
+        ...u.spec.activeSkills.map((s) => s.skillId),
+        ...(u.spec.awakeningSkill ? [u.spec.awakeningSkill.skillId] : []),
+      ]);
+      const q = pendingReserved[u.spec.side];
+      for (let qi = q.length - 1; qi >= 0; qi--) {
+        if (ownedSkillIds.has(q[qi])) {
+          const removedId = q.splice(qi, 1)[0];
+          const skName =
+            u.spec.awakeningSkill?.skillId === removedId
+              ? u.spec.awakeningSkill.name
+              : u.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
+          pushLog(
+            "reserve_cancel",
+            `${u.spec.name} 예약 취소`,
+            `[${skName}] ${ccs} 상태로 예약 해제`,
+            u
+          );
+        }
+      }
+    }
+  };
+
+  const runTurnDeque = (initialAction: () => void, onBeforePostActions?: () => void) => {
     const prevCounterSides = activeTurnCounteredSides;
     activeTurnCounteredSides = new Set<SimSide>();
     const deque: Array<() => void> = [initialAction];
     let guard = 0;
+    let firstActionDone = false;
+    let beforePostRan = false;
     while (deque.length > 0 && guard < 30) {
       guard++;
       const fn = deque.shift()!;
@@ -375,9 +407,21 @@ export function runNvsNBattle(params: {
       activeInterruptQueue = prevInt;
       activePostQueue = prevPost;
       if (interrupts.length > 0) deque.unshift(...interrupts);
+      if (!firstActionDone) {
+        firstActionDone = true;
+      }
+      // 첫 액션 및 그에 따른 끼어들기(interrupts)가 모두 끝나고 후단 마무리(postActions) 직전에 턴 종료 처리 실행
+      if (!beforePostRan && interrupts.length === 0 && onBeforePostActions) {
+        beforePostRan = true;
+        onBeforePostActions();
+      }
       if (postActions.length > 0) deque.push(...postActions);
     }
+    if (!beforePostRan && onBeforePostActions) {
+      onBeforePostActions();
+    }
     activeTurnCounteredSides = prevCounterSides;
+    cancelReservedIfCCed();
   };
 
   const pushLog = (
@@ -2324,26 +2368,29 @@ export function runNvsNBattle(params: {
             const alreadySup = targetTriggeredSuperiorityMap.get(target.spec.unitId);
             if (!isSkillFixed && defSnap.hasSuperiority && casterSnap.atk < defSnap.atk && !alreadySup) {
               targetTriggeredSuperiorityMap.set(target.spec.unitId, true);
-              if (caster.alive) {
-                addFifoMod(caster, target.spec.unitId, {
-                  key: "superiority_def_down",
-                  label: "방어력 감소(우위)",
-                  kind: "debuff",
-                  stat: "def_pct",
-                  value: -36,
-                  turns: 2,
-                  baseChance: 100,
-                });
-                addFifoMod(caster, target.spec.unitId, {
-                  key: "superiority_miss_up",
-                  label: "빗나감 확률 증가(우위)",
-                  kind: "debuff",
-                  stat: "miss_rate_pct",
-                  value: 60,
-                  turns: 2,
-                  baseChance: 100,
-                });
-              }
+              const targetRef = target;
+              hookRt.enqueuePostAction(() => {
+                if (caster.alive && targetRef.alive) {
+                  addFifoMod(caster, targetRef.spec.unitId, {
+                    key: "superiority_def_down",
+                    label: "방어력 감소(우위)",
+                    kind: "debuff",
+                    stat: "def_pct",
+                    value: -36,
+                    turns: 2,
+                    baseChance: 100,
+                  });
+                  addFifoMod(caster, targetRef.spec.unitId, {
+                    key: "superiority_miss_up",
+                    label: "빗나감 확률 증가(우위)",
+                    kind: "debuff",
+                    stat: "miss_rate_pct",
+                    value: 60,
+                    turns: 2,
+                    baseChance: 100,
+                  });
+                }
+              });
               effectNotes.push({
                 kind: "superiority",
                 text: `[${target.spec.name} 우위 발동] ${caster.spec.name}(ATK ${casterSnap.atk.toLocaleString()}) < ${target.spec.name}(ATK ${defSnap.atk.toLocaleString()}) → 빗나감 확정 · 피해 -20% 추가 감소 · 버프해제/디버프 무효 · ${caster.spec.name}에게 방어력 감소 -36% & 빗나감 확률 증가 +60% (2턴)`,
@@ -2704,6 +2751,7 @@ export function runNvsNBattle(params: {
       });
     }
     for (const pm of team.petCheerMods) {
+      if (pm.turns > 0 && pm.turns < 99) continue; // 턴제 펫 버프는 0-B에서 영웅보다 먼저 적재
       for (const u of teamUnits) {
         addPermMod(u, {
           key: `pet_${team.petName}_${pm.key}`,
@@ -2716,6 +2764,7 @@ export function runNvsNBattle(params: {
       }
     }
     for (const pm of team.petEnemyMods) {
+      if (pm.turns > 0 && pm.turns < 99) continue;
       for (const e of foeUnits) {
         addPermMod(e, {
           key: `pet_${team.petName}_${pm.key}`,
@@ -2730,6 +2779,26 @@ export function runNvsNBattle(params: {
   };
   applyTeamPetAndAuras(params.allyTeam);
   applyTeamPetAndAuras(params.enemyTeam);
+
+  // 전투 시작 시 펫의 턴제 버프/디버프는 영웅들의 시작 패시브보다 먼저 턴제 칸에 적용
+  const applyPetTurnBasedStartMods = (team: CompiledTeamSpec) => {
+    const teamUnits = units.filter((u) => u.spec.side === team.side);
+    const foeUnits = units.filter((u) => u.spec.side !== team.side);
+    for (const pm of team.petCheerMods) {
+      if (!(pm.turns > 0 && pm.turns < 99)) continue;
+      for (const u of teamUnits) {
+        addFifoMod(u, `pet_${team.side}`, pm);
+      }
+    }
+    for (const pm of team.petEnemyMods) {
+      if (!(pm.turns > 0 && pm.turns < 99)) continue;
+      for (const e of foeUnits) {
+        addFifoMod(e, `pet_${team.side}`, pm);
+      }
+    }
+  };
+  applyPetTurnBasedStartMods(params.allyTeam);
+  applyPetTurnBasedStartMods(params.enemyTeam);
 
   for (const u of initUnitsSorted) {
     for (const aura of u.spec.passiveTeamAuras) {
@@ -3034,85 +3103,68 @@ export function runNvsNBattle(params: {
 
     if (!actor.alive) return;
 
+    const finishPersonalTurnTick = () => {
+      if (!actor.alive) return;
+
+      if (actor.awakeningPassiveActive && actor.spec.awakeningSkill) {
+        const decay = Math.floor(actor.spec.awakeningSkill.awakeningCost * 0.33);
+        actor.awakeningGauge = Math.max(0, actor.awakeningGauge - decay);
+        if (actor.awakeningGauge <= 0) {
+          actor.awakeningPassiveActive = false;
+          actor.awakeningUsed = true;
+          const prefix = `awakening_passive_${actor.spec.unitId}_`;
+          for (const u of units) {
+            u.permanentMods = u.permanentMods.filter((m) => !m.key.startsWith(prefix));
+          }
+          pushLog(
+            "skill",
+            `${actor.spec.name} 각성 패시브 종료`,
+            `게이지 소진으로 [${actor.spec.awakeningSkill.name}] 비활성화`,
+            actor
+          );
+        }
+      }
+
+      // Step 3: Post-basic FIFO turn decrement (후단 마무리 큐 실행 전에 1턴 차감)
+      const nextMods: FifoModifier[] = [];
+      const expiredMods: FifoModifier[] = [];
+      let immortalityExpired = false;
+      for (const m of actor.fifoMods) {
+        m.turnsRemaining -= 1;
+        if (m.turnsRemaining <= 0) {
+          if (m.stat === "shield") actor.shield = 0;
+          if (m.stat === "immortality") immortalityExpired = true;
+          expiredMods.push(m);
+          onFifoModifierExpired(hookRt, actor, m, "natural_tick");
+        } else {
+          nextMods.push(m);
+        }
+      }
+      actor.fifoMods = nextMods;
+      for (const em of expiredMods) {
+        handleSpecialDebuffEnd(actor, em, "natural_tick");
+      }
+      syncUnitMaxHp(actor);
+      syncUnitImmortalityAndImmunity(actor);
+      if (immortalityExpired && actor.immortalityTurnsRemaining <= 0 && actor.alive) {
+        killUnitFromImmortalityLoss(actor, "불사 지속 턴 종료로 사망");
+      }
+    };
+
     // Step 2: Basic attack or CC skip
     if (isUnitCrowdControlled(actor)) {
       const ccs = actor.fifoMods
         .filter((m) => m.kind === "cc")
         .map((m) => m.label)
         .join(", ");
-      // 행동불가 상태로 턴을 넘길 때 보유 중인 스킬 예약 즉시 취소
-      const ownedSkillIds = new Set<string>([
-        ...actor.spec.activeSkills.map((s) => s.skillId),
-        ...(actor.spec.awakeningSkill ? [actor.spec.awakeningSkill.skillId] : []),
-      ]);
-      const q = pendingReserved[actor.spec.side];
-      for (let qi = q.length - 1; qi >= 0; qi--) {
-        if (ownedSkillIds.has(q[qi])) {
-          const removedId = q.splice(qi, 1)[0];
-          const skName =
-            actor.spec.awakeningSkill?.skillId === removedId
-              ? actor.spec.awakeningSkill.name
-              : actor.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
-          pushLog(
-            "reserve_cancel",
-            `${actor.spec.name} 예약 취소`,
-            `[${skName}] ${ccs} 상태로 예약 해제`,
-            actor
-          );
-        }
-      }
+      cancelReservedIfCCed();
       elapseCooldowns(tuning.dtSkipSec);
       pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
+      finishPersonalTurnTick();
     } else {
-      runTurnDeque(() => executeSkill(actor, actor.spec.basicSkill));
+      runTurnDeque(() => executeSkill(actor, actor.spec.basicSkill), finishPersonalTurnTick);
       gainAwakening(actor, tuning.basicGaugeGain, true);
       elapseCooldowns(tuning.dtBasicSec);
-    }
-
-    if (!actor.alive) return;
-
-    if (actor.awakeningPassiveActive && actor.spec.awakeningSkill) {
-      const decay = Math.floor(actor.spec.awakeningSkill.awakeningCost * 0.33);
-      actor.awakeningGauge = Math.max(0, actor.awakeningGauge - decay);
-      if (actor.awakeningGauge <= 0) {
-        actor.awakeningPassiveActive = false;
-        actor.awakeningUsed = true;
-        const prefix = `awakening_passive_${actor.spec.unitId}_`;
-        for (const u of units) {
-          u.permanentMods = u.permanentMods.filter((m) => !m.key.startsWith(prefix));
-        }
-        pushLog(
-          "skill",
-          `${actor.spec.name} 각성 패시브 종료`,
-          `게이지 소진으로 [${actor.spec.awakeningSkill.name}] 비활성화`,
-          actor
-        );
-      }
-    }
-
-    // Step 3: Post-basic FIFO turn decrement
-    const nextMods: FifoModifier[] = [];
-    const expiredMods: FifoModifier[] = [];
-    let immortalityExpired = false;
-    for (const m of actor.fifoMods) {
-      m.turnsRemaining -= 1;
-      if (m.turnsRemaining <= 0) {
-        if (m.stat === "shield") actor.shield = 0;
-        if (m.stat === "immortality") immortalityExpired = true;
-        expiredMods.push(m);
-        onFifoModifierExpired(hookRt, actor, m, "natural_tick");
-      } else {
-        nextMods.push(m);
-      }
-    }
-    actor.fifoMods = nextMods;
-    for (const em of expiredMods) {
-      handleSpecialDebuffEnd(actor, em, "natural_tick");
-    }
-    syncUnitMaxHp(actor);
-    syncUnitImmortalityAndImmunity(actor);
-    if (immortalityExpired && actor.immortalityTurnsRemaining <= 0 && actor.alive) {
-      killUnitFromImmortalityLoss(actor, "불사 지속 턴 종료로 사망");
     }
   };
 
