@@ -1215,17 +1215,17 @@ export default function SimulatorWorkspace({
                               { label: string; cls: string; activeCls: string }
                             > = {
                               start: {
-                                label: "1. 시작 처리 큐",
+                                label: "1. 스탠바이 페이즈",
                                 cls: "bg-orange-50/70 text-orange-900 border-orange-100",
                                 activeCls: "bg-orange-100 text-orange-950 ring-inset ring-2 ring-orange-400",
                               },
                               combat: {
-                                label: "2. 전투 페이즈 큐",
+                                label: "2. 전투 페이즈",
                                 cls: "bg-indigo-50/60 text-indigo-900 border-indigo-100",
                                 activeCls: "bg-indigo-100 text-indigo-950 ring-inset ring-2 ring-indigo-400",
                               },
                               post: {
-                                label: "3. 후단 처리 큐",
+                                label: "3. 엔드 페이즈",
                                 cls: "bg-emerald-50/70 text-emerald-900 border-emerald-100",
                                 activeCls: "bg-emerald-100 text-emerald-950 ring-inset ring-2 ring-emerald-400",
                               },
@@ -1261,6 +1261,8 @@ export default function SimulatorWorkspace({
                                         ? "bg-amber-100 text-amber-800"
                                         : log.kind === "death"
                                         ? "bg-rose-100 text-rose-800"
+                                        : log.kind === "turn_tick"
+                                        ? "bg-emerald-100 text-emerald-800"
                                         : log.kind === "reserve_cancel"
                                         ? "bg-purple-100 text-purple-800"
                                         : log.kind === "dot" || log.kind === "hot"
@@ -1308,6 +1310,8 @@ export default function SimulatorWorkspace({
                                                 ? "연계"
                                                 : log.kind === "counter"
                                                 ? "반격"
+                                                : log.kind === "turn_tick"
+                                                ? "1턴 감소"
                                                 : log.kind === "reserve_cancel"
                                                 ? "예약해제"
                                                 : "진행"}
@@ -1356,15 +1360,11 @@ export default function SimulatorWorkspace({
                         ? "start_enter"
                         : currentLog.kind === "hot"
                         ? "start_hot"
-                        : currentLog.title.includes("고통 감내")
-                        ? "start_pain"
-                        : currentLog.title.includes("즉사")
-                        ? "start_instant"
-                        : currentLog.title.includes("수정 결정")
-                        ? "start_crystal"
                         : currentLog.kind === "survival" || currentLog.kind === "death"
                         ? "start_interrupt"
-                        : "start_dot"
+                        : currentLog.kind === "dot"
+                        ? "start_dot"
+                        : "start_special"
                       : activePhase === "combat"
                       ? currentLog.kind === "phase_enter"
                         ? "combat_enter"
@@ -1380,53 +1380,51 @@ export default function SimulatorWorkspace({
                       : activePhase === "post"
                       ? currentLog.kind === "phase_enter"
                         ? "post_enter"
+                        : currentLog.kind === "turn_tick"
+                        ? "post_tick"
+                        : currentLog.kind === "death" || currentLog.kind === "survival"
+                        ? "post_interrupt"
                         : currentLog.kind === "reserve_cancel"
                         ? "post_cancel"
                         : currentLog.kind === "counter"
                         ? "post_counter"
-                        : currentLog.title.includes("[패시브]") || currentLog.kind === "skill"
-                        ? "post_passive"
-                        : currentLog.title.includes("우위")
-                        ? "post_sup"
-                        : "post_tick"
+                        : "post_passive"
                       : "";
 
                   const phaseRows = [
                     {
                       id: "start" as const,
-                      title: "1. 시작 처리 큐",
+                      title: "1. 스탠바이 페이즈",
                       subs: [
                         { id: "start_enter", label: "진입" },
-                        { id: "start_hot", label: "지속회복(HoT)" },
-                        { id: "start_pain", label: "고통감내" },
-                        { id: "start_instant", label: "즉사(20%)" },
-                        { id: "start_dot", label: "도트(화상·출혈·중독)" },
-                        { id: "start_crystal", label: "수정결정" },
-                        { id: "start_interrupt", label: "끼어들기(권능·사망)" },
+                        { id: "start_hot", label: "회복 효과" },
+                        { id: "start_dot", label: "지속 피해" },
+                        { id: "start_special", label: "특수 상태" },
+                        { id: "start_interrupt", label: "끼어들기" },
                       ],
                     },
                     {
                       id: "combat" as const,
-                      title: "2. 전투 페이즈 큐",
+                      title: "2. 전투 페이즈",
                       subs: [
                         { id: "combat_enter", label: "진입" },
                         { id: "combat_action", label: "스킬·평타 시전" },
                         { id: "combat_cc", label: "행동불가 스킵" },
-                        { id: "combat_survival", label: "생존기(권능·부활·불사·불굴)" },
-                        { id: "combat_chain", label: "연쇄·처치쿨초" },
-                        { id: "combat_interrupt", label: "끼어들기(CC해제·사망)" },
+                        { id: "combat_survival", label: "생존기·부활" },
+                        { id: "combat_chain", label: "연쇄·추가타" },
+                        { id: "combat_interrupt", label: "끼어들기" },
                       ],
                     },
                     {
                       id: "post" as const,
-                      title: "3. 후단 처리 큐",
+                      title: "3. 엔드 페이즈",
                       subs: [
                         { id: "post_enter", label: "진입" },
                         { id: "post_tick", label: "1턴 감소·만료" },
-                        { id: "post_sup", label: "우위 디버프" },
+                        { id: "post_passive", label: "피격·조건부 패시브" },
                         { id: "post_counter", label: "반격" },
-                        { id: "post_passive", label: "패시브 추격" },
-                        { id: "post_cancel", label: "CC 예약해제" },
+                        { id: "post_cancel", label: "예약·상태 정리" },
+                        { id: "post_interrupt", label: "끼어들기" },
                       ],
                     },
                   ];

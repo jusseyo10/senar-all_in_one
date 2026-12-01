@@ -425,19 +425,19 @@ export function runNvsNBattle(params: {
     const postQ = [...(opts.post ?? [])];
     const prevPhase = activeQueuePhase;
 
-    // 1. 시작 처리 큐 (할 게 없어도 페이즈 진입 스텝 기록)
+    // 1. 스탠바이 페이즈 (할 게 없어도 페이즈 진입 스텝 기록)
     activeQueuePhase = "start";
-    pushLog("phase_enter", "1. 시작 처리 큐", "사전 지속회복 · 고통감내 · 즉사 · 도트 처리", opts.actor);
+    pushLog("phase_enter", "1. 스탠바이 페이즈", "턴 시작 효과 (회복 · 지속 피해 · 특수 상태)", opts.actor);
     drainPhaseQueue(startQ, postQ, "start");
 
-    // 2. 전투 페이즈 큐 (할 게 없어도 페이즈 진입 스텝 기록)
+    // 2. 전투 페이즈 (할 게 없어도 페이즈 진입 스텝 기록)
     activeQueuePhase = "combat";
-    pushLog("phase_enter", "2. 전투 페이즈 큐", "스킬 · 기본 공격 시전 및 끼어들기 처리", opts.actor);
+    pushLog("phase_enter", "2. 전투 페이즈", "스킬 · 기본 공격 시전 및 끼어들기 처리", opts.actor);
     drainPhaseQueue(combatQ, postQ, "combat");
 
-    // 3. 후단 처리 큐 (사전 등록된 턴제 1턴 감소 실행 후 우위/반격/추격 순차 실행)
+    // 3. 엔드 페이즈 (사전 등록된 턴제 1턴 감소 실행 후 조건부 패시브 · 반격 · 상태 정리)
     activeQueuePhase = "post";
-    pushLog("phase_enter", "3. 후단 처리 큐", "턴제 1턴 감소 · 우위 · 반격 · 패시브 추격 · CC 예약해제", opts.actor);
+    pushLog("phase_enter", "3. 엔드 페이즈", "1턴 감소·만료 · 피격·조건부 패시브 · 반격 · 상태 정리", opts.actor);
     drainPhaseQueue(postQ, postQ, "post");
 
     activeTurnCounteredSides = prevCounterSides;
@@ -3089,18 +3089,6 @@ export function runNvsNBattle(params: {
             `${mod.value.toLocaleString()} 분할 피해 (${mod.turnsRemaining}턴 남음)`,
             actor
           );
-        } else if (mod.stat === "instant_death") {
-          const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
-          const idDmg = Math.max(0, Math.floor(actor.hp * 0.2));
-          pushLog(
-            "dot",
-            `${actor.spec.name} 즉사 피해`,
-            `현재 생명력 20%(${idDmg.toLocaleString()}) 피해 (${mod.turnsRemaining}턴 남음)`,
-            actor
-          );
-          if (idDmg > 0) {
-            applyDirectSingleHpDamage(caster, actor, idDmg, true, false);
-          }
         } else if (mod.kind === "dot") {
           const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
           const cSnap = computeUnitCombatSnapshot(caster);
@@ -3176,7 +3164,8 @@ export function runNvsNBattle(params: {
         }
       }
 
-      // 후단 처리 큐 선두: 턴제 버프 및 디버프 1턴씩 감소 (0이 된 즉사/불사/수호령 등 만료 처리 포함)
+      // 후단 처리 큐 선두: 턴제 버프 및 디버프 1턴씩 감소 (0이 된 즉사/불사 등은 끼어들기로 사망 처리)
+      const prevModCount = actor.fifoMods.length;
       const nextMods: FifoModifier[] = [];
       const expiredMods: FifoModifier[] = [];
       let immortalityExpired = false;
@@ -3192,13 +3181,36 @@ export function runNvsNBattle(params: {
         }
       }
       actor.fifoMods = nextMods;
+      if (actor.alive) {
+        const expNames = expiredMods.map((em) => em.label).slice(0, 4).join(", ");
+        pushLog(
+          "turn_tick",
+          `${actor.spec.name} 1턴 감소·만료`,
+          prevModCount > 0
+            ? `턴제 효과 ${prevModCount}개 1턴 차감${expiredMods.length > 0 ? ` · 만료 ${expiredMods.length}개 (${expNames}${expiredMods.length > 4 ? " 외" : ""})` : " · 만료 없음"}`
+            : "적용 중인 턴제 효과 없음",
+          actor
+        );
+      }
+      const pushPostInterrupt = (fn: () => void) => {
+        if (activeInterruptQueue) activeInterruptQueue.push(fn);
+        else fn();
+      };
       for (const em of expiredMods) {
-        handleSpecialDebuffEnd(actor, em, "natural_tick");
+        if (em.stat === "instant_death") {
+          pushPostInterrupt(() => {
+            if (actor.alive) handleSpecialDebuffEnd(actor, em, "natural_tick");
+          });
+        } else {
+          handleSpecialDebuffEnd(actor, em, "natural_tick");
+        }
       }
       syncUnitMaxHp(actor);
       syncUnitImmortalityAndImmunity(actor);
       if (immortalityExpired && actor.immortalityTurnsRemaining <= 0 && actor.alive) {
-        killUnitFromImmortalityLoss(actor, "불사 지속 턴 종료로 사망");
+        pushPostInterrupt(() => {
+          if (actor.alive) killUnitFromImmortalityLoss(actor, "불사 지속 턴 종료로 사망");
+        });
       }
     };
 

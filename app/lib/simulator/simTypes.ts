@@ -501,6 +501,7 @@ export interface BattleEventLog {
     | "chain"
     | "counter"
     | "death"
+    | "turn_tick"
     | "reserve_cancel"
     | "end";
   actorSide?: SimSide;
