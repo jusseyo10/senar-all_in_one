@@ -391,9 +391,16 @@ export interface DamageBreakdown {
   defIgnorePct: number;
   atkCoeff: number;
   hpCoeff: number;
+  defMult?: number;
   critDamage?: number;
   resilience?: number;
   cbMult?: number;
+  weakMult?: number;
+  missMult?: number;
+  blockMult?: number;
+  condMult?: number;
+  hitMult?: number;
+  totalMult?: number;
   dmgUpMult: number;
   vulnMult: number;
   ampMult: number;

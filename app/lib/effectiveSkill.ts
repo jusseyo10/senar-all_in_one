@@ -1,4 +1,4 @@
-import type { SkillCompItem } from "@/components/SkillCardDisplay";
+import type { SkillCompItem } from "@/components/decks/SkillCardDisplay";
 
 export interface ResolvedSkillEffect {
   name: string;

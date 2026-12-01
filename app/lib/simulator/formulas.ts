@@ -331,6 +331,9 @@ export function computeSingleHitDamage(params: {
   let isWeak = false;
   let isBlock = false;
   let cbMult = 1.0;
+  let weakMult = 1.0;
+  let missMult = 1.0;
+  let blockMult = 1.0;
   let hitMult = 1.0;
   let hitTag: DamageBreakdown["hitTag"] = "NORMAL";
 
@@ -361,11 +364,12 @@ export function computeSingleHitDamage(params: {
   const blockRolled = defSnap.blockRate > 0 && rng.chance(effBlockPct);
 
   if (forcedMiss) {
-    const missMult = superiorityMiss ? 0.64 : 0.8;
+    missMult = superiorityMiss ? 0.64 : 0.8;
     // 인게임 도움말: 빗나감 시 치명타·약점 불가, 단 "빗나감 & 막기" 동시 발동 가능
     isBlock = blockRolled;
-    cbMult = isBlock ? 0.5 : 1.0;
-    hitMult = missMult * cbMult;
+    blockMult = isBlock ? 0.5 : 1.0;
+    cbMult = blockMult;
+    hitMult = missMult * blockMult;
     hitTag = isBlock ? "MISS+BLOCK" : "MISS";
   } else {
     const critRolled = isGuaranteedCrit || defenderAsleep || rng.chance(effCritPct);
@@ -381,10 +385,11 @@ export function computeSingleHitDamage(params: {
       cbMult = Math.max(1.0, (atkSnap.critDamage - defSnap.resilience) / 100);
     } else if (blockRolled) {
       isBlock = true;
+      blockMult = 0.5;
       cbMult = 0.5;
     }
 
-    const weakMult = isWeak ? 1.3 + atkSnap.weakDmgUp / 100 : 1.0;
+    weakMult = isWeak ? 1.3 + atkSnap.weakDmgUp / 100 : 1.0;
     hitMult = cbMult * weakMult;
 
     if (isCrit && isWeak) hitTag = "CRIT+WEAK";
@@ -394,9 +399,8 @@ export function computeSingleHitDamage(params: {
     else if (isBlock) hitTag = "BLOCK";
   }
 
-  let dmg = Math.floor(
-    baseDamage * defMult * dmgUpMult * vulnMult * ampMult * drMult * condMult * hitMult
-  );
+  const totalMult = defMult * dmgUpMult * vulnMult * ampMult * drMult * condMult * hitMult;
+  let dmg = Math.floor(baseDamage * totalMult);
 
   const blessingPerm = defender.permanentMods.find((m) => m.stat === "blessing_cap_pct");
   const blessingRatio = blessingPerm
@@ -420,11 +424,18 @@ export function computeSingleHitDamage(params: {
       atk: atkSnap.atk,
       def: defSnap.def,
       defIgnorePct: Math.round(totalIgnoreDef * 100),
-      atkCoeff,
-      hpCoeff: targetMaxHpCoeff,
+      atkCoeff: Math.round(atkCoeff * 1000) / 1000,
+      hpCoeff: Math.round(targetMaxHpCoeff * 1000) / 1000,
+      defMult: Math.round(defMult * 1000) / 1000,
       critDamage: atkSnap.critDamage,
       resilience: defSnap.resilience,
       cbMult: Math.round(cbMult * 100) / 100,
+      weakMult: Math.round(weakMult * 100) / 100,
+      missMult: Math.round(missMult * 100) / 100,
+      blockMult: Math.round(blockMult * 100) / 100,
+      condMult: Math.round(condMult * 100) / 100,
+      hitMult: Math.round(hitMult * 1000) / 1000,
+      totalMult: Math.round(totalMult * 1000) / 1000,
       dmgUpMult: Math.round(dmgUpMult * 100) / 100,
       vulnMult: Math.round(vulnMult * 100) / 100,
       ampMult: Math.round(ampMult * 100) / 100,

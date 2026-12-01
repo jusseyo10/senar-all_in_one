@@ -387,41 +387,50 @@ export function runNvsNBattle(params: {
     }
   };
 
-  const runTurnDeque = (initialAction: () => void, onBeforePostActions?: () => void) => {
-    const prevCounterSides = activeTurnCounteredSides;
-    activeTurnCounteredSides = new Set<SimSide>();
-    const deque: Array<() => void> = [initialAction];
+  const drainPhaseQueue = (queue: Array<() => void>, postQueueRef: Array<() => void>) => {
     let guard = 0;
-    let firstActionDone = false;
-    let beforePostRan = false;
-    while (deque.length > 0 && guard < 30) {
+    while (queue.length > 0 && guard < 30) {
       guard++;
-      const fn = deque.shift()!;
+      const fn = queue.shift()!;
       const interrupts: Array<() => void> = [];
-      const postActions: Array<() => void> = [];
       const prevInt = activeInterruptQueue;
       const prevPost = activePostQueue;
       activeInterruptQueue = interrupts;
-      activePostQueue = postActions;
+      activePostQueue = postQueueRef;
       fn();
       activeInterruptQueue = prevInt;
       activePostQueue = prevPost;
-      if (interrupts.length > 0) deque.unshift(...interrupts);
-      if (!firstActionDone) {
-        firstActionDone = true;
-      }
-      // 첫 액션 및 그에 따른 끼어들기(interrupts)가 모두 끝나고 후단 마무리(postActions) 직전에 턴 종료 처리 실행
-      if (!beforePostRan && interrupts.length === 0 && onBeforePostActions) {
-        beforePostRan = true;
-        onBeforePostActions();
-      }
-      if (postActions.length > 0) deque.push(...postActions);
+      if (interrupts.length > 0) queue.unshift(...interrupts);
     }
-    if (!beforePostRan && onBeforePostActions) {
-      onBeforePostActions();
-    }
+  };
+
+  const runTurnQueues = (opts: {
+    start?: Array<() => void>;
+    combat?: Array<() => void>;
+    post?: Array<() => void>;
+  }) => {
+    const prevCounterSides = activeTurnCounteredSides;
+    activeTurnCounteredSides = new Set<SimSide>();
+    const startQ = [...(opts.start ?? [])];
+    const combatQ = [...(opts.combat ?? [])];
+    const postQ = [...(opts.post ?? [])];
+
+    // 1. 시작 처리 큐 (사전 도트/HoT 등, 끼어들기는 startQ 최전방)
+    drainPhaseQueue(startQ, postQ);
+    // 2. 전투 페이즈 큐 (평타/스킬, 끼어들기는 combatQ 최전방, 후단 효과는 postQ에 enqueue)
+    drainPhaseQueue(combatQ, postQ);
+    // 3. 후단 처리 큐 (사전 등록된 턴제 1턴 감소 실행 후 우위/반격/추격 순차 실행)
+    drainPhaseQueue(postQ, postQ);
+
     activeTurnCounteredSides = prevCounterSides;
     cancelReservedIfCCed();
+  };
+
+  const runTurnDeque = (initialAction: () => void, onBeforePostActions?: () => void) => {
+    runTurnQueues({
+      combat: [initialAction],
+      post: onBeforePostActions ? [onBeforePostActions] : [],
+    });
   };
 
   const pushLog = (
@@ -3029,79 +3038,96 @@ export function runNvsNBattle(params: {
       actor
     );
 
-    // Step 1: Pre-basic HoT (지속 회복) -> DoT (화상/작열/중독/출혈)
-    const dotsAndHots = [...actor.fifoMods];
-    for (const mod of dotsAndHots) {
-      if (!actor.alive) break;
-      if (mod.kind === "hot" && mod.stat === "continuous_heal") {
-        const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
-        const cSnap = computeUnitCombatSnapshot(caster);
-        const aSnap = computeUnitCombatSnapshot(actor);
-        const healAmt = computeHealValue({
-          casterSnap: cSnap,
-          casterMaxHp: caster.maxHp,
-          targetMaxHp: actor.maxHp,
-          targetSnap: aSnap,
-          basis: "caster_max_hp",
-          coeff: mod.value / 100,
-        });
-        applyHeal(caster, actor, healAmt, mod.label);
-      } else if (mod.stat === "pain_endurance_tick") {
-        applyDirectSingleHpDamage(actor, actor, mod.value, true, false);
-        pushLog(
-          "dot",
-          `${actor.spec.name} 고통 감내 분할 피해`,
-          `${mod.value.toLocaleString()} 분할 피해 (${mod.turnsRemaining}턴 남음)`,
-          actor
-        );
-      } else if (mod.stat === "instant_death") {
-        const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
-        const idDmg = Math.max(0, Math.floor(actor.hp * 0.2));
-        if (idDmg > 0) {
-          applyDirectSingleHpDamage(caster, actor, idDmg, true, false);
-        }
-        pushLog(
-          "dot",
-          `${actor.spec.name} 즉사 피해`,
-          `현재 생명력 20%(${idDmg.toLocaleString()}) 피해 (${mod.turnsRemaining}턴 남음)`,
-          actor
-        );
-      } else if (mod.kind === "dot") {
-        const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
-        const cSnap = computeUnitCombatSnapshot(caster);
-        const aSnap = computeUnitCombatSnapshot(actor);
-        const bleedCnt = actor.fifoMods.filter(
-          (m) => m.stat === "bleed" || m.stat === "split_bleed"
-        ).length;
-        const rawTickDmg = computeDotTick({
-          casterSnapAtk: cSnap.atk,
-          casterMaxHp: caster.maxHp,
-          casterDefIgnorePct: cSnap.defIgnorePct,
-          casterDmgUpPct: cSnap.dmgUpPct,
-          target: actor,
-          targetSnap: aSnap,
-          dotBasis: mod.dotBasis ?? "atk_pct",
-          coeff: (mod.value * Math.max(1, mod.stacks)) / 100,
-          attackType: mod.dotAttackType ?? caster.spec.attackType,
-          dotStat: mod.stat,
-          bleedCount: bleedCnt,
-        });
-        const tickDmg = Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
-        pushLog(
-          "dot",
-          `${actor.spec.name} ${mod.label} 피해`,
-          `${tickDmg.toLocaleString()} 지속 피해 (${mod.stacks}중첩)`,
-          actor
-        );
-        applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
-        // 평타턴 도트 딜이 터지면 그 횟수만큼 수정 결정 카운트 감소
-        if (actor.alive && actor.fifoMods.some((m) => m.stat === "crystal")) {
-          decrementCrystalCounters(actor, 1);
+    const runStartTickPhase = () => {
+      // 시작 처리 큐: 지속 회복(HoT) -> 고통 감내 -> 즉사(20%) -> DoT (화상/작열/중독/출혈)
+      const dotsAndHots = [...actor.fifoMods];
+      for (const mod of dotsAndHots) {
+        if (!actor.alive) break;
+        if (mod.kind === "hot" && mod.stat === "continuous_heal") {
+          const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
+          const cSnap = computeUnitCombatSnapshot(caster);
+          const aSnap = computeUnitCombatSnapshot(actor);
+          const healAmt = computeHealValue({
+            casterSnap: cSnap,
+            casterMaxHp: caster.maxHp,
+            targetMaxHp: actor.maxHp,
+            targetSnap: aSnap,
+            basis: "caster_max_hp",
+            coeff: mod.value / 100,
+          });
+          applyHeal(caster, actor, healAmt, mod.label);
+        } else if (mod.stat === "pain_endurance_tick") {
+          applyDirectSingleHpDamage(actor, actor, mod.value, true, false);
+          pushLog(
+            "dot",
+            `${actor.spec.name} 고통 감내 분할 피해`,
+            `${mod.value.toLocaleString()} 분할 피해 (${mod.turnsRemaining}턴 남음)`,
+            actor
+          );
+        } else if (mod.stat === "instant_death") {
+          const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
+          const idDmg = Math.max(0, Math.floor(actor.hp * 0.2));
+          pushLog(
+            "dot",
+            `${actor.spec.name} 즉사 피해`,
+            `현재 생명력 20%(${idDmg.toLocaleString()}) 피해 (${mod.turnsRemaining}턴 남음)`,
+            actor
+          );
+          if (idDmg > 0) {
+            applyDirectSingleHpDamage(caster, actor, idDmg, true, false);
+          }
+        } else if (mod.kind === "dot") {
+          const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
+          const cSnap = computeUnitCombatSnapshot(caster);
+          const aSnap = computeUnitCombatSnapshot(actor);
+          const bleedCnt = actor.fifoMods.filter(
+            (m) => m.stat === "bleed" || m.stat === "split_bleed"
+          ).length;
+          const rawTickDmg = computeDotTick({
+            casterSnapAtk: cSnap.atk,
+            casterMaxHp: caster.maxHp,
+            casterDefIgnorePct: cSnap.defIgnorePct,
+            casterDmgUpPct: cSnap.dmgUpPct,
+            target: actor,
+            targetSnap: aSnap,
+            dotBasis: mod.dotBasis ?? "atk_pct",
+            coeff: (mod.value * Math.max(1, mod.stacks)) / 100,
+            attackType: mod.dotAttackType ?? caster.spec.attackType,
+            dotStat: mod.stat,
+            bleedCount: bleedCnt,
+          });
+          const tickDmg = Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
+          pushLog(
+            "dot",
+            `${actor.spec.name} ${mod.label} 피해`,
+            `${tickDmg.toLocaleString()} 지속 피해 (${mod.stacks}중첩)`,
+            actor
+          );
+          applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
+          // 평타턴 도트 딜이 터지면 그 횟수만큼 수정 결정 카운트 감소
+          if (actor.alive && actor.fifoMods.some((m) => m.stat === "crystal")) {
+            decrementCrystalCounters(actor, 1);
+          }
         }
       }
-    }
+    };
 
-    if (!actor.alive) return;
+    const runCombatPhase = () => {
+      if (!actor.alive) return;
+      if (isUnitCrowdControlled(actor)) {
+        const ccs = actor.fifoMods
+          .filter((m) => m.kind === "cc")
+          .map((m) => m.label)
+          .join(", ");
+        cancelReservedIfCCed();
+        elapseCooldowns(tuning.dtSkipSec);
+        pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
+      } else {
+        executeSkill(actor, actor.spec.basicSkill);
+        gainAwakening(actor, tuning.basicGaugeGain, true);
+        elapseCooldowns(tuning.dtBasicSec);
+      }
+    };
 
     const finishPersonalTurnTick = () => {
       if (!actor.alive) return;
@@ -3125,7 +3151,7 @@ export function runNvsNBattle(params: {
         }
       }
 
-      // Step 3: Post-basic FIFO turn decrement (후단 마무리 큐 실행 전에 1턴 차감)
+      // 후단 처리 큐 선두: 턴제 버프 및 디버프 1턴씩 감소 (0이 된 즉사/불사/수호령 등 만료 처리 포함)
       const nextMods: FifoModifier[] = [];
       const expiredMods: FifoModifier[] = [];
       let immortalityExpired = false;
@@ -3151,21 +3177,12 @@ export function runNvsNBattle(params: {
       }
     };
 
-    // Step 2: Basic attack or CC skip
-    if (isUnitCrowdControlled(actor)) {
-      const ccs = actor.fifoMods
-        .filter((m) => m.kind === "cc")
-        .map((m) => m.label)
-        .join(", ");
-      cancelReservedIfCCed();
-      elapseCooldowns(tuning.dtSkipSec);
-      pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
-      finishPersonalTurnTick();
-    } else {
-      runTurnDeque(() => executeSkill(actor, actor.spec.basicSkill), finishPersonalTurnTick);
-      gainAwakening(actor, tuning.basicGaugeGain, true);
-      elapseCooldowns(tuning.dtBasicSec);
-    }
+    // 3단계 큐 실행: 시작 처리 큐 -> 전투 페이즈 큐 -> 후단 처리 큐(턴 감소 먼저 -> 우위/반격/추격)
+    runTurnQueues({
+      start: [runStartTickPhase],
+      combat: [runCombatPhase],
+      post: [finishPersonalTurnTick],
+    });
   };
 
   // =========================================================

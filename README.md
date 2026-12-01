@@ -26,14 +26,14 @@
 ├── scripts/                     # 데이터/이미지 파싱 보조 스크립트
 └── app/                         # Next.js + Cloudflare D1 (Drizzle) 웹 앱
     ├── app/                     # 페이지 및 API 라우트 (/api/heroes, /api/guild-data, /api/presets 등)
-    ├── components/              # 각 탭 UI 컴포넌트
-    │   ├── GuildManagerWorkspace.tsx (+ guild-manager.css)
-    │   ├── PresetsWorkspace.tsx
-    │   ├── SimulatorWorkspace.tsx
-    │   ├── DecksWorkspace.tsx
-    │   ├── HeroesWorkspace.tsx
-    │   ├── GearPetsWorkspace.tsx
-    │   └── EffectsWorkspace.tsx
+    ├── components/              # 7대 도메인별 UI 컴포넌트
+    │   ├── effects/             # 1. 효과 사전 및 템플릿 (EffectsWorkspace)
+    │   ├── heroes/              # 2. 영웅 도감 및 스탯 DB (HeroesWorkspace, 모달/테이블)
+    │   ├── gear-pets/           # 3. 장비 · 장신구 · 펫 도감 (GearPetsWorkspace)
+    │   ├── decks/               # 4. 덱 편성 및 컨텐츠 공략 (DecksWorkspace, 로드아웃)
+    │   ├── simulator/           # 5. 전투 시뮬레이터 (SimulatorWorkspace)
+    │   ├── presets/             # 6. 장비 판매 프리셋 (PresetsWorkspace)
+    │   └── guild-manager/       # 7. 길드원 관리 (GuildManagerWorkspace, guild-manager.css)
     ├── db/                      # Drizzle 스키마 및 D1 바인딩
     ├── drizzle/                 # SQL 마이그레이션 및 마스터 시드 (0000 ~ 0020)
     ├── lib/simulator/           # 전투 시뮬레이터 코어 엔진 (수식·컴파일러·훅·엔진)
