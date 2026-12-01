@@ -2436,14 +2436,17 @@ export function runNvsNBattle(params: {
     };
 
     if (hasBeforeMods) {
+      const beforeLabel = beforeMods.map((b) => b.mod.label).join("·");
       microSpecs.push({
-        suffix: "-선적용 효과",
+        suffix: `-${beforeLabel}`,
         runPart: (notes) => {
           applyModifiersHelper(beforeMods, notes);
           pushLog(
             kindLog,
-            `${baseTitle} -선적용 효과`,
-            `${targets.map((t) => t.spec.name).join(", ")} 대상 선적용 효과 처리`,
+            `${baseTitle} -${beforeLabel}`,
+            notes.length > 0
+              ? notes.map((n) => n.text).join(" / ")
+              : `${targets.map((t) => t.spec.name).join(", ")} 대상 ${beforeLabel} 처리`,
             caster,
             undefined,
             notes
@@ -2793,21 +2796,28 @@ export function runNvsNBattle(params: {
       });
     }
 
-    if (hasAfterEffects) {
+    const hasEnemyStatusUtil =
+      skill.increaseEnemyCdSec > 0 ||
+      skill.rawExcerpt.includes("폭탄 폭파") ||
+      skill.rawExcerpt.includes("즉사 턴") ||
+      (!hasAttackPortion && (skill.dispelEnemyBuffCount > 0 || skill.reduceEnemyBuffTurns > 0));
+
+    if (hasEnemyStatusUtil) {
+      const utilLabel =
+        skill.increaseEnemyCdSec > 0
+          ? "-쿨타임 증가"
+          : skill.rawExcerpt.includes("폭탄 폭파")
+          ? "-폭탄 폭파"
+          : skill.rawExcerpt.includes("즉사 턴")
+          ? "-즉사 턴 감소"
+          : "-버프 해제";
       microSpecs.push({
-        suffix: "-부가효과",
+        suffix: utilLabel,
         runPart: (notes) => {
           for (const target of orderedEnemyTargets) {
             const targetMissed =
               missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId);
             if (target.alive && !targetMissed) {
-              if (skill.hits >= 2) {
-                for (const m of target.fifoMods) {
-                  if (m.stat === "concussion") {
-                    m.turnsRemaining = Math.min(m.initialTurns ?? m.turnsRemaining, m.turnsRemaining + 1);
-                  }
-                }
-              }
               if (skill.rawExcerpt.includes("폭탄 폭파")) {
                 const bombs = target.fifoMods.filter((m) => m.stat === "bomb");
                 if (bombs.length > 0) {
@@ -2836,7 +2846,9 @@ export function runNvsNBattle(params: {
               }
               if (!hasAttackPortion) {
                 if (skill.dispelEnemyBuffCount > 0) {
-                  totalDispelled += dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
+                  const dCnt = dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
+                  totalDispelled += dCnt;
+                  if (dCnt > 0) dispelledByTarget.set(target.spec.unitId, (dispelledByTarget.get(target.spec.unitId) || 0) + dCnt);
                 }
                 if (skill.reduceEnemyBuffTurns > 0) {
                   reduceEnemyBuffTurns(target, skill.reduceEnemyBuffTurns, caster);
@@ -2851,15 +2863,45 @@ export function runNvsNBattle(params: {
               }
             }
           }
-          if (afterMods.length > 0) {
-            applyModifiersHelper(afterMods, notes);
-          }
           pushLog(
             kindLog,
-            `${baseTitle} -부가효과`,
+            `${baseTitle} ${utilLabel}`,
             notes.length > 0
               ? notes.map((n) => n.text).join(" / ")
-              : `${targets.map((t) => t.spec.name).join(", ")} 부가효과 적용`,
+              : `${targets.map((t) => t.spec.name).join(", ")} 대상 처리`,
+            caster,
+            undefined,
+            notes
+          );
+        },
+      });
+    }
+
+    for (const app of afterMods) {
+      const modSuffix = `-${app.mod.label}`;
+      microSpecs.push({
+        suffix: modSuffix,
+        runPart: (notes) => {
+          if (skill.hits >= 2) {
+            for (const target of orderedEnemyTargets) {
+              const targetMissed =
+                missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId);
+              if (target.alive && !targetMissed) {
+                for (const m of target.fifoMods) {
+                  if (m.stat === "concussion") {
+                    m.turnsRemaining = Math.min(m.initialTurns ?? m.turnsRemaining, m.turnsRemaining + 1);
+                  }
+                }
+              }
+            }
+          }
+          applyModifiersHelper([app], notes);
+          pushLog(
+            kindLog,
+            `${baseTitle} ${modSuffix}`,
+            notes.length > 0
+              ? notes.map((n) => n.text).join(" / ")
+              : `${targets.map((t) => t.spec.name).join(", ")} ${app.mod.label} 적용 없음`,
             caster,
             undefined,
             notes
