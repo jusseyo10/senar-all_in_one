@@ -47,8 +47,8 @@ export interface HookRuntime {
     label: string,
     powerScale?: number
   ) => void;
-  enqueueInterrupt: (fn: () => void) => void;
-  enqueuePostAction: (fn: () => void) => void;
+  enqueueInterrupt: (fn: () => void, ownerUnitId?: string) => void;
+  enqueuePostAction: (fn: () => void, ownerUnitId?: string) => void;
   pushLog: (
     kind: BattleEventLog["kind"],
     title: string,
@@ -528,7 +528,7 @@ export function onSkillResolvedHeroHook(
       skillId: `${targetSkill.skillId}_chain_${Math.round(ch.powerScale * 100)}`,
     };
     const pctLabel = Math.round(ch.powerScale * 100);
-    rt.enqueueInterrupt(() => {
+    rt.enqueuePostAction(() => {
       if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
       rt.triggerFreeSkill(
         caster,
@@ -537,7 +537,7 @@ export function onSkillResolvedHeroHook(
         `${name} 연쇄 [${targetSkill.name}] (${pctLabel}% 위력)`,
         ch.powerScale
       );
-    });
+    }, caster.spec.unitId);
   }
 
   // 2. 관우 진두지휘 / 루시 신내림: 해제한 디버프 1개당 지속 회복 부여
@@ -571,14 +571,10 @@ export function onSkillResolvedHeroHook(
     }
   }
 
-  // 5. 윤건 마법형 3인 무효화/2회마다 3인 관통 (70% 연쇄는 1-B 공용 chainOnKill에서 처리)
-  // 연쇄 스킬(_chain)은 앞선 스킬의 연장(하나의 스킬 사용)이므로 무효화 획득 및 신지의 관료 2회 카운트에 추가 누적하지 않음
+  // 5. 윤건 마법형 3인 2회마다 3인 관통 (무효화 획득은 평타/스킬 선언 시 인터럽트로 선처리)
+  // 연쇄 스킬(_chain)은 앞선 스킬의 연장(하나의 스킬 사용)이므로 신지의 관료 2회 카운트에 추가 누적하지 않음
   if (name === "윤건") {
     if (caster.customCounters["yungun_magic3"] && !skill.skillId.includes("_chain") && !skill.skillId.includes("_yungun_aoe")) {
-      const gain = skill.slot === "basic" ? 1 : skill.slot !== "passive" ? 2 : 0;
-      if (gain > 0) {
-        caster.nullifyHitsRemaining = Math.min(6, caster.nullifyHitsRemaining + gain);
-      }
       if (skill.slot !== "passive") {
         const actCnt = (caster.customCounters["yungun_act_cnt"] || 0) + 1;
         if (actCnt >= 2) {
@@ -599,10 +595,10 @@ export function onSkillResolvedHeroHook(
             isPenetrate: true,
             appliedModifiers: [],
           };
-          rt.enqueueInterrupt(() => {
+          rt.enqueuePostAction(() => {
             if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
             rt.triggerFreeSkill(caster, yungunBonus, "chain", "윤건 2회 행동 [신지의 관료] 3인 관통");
-          });
+          }, caster.spec.unitId);
         } else {
           caster.customCounters["yungun_act_cnt"] = actCnt;
         }
@@ -724,6 +720,27 @@ export function onSurvivalTriggeredHeroHook(
   } else if (name === "여포" && kind === "revive") {
     rt.reduceCooldowns(unit, 999);
     rt.addEffectNote?.("survival", "여포 부활 시 스킬 쿨타임 초기화");
+  } else if (name === "이브" && kind === "authority") {
+    rt.enqueuePostAction(() => {
+      if (!unit.alive) return;
+      for (const a of getAllies(rt, unit, true)) {
+        rt.addFifoMod(a, unit.spec.unitId, {
+          key: "eve_auth_hp_lock",
+          label: "생명력 고정",
+          kind: "buff",
+          stat: "hp_lock",
+          value: 1,
+          turns: 2,
+          baseChance: 100,
+        });
+      }
+      rt.pushLog(
+        "passive_proc",
+        `${unit.spec.name} 권능 후속 [생명력 고정]`,
+        `아군 전체 생명력 고정 [2턴 지속] 부여`,
+        unit
+      );
+    }, unit.spec.unitId);
   } else if (name === "하연" && kind === "authority") {
     const enemies = getEnemies(rt, unit, true);
     if (enemies.length > 0) {
@@ -899,13 +916,13 @@ export function onPostActionInterruptHooks(
       continue;
     }
 
-    // 선란: 적의 공격에 3회 적중 당할 시 귀면 1중첩 (최대 6중첩, 공격형 3명 이상 편성 시) -> 같은 페이즈 내 enqueue
+    // 선란: 적의 공격에 3회 적중 당할 시 귀면 1중첩 (최대 6중첩, 공격형 3명 이상 편성 시) -> 후속 enqueue
     if (def.spec.name === "선란" && getEffectiveRoleCount(rt, def, "공격") >= 3) {
       const atkHits = def.customCounters["attack_actions_taken"] || 0;
       const lastChecked = def.customCounters["gwimyeon_last_hit_checked"] || 0;
       if (atkHits >= lastChecked + 3) {
         def.customCounters["gwimyeon_last_hit_checked"] = atkHits - (atkHits % 3);
-        rt.enqueueInterrupt(() => {
+        rt.enqueuePostAction(() => {
           if (!def.alive) return;
           const curStacks = def.customCounters["gwimyeon_stacks"] || 0;
           if (curStacks < 6) {
@@ -940,7 +957,7 @@ export function onPostActionInterruptHooks(
               });
             }
             rt.pushLog(
-              "survival",
+              "passive_proc",
               `선란 귀면 ${nextStacks}중첩`,
               `피격 ${atkHits}회 누적 → 귀면 ${nextStacks}중첩 (물공 +${nextStacks * 7}%, 치피 +${nextStacks * 10}%)`,
               def
@@ -953,7 +970,7 @@ export function onPostActionInterruptHooks(
               }
             }
           }
-        });
+        }, def.spec.unitId);
       }
     }
 
@@ -994,10 +1011,10 @@ export function onPostActionInterruptHooks(
             },
           ],
         };
-        rt.enqueueInterrupt(() => {
+        rt.enqueuePostAction(() => {
           if (!rad.alive || rad.fifoMods.some((m) => m.kind === "cc")) return;
           rt.triggerFreeSkill(rad, radFixedSkill, "chain", "[패시브] 라드그리드 준비된 병략 고정피해");
-        });
+        }, rad.spec.unitId);
       } else {
         rad.customCounters["radgrid_ally_hit_cnt"] = teamHitCnt;
       }
@@ -1033,10 +1050,10 @@ export function onPostActionInterruptHooks(
         targetMaxHpCoeffPerHit: 0,
         appliedModifiers: [],
       };
-      rt.enqueueInterrupt(() => {
+      rt.enqueuePostAction(() => {
         if (!actor.alive || actor.fifoMods.some((m) => m.kind === "cc")) return;
         rt.triggerFreeSkill(actor, lubuAoE, "passive", "[패시브] 초인적인 힘 (전체 45%)");
-      });
+      }, actor.spec.unitId);
     }
   }
 

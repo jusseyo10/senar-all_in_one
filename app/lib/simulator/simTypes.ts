@@ -488,20 +488,25 @@ export interface BattleEventLog {
   turn: number;
   elapsedSec: number;
   queuePhase?: "init" | "start" | "combat" | "post" | "end";
+  queueSource?: "stage0" | "declare" | "interrupt" | "enqueue";
   kind:
     | "init"
     | "turn_start"
     | "phase_enter"
+    | "declare"
+    | "pre_passive"
     | "skill"
     | "basic"
     | "cc_skip"
     | "dot"
     | "hot"
     | "survival"
+    | "death"
+    | "expire_proc"
+    | "turn_tick"
     | "chain"
     | "counter"
-    | "death"
-    | "turn_tick"
+    | "passive_proc"
     | "reserve_cancel"
     | "end";
   actorSide?: SimSide;

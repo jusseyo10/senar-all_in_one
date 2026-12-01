@@ -392,73 +392,84 @@ export function runNvsNBattle(params: {
     }
   };
 
-  const drainPhaseQueue = (
-    queue: Array<() => void>,
-    postQueueRef: Array<() => void>,
-    phase: "start" | "combat" | "post"
-  ) => {
-    const prevPhase = activeQueuePhase;
-    activeQueuePhase = phase;
-    let guard = 0;
-    while (queue.length > 0 && guard < 30) {
-      guard++;
-      const fn = queue.shift()!;
-      const interrupts: Array<() => void> = [];
-      const prevInt = activeInterruptQueue;
-      const prevPost = activePostQueue;
-      activeInterruptQueue = interrupts;
-      activePostQueue = postQueueRef;
-      fn();
-      activeInterruptQueue = prevInt;
-      activePostQueue = prevPost;
-      if (interrupts.length > 0) queue.unshift(...interrupts);
-    }
-    activeQueuePhase = prevPhase;
-  };
+  interface BattleQueueOp {
+    source: "stage0" | "declare" | "interrupt" | "enqueue";
+    ownerUnitId?: string;
+    run: () => void;
+  }
 
-  const runTurnQueues = (opts: {
-    actor?: UnitState;
-    start?: Array<() => void>;
-    combat?: Array<() => void>;
-    post?: Array<() => void>;
-  }) => {
+  let activeQueueSource: BattleEventLog["queueSource"] = "stage0";
+  let activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string }> | null = null;
+  let activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string }> | null = null;
+
+  const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
     const prevCounterSides = activeTurnCounteredSides;
     activeTurnCounteredSides = new Set<SimSide>();
-    const startQ = [...(opts.start ?? [])];
-    const combatQ = [...(opts.combat ?? [])];
-    const postQ = [...(opts.post ?? [])];
     const prevPhase = activeQueuePhase;
+    const prevSource = activeQueueSource;
+    const queue: BattleQueueOp[] = [...initialOps];
+    let guard = 0;
 
-    // 1. 스탠바이 페이즈 (할 게 없어도 페이즈 진입 스텝 기록)
-    activeQueuePhase = "start";
-    pushLog("phase_enter", "1. 스탠바이 페이즈", "턴 시작 효과 (회복 · 지속 피해 · 특수 상태)", opts.actor);
-    drainPhaseQueue(startQ, postQ, "start");
+    while (queue.length > 0 && guard < 60) {
+      guard++;
+      const op = queue.shift()!;
+      // 사망한 영웅의 미실행 stage0 / enqueue 오퍼레이션은 자동 클리어
+      if (op.ownerUnitId && op.source !== "interrupt") {
+        const owner = units.find((u) => u.spec.unitId === op.ownerUnitId);
+        if (owner && !owner.alive) continue;
+      }
 
-    // 2. 전투 페이즈 (할 게 없어도 페이즈 진입 스텝 기록)
-    activeQueuePhase = "combat";
-    pushLog("phase_enter", "2. 전투 페이즈", "스킬 · 기본 공격 시전 및 끼어들기 처리", opts.actor);
-    drainPhaseQueue(combatQ, postQ, "combat");
+      const interrupts: Array<() => void> = [];
+      const enqueues: Array<() => void> = [];
+      const taggedInt: Array<{ fn: () => void; ownerUnitId?: string }> = [];
+      const taggedEnq: Array<{ fn: () => void; ownerUnitId?: string }> = [];
+      const prevInt = activeInterruptQueue;
+      const prevPost = activePostQueue;
+      const prevTaggedInt = activeInterruptTagged;
+      const prevTaggedEnq = activeEnqueueTagged;
 
-    // 3. 엔드 페이즈 (사전 등록된 턴제 1턴 감소 실행 후 조건부 패시브 · 반격 · 상태 정리)
-    activeQueuePhase = "post";
-    pushLog("phase_enter", "3. 엔드 페이즈", "1턴 감소·만료 · 피격·조건부 패시브 · 반격 · 상태 정리", opts.actor);
-    drainPhaseQueue(postQ, postQ, "post");
+      activeInterruptQueue = interrupts;
+      activePostQueue = enqueues;
+      activeInterruptTagged = taggedInt;
+      activeEnqueueTagged = taggedEnq;
+      activeQueueSource = op.source;
+      activeQueuePhase = op.source === "enqueue" ? "post" : "combat";
+
+      op.run();
+
+      activeInterruptQueue = prevInt;
+      activePostQueue = prevPost;
+      activeInterruptTagged = prevTaggedInt;
+      activeEnqueueTagged = prevTaggedEnq;
+
+      // untagged interrupts/enqueues (pushed via activeInterruptQueue / activePostQueue)
+      const intOps: BattleQueueOp[] = [
+        ...taggedInt.map((t) => ({ source: "interrupt" as const, ownerUnitId: t.ownerUnitId, run: t.fn })),
+        ...interrupts.map((fn) => ({ source: "interrupt" as const, ownerUnitId: op.ownerUnitId, run: fn })),
+      ];
+      const enqOps: BattleQueueOp[] = [
+        ...taggedEnq.map((t) => ({ source: "enqueue" as const, ownerUnitId: t.ownerUnitId, run: t.fn })),
+        ...enqueues.map((fn) => ({ source: "enqueue" as const, ownerUnitId: op.ownerUnitId, run: fn })),
+      ];
+
+      if (intOps.length > 0) queue.unshift(...intOps);
+      if (enqOps.length > 0) queue.push(...enqOps);
+    }
 
     activeTurnCounteredSides = prevCounterSides;
     cancelReservedIfCCed();
     activeQueuePhase = prevPhase;
+    activeQueueSource = prevSource;
   };
 
   const runTurnDeque = (
     initialAction: () => void,
-    onBeforePostActions?: () => void,
+    _onBeforePostActions?: () => void,
     actor?: UnitState
   ) => {
-    runTurnQueues({
-      actor,
-      combat: [initialAction],
-      post: onBeforePostActions ? [onBeforePostActions] : [],
-    });
+    runSingleTurnQueue([
+      { source: "stage0", ownerUnitId: actor?.spec.unitId, run: initialAction },
+    ]);
   };
 
   const pushLog = (
@@ -478,6 +489,7 @@ export function runNvsNBattle(params: {
       turn,
       elapsedSec: Math.round(elapsedSec * 10) / 10,
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
+      queueSource: kind === "init" || kind === "end" || kind === "turn_start" ? "stage0" : activeQueueSource,
       kind,
       actorSide: actor?.spec.side,
       actorName: actor?.spec.name,
@@ -2469,8 +2481,14 @@ export function runNvsNBattle(params: {
                     turns: 2,
                     baseChance: 100,
                   });
+                  pushLog(
+                    "passive_proc",
+                    `${targetRef.spec.name} 우위 디버프 부여`,
+                    `${caster.spec.name}에게 방어력 감소 -36% · 빗나감 확률 증가 +60% (2턴)`,
+                    targetRef
+                  );
                 }
-              });
+              }, targetRef.spec.unitId);
               effectNotes.push({
                 kind: "superiority",
                 text: `[${target.spec.name} 우위 발동] ${caster.spec.name}(ATK ${casterSnap.atk.toLocaleString()}) < ${target.spec.name}(ATK ${defSnap.atk.toLocaleString()}) → 빗나감 확정 · 피해 -20% 추가 감소 · 버프해제/디버프 무효 · ${caster.spec.name}에게 방어력 감소 -36% & 빗나감 확률 증가 +60% (2턴)`,
@@ -2712,9 +2730,12 @@ export function runNvsNBattle(params: {
       if (a.unit.spec.slot !== b.unit.spec.slot) return a.unit.spec.slot - b.unit.spec.slot;
       return sideOrder.indexOf(a.unit.spec.side) - sideOrder.indexOf(b.unit.spec.side);
     });
+    const prevStackSource = activeQueueSource;
+    activeQueueSource = "interrupt";
     for (const item of stackQueue) {
       item.run();
     }
+    activeQueueSource = prevStackSource;
 
     // Hero post-skill hooks (kill CD reset, 관우/루시 해제 후 지속회복, 밀리아 고정피해, 윤건 70% 연쇄 등)
     onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
@@ -2775,12 +2796,14 @@ export function runNvsNBattle(params: {
     gainAwakening,
     cleanseCC,
     triggerFreeSkill,
-    enqueueInterrupt: (fn) => {
-      if (activeInterruptQueue) activeInterruptQueue.push(fn);
+    enqueueInterrupt: (fn, ownerUnitId) => {
+      if (ownerUnitId && activeInterruptTagged) activeInterruptTagged.push({ fn, ownerUnitId });
+      else if (activeInterruptQueue) activeInterruptQueue.push(fn);
       else fn();
     },
-    enqueuePostAction: (fn) => {
-      if (activePostQueue) activePostQueue.push(fn);
+    enqueuePostAction: (fn, ownerUnitId) => {
+      if (ownerUnitId && activeEnqueueTagged) activeEnqueueTagged.push({ fn, ownerUnitId });
+      else if (activePostQueue) activePostQueue.push(fn);
       else fn();
     },
     pushLog: (kind, title, detail, actor) => pushLog(kind, title, detail, actor),
@@ -3109,84 +3132,131 @@ export function runNvsNBattle(params: {
       actor
     );
 
-    const runStartTickPhase = () => {
-      // 시작 처리 큐: 지속 회복(HoT) -> 고통 감내 -> 즉사(20%) -> DoT (화상/작열/중독/출혈)
-      const dotsAndHots = [...actor.fifoMods];
-      for (const mod of dotsAndHots) {
-        if (!actor.alive) break;
-        if (mod.kind === "hot" && mod.stat === "continuous_heal") {
-          const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
-          const cSnap = computeUnitCombatSnapshot(caster);
-          const aSnap = computeUnitCombatSnapshot(actor);
-          const healAmt = computeHealValue({
-            casterSnap: cSnap,
-            casterMaxHp: caster.maxHp,
-            targetMaxHp: actor.maxHp,
-            targetSnap: aSnap,
-            basis: "caster_max_hp",
-            coeff: mod.value / 100,
-          });
-          applyHeal(caster, actor, healAmt, mod.label);
-        } else if (mod.stat === "pain_endurance_tick") {
-          applyDirectSingleHpDamage(actor, actor, mod.value, true, false);
-          pushLog(
-            "dot",
-            `${actor.spec.name} 고통 감내 분할 피해`,
-            `${mod.value.toLocaleString()} 분할 피해 (${mod.turnsRemaining}턴 남음)`,
-            actor
-          );
-        } else if (mod.kind === "dot") {
-          const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
-          const cSnap = computeUnitCombatSnapshot(caster);
-          const aSnap = computeUnitCombatSnapshot(actor);
-          const bleedCnt = actor.fifoMods.filter(
-            (m) => m.stat === "bleed" || m.stat === "split_bleed"
-          ).length;
-          const rawTickDmg = computeDotTick({
-            casterSnapAtk: cSnap.atk,
-            casterMaxHp: caster.maxHp,
-            casterDefIgnorePct: cSnap.defIgnorePct,
-            casterDmgUpPct: cSnap.dmgUpPct,
-            target: actor,
-            targetSnap: aSnap,
-            dotBasis: mod.dotBasis ?? "atk_pct",
-            coeff: (mod.value * Math.max(1, mod.stacks)) / 100,
-            attackType: mod.dotAttackType ?? caster.spec.attackType,
-            dotStat: mod.stat,
-            bleedCount: bleedCnt,
-          });
-          const tickDmg = Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
-          pushLog(
-            "dot",
-            `${actor.spec.name} ${mod.label} 피해`,
-            `${tickDmg.toLocaleString()} 지속 피해 (${mod.stacks}중첩)`,
-            actor
-          );
-          applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
-          // 평타턴 도트 딜이 터지면 그 횟수만큼 수정 결정 카운트 감소
-          if (actor.alive && actor.fifoMods.some((m) => m.stat === "crystal")) {
-            decrementCrystalCounters(actor, 1);
+    const stage0Ops: BattleQueueOp[] = [];
+    let ccSkipped = false;
+
+    // 1. Stage 0: 지속 회복(HoT) -> 고통 감내 -> DoT (버프 쌓인 순서대로 개별 op 적재; 도트 사망 시 후속 op 자동 클리어)
+    for (const mod of [...actor.fifoMods]) {
+      if (mod.kind === "hot" && mod.stat === "continuous_heal") {
+        stage0Ops.push({
+          source: "stage0",
+          ownerUnitId: actor.spec.unitId,
+          run: () => {
+            if (!actor.alive) return;
+            const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
+            const cSnap = computeUnitCombatSnapshot(caster);
+            const aSnap = computeUnitCombatSnapshot(actor);
+            const healAmt = computeHealValue({
+              casterSnap: cSnap,
+              casterMaxHp: caster.maxHp,
+              targetMaxHp: actor.maxHp,
+              targetSnap: aSnap,
+              basis: "caster_max_hp",
+              coeff: mod.value / 100,
+            });
+            applyHeal(caster, actor, healAmt, mod.label);
+          },
+        });
+      } else if (mod.stat === "pain_endurance_tick") {
+        stage0Ops.push({
+          source: "stage0",
+          ownerUnitId: actor.spec.unitId,
+          run: () => {
+            if (!actor.alive) return;
+            applyDirectSingleHpDamage(actor, actor, mod.value, true, false);
+            pushLog(
+              "dot",
+              `${actor.spec.name} 고통 감내 분할 피해`,
+              `${mod.value.toLocaleString()} 분할 피해 (${mod.turnsRemaining}턴 남음)`,
+              actor
+            );
+          },
+        });
+      } else if (mod.kind === "dot") {
+        stage0Ops.push({
+          source: "stage0",
+          ownerUnitId: actor.spec.unitId,
+          run: () => {
+            if (!actor.alive) return;
+            const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
+            const cSnap = computeUnitCombatSnapshot(caster);
+            const aSnap = computeUnitCombatSnapshot(actor);
+            const bleedCnt = actor.fifoMods.filter(
+              (m) => m.stat === "bleed" || m.stat === "split_bleed"
+            ).length;
+            const rawTickDmg = computeDotTick({
+              casterSnapAtk: cSnap.atk,
+              casterMaxHp: caster.maxHp,
+              casterDefIgnorePct: cSnap.defIgnorePct,
+              casterDmgUpPct: cSnap.dmgUpPct,
+              target: actor,
+              targetSnap: aSnap,
+              dotBasis: mod.dotBasis ?? "atk_pct",
+              coeff: (mod.value * Math.max(1, mod.stacks)) / 100,
+              attackType: mod.dotAttackType ?? caster.spec.attackType,
+              dotStat: mod.stat,
+              bleedCount: bleedCnt,
+            });
+            const tickDmg = Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
+            pushLog(
+              "dot",
+              `${actor.spec.name} ${mod.label} 피해`,
+              `${tickDmg.toLocaleString()} 지속 피해 (${mod.stacks}중첩)`,
+              actor
+            );
+            applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
+            if (actor.alive && actor.fifoMods.some((m) => m.stat === "crystal")) {
+              decrementCrystalCounters(actor, 1);
+            }
+          },
+        });
+      }
+    }
+
+    // 2. Stage 0: 평타 선언 op (행동불가 시 스킵 / 가능 시 윤건 무효화 등 선언 인터럽트 삽입)
+    stage0Ops.push({
+      source: "declare",
+      ownerUnitId: actor.spec.unitId,
+      run: () => {
+        if (!actor.alive) return;
+        if (isUnitCrowdControlled(actor)) {
+          const ccs = actor.fifoMods
+            .filter((m) => m.kind === "cc")
+            .map((m) => m.label)
+            .join(", ");
+          cancelReservedIfCCed();
+          elapseCooldowns(tuning.dtSkipSec);
+          ccSkipped = true;
+          pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
+        } else {
+          pushLog("declare", `${actor.spec.name} 평타 선언`, `기본 공격 개시`, actor);
+          if (actor.spec.name === "윤건" && actor.customCounters["yungun_magic3"]) {
+            hookRt.enqueueInterrupt(() => {
+              if (!actor.alive) return;
+              actor.nullifyHitsRemaining = Math.min(6, actor.nullifyHitsRemaining + 1);
+              pushLog(
+                "pre_passive",
+                `${actor.spec.name} 피해 무효화 증가`,
+                `마법형 3인 패시브 → 피해 무효화 +1 (${actor.nullifyHitsRemaining}/6)`,
+                actor
+              );
+            }, actor.spec.unitId);
           }
         }
-      }
-    };
+      },
+    });
 
-    const runCombatPhase = () => {
-      if (!actor.alive) return;
-      if (isUnitCrowdControlled(actor)) {
-        const ccs = actor.fifoMods
-          .filter((m) => m.kind === "cc")
-          .map((m) => m.label)
-          .join(", ");
-        cancelReservedIfCCed();
-        elapseCooldowns(tuning.dtSkipSec);
-        pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
-      } else {
+    // 3. Stage 0: 평타 실행 op (데미지 + 부가효과)
+    stage0Ops.push({
+      source: "stage0",
+      ownerUnitId: actor.spec.unitId,
+      run: () => {
+        if (!actor.alive || ccSkipped) return;
         executeSkill(actor, actor.spec.basicSkill);
         gainAwakening(actor, tuning.basicGaugeGain, true);
         elapseCooldowns(tuning.dtBasicSec);
-      }
-    };
+      },
+    });
 
     const finishPersonalTurnTick = () => {
       if (!actor.alive) return;
@@ -3260,13 +3330,14 @@ export function runNvsNBattle(params: {
       }
     };
 
-    // 3단계 큐 실행: 시작 처리 큐 -> 전투 페이즈 큐 -> 후단 처리 큐(턴 감소 먼저 -> 우위/반격/추격)
-    runTurnQueues({
-      actor,
-      start: [runStartTickPhase],
-      combat: [runCombatPhase],
-      post: [finishPersonalTurnTick],
+    // 4. Stage 0: 평타 모든 텍스트 op 후단에 행동자 버프·디버프 1턴 감소·만료 op 적재
+    stage0Ops.push({
+      source: "stage0",
+      ownerUnitId: actor.spec.unitId,
+      run: finishPersonalTurnTick,
     });
+
+    runSingleTurnQueue(stage0Ops);
   };
 
   // =========================================================
@@ -3338,7 +3409,43 @@ export function runNvsNBattle(params: {
         `${skillChoice.caster.spec.name} 스킬 발동 직전 상태 확인`,
         skillChoice.caster
       );
-      runTurnDeque(() => executeSkill(skillChoice.caster, skillChoice.skill), undefined, skillChoice.caster);
+      const scCaster = skillChoice.caster;
+      const scSkill = skillChoice.skill;
+      runSingleTurnQueue([
+        {
+          source: "declare",
+          ownerUnitId: scCaster.spec.unitId,
+          run: () => {
+            if (!scCaster.alive || isUnitCrowdControlled(scCaster)) return;
+            pushLog("declare", `${scCaster.spec.name} 스킬 선언`, `[${scSkill.name}] 시전 개시`, scCaster);
+            if (
+              scCaster.spec.name === "윤건" &&
+              scCaster.customCounters["yungun_magic3"] &&
+              !scSkill.skillId.includes("_chain") &&
+              !scSkill.skillId.includes("_yungun_aoe")
+            ) {
+              hookRt.enqueueInterrupt(() => {
+                if (!scCaster.alive) return;
+                scCaster.nullifyHitsRemaining = Math.min(6, scCaster.nullifyHitsRemaining + 2);
+                pushLog(
+                  "pre_passive",
+                  `${scCaster.spec.name} 피해 무효화 증가`,
+                  `마법형 3인 패시브 → 피해 무효화 +2 (${scCaster.nullifyHitsRemaining}/6)`,
+                  scCaster
+                );
+              }, scCaster.spec.unitId);
+            }
+          },
+        },
+        {
+          source: "stage0",
+          ownerUnitId: scCaster.spec.unitId,
+          run: () => {
+            if (!scCaster.alive || isUnitCrowdControlled(scCaster)) return;
+            executeSkill(scCaster, scSkill);
+          },
+        },
+      ]);
       if (skillChoice.skill.slot === "awakening" && !skillChoice.skill.isAwakeningPassive) {
         teamAwakeningLockSkillTurns[nextSkillSide] = 2;
       } else {
