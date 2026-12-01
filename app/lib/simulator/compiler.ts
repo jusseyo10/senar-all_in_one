@@ -320,7 +320,11 @@ function parseDamageAndEffectsFromText(
   const isDamageLine = (ln: string) =>
     (/공격력의\s*\d+(?:\.\d+)?%.*피해|방어력의\s*\d+(?:\.\d+)?%.*피해|최대\s*생명력의\s*\d+(?:\.\d+)?%.*피해|\d[\d,]*만큼\s*\d+회\s*(?:관통\s*)?고정\s*피해|\d+회\s*(?:관통\s*|방어\s*무시\s*)?피해|피해량\s*상승/.test(
       ln
-    ) && !(/추가\s*피해/.test(ln) && /경우|상태일/.test(ln)));
+    ) &&
+      !(
+        /추가\s*피해|피해량\s*(?:상승|증가)/.test(ln) &&
+        /경우|상태일|중첩|스택|마다|당/.test(ln)
+      ));
 
   for (const ln of activeLines) {
     if (!isDamageLine(ln)) {

@@ -487,9 +487,11 @@ export interface BattleEventLog {
   stepIdx: number;
   turn: number;
   elapsedSec: number;
+  queuePhase?: "init" | "start" | "combat" | "post" | "end";
   kind:
     | "init"
     | "turn_start"
+    | "phase_enter"
     | "skill"
     | "basic"
     | "cc_skip"
@@ -499,6 +501,7 @@ export interface BattleEventLog {
     | "chain"
     | "counter"
     | "death"
+    | "turn_tick"
     | "reserve_cancel"
     | "end";
   actorSide?: SimSide;

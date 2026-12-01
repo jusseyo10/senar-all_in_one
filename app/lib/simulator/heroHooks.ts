@@ -427,12 +427,19 @@ export function getPreHitConditionalMult(
   attacker: UnitState,
   defender: UnitState,
   skill: CompiledSkillSpec
-): { condMult: number; forcePenetrate: boolean; extraIgnoreDefPct: number } {
+): { condMult: number; forcePenetrate: boolean; extraIgnoreDefPct: number; extraAtkCoeff: number } {
   const name = attacker.spec.name;
   let condMult = 1.0;
   let forcePenetrate =
     skill.isPenetrate || Boolean((attacker as UnitState & { _alwaysPenetrate?: boolean })._alwaysPenetrate);
   let extraIgnoreDefPct = 0;
+  let extraAtkCoeff = 0;
+
+  // 선란 [연환참]: 귀면 3중첩당 타격 계수 +19% (예: 기본 51% + 3중첩당 19%)
+  if (name === "선란" && skill.name.includes("연환참")) {
+    const gwimyeon = attacker.customCounters["gwimyeon_stacks"] ?? 0;
+    extraAtkCoeff += Math.floor(gwimyeon / 3) * 0.19;
+  }
 
   // 카마도 탄지로: 원무일섬(skill2) 디버프 1개당 4% 추가 피해(최대 8개 = +32%)
   if (name === "카마도 탄지로" && skill.slot === "skill2") {
@@ -487,7 +494,7 @@ export function getPreHitConditionalMult(
     condMult *= 1 + (skill.hpRatioDmgUpMaxPct / 100) * curHpRatio;
   }
 
-  return { condMult, forcePenetrate, extraIgnoreDefPct };
+  return { condMult, forcePenetrate, extraIgnoreDefPct, extraAtkCoeff };
 }
 
 /**
