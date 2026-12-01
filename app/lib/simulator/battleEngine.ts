@@ -413,6 +413,7 @@ export function runNvsNBattle(params: {
   };
 
   const runTurnQueues = (opts: {
+    actor?: UnitState;
     start?: Array<() => void>;
     combat?: Array<() => void>;
     post?: Array<() => void>;
@@ -422,23 +423,35 @@ export function runNvsNBattle(params: {
     const startQ = [...(opts.start ?? [])];
     const combatQ = [...(opts.combat ?? [])];
     const postQ = [...(opts.post ?? [])];
+    const prevPhase = activeQueuePhase;
 
-    // 1. 시작 처리 큐 (사전 도트/HoT 등, 끼어들기는 startQ 최전방)
+    // 1. 시작 처리 큐 (할 게 없어도 페이즈 진입 스텝 기록)
+    activeQueuePhase = "start";
+    pushLog("phase_enter", "1. 시작 처리 큐", "사전 지속회복 · 고통감내 · 즉사 · 도트 처리", opts.actor);
     drainPhaseQueue(startQ, postQ, "start");
-    // 2. 전투 페이즈 큐 (평타/스킬, 끼어들기는 combatQ 최전방, 후단 효과는 postQ에 enqueue)
+
+    // 2. 전투 페이즈 큐 (할 게 없어도 페이즈 진입 스텝 기록)
+    activeQueuePhase = "combat";
+    pushLog("phase_enter", "2. 전투 페이즈 큐", "스킬 · 기본 공격 시전 및 끼어들기 처리", opts.actor);
     drainPhaseQueue(combatQ, postQ, "combat");
+
     // 3. 후단 처리 큐 (사전 등록된 턴제 1턴 감소 실행 후 우위/반격/추격 순차 실행)
+    activeQueuePhase = "post";
+    pushLog("phase_enter", "3. 후단 처리 큐", "턴제 1턴 감소 · 우위 · 반격 · 패시브 추격 · CC 예약해제", opts.actor);
     drainPhaseQueue(postQ, postQ, "post");
 
     activeTurnCounteredSides = prevCounterSides;
-    const prevPhase = activeQueuePhase;
-    activeQueuePhase = "post";
     cancelReservedIfCCed();
     activeQueuePhase = prevPhase;
   };
 
-  const runTurnDeque = (initialAction: () => void, onBeforePostActions?: () => void) => {
+  const runTurnDeque = (
+    initialAction: () => void,
+    onBeforePostActions?: () => void,
+    actor?: UnitState
+  ) => {
     runTurnQueues({
+      actor,
       combat: [initialAction],
       post: onBeforePostActions ? [onBeforePostActions] : [],
     });
@@ -3191,6 +3204,7 @@ export function runNvsNBattle(params: {
 
     // 3단계 큐 실행: 시작 처리 큐 -> 전투 페이즈 큐 -> 후단 처리 큐(턴 감소 먼저 -> 우위/반격/추격)
     runTurnQueues({
+      actor,
       start: [runStartTickPhase],
       combat: [runCombatPhase],
       post: [finishPersonalTurnTick],
@@ -3266,7 +3280,7 @@ export function runNvsNBattle(params: {
         `${skillChoice.caster.spec.name} 스킬 발동 직전 상태 확인`,
         skillChoice.caster
       );
-      runTurnDeque(() => executeSkill(skillChoice.caster, skillChoice.skill));
+      runTurnDeque(() => executeSkill(skillChoice.caster, skillChoice.skill), undefined, skillChoice.caster);
       if (skillChoice.skill.slot === "awakening" && !skillChoice.skill.isAwakeningPassive) {
         teamAwakeningLockSkillTurns[nextSkillSide] = 2;
       } else {

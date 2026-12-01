@@ -491,6 +491,7 @@ export interface BattleEventLog {
   kind:
     | "init"
     | "turn_start"
+    | "phase_enter"
     | "skill"
     | "basic"
     | "cc_skip"
