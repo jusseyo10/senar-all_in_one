@@ -13,13 +13,13 @@ import {
   Swords,
   Users,
 } from "lucide-react";
-import EffectsWorkspace from "@/components/EffectsWorkspace";
-import HeroesWorkspace, { HeroListItem } from "@/components/HeroesWorkspace";
-import DecksWorkspace from "@/components/DecksWorkspace";
-import GearPetsWorkspace from "@/components/GearPetsWorkspace";
-import GuildManagerWorkspace from "@/components/GuildManagerWorkspace";
-import PresetsWorkspace from "@/components/PresetsWorkspace";
-import SimulatorWorkspace from "@/components/SimulatorWorkspace";
+import EffectsWorkspace from "@/components/effects/EffectsWorkspace";
+import HeroesWorkspace, { HeroListItem } from "@/components/heroes/HeroesWorkspace";
+import DecksWorkspace from "@/components/decks/DecksWorkspace";
+import GearPetsWorkspace from "@/components/gear-pets/GearPetsWorkspace";
+import GuildManagerWorkspace from "@/components/guild-manager/GuildManagerWorkspace";
+import PresetsWorkspace from "@/components/presets/PresetsWorkspace";
+import SimulatorWorkspace from "@/components/simulator/SimulatorWorkspace";
 import { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/growth";
 
 type TabKey = "overview" | "effects" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
