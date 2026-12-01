@@ -654,7 +654,7 @@ export default function SimulatorWorkspace({
       } else if (log.kind === "skill") {
         if (
           last &&
-          ((last.kind === "skill_turn" && last.items.length === 0) ||
+          ((last.kind === "skill_turn" && !last.items.some((x) => x.kind === "skill")) ||
             ((last.kind === "skill_turn" || last.kind === "basic_turn") &&
               log.title.includes("[패시브]")))
         ) {
@@ -1183,7 +1183,7 @@ export default function SimulatorWorkspace({
                         </button>
 
                         {/* Sub-Steps (Turn -> Phase -> Sub-Log hierarchy in exact queue order) */}
-                        <div className="bg-white divide-y divide-slate-100">
+                        <div className="bg-white pl-4 pr-2.5 py-2 space-y-1.5">
                           {(() => {
                             const resolvePhase = (l: BattleEventLog): "start" | "combat" | "post" | "other" => {
                               if (l.queuePhase === "start" || l.queuePhase === "combat" || l.queuePhase === "post") {
@@ -1233,7 +1233,10 @@ export default function SimulatorWorkspace({
                             return phaseBlocks.map((blk, bIdx) => {
                               const isEnterSel = blk.enterLog?.stepIdx === currentLog.stepIdx;
                               return (
-                                <div key={`${grp.id}_ph_${bIdx}`} className="divide-y divide-slate-100">
+                                <div
+                                  key={`${grp.id}_ph_${bIdx}`}
+                                  className="rounded-lg border border-slate-100 overflow-hidden divide-y divide-slate-100"
+                                >
                                   {blk.phase !== "other" && (
                                     <button
                                       type="button"
@@ -1244,7 +1247,7 @@ export default function SimulatorWorkspace({
                                           setSelectedStepIdx(blk.enterLog.stepIdx);
                                         }
                                       }}
-                                      className={`w-full text-left pl-4 pr-3 py-1.5 text-[11px] font-extrabold border-y flex items-center justify-between transition ${
+                                      className={`w-full text-left px-3 py-1.5 text-[11px] font-extrabold flex items-center justify-between transition ${
                                         isEnterSel ? phaseMeta[blk.phase].activeCls : phaseMeta[blk.phase].cls
                                       } ${blk.enterLog ? "hover:brightness-95 cursor-pointer" : "cursor-default"}`}
                                     >
@@ -1281,10 +1284,10 @@ export default function SimulatorWorkspace({
                                           setIsAutoPlaying(false);
                                           setSelectedStepIdx(log.stepIdx);
                                         }}
-                                        className={`w-full text-left pl-7 pr-3 py-2 transition ${
+                                        className={`w-full text-left pl-6 pr-3 py-2 border-l-2 transition ${
                                           isSel
-                                            ? "bg-indigo-50/90 border-l-4 border-l-indigo-500"
-                                            : "hover:bg-slate-50"
+                                            ? "bg-indigo-50/90 border-l-indigo-500"
+                                            : "border-l-slate-200 hover:bg-slate-50"
                                         }`}
                                       >
                                         <div className="flex items-center justify-between gap-2 text-xs">
