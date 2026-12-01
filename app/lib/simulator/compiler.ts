@@ -709,6 +709,8 @@ function parseDamageAndEffectsFromText(
     ];
     for (const [re, stat, label, fallbackCoeff] of dotPairs) {
       if (re.test(ln) && !/면역|폭발/.test(ln)) {
+        // 인게임 확인: 하연 [귀결박]에는 출혈이 없음 (구 DB 텍스트 보정)
+        if (stat === "bleed" && hero.name === "하연" && sk.name.includes("귀결박")) continue;
         const gPct = glossaryMap.get(label);
         const pctVal = gPct ? gPct : fallbackCoeff * 100;
         const isUndispellable =
