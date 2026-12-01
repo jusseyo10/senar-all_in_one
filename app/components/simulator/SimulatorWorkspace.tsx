@@ -1387,7 +1387,7 @@ export default function SimulatorWorkspace({
                       {isInitOrEnd && (
                         <div className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold text-center">
                           {currentLog.kind === "init"
-                            ? "STAGE 0 · 전투 개시 (진형 · 펫 턴제/상시 · 영웅 상시/시작 턴제)"
+                            ? "전투 개시 (진형 · 펫 턴제/상시 · 영웅 상시/시작 턴제)"
                             : "전투 종료 (승패 판정 완료)"}
                         </div>
                       )}
@@ -1434,6 +1434,99 @@ export default function SimulatorWorkspace({
                           );
                         })}
                       </div>
+
+                      {/* Current Turn Queue Op-Block Visualizer */}
+                      {currentLog.queueTrace && (
+                        <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-extrabold text-slate-800">
+                              현재 턴 큐 상태 (Op 블록)
+                            </span>
+                            {currentLog.queueTrace.currentOp ? (
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+                                <span className="text-[10px] font-bold uppercase opacity-75">
+                                  처리 중:
+                                </span>
+                                {currentLog.queueTrace.currentOp.label}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                                턴 진입 · 사전 적재 완료
+                              </span>
+                            )}
+                          </div>
+
+                          {(currentLog.queueTrace.addedInterrupts?.length ||
+                            currentLog.queueTrace.addedEnqueues?.length) && (
+                            <div className="flex flex-wrap gap-1.5 text-[10px]">
+                              {currentLog.queueTrace.addedInterrupts?.map((lbl, idx) => (
+                                <span
+                                  key={`int_${idx}`}
+                                  className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold"
+                                >
+                                  +끼어들기(unshift): {lbl}
+                                </span>
+                              ))}
+                              {currentLog.queueTrace.addedEnqueues?.map((lbl, idx) => (
+                                <span
+                                  key={`enq_${idx}`}
+                                  className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold"
+                                >
+                                  +enqueue(push): {lbl}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold text-slate-500 mr-0.5">
+                              {currentLog.queueTrace.currentOp ? "갱신된 대기 큐:" : "사전 적재 큐:"}
+                            </span>
+                            {currentLog.queueTrace.remainingOps.length === 0 ? (
+                              <span className="text-[10px] font-medium text-slate-400">
+                                대기 중인 op 없음 (턴 종료)
+                              </span>
+                            ) : (
+                              currentLog.queueTrace.remainingOps.map((qop, qIdx) => {
+                                const qCls =
+                                  qop.source === "interrupt"
+                                    ? "bg-rose-50 text-rose-800 border-rose-200"
+                                    : qop.source === "enqueue"
+                                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                    : qop.source === "declare"
+                                    ? "bg-sky-50 text-sky-800 border-sky-200"
+                                    : "bg-slate-50 text-slate-700 border-slate-200";
+                                const qSrcLabel =
+                                  qop.source === "interrupt"
+                                    ? "끼어들기"
+                                    : qop.source === "enqueue"
+                                    ? "enqueue"
+                                    : qop.source === "declare"
+                                    ? "선언"
+                                    : "사전";
+                                return (
+                                  <span
+                                    key={`rem_${qIdx}`}
+                                    className="inline-flex items-center gap-1"
+                                  >
+                                    {qIdx > 0 && (
+                                      <span className="text-slate-300 text-[10px] font-bold">→</span>
+                                    )}
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${qCls}`}
+                                    >
+                                      <span className="text-[9px] font-bold opacity-75">
+                                        [{qSrcLabel}]
+                                      </span>
+                                      {qop.label}
+                                    </span>
+                                  </span>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

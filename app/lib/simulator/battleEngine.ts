@@ -394,13 +394,14 @@ export function runNvsNBattle(params: {
 
   interface BattleQueueOp {
     source: "stage0" | "declare" | "interrupt" | "enqueue";
+    label?: string;
     ownerUnitId?: string;
     run: () => void;
   }
 
   let activeQueueSource: BattleEventLog["queueSource"] = "stage0";
-  let activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string }> | null = null;
-  let activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string }> | null = null;
+  let activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null = null;
+  let activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null = null;
 
   const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
     const prevCounterSides = activeTurnCounteredSides;
@@ -419,10 +420,11 @@ export function runNvsNBattle(params: {
         if (owner && !owner.alive) continue;
       }
 
+      const startLogIdx = logs.length;
       const interrupts: Array<() => void> = [];
       const enqueues: Array<() => void> = [];
-      const taggedInt: Array<{ fn: () => void; ownerUnitId?: string }> = [];
-      const taggedEnq: Array<{ fn: () => void; ownerUnitId?: string }> = [];
+      const taggedInt: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> = [];
+      const taggedEnq: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> = [];
       const prevInt = activeInterruptQueue;
       const prevPost = activePostQueue;
       const prevTaggedInt = activeInterruptTagged;
@@ -444,16 +446,28 @@ export function runNvsNBattle(params: {
 
       // untagged interrupts/enqueues (pushed via activeInterruptQueue / activePostQueue)
       const intOps: BattleQueueOp[] = [
-        ...taggedInt.map((t) => ({ source: "interrupt" as const, ownerUnitId: t.ownerUnitId, run: t.fn })),
-        ...interrupts.map((fn) => ({ source: "interrupt" as const, ownerUnitId: op.ownerUnitId, run: fn })),
+        ...taggedInt.map((t) => ({ source: "interrupt" as const, label: t.label ?? "끼어들기 op", ownerUnitId: t.ownerUnitId, run: t.fn })),
+        ...interrupts.map((fn) => ({ source: "interrupt" as const, label: "끼어들기 op", ownerUnitId: op.ownerUnitId, run: fn })),
       ];
       const enqOps: BattleQueueOp[] = [
-        ...taggedEnq.map((t) => ({ source: "enqueue" as const, ownerUnitId: t.ownerUnitId, run: t.fn })),
-        ...enqueues.map((fn) => ({ source: "enqueue" as const, ownerUnitId: op.ownerUnitId, run: fn })),
+        ...taggedEnq.map((t) => ({ source: "enqueue" as const, label: t.label ?? "후속 enqueue op", ownerUnitId: t.ownerUnitId, run: t.fn })),
+        ...enqueues.map((fn) => ({ source: "enqueue" as const, label: "후속 enqueue op", ownerUnitId: op.ownerUnitId, run: fn })),
       ];
 
       if (intOps.length > 0) queue.unshift(...intOps);
       if (enqOps.length > 0) queue.push(...enqOps);
+
+      if (captureSnapshots && logs.length > startLogIdx) {
+        const trace = {
+          currentOp: { label: op.label ?? op.source, source: op.source },
+          remainingOps: queue.map((q) => ({ label: q.label ?? q.source, source: q.source })),
+          addedInterrupts: intOps.length > 0 ? intOps.map((i) => i.label ?? "끼어들기 op") : undefined,
+          addedEnqueues: enqOps.length > 0 ? enqOps.map((e) => e.label ?? "후속 enqueue op") : undefined,
+        };
+        for (let li = startLogIdx; li < logs.length; li++) {
+          logs[li].queueTrace = trace;
+        }
+      }
     }
 
     activeTurnCounteredSides = prevCounterSides;
@@ -3140,6 +3154,7 @@ export function runNvsNBattle(params: {
       if (mod.kind === "hot" && mod.stat === "continuous_heal") {
         stage0Ops.push({
           source: "stage0",
+          label: `${mod.label} 회복`,
           ownerUnitId: actor.spec.unitId,
           run: () => {
             if (!actor.alive) return;
@@ -3160,6 +3175,7 @@ export function runNvsNBattle(params: {
       } else if (mod.stat === "pain_endurance_tick") {
         stage0Ops.push({
           source: "stage0",
+          label: `고통 감내 분할 피해`,
           ownerUnitId: actor.spec.unitId,
           run: () => {
             if (!actor.alive) return;
@@ -3175,6 +3191,7 @@ export function runNvsNBattle(params: {
       } else if (mod.kind === "dot") {
         stage0Ops.push({
           source: "stage0",
+          label: `${mod.label} 지속 피해`,
           ownerUnitId: actor.spec.unitId,
           run: () => {
             if (!actor.alive) return;
@@ -3213,9 +3230,10 @@ export function runNvsNBattle(params: {
       }
     }
 
-    // 2. Stage 0: 평타 선언 op (행동불가 시 스킵 / 가능 시 윤건 무효화 등 선언 인터럽트 삽입)
+    // 2. Stage 0: 평타 선언 op (행동불가 시 스킵 + 1턴 감소 atomic / 가능 시 윤건 무효화 등 선언 인터럽트 삽입)
     stage0Ops.push({
       source: "declare",
+      label: `${actor.spec.name} 평타 선언`,
       ownerUnitId: actor.spec.unitId,
       run: () => {
         if (!actor.alive) return;
@@ -3228,6 +3246,7 @@ export function runNvsNBattle(params: {
           elapseCooldowns(tuning.dtSkipSec);
           ccSkipped = true;
           pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
+          finishPersonalTurnTick();
         } else {
           pushLog("declare", `${actor.spec.name} 평타 선언`, `기본 공격 개시`, actor);
           if (actor.spec.name === "윤건" && actor.customCounters["yungun_magic3"]) {
@@ -3246,15 +3265,17 @@ export function runNvsNBattle(params: {
       },
     });
 
-    // 3. Stage 0: 평타 실행 op (데미지 + 부가효과)
+    // 3. Stage 0: 평타 실행 + 1턴 감소·만료 (atomic: 평타 시작과 1턴 감소 사이에 다른 op가 끼어들지 못함)
     stage0Ops.push({
       source: "stage0",
+      label: `${actor.spec.name} 기본 공격 + 1턴 감소`,
       ownerUnitId: actor.spec.unitId,
       run: () => {
         if (!actor.alive || ccSkipped) return;
         executeSkill(actor, actor.spec.basicSkill);
         gainAwakening(actor, tuning.basicGaugeGain, true);
         elapseCooldowns(tuning.dtBasicSec);
+        finishPersonalTurnTick();
       },
     });
 
@@ -3330,12 +3351,15 @@ export function runNvsNBattle(params: {
       }
     };
 
-    // 4. Stage 0: 평타 모든 텍스트 op 후단에 행동자 버프·디버프 1턴 감소·만료 op 적재
-    stage0Ops.push({
-      source: "stage0",
-      ownerUnitId: actor.spec.unitId,
-      run: finishPersonalTurnTick,
-    });
+    // 턴 진입 로그에 Stage 0 사전 적재 큐 스냅샷 기록
+    if (captureSnapshots && logs.length > 0) {
+      const turnLog = logs[logs.length - 1];
+      if (turnLog.kind === "turn_start") {
+        turnLog.queueTrace = {
+          remainingOps: stage0Ops.map((q) => ({ label: q.label ?? q.source, source: q.source })),
+        };
+      }
+    }
 
     runSingleTurnQueue(stage0Ops);
   };
@@ -3411,9 +3435,10 @@ export function runNvsNBattle(params: {
       );
       const scCaster = skillChoice.caster;
       const scSkill = skillChoice.skill;
-      runSingleTurnQueue([
+      const skillStage0Ops: BattleQueueOp[] = [
         {
           source: "declare",
+          label: `${scCaster.spec.name} 스킬 선언 [${scSkill.name}]`,
           ownerUnitId: scCaster.spec.unitId,
           run: () => {
             if (!scCaster.alive || isUnitCrowdControlled(scCaster)) return;
@@ -3439,13 +3464,23 @@ export function runNvsNBattle(params: {
         },
         {
           source: "stage0",
+          label: `[${scSkill.name}] 시전`,
           ownerUnitId: scCaster.spec.unitId,
           run: () => {
             if (!scCaster.alive || isUnitCrowdControlled(scCaster)) return;
             executeSkill(scCaster, scSkill);
           },
         },
-      ]);
+      ];
+      if (captureSnapshots && logs.length > 0) {
+        const turnLog = logs[logs.length - 1];
+        if (turnLog.kind === "turn_start") {
+          turnLog.queueTrace = {
+            remainingOps: skillStage0Ops.map((q) => ({ label: q.label ?? q.source, source: q.source })),
+          };
+        }
+      }
+      runSingleTurnQueue(skillStage0Ops);
       if (skillChoice.skill.slot === "awakening" && !skillChoice.skill.isAwakeningPassive) {
         teamAwakeningLockSkillTurns[nextSkillSide] = 2;
       } else {

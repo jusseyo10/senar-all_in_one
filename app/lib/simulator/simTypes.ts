@@ -483,12 +483,23 @@ export interface BattleEffectNote {
   text: string;
 }
 
+export interface QueueOpTraceItem {
+  label: string;
+  source: "stage0" | "declare" | "interrupt" | "enqueue";
+}
+
 export interface BattleEventLog {
   stepIdx: number;
   turn: number;
   elapsedSec: number;
   queuePhase?: "init" | "start" | "combat" | "post" | "end";
   queueSource?: "stage0" | "declare" | "interrupt" | "enqueue";
+  queueTrace?: {
+    currentOp?: QueueOpTraceItem;
+    remainingOps: QueueOpTraceItem[];
+    addedInterrupts?: string[];
+    addedEnqueues?: string[];
+  };
   kind:
     | "init"
     | "turn_start"
