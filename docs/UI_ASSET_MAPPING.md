@@ -9,9 +9,9 @@
 | 화면 요소 | 인게임 | 드라이브 파일 | 확신도 | 메모 |
 |---|---|---|---|---|
 | 영웅 초상화 (칸 안 그림) | <img src="ui-mapping/shot_card.png" width="140"> | `02_Icon/PCPortrait/Card/Tex_HeroIcon_101216Card.png`<br><img src="https://lh3.googleusercontent.com/d/10DMFF4dxHHjAbXRPVSLACkifJlt812gH=w120" width="48"> | 확실 | 파이(101216) 그림이 캡처와 똑같음. 파일명 = Tex_HeroIcon_{영웅번호}Card. 선란·하연·겔리두스·밀리아 등 최근 영웅은 드라이브에 없음 → 포털에 있는 기존 초상화로 대체 |
-| 칸 배경색 (전설=주황) | <img src="ui-mapping/shot_card_selected.png" width="140"> | `Atlas/Icon/Textures/Item/BG/Hero_L2_Grade04.png`<br><img src="https://lh3.googleusercontent.com/d/1So_Hc1YVhLmANBnRVgOFpqYMQoYkFmM1=w120" width="48"> | 확실 | 주황 체크무늬 세로 카드 배경 |
+| 칸 배경색 (전설·전설 스페셜·(구)세븐나이츠 = 주황) | <img src="ui-mapping/shot_card_selected.png" width="140"> | `Atlas/Icon/Textures/Item/BG/Hero_L2_Grade04.png`<br><img src="https://lh3.googleusercontent.com/d/1So_Hc1YVhLmANBnRVgOFpqYMQoYkFmM1=w120" width="48"> | 확실 | 주황 체크무늬 세로 카드 배경 |
 | 칸 배경색 (희귀=파랑) | - | `Atlas/Icon/Textures/Item/BG/Hero_L2_Grade03.png`<br><img src="https://lh3.googleusercontent.com/d/1IGgpP4pGEcNJUdPcr-1dRCuEFGNgzDeU=w120" width="48"> | 추정 | 캡처엔 없음. 같은 세트 중 파란색은 Grade03 하나. 00 회갈색, 01 회색, 02 초록, 05 무지개도 있음 |
-| 칸 배경색 ((구)세븐나이츠 = 캡처상 보라) | <img src="ui-mapping/shot_card.png" width="140"> | `Atlas/Icon/Textures/Item/BG/Hero_L2_Grade03.png`<br><img src="https://lh3.googleusercontent.com/d/1IGgpP4pGEcNJUdPcr-1dRCuEFGNgzDeU=w120" width="48"><br>`Atlas/Icon/Textures/Item/BG/Hero_L2_Grade05.png`<br><img src="https://lh3.googleusercontent.com/d/1gm3z10uSwMtIj1vEtX0OzziczoQNKVGn=w120" width="48"> | 확인 필요 | 말씀은 주황이라고 하셨는데 캡처의 파이·겔리두스·쥬리·로지·밀리아 칸은 보라로 보임. 보라 계열 후보는 Grade03(파랑-보라), Grade05(무지개) |
+| 칸 배경색 ((구)세븐나이츠 = 금색/주황, 전설과 같음) | <img src="ui-mapping/shot_card.png" width="140"> | `Atlas/Icon/Textures/Item/BG/Hero_L2_Grade04.png`<br><img src="https://lh3.googleusercontent.com/d/1So_Hc1YVhLmANBnRVgOFpqYMQoYkFmM1=w120" width="48"> | 확실 (사용자 확인) | (구)세븐나이츠·전설 스페셜·전설 모두 Grade04. 캡처에서 보라로 보이는 건 오른쪽 위 보라 반짝이(Hero_L2_SP2)의 빛 번짐과 일러스트 색 때문으로 보임 |
 | 칸 아래 이름 띠 | - | `Atlas/Icon/Textures/Item/BG/Hero_L2_Grade00_bottom.png`<br><img src="https://lh3.googleusercontent.com/d/1NO0kd1sfo_OL_B5Mq_ikrO3Ha3Q7qOA7=w120" width="48"> | 추정 | 카드 아래쪽 어두운 곡선 띠 |
 | 오른쪽 위 반짝이 (보라 = (구)세븐나이츠) | <img src="ui-mapping/shot_corner_purple.png" width="140"> | `Atlas/Icon/Textures/Item/BG/Hero_L2_SP2.png`<br><img src="https://lh3.googleusercontent.com/d/1aUW1dN-SkDwFR840ASiVAw7eB7jHNmRJ=w120" width="48"> | 확실 | 보라 모서리 장식 |
 | 오른쪽 위 반짝이 (빨강 = 전설 스페셜) | <img src="ui-mapping/shot_corner_red.png" width="140"> | `Atlas/Icon/Textures/Item/BG/Hero_L2_SP1.png`<br><img src="https://lh3.googleusercontent.com/d/1hL_EGBhPfVbs-qK74fMGEP0ZSiFyoExe=w120" width="48"> | 확실 | 빨강/주황 모서리 장식 |
@@ -41,8 +41,8 @@
 ## 못 찾은 것 (CSS로 재현 추천)
 - 이름판 가운데 어두운 바탕, "전설" 주황 라벨, +5 / LV.30 / 이름 글자, 영웅 수·보관함 칸(체크무늬, 사람·도끼 아이콘), 종(알림) 아이콘, 확대보기 아이콘, 레벨 바(후보: `Atlas/UI-Kit/Textures/Atl_UI-Progress_01_*`), 3D 배경
 
-## 확인이 필요한 것
-- (구)세븐나이츠 칸 배경: 캡처에서는 보라로 보이는데 주황이라고 하셔서, 어느 쪽이 맞는지 확인 필요.
+## 확인된 것
+- (구)세븐나이츠 칸 배경도 Grade04(금색/주황) 사용 (사용자 확인, 2026-12-01).
 
 ## 드라이브에 없는 최근 영웅: 포털 그림으로 대체할 때 차이 (2026-12-01 확인)
 
