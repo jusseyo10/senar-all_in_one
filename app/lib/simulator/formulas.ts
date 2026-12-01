@@ -467,11 +467,11 @@ export function computeDotTick(params: {
       ? params.casterMaxHp * params.coeff
       : params.target.maxHp * params.coeff;
 
-  // 출혈/분혈: 적용 중인 출혈 개수마다 피해량 증가 (최대 5개)
+  // 출혈/분혈: 적용 중인 출혈 개수마다 피해량 +30%씩 증가 (최대 5개, 1개=1.0, 2개=1.3)
   if (params.dotStat === "bleed" || params.dotStat === "split_bleed") {
     const cnt = Math.min(5, Math.max(1, params.bleedCount ?? 1));
     if (cnt > 1) {
-      base *= 1 + (cnt - 1) * 0.2;
+      base *= 1 + (cnt - 1) * 0.3;
     }
   }
 
