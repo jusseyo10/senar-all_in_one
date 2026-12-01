@@ -358,33 +358,37 @@ export function runNvsNBattle(params: {
   let activeCounterEligibleExtras: Set<string> | null = null;
   let activeQueuePhase: BattleEventLog["queuePhase"] = "init";
 
+  const cancelReservedForUnitIfCCed = (u: UnitState) => {
+    if (!u.alive || !isUnitCrowdControlled(u)) return;
+    const ccs = u.fifoMods
+      .filter((m) => m.kind === "cc")
+      .map((m) => m.label)
+      .join(", ");
+    const ownedSkillIds = new Set<string>([
+      ...u.spec.activeSkills.map((s) => s.skillId),
+      ...(u.spec.awakeningSkill ? [u.spec.awakeningSkill.skillId] : []),
+    ]);
+    const q = pendingReserved[u.spec.side];
+    for (let qi = q.length - 1; qi >= 0; qi--) {
+      if (ownedSkillIds.has(q[qi])) {
+        const removedId = q.splice(qi, 1)[0];
+        const skName =
+          u.spec.awakeningSkill?.skillId === removedId
+            ? u.spec.awakeningSkill.name
+            : u.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
+        pushLog(
+          "reserve_cancel",
+          `${u.spec.name} 예약 취소`,
+          `[${skName}] ${ccs} 상태로 예약 해제`,
+          u
+        );
+      }
+    }
+  };
+
   const cancelReservedIfCCed = () => {
     for (const u of units) {
-      if (!u.alive || !isUnitCrowdControlled(u)) continue;
-      const ccs = u.fifoMods
-        .filter((m) => m.kind === "cc")
-        .map((m) => m.label)
-        .join(", ");
-      const ownedSkillIds = new Set<string>([
-        ...u.spec.activeSkills.map((s) => s.skillId),
-        ...(u.spec.awakeningSkill ? [u.spec.awakeningSkill.skillId] : []),
-      ]);
-      const q = pendingReserved[u.spec.side];
-      for (let qi = q.length - 1; qi >= 0; qi--) {
-        if (ownedSkillIds.has(q[qi])) {
-          const removedId = q.splice(qi, 1)[0];
-          const skName =
-            u.spec.awakeningSkill?.skillId === removedId
-              ? u.spec.awakeningSkill.name
-              : u.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
-          pushLog(
-            "reserve_cancel",
-            `${u.spec.name} 예약 취소`,
-            `[${skName}] ${ccs} 상태로 예약 해제`,
-            u
-          );
-        }
-      }
+      cancelReservedForUnitIfCCed(u);
     }
   };
 
@@ -713,6 +717,11 @@ export function runNvsNBattle(params: {
       }
       syncUnitMaxHp(target);
       syncUnitImmortalityAndImmunity(target);
+      if (tpl.kind === "cc" && isUnitCrowdControlled(target)) {
+        const task = () => cancelReservedForUnitIfCCed(target);
+        if (activeInterruptQueue) activeInterruptQueue.push(task);
+        else task();
+      }
       return true;
     }
 
@@ -739,6 +748,11 @@ export function runNvsNBattle(params: {
     syncUnitImmortalityAndImmunity(target);
     if (tpl.stat === "camouflage") {
       checkSurvivorCamouflageStrip(target.spec.side);
+    }
+    if (tpl.kind === "cc" && isUnitCrowdControlled(target)) {
+      const task = () => cancelReservedForUnitIfCCed(target);
+      if (activeInterruptQueue) activeInterruptQueue.push(task);
+      else task();
     }
     return true;
   };
@@ -1018,20 +1032,24 @@ export function runNvsNBattle(params: {
         (target.cooldowns[sk.skillId] ?? 0) + sec
       );
     }
-    const ownedIds = new Set(target.spec.activeSkills.map((s) => s.skillId));
-    const q = pendingReserved[target.spec.side];
-    for (let i = q.length - 1; i >= 0; i--) {
-      if (ownedIds.has(q[i])) {
-        const removedId = q.splice(i, 1)[0];
-        const skName = target.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
-        pushLog(
-          "reserve_cancel",
-          `${target.spec.name} 예약 취소`,
-          `[${skName}] 쿨타임 증가로 스킬 예약 해제`,
-          target
-        );
+    const cancelOnCdInc = () => {
+      const ownedIds = new Set(target.spec.activeSkills.map((s) => s.skillId));
+      const q = pendingReserved[target.spec.side];
+      for (let i = q.length - 1; i >= 0; i--) {
+        if (ownedIds.has(q[i])) {
+          const removedId = q.splice(i, 1)[0];
+          const skName = target.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
+          pushLog(
+            "reserve_cancel",
+            `${target.spec.name} 예약 취소`,
+            `[${skName}] 쿨타임 증가로 스킬 예약 해제`,
+            target
+          );
+        }
       }
-    }
+    };
+    if (activeInterruptQueue) activeInterruptQueue.push(cancelOnCdInc);
+    else cancelOnCdInc();
   };
 
   const gainAwakening = (target: UnitState, amount: number, isNaturalGain = false) => {

@@ -1377,7 +1377,7 @@ export default function SimulatorWorkspace({
                         ? "combat_survival"
                         : currentLog.kind === "chain" || currentLog.title.includes("쿨초")
                         ? "combat_chain"
-                        : currentLog.kind === "death"
+                        : currentLog.kind === "death" || currentLog.kind === "reserve_cancel"
                         ? "combat_interrupt"
                         : "combat_action"
                       : activePhase === "post"
