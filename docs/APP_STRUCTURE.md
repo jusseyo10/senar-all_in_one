@@ -1,6 +1,6 @@
 # 추억 길드 포털 · 전체 구조 설명서
 
-> 2026-12-01 기준 `swjin/dev` 브랜치(커밋 `6cc586c`)를 직접 실행해 보고 정리한 문서입니다.
+> 2026-12-01 기준 `swjin/dev` 브랜치를 직접 실행해 보고 정리한 문서입니다. (main 의 `85cddc3` "7대 도메인 폴더 세분화 + 이미지 841개 포함" 반영)
 > 코드는 하나도 바꾸지 않았고, 스크린샷은 `docs/structure/` 폴더에 있습니다.
 
 ---
@@ -35,7 +35,7 @@
 | 순서 | 하는 일 | 비고 |
 |---|---|---|
 | ① | `app/` 폴더 전체를 `%LOCALAPPDATA%\SenariGuild\chueok-portal\app` 으로 **복사** | 실제 서버는 이 복사본에서 돌아갑니다. 바탕화면 폴더에서 코드를 고치면 0.4초 뒤 자동으로 다시 복사됩니다. |
-| ② | (있으면) `..\..\세나리스탯계산기\image` 폴더의 영웅·스킬 이미지를 복사 | 아래 "이상한 점 1번" 참고 |
+| ② | (있으면) `..\..\세나리스탯계산기\image` 폴더의 이미지를 복사 | 이제 모든 이미지가 저장소에 있어서 사실상 필요 없는 단계 (6장 1번) |
 | ③ | 처음 한 번 `npm ci` 로 라이브러리 설치 | `package-lock.json` 이 바뀌면 다시 설치 |
 | ④ | DB 만들기 + 데이터 넣기 (`app/drizzle/0000 ~ 0020.sql`) | 아래 7장에서 자세히 설명 |
 | ⑤ | `vinext dev` 로 웹 서버 실행 (포트 5180) | 서버가 뜨면 브라우저 자동 열기 |
@@ -65,16 +65,16 @@ CHUEOK_PORTAL_DATA_DIR=<DB폴더> npx vinext dev --port 5180 --hostname 127.0.0.
 
 왼쪽 메뉴는 두 묶음입니다. 위쪽 6개가 "핵심 DB & 시뮬레이터", 아래 2개가 "길드 통합 탭"입니다.
 
-| 메뉴 | 담당 파일 | 하는 일 | 쓰는 API |
+| 메뉴 | 담당 파일 (`app/components/` 아래) | 하는 일 | 쓰는 API |
 |---|---|---|---|
 | 전체 진행 대시보드 | `app/app/page.tsx` | 영웅 수, 효과 승인율, 덱 수 같은 숫자 요약 + 바로가기 카드 | `/api/overview` |
-| 효과 사전 · 템플릿 정비 | `EffectsWorkspace.tsx` | 스킬 효과(예: "방어력 감소")의 공식 정의를 정리. ① 사전 정비 ② 미매핑 후보 ③ 오타 보정 ④ 조건 문형, 4단계 작업 큐 | `/api/effects`, `/api/effects/usage` |
-| 영웅 도감 · 스탯 DB | `HeroesWorkspace.tsx`, `HeroInfoModal.tsx`, `HeroStatTable.tsx`, `SkillCardDisplay.tsx`, `HeroEquipModal.tsx` | 영웅 126명 목록, 초월·잠재능력 슬라이더로 스탯 계산, 장비·장신구·펫 끼운 최종 스탯, 스킬 원문 편집, **나무위키 주소로 새 영웅 추가** | `/api/heroes`, `/api/heroes/[id]`, `/api/namu-import` |
-| 장비 · 장신구 · 펫 도감 | `GearPetsWorkspace.tsx` | 장비 세트 9종, 장신구 32종(4~6성 = 96개), 펫 44종 조회 (읽기 전용) | `/api/gear-pets` |
-| 컨텐츠 공략 · 덱 편성 | `DecksWorkspace.tsx`, `TeamLoadoutPanel.tsx`, `InGameTeamCard.tsx`, `FormationSkillModals.tsx` | 인게임 편성 화면처럼 영웅 배치, 진형·펫·스킬 순서 저장. PVE(공성전·강림원정대·레이드), PVP(결투장·총력전·길드전) | `/api/decks` |
-| 전투 시뮬레이터 | `SimulatorWorkspace.tsx` + `lib/simulator/*` | 3v3·5v5·N vs M 자동 전투. 1회 정밀(스텝별 리플레이) 또는 100~1000회 반복(승률 통계). 저장된 덱/길드전 방어덱·카운터를 불러와 바로 대결 | `/api/simulator/catalog` |
-| 길드원 관리 | `GuildManagerWorkspace.tsx` + `guild-manager.css` | 길드원 명단, 2주 단위 콘텐츠 참여 보드(공성·강림·길드전 체크), 시즌 통계, 시즌·백업 | `/api/guild-data` |
-| 장비 판매 프리셋 | `PresetsWorkspace.tsx` → `public/preset-editor/` | 장비 옵션 매트릭스로 판매용 프리셋 30개 만들기. **별도 HTML 앱을 iframe 으로 끼워 넣은 구조** | `/api/presets` |
+| 효과 사전 · 템플릿 정비 | `effects/EffectsWorkspace.tsx` | 스킬 효과(예: "방어력 감소")의 공식 정의를 정리. ① 사전 정비 ② 미매핑 후보 ③ 오타 보정 ④ 조건 문형, 4단계 작업 큐 | `/api/effects`, `/api/effects/usage` |
+| 영웅 도감 · 스탯 DB | `heroes/` (HeroesWorkspace, HeroInfoModal, HeroStatTable, HeroEquipModal) | 영웅 126명 목록, 초월·잠재능력 슬라이더로 스탯 계산, 장비·장신구·펫 끼운 최종 스탯, 스킬 원문 편집, **나무위키 주소로 새 영웅 추가** | `/api/heroes`, `/api/heroes/[id]`, `/api/namu-import` |
+| 장비 · 장신구 · 펫 도감 | `gear-pets/GearPetsWorkspace.tsx` | 장비 세트 9종, 장신구 32종(4~6성 = 96개), 펫 44종 조회 (읽기 전용) | `/api/gear-pets` |
+| 컨텐츠 공략 · 덱 편성 | `decks/` (DecksWorkspace, TeamLoadoutPanel, InGameTeamCard, FormationSkillModals, SkillCardDisplay) | 인게임 편성 화면처럼 영웅 배치, 진형·펫·스킬 순서 저장. PVE(공성전·강림원정대·레이드), PVP(결투장·총력전·길드전) | `/api/decks` |
+| 전투 시뮬레이터 | `simulator/SimulatorWorkspace.tsx` + `lib/simulator/*` | 3v3·5v5·N vs M 자동 전투. 1회 정밀(스텝별 리플레이) 또는 100~1000회 반복(승률 통계). 저장된 덱/길드전 방어덱·카운터를 불러와 바로 대결 | `/api/simulator/catalog` |
+| 길드원 관리 | `guild-manager/` (GuildManagerWorkspace + guild-manager.css) | 길드원 명단, 2주 단위 콘텐츠 참여 보드(공성·강림·길드전 체크), 시즌 통계, 시즌·백업 | `/api/guild-data` |
+| 장비 판매 프리셋 | `presets/PresetsWorkspace.tsx` → `public/preset-editor/` | 장비 옵션 매트릭스로 판매용 프리셋 30개 만들기. **별도 HTML 앱을 iframe 으로 끼워 넣은 구조** | `/api/presets` |
 
 스크린샷:
 
@@ -103,7 +103,7 @@ senar-all_in_one/
     │   ├── page.tsx            # 메인 화면: 왼쪽 메뉴 + 탭 전환 + 대시보드
     │   ├── layout.tsx, globals.css
     │   └── api/                # 서버 쪽 창구 (아래 4장)
-    ├── components/             # 탭별 화면 조각 (2장 표)
+    ├── components/             # 탭별 화면 조각. 도메인별 7개 폴더: effects, heroes, gear-pets, decks, simulator, presets, guild-manager
     ├── lib/
     │   ├── growth.ts           # 스탯 계산: 초월·잠재·장비·장신구·펫 → 최종 능력치
     │   ├── guideCatalog.ts     # 컨텐츠 목록(공성전 요일·보스 등), 진형 정보, 영웅 정렬 규칙
@@ -113,7 +113,7 @@ senar-all_in_one/
     ├── db/schema.ts            # DB 표(테이블) 정의
     ├── drizzle/0000~0020.sql   # DB 만들기 + 마스터 데이터 (7장)
     ├── seed/                   # 길드원/프리셋 초기 데이터 JSON
-    ├── public/                 # 이미지(장비·장신구·펫), 아이콘, 폰트, preset-editor
+    ├── public/                 # 이미지(영웅·스킬·장비·장신구·펫 전부), 아이콘, 폰트, preset-editor
     ├── scripts/                # start-local.mjs(실행기), verify-*.mjs(엔진 검증)
     ├── tests/replays/          # 실제 전투 기록 6개 (엔진 검증용 정답지)
     └── worker/index.ts         # Cloudflare 배포용 입구 (거의 비어 있음)
@@ -176,14 +176,8 @@ senar-all_in_one/
 
 ### 코드·동작 쪽 (확인된 사실)
 
-1. **영웅 초상화·스킬 아이콘이 저장소에 없음.** 실행해 보니 영웅·스킬 이미지가 전부 404(깨진 그림)로 나왔습니다(영웅 상세 스크린샷 참고). 이미지 출처는 아래와 같습니다.
-   - **화면은 DB 에 적힌 경로를 그대로 씁니다.** `heroes.image_path`, `hero_forms.image_path`, `hero_skills.icon_path` 에 `/image/101196.png` 같은 경로가 들어 있고, 서버는 이 경로를 `app/public/image/` 폴더에서 찾습니다. 외부 URL 에서 실시간으로 받아오지는 않습니다.
-   - DB 가 찾는 서로 다른 파일은 **642개**인데 저장소에는 **하나도 없습니다**. 종류는 영웅 ID 번호 이름(`101196.png`, 236곳), 스킬 텍스처(`skills/Tex_Skill_….png`, 503곳), 나무위키에서 받은 것(`namu_….png`, 82곳)입니다. Git 기록을 봐도 커밋된 적이 없습니다.
-   - **펫·장비·장신구 이미지는 저장소(`app/public/image/`)에 직접 커밋되어 있어서** 보이는 것입니다.
-   - 영웅·스킬 이미지는 원래 작성자 PC 의 별도 프로젝트 폴더 **`세나리스탯계산기\image`** 에 있습니다. 실행기(`start-local.mjs`)가 `app` 기준 두 단계 위(`..\..\세나리스탯계산기\image`)에서 이 폴더를 찾아 복사하는데, 작성자 PC 에서는 이 위치가 `OneDrive\workspace_giwook\세븐나이츠리버스\세나리스탯계산기\image` 이었습니다(`scripts/process_assets.py`, `sync_heroes_and_images.py` 에 경로가 남아 있음). 성욱님 PC 의 `Desktop\project` 에는 이 폴더가 없어서 복사가 조용히 건너뛰어집니다.
-   - **경로 방식:** 실행기의 경로는 상대경로입니다(`start-local.mjs` 20번째 줄). 반면 `scripts/process_assets.py`, `clean_pet_bg.py`, `download_ring_images.py`, `download_pet_images.py` 에는 작성자 PC 의 절대경로(`c:\Users\jusse\OneDrive\...`)가 박혀 있습니다(데이터 생성용이라 앱 실행과는 무관).
-   - **복사 조건의 함정:** `start-local.mjs` 57~60번째 줄은 실행 폴더에 `pet_clean_pet_1.png` 또는 `gear/10162100.png` 가 **없을 때만** 이미지 폴더를 복사합니다. 그런데 두 파일 모두 저장소에 들어 있어 앞 단계(소스 복사)에서 이미 생기므로, `세나리스탯계산기\image` 폴더를 놓아도 **복사가 일어나지 않습니다.**
-   - 해결 방법(아직 안 함): 작성자에게 `세나리스탯계산기\image` 폴더를 받아 `Desktop\project\세나리스탯계산기\image` 에 두거나, 그 이미지들을 이 저장소 `app/public/image/` 에 커밋하는 방법이 있습니다.
+1. **[해결됨 · main `85cddc3`] 영웅 초상화·스킬 아이콘이 저장소에 없던 문제.** 처음 확인했을 때는 DB 가 찾는 영웅·스킬 이미지 642개가 저장소에 하나도 없어서 전부 깨진 그림이었습니다. 원래는 작성자 PC 의 별도 폴더(`세나리스탯계산기\image`)에서 복사해 오는 구조였습니다. main 업데이트로 이미지가 `app/public/image/` 에 모두 커밋되었고, 다시 실행해 보니 DB 가 찾는 이미지 759개가 **전부 존재**하고 깨진 그림(404)이 0건입니다(영웅 상세 스크린샷 참고).
+   - 남은 참고 사항: 실행기 `start-local.mjs` 20, 57~60번째 줄의 `세나리스탯계산기\image` 복사 단계는 그대로 남아 있습니다. 상대경로이고 조건상 실제로는 실행되지 않아 해는 없지만, 이제는 필요 없는 코드입니다. `scripts/*.py` 일부(`process_assets.py`, `clean_pet_bg.py`, `download_ring_images.py` 등)에는 작성자 PC 절대경로(`c:\Users\jusse\OneDrive\...`)가 남아 있습니다(데이터 생성용이라 앱 실행과는 무관).
 2. **"통합 DB JSON 백업"이 통합이 아님.** 효과·영웅·덱만 담고, **길드원 관리, 장비 프리셋, 장비·장신구·펫 데이터는 빠져 있습니다.** 이 버튼만 믿고 백업하면 길드원 기록은 남지 않습니다(길드원 관리 탭 안에 별도 "데이터 백업" 버튼이 있음).
 3. **대시보드 문구가 숫자와 안 맞음.** "미매핑 74건", "124명 전 영웅" 이 글자로 박혀 있는데 실제로는 미매핑 0건, 영웅 126명입니다.
 4. **효과 승인 0/181, 검수 완료 영웅 0명.** 후보 큐는 다 처리됐는데 "승인" 표시는 하나도 안 된 상태입니다. 의도된 건지(아직 검토 전) 확인이 필요합니다.
@@ -191,7 +185,7 @@ senar-all_in_one/
 6. **길드원 관리 탭은 화면 안에 메뉴가 하나 더 있음.** 포털 왼쪽 메뉴 안에 "SENARI 길드 운영실" 이라는 두 번째 메뉴가 또 있고, 이름도 "추억"이 아니라 "세나리"입니다. 오른쪽 표가 잘려서 가로 스크롤이 필요합니다.
 7. **장비 판매 프리셋 화면에 "presets.json 저장됨" 이라고 표시**되지만 실제 저장은 DB(`portal_meta`)입니다. 옛 앱 시절 문구가 남은 것으로 보입니다.
 8. **전투 엔진이 2개.** 화면은 `battleEngine.ts` 를 쓰고, `engine.ts` 는 옛 검증 스크립트 전용입니다. 둘의 규칙이 서로 다를 수 있습니다.
-9. **타입 검사 오류 17개.** README 는 커밋 전에 `npx tsc --noEmit` 를 통과하라고 하지만 지금도 17개가 납니다(`HeroesWorkspace.tsx` 12개, `EffectsWorkspace.tsx` 3개, `page.tsx` 1개, `engine.ts` 1개). 실행에는 영향 없습니다.
+9. **타입 검사 오류 17개.** README 는 커밋 전에 `npx tsc --noEmit` 를 통과하라고 하지만 지금도 17개가 납니다(`heroes/HeroesWorkspace.tsx` 12개, `effects/EffectsWorkspace.tsx` 3개, `page.tsx` 1개, `engine.ts` 1개). 실행에는 영향 없습니다.
 10. **실행기는 Windows 전용.** `npm.cmd` 를 직접 부르기 때문에 맥/리눅스에선 cmd 방식으로 못 띄웁니다.
 11. **검증 스크립트가 package.json 에 등록돼 있지 않음.** `node scripts/verify-replays.mjs` 처럼 직접 불러야 합니다.
 
