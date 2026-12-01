@@ -1353,6 +1353,401 @@ function compilePetStats(
   };
 }
 
+export function decodeSkillToMicroOps(params: {
+  heroId: string;
+  heroName: string;
+  attackType: SimAttackType;
+  skill: {
+    id: string;
+    slot: string;
+    kind: string;
+    name: string;
+    cooldown_seconds: number | null;
+    awakening_gauge_cost: number | null;
+    icon_path?: string | null;
+    raw_excerpt: string | null;
+    components_json?: string | null;
+  };
+  transcendence: number;
+  glossary?: Map<string, number>;
+}): import("./simTypes").EditableMicroOp[] {
+  const { heroId, heroName, attackType, skill, transcendence, glossary } = params;
+  const raw = skill.raw_excerpt || "";
+  const activeText = raw.split(/부가효과\s*상세내용|추가효과\s*상세내용/)[0] || raw;
+  const ops: import("./simTypes").EditableMicroOp[] = [];
+  let seq = 1;
+  const mkId = () => `${skill.id}_op_${seq++}`;
+
+  const targetLabelMap: Partial<Record<TargetSelectorKind, string>> = {
+    single_enemy: "단일 적군",
+    single_enemy_lowest_hp: "생명력 최저 적군",
+    single_enemy_highest_atk: "공격력 최고 적군",
+    enemies_n: "적군 N명",
+    enemies_n_most_buffs: "버프 많은 적군 N명",
+    enemies_front_row: "적군 전열",
+    enemies_back_row: "적군 후열",
+    all_enemies: "모든 적군",
+    ally_lowest_hp: "생명력 최저 아군",
+    all_allies: "모든 아군",
+    dead_allies: "사망 아군",
+    self: "자신",
+  };
+
+  const fakeHero = {
+    id: heroId,
+    name: heroName,
+    rarity_code: "L",
+    role: "공격형",
+    forms: [],
+    skills: [],
+  } as unknown as Parameters<typeof parseDamageAndEffectsFromText>[0];
+
+  if (skill.slot === "passive") {
+    const pSurv = compileHeroSurvivalAndPassives({
+      hero: fakeHero,
+      passiveText: raw,
+      transcendence,
+      mainAccName: "",
+      mainAccGrade: 0,
+      mainAccText: "",
+      refAccName: "",
+      refAccGrade: 0,
+      refAccText: "",
+    });
+    if (pSurv.survival.authority) {
+      ops.push({
+        id: mkId(),
+        queueType: "Interrupt",
+        opKind: "survival",
+        name: "권능 (생존 + 보호막)",
+        target: "자신",
+        chancePct: 100,
+        condition: "HP 1 미만 피해 시 (전투/라운드당 1회)",
+        coeffOrValue: `보호막 공 ${Math.round(pSurv.survival.authority.shieldAtkRatio * 100)}% (${pSurv.survival.authority.shieldTurns}턴)`,
+      });
+    }
+    if (pSurv.survival.revive) {
+      ops.push({
+        id: mkId(),
+        queueType: "Interrupt",
+        opKind: "revive",
+        name: "패시브 부활",
+        target: "자신",
+        chancePct: 100,
+        condition: "사망 시 (전투당 1회)",
+        coeffOrValue: `HP ${Math.round(pSurv.survival.revive.hpRatio * 100)}%`,
+      });
+    }
+    if (pSurv.survival.immortality) {
+      ops.push({
+        id: mkId(),
+        queueType: "Interrupt",
+        opKind: "survival",
+        name: "불사",
+        target: "자신",
+        chancePct: 100,
+        condition: "사망 시",
+        coeffOrValue: `${pSurv.survival.immortality.turns}턴`,
+      });
+    }
+    if (pSurv.survival.indomitable) {
+      ops.push({
+        id: mkId(),
+        queueType: "Interrupt",
+        opKind: "survival",
+        name: "불굴",
+        target: "자신",
+        chancePct: 100,
+        condition: "사망 시",
+        coeffOrValue: `피격 ${pSurv.survival.indomitable.hits}회 버팀`,
+      });
+    }
+    if (pSurv.survival.blessingRatio) {
+      ops.push({
+        id: mkId(),
+        queueType: "Pre",
+        opKind: "survival",
+        name: "축복 [상시]",
+        target: "자신",
+        chancePct: 100,
+        condition: "상시 / 전투 시작 조건",
+        coeffOrValue: `최대 HP ${Math.round(pSurv.survival.blessingRatio * 100)}% 상한`,
+      });
+    }
+    for (const pm of pSurv.permanentMods) {
+      ops.push({
+        id: mkId(),
+        queueType: "Pre",
+        opKind: "stat_mod",
+        name: pm.label,
+        target: "자신",
+        chancePct: 100,
+        condition: "상시",
+        coeffOrValue: `${pm.stat} ${pm.value > 0 ? `+${pm.value}` : pm.value}`,
+      });
+    }
+    for (const au of pSurv.teamAuras) {
+      ops.push({
+        id: mkId(),
+        queueType: "Pre",
+        opKind: "stat_mod",
+        name: au.mod.label,
+        target: au.target.startsWith("enemies") ? "모든 적군" : au.target === "allies_front" ? "아군 전열" : au.target === "allies_back" ? "아군 후열" : "모든 아군",
+        chancePct: 100,
+        condition: "전투 시작 [상시/오라]",
+        coeffOrValue: `${au.mod.stat} ${au.mod.value > 0 ? `+${au.mod.value}` : au.mod.value}`,
+      });
+    }
+    if (/우위/.test(activeText)) {
+      ops.push({
+        id: mkId(),
+        queueType: "Enqueue",
+        opKind: "passive_trigger",
+        name: "우위 반격성 디버프",
+        target: "공격자",
+        chancePct: 100,
+        condition: "피격 시 지정 능력치 우위",
+        coeffOrValue: "빗나감 확정 · 피감 20% · 방깎/빗나감 2턴",
+      });
+    }
+    if (/반격\s*발동\s*시/.test(activeText) || /반격\s*\[/.test(activeText)) {
+      ops.push({
+        id: mkId(),
+        queueType: "Enqueue",
+        opKind: "passive_trigger",
+        name: "반격 패시브",
+        target: "공격자 / 적군",
+        chancePct: 38,
+        condition: "피격 시 (턴당 팀 1회)",
+        coeffOrValue: "전용 반격 / 기본 공격",
+      });
+    }
+    if (ops.length === 0) {
+      ops.push({
+        id: mkId(),
+        queueType: "Pre",
+        opKind: "passive_trigger",
+        name: skill.name,
+        target: "자신 / 아군",
+        chancePct: 100,
+        condition: "패시브 원문 참조",
+        coeffOrValue: "고유 효과",
+      });
+    }
+    return ops;
+  }
+
+  const fakeSk = {
+    id: skill.id,
+    form_id: "",
+    hero_id: heroId,
+    slot: skill.slot,
+    kind: skill.kind,
+    name: skill.name,
+    cooldown_seconds: skill.cooldown_seconds,
+    awakening_gauge_cost: skill.awakening_gauge_cost,
+    icon_path: skill.icon_path || null,
+    raw_excerpt: raw,
+    components: [],
+  } as unknown as Parameters<typeof parseDamageAndEffectsFromText>[1];
+
+  const compiled = parseDamageAndEffectsFromText(
+    fakeHero,
+    fakeSk,
+    transcendence,
+    attackType
+  );
+  const defaultTgt = targetLabelMap[compiled.targetKind] || compiled.targetKind;
+
+  if (compiled.reviveHpRatio) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: "revive",
+      name: "-부활",
+      target: `사망 아군 ${compiled.reviveMaxCount ?? 1}명`,
+      chancePct: 100,
+      condition: "사망 아군 존재 시",
+      coeffOrValue: `HP ${Math.round(compiled.reviveHpRatio * 100)}%${compiled.reviveWithAuthority ? " + 권능" : ""}${compiled.reviveWithImmortalityTurns ? ` + 불사 ${compiled.reviveWithImmortalityTurns}턴` : ""}`,
+    });
+  }
+  if (compiled.healCoeff && compiled.healCoeff > 0) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: "heal",
+      name: "-회복",
+      target: defaultTgt,
+      chancePct: 100,
+      condition: "즉시 회복",
+      coeffOrValue: `${compiled.healBasis ?? "atk"} ${Math.round(compiled.healCoeff * 100)}%`,
+    });
+  }
+  if (compiled.shieldCoeff && compiled.shieldCoeff > 0) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: "shield",
+      name: "-보호막",
+      target: defaultTgt,
+      chancePct: 100,
+      condition: "없음",
+      coeffOrValue: `${compiled.shieldBasis ?? "atk"} ${Math.round(compiled.shieldCoeff * 100)}% (${compiled.shieldTurns ?? 2}턴)`,
+    });
+  }
+  if (compiled.dispelAllyDebuffCount > 0) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: "debuff_dispel",
+      name: "-디버프 해제",
+      target: "아군",
+      chancePct: 100,
+      condition: "FIFO",
+      coeffOrValue: `${compiled.dispelAllyDebuffCount >= 99 ? "모든" : compiled.dispelAllyDebuffCount}개`,
+    });
+  }
+  if (compiled.reduceAllyCdSec > 0) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: "cd_shift",
+      name: "-쿨타임 감소",
+      target: "아군",
+      chancePct: 100,
+      condition: "없음",
+      coeffOrValue: `-${compiled.reduceAllyCdSec}초`,
+    });
+  }
+  for (const bm of compiled.appliedModifiers.filter((a) => a.mod.timing === "before_damage")) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: bm.mod.kind === "cc" ? "status_cc" : "stat_mod",
+      name: `-${bm.mod.label}`,
+      target: bm.side === "self" ? "자신" : bm.side === "ally" ? "아군" : defaultTgt,
+      chancePct: bm.mod.baseChance,
+      condition: bm.mod.minTargetHpPct ? `현재 HP ${bm.mod.minTargetHpPct}% 이상` : "피격 전",
+      coeffOrValue: `${bm.mod.value}% (${bm.mod.turns}턴)`,
+    });
+  }
+  if (compiled.hpConversion) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: "hp_conversion",
+      name: "-생명력 전환",
+      target: defaultTgt,
+      chancePct: 100,
+      condition: "면역·무효화 무시",
+      coeffOrValue: `HP ${compiled.hpConversion.targetPct}%로 전환`,
+    });
+  }
+  if (compiled.dispelEnemyBuffCount > 0 || compiled.reduceEnemyBuffTurns > 0) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: compiled.dispelEnemyBuffCount > 0 ? "buff_dispel" : "turn_reduce",
+      name: compiled.dispelEnemyBuffCount > 0 ? "-버프 해제" : "-턴제 버프 감소",
+      target: defaultTgt,
+      chancePct: 100,
+      condition: "적중 시",
+      coeffOrValue:
+        compiled.dispelEnemyBuffCount > 0
+          ? `${compiled.dispelEnemyBuffCount >= 99 ? "모든" : compiled.dispelEnemyBuffCount}개`
+          : `-${compiled.reduceEnemyBuffTurns}턴`,
+    });
+  }
+  const hasDmg =
+    compiled.atkCoeffPerHit > 0 ||
+    compiled.defCoeffPerHit > 0 ||
+    compiled.casterMaxHpCoeffPerHit > 0 ||
+    compiled.targetMaxHpCoeffPerHit > 0 ||
+    (compiled.fixedDamagePerHit ?? 0) > 0;
+  if (hasDmg) {
+    const parts: string[] = [];
+    if (compiled.atkCoeffPerHit > 0) parts.push(`공 ${Math.round(compiled.atkCoeffPerHit * 100)}%`);
+    if (compiled.defCoeffPerHit > 0) parts.push(`방 ${Math.round(compiled.defCoeffPerHit * 100)}%`);
+    if (compiled.casterMaxHpCoeffPerHit > 0) parts.push(`자신HP ${Math.round(compiled.casterMaxHpCoeffPerHit * 100)}%`);
+    if (compiled.targetMaxHpCoeffPerHit > 0) parts.push(`대상HP ${Math.round(compiled.targetMaxHpCoeffPerHit * 100)}%`);
+    if (compiled.fixedDamagePerHit) parts.push(`고정 ${compiled.fixedDamagePerHit}`);
+    if (compiled.ignoreDefensePct > 0) parts.push(`방무 ${compiled.ignoreDefensePct}%`);
+    if (compiled.isPenetrate) parts.push("관통");
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: "damage",
+      name: "-데미지",
+      target: defaultTgt,
+      chancePct: 100,
+      condition: compiled.isGuaranteedCrit ? "치명 확정" : compiled.isGuaranteedWeak ? "약공 확정" : "일반 판정",
+      coeffOrValue: `${parts.join(" + ")} × ${compiled.hits}타`,
+    });
+  }
+  if (compiled.increaseEnemyCdSec > 0) {
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind: "cd_shift",
+      name: "-쿨타임 증가",
+      target: defaultTgt,
+      chancePct: 100,
+      condition: "적중 시",
+      coeffOrValue: `+${compiled.increaseEnemyCdSec}초`,
+    });
+  }
+  for (const am of compiled.appliedModifiers.filter((a) => a.mod.timing !== "before_damage")) {
+    const conds: string[] = [];
+    if (am.mod.perDispelledBuff) conds.push("해제한 버프 개수만큼");
+    if (am.mod.minTargetHpPct) conds.push(`HP ${am.mod.minTargetHpPct}% 이상`);
+    if (am.mod.requireAllyRole) conds.push(`${am.mod.requireAllyRole.role}형 ${am.mod.requireAllyRole.minCount}명+`);
+    ops.push({
+      id: mkId(),
+      queueType: "Pre",
+      opKind:
+        am.mod.kind === "cc"
+          ? "status_cc"
+          : am.mod.kind === "dot"
+          ? "status_dot"
+          : am.mod.kind === "hot"
+          ? "heal"
+          : "stat_mod",
+      name: `-${am.mod.label}`,
+      target: am.side === "self" ? "자신" : am.side === "ally" ? "아군" : defaultTgt,
+      chancePct: am.mod.baseChance,
+      condition: conds.length > 0 ? conds.join(", ") : am.side === "enemy" ? "적중 시" : "없음",
+      coeffOrValue: `${am.mod.value !== 1 ? `${am.mod.value}% ` : ""}(${am.mod.turns}턴)`,
+    });
+  }
+  if (compiled.chainOnKill) {
+    ops.push({
+      id: mkId(),
+      queueType: "Enqueue",
+      opKind: "passive_trigger",
+      name: `-연쇄 [${compiled.chainOnKill.targetSkillName ?? skill.name}]`,
+      target: defaultTgt,
+      chancePct: 100,
+      condition: "적군 처치 시",
+      coeffOrValue: `위력 ${Math.round(compiled.chainOnKill.powerScale * 100)}% (최대 ${compiled.chainOnKill.maxChains}회)`,
+    });
+  }
+  if (compiled.reviveOnKill) {
+    ops.push({
+      id: mkId(),
+      queueType: "Enqueue",
+      opKind: "revive",
+      name: "-처치 시 아군 부활",
+      target: `사망 아군 ${compiled.reviveOnKill.count}명`,
+      chancePct: 100,
+      condition: "적군 처치 시",
+      coeffOrValue: compiled.reviveOnKill.immortalityTurns
+        ? `불사 ${compiled.reviveOnKill.immortalityTurns}턴`
+        : `HP ${Math.round(compiled.reviveOnKill.hpRatio * 100)}%`,
+    });
+  }
+  return ops;
+}
+
 export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): CompiledTeamSpec {
   const { side, teamConfig } = setup;
   const heroMap = new Map(catalog.heroes.map((h) => [h.id, h]));

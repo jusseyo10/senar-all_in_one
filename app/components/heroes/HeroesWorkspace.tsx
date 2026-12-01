@@ -24,6 +24,8 @@ import {
 import { ParsedDamageTerm, ParsedSkillComponent, parseSkillBlock } from "@/lib/skillParser";
 import SkillCardDisplay, { GlossaryDictItem } from "@/components/decks/SkillCardDisplay";
 import HeroStatTable from "@/components/heroes/HeroStatTable";
+import SkillMicroOpsPanel from "@/components/heroes/SkillMicroOpsPanel";
+import type { HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
 
 export interface HeroListItem {
   id: string;
@@ -119,6 +121,8 @@ export default function HeroesWorkspace({
   const [query, setQuery] = useState("");
   const [rarityFilter, setRarityFilter] = useState("전체");
   const [roleFilter, setRoleFilter] = useState("전체");
+  const [dirtyOnly, setDirtyOnly] = useState(false);
+  const [microOpsOverrides, setMicroOpsOverrides] = useState<Record<string, HeroSkillMicroOpsOverride>>({});
   const [selectedId, setSelectedId] = useState<string>("");
   const [highlightSkillId, setHighlightSkillId] = useState<string | null>(null);
 
@@ -212,15 +216,34 @@ export default function HeroesWorkspace({
     })();
   }, [selectedId, initialFocus]);
 
+  useEffect(() => {
+    fetch("/api/heroes/micro-ops")
+      .then((r) => r.json())
+      .then((raw) => {
+        const d = raw as { overrides?: Record<string, HeroSkillMicroOpsOverride> };
+        if (d.overrides) setMicroOpsOverrides(d.overrides);
+      })
+      .catch(() => {});
+  }, []);
+
+  const dirtyHeroIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const ov of Object.values(microOpsOverrides)) {
+      if (ov.dirty && ov.heroId) s.add(ov.heroId);
+    }
+    return s;
+  }, [microOpsOverrides]);
+
   const filteredHeroes = useMemo(() => {
     const q = query.trim().toLowerCase();
     return heroes.filter((h) => {
+      if (dirtyOnly && !dirtyHeroIds.has(h.id)) return false;
       if (rarityFilter !== "전체" && h.rarity_label !== rarityFilter) return false;
       if (roleFilter !== "전체" && h.role !== roleFilter) return false;
       if (!q) return true;
       return h.name.toLowerCase().includes(q) || (h.faction || "").toLowerCase().includes(q);
     });
-  }, [heroes, query, rarityFilter, roleFilter]);
+  }, [heroes, query, rarityFilter, roleFilter, dirtyOnly, dirtyHeroIds]);
 
   const activeForm = useMemo(
     () => forms.find((f) => f.form === activeFormName) || forms[0] || null,
@@ -479,6 +502,21 @@ export default function HeroesWorkspace({
           </select>
         </div>
 
+        <button
+          type="button"
+          onClick={() => setDirtyOnly((v) => !v)}
+          className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-bold transition flex items-center justify-between ${
+            dirtyOnly
+              ? "bg-amber-100 border-amber-400 text-amber-900"
+              : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
+          }`}
+        >
+          <span>Micro-Ops 수정됨(Dirty)만 보기</span>
+          <span className="px-1.5 py-0.5 rounded bg-white/80 text-[10px] font-extrabold">
+            {dirtyHeroIds.size}명
+          </span>
+        </button>
+
         <div className="max-h-[680px] overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
           {filteredHeroes.map((h) => {
             const hasAwk = h.forms?.some((f) => f.form === "각성");
@@ -509,6 +547,11 @@ export default function HeroesWorkspace({
                     {hasAwk && (
                       <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
                         각성
+                      </span>
+                    )}
+                    {dirtyHeroIds.has(h.id) && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold">
+                        DIRTY
                       </span>
                     )}
                   </div>
@@ -1424,6 +1467,19 @@ export default function HeroesWorkspace({
                       </div>
                     }
                     />
+                    {detailHero && activeForm && (
+                      <SkillMicroOpsPanel
+                        heroId={detailHero.id}
+                        heroName={detailHero.name}
+                        attackType={detailHero.attack_type}
+                        formId={activeForm.id}
+                        transcendence={transcendence}
+                        skill={sk}
+                        override={microOpsOverrides[sk.id]}
+                        onSaved={(ov) => setMicroOpsOverrides(ov)}
+                        onToast={showToast}
+                      />
+                    )}
                   </div>
                 );
               })}

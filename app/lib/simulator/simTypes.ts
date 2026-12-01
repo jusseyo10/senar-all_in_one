@@ -585,3 +585,43 @@ export interface MonteCarloSummary {
     avgKills: number;
   }>;
 }
+
+export type MicroOpKind =
+  | "damage"
+  | "buff_dispel"
+  | "debuff_dispel"
+  | "turn_reduce"
+  | "cd_shift"
+  | "hp_conversion"
+  | "heal"
+  | "shield"
+  | "revive"
+  | "status_cc"
+  | "status_dot"
+  | "stat_mod"
+  | "survival"
+  | "passive_trigger"
+  | "custom";
+
+export interface EditableMicroOp {
+  id: string;
+  queueType: "Pre" | "Interrupt" | "Enqueue";
+  opKind: MicroOpKind;
+  name: string;
+  target: string;
+  chancePct: number;
+  condition: string;
+  coeffOrValue: string;
+}
+
+export interface HeroSkillMicroOpsOverride {
+  skillId: string;
+  heroId: string;
+  heroName: string;
+  formId: string;
+  slot: string;
+  skillName: string;
+  dirty: boolean;
+  updatedAt: string;
+  ops: EditableMicroOp[];
+}
