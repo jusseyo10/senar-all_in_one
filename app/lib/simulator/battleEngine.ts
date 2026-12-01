@@ -1579,6 +1579,16 @@ export function runNvsNBattle(params: {
     };
 
     if (wouldDie) {
+      // Authority action guard: 권능이 이번 스킬 타격 중 이미 발동했다면, 해당 스킬의 남은 타격 데미지로는 사망하지 않음
+      if (!isExecution && defender.customCounters["authority_action_guard"]) {
+        defender.hp = 1;
+        const hpLoss = Math.max(0, prevHp - 1);
+        if (attacker) attacker.totalDamageDealt += hpLoss;
+        defender.totalDamageTaken += hpLoss;
+        checkSleepWakeup(hpLoss);
+        return { shieldAbsorbed, hpLoss, survivalTriggered: "권능 유지" };
+      }
+
       // Check 불사 active already (Execution pierces immortality)
       if (!isExecution && defender.immortalityTurnsRemaining > 0) {
         defender.hp = 1;
@@ -1606,6 +1616,7 @@ export function runNvsNBattle(params: {
       }
       if (!isExecution && defender.authorityAvailable) {
         defender.authorityAvailable = false;
+        defender.customCounters["authority_action_guard"] = 1;
         defender.hp = 1;
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
@@ -1615,8 +1626,9 @@ export function runNvsNBattle(params: {
         const auth = defender.spec.survival.authority!;
         const snap = computeUnitCombatSnapshot(defender);
         const shieldVal = Math.max(100, Math.floor(snap.atk * auth.shieldAtkRatio));
-        applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막");
         const emit = () => {
+          defender.customCounters["authority_action_guard"] = 0;
+          applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막");
           pushLog(
             "survival",
             `${defender.spec.name} 권능 발동!`,
