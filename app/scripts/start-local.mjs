@@ -40,7 +40,6 @@ function shouldCopy(candidate) {
   const relative = path.relative(sourceRoot, candidate);
   if (!relative) return true;
   const parts = relative.split(path.sep);
-  if (parts[0] === "public" && parts[1] === "image") return false;
   return (
     !excludedTopLevel.has(parts[0]) &&
     path.basename(candidate) !== "next-env.d.ts" &&

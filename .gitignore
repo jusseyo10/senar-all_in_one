@@ -6,7 +6,6 @@ node_modules/
 .tmp*/
 app/.tmp*/
 dist/
-public/image/
 *.tsbuildinfo
 next-env.d.ts
 .env*
