@@ -290,6 +290,30 @@ export default function SimulatorWorkspace({
     return () => clearInterval(timer);
   }, [isAutoPlaying, battleResult]);
 
+  // Q / E keyboard navigation for battle steps (works in both EN and KO IME via e.code)
+  useEffect(() => {
+    if (!battleResult || battleResult.logs.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      if (e.code === "KeyQ" || e.key === "q" || e.key === "Q") {
+        e.preventDefault();
+        setIsAutoPlaying(false);
+        setSelectedStepIdx((i) => Math.max(0, i - 1));
+      } else if (e.code === "KeyE" || e.key === "e" || e.key === "E") {
+        e.preventDefault();
+        setIsAutoPlaying(false);
+        setSelectedStepIdx((i) => Math.min(battleResult.logs.length - 1, i + 1));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [battleResult]);
+
   // Switch preset mode
   const handleSelectModePreset = (preset: "gw_3v3" | "arena_5v5" | "custom_nvm") => {
     setModePreset(preset);
@@ -1033,6 +1057,7 @@ export default function SimulatorWorkspace({
                     </button>
                     <button
                       type="button"
+                      title="이전 스텝 (Q)"
                       onClick={() => setSelectedStepIdx((i) => Math.max(0, i - 1))}
                       className="p-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700"
                     >
@@ -1055,6 +1080,7 @@ export default function SimulatorWorkspace({
                     </button>
                     <button
                       type="button"
+                      title="다음 스텝 (E)"
                       onClick={() =>
                         setSelectedStepIdx((i) => Math.min(battleResult.logs.length - 1, i + 1))
                       }
@@ -1071,7 +1097,7 @@ export default function SimulatorWorkspace({
                     </button>
                   </div>
                   <span className="text-xs font-mono font-bold text-slate-700">
-                    스텝 {selectedStepIdx + 1} / {battleResult.logs.length}
+                    스텝 {selectedStepIdx + 1} / {battleResult.logs.length} <span className="text-[11px] font-normal text-slate-400">(Q / E)</span>
                   </span>
                 </div>
 
