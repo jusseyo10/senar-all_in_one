@@ -487,6 +487,7 @@ export interface BattleEventLog {
   stepIdx: number;
   turn: number;
   elapsedSec: number;
+  queuePhase?: "init" | "start" | "combat" | "post" | "end";
   kind:
     | "init"
     | "turn_start"

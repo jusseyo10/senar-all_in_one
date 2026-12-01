@@ -356,6 +356,7 @@ export function runNvsNBattle(params: {
   let activePostQueue: Array<() => void> | null = null;
   let activeTurnCounteredSides: Set<SimSide> | null = null;
   let activeCounterEligibleExtras: Set<string> | null = null;
+  let activeQueuePhase: BattleEventLog["queuePhase"] = "init";
 
   const cancelReservedIfCCed = () => {
     for (const u of units) {
@@ -387,7 +388,13 @@ export function runNvsNBattle(params: {
     }
   };
 
-  const drainPhaseQueue = (queue: Array<() => void>, postQueueRef: Array<() => void>) => {
+  const drainPhaseQueue = (
+    queue: Array<() => void>,
+    postQueueRef: Array<() => void>,
+    phase: "start" | "combat" | "post"
+  ) => {
+    const prevPhase = activeQueuePhase;
+    activeQueuePhase = phase;
     let guard = 0;
     while (queue.length > 0 && guard < 30) {
       guard++;
@@ -402,6 +409,7 @@ export function runNvsNBattle(params: {
       activePostQueue = prevPost;
       if (interrupts.length > 0) queue.unshift(...interrupts);
     }
+    activeQueuePhase = prevPhase;
   };
 
   const runTurnQueues = (opts: {
@@ -416,14 +424,17 @@ export function runNvsNBattle(params: {
     const postQ = [...(opts.post ?? [])];
 
     // 1. 시작 처리 큐 (사전 도트/HoT 등, 끼어들기는 startQ 최전방)
-    drainPhaseQueue(startQ, postQ);
+    drainPhaseQueue(startQ, postQ, "start");
     // 2. 전투 페이즈 큐 (평타/스킬, 끼어들기는 combatQ 최전방, 후단 효과는 postQ에 enqueue)
-    drainPhaseQueue(combatQ, postQ);
+    drainPhaseQueue(combatQ, postQ, "combat");
     // 3. 후단 처리 큐 (사전 등록된 턴제 1턴 감소 실행 후 우위/반격/추격 순차 실행)
-    drainPhaseQueue(postQ, postQ);
+    drainPhaseQueue(postQ, postQ, "post");
 
     activeTurnCounteredSides = prevCounterSides;
+    const prevPhase = activeQueuePhase;
+    activeQueuePhase = "post";
     cancelReservedIfCCed();
+    activeQueuePhase = prevPhase;
   };
 
   const runTurnDeque = (initialAction: () => void, onBeforePostActions?: () => void) => {
@@ -449,6 +460,7 @@ export function runNvsNBattle(params: {
       stepIdx: stepIdx++,
       turn,
       elapsedSec: Math.round(elapsedSec * 10) / 10,
+      queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
       kind,
       actorSide: actor?.spec.side,
       actorName: actor?.spec.name,
