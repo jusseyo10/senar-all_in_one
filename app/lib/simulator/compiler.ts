@@ -562,14 +562,16 @@ function parseDamageAndEffectsFromText(
 
     const chance = parseStatusChance(ln, 100);
     const turns = parseTurns(ln, 2);
-    const modTiming: CompiledModifierTemplate["timing"] = /각\s*공격마다/.test(ln)
-      ? "per_hit"
-      : !seenDamageLine && hasDamageLines
-      ? "before_damage"
-      : "after_damage";
     const minHpM = ln.match(/현재\s*생명력이\s*(\d+)%\s*이상일\s*경우/);
     const minTargetHpPct = minHpM ? Number(minHpM[1]) : undefined;
     const isPerDispelledBuff = /해제한\s*버프\s*개수만큼/.test(ln);
+    // 실제 데미지 전 선적용 효과는 오라 / 현재 생명력 % 이상 조건 등 명시적 선행 효과만 해당; 일반 CC/도트/디버프는 데미지 후 부가효과로 처리
+    const isExplicitPreDamage = /오라/.test(ln) || minTargetHpPct !== undefined;
+    const modTiming: CompiledModifierTemplate["timing"] = /각\s*공격마다/.test(ln)
+      ? "per_hit"
+      : !seenDamageLine && hasDamageLines && isExplicitPreDamage
+      ? "before_damage"
+      : "after_damage";
     const roleCondM = ln.match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상\s*편성\s*시/);
     const requireAllyRole = roleCondM
       ? { role: roleCondM[1], minCount: Number(roleCondM[2]) }
