@@ -1645,11 +1645,17 @@ export function runNvsNBattle(params: {
           defender.fifoMods = defender.fifoMods.filter(
             (m) => m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
           );
-          // 부활 시 [상시] 패시브는 유지되나 '전투 시작 시 귀면 3중첩' 등 비-[상시] 시작 스택은 초기화됨
+          // 부활 시 [상시] 패시브는 유지되나 비-[상시] 시작 스택 및 누적 카운터(피격/행동/중첩 등)는 모두 초기화됨
           defender.permanentMods = defender.permanentMods.filter(
             (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
           );
-          defender.customCounters["gwimyeon_stacks"] = 0;
+          const preservedCounters: Record<string, number> = {};
+          for (const [ck, cv] of Object.entries(defender.customCounters)) {
+            if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
+              preservedCounters[ck] = cv;
+            }
+          }
+          defender.customCounters = preservedCounters;
           defender.customCounters["revived_this_action"] = 1;
           defender.hp = Math.max(1, Math.floor(defender.maxHp * rev.hpRatio));
           if (rev.nullifyHits) {
@@ -2016,6 +2022,16 @@ export function runNvsNBattle(params: {
       for (const dead of deadPool.slice(0, count)) {
         dead.alive = true;
         dead.fifoMods = [];
+        dead.permanentMods = dead.permanentMods.filter(
+          (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
+        );
+        const preservedDeadCounters: Record<string, number> = {};
+        for (const [ck, cv] of Object.entries(dead.customCounters)) {
+          if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
+            preservedDeadCounters[ck] = cv;
+          }
+        }
+        dead.customCounters = preservedDeadCounters;
         syncUnitMaxHp(dead);
         dead.hp = Math.max(1, Math.floor(dead.maxHp * skill.reviveHpRatio));
         if (skill.reviveWithAuthority) dead.authorityAvailable = true;
