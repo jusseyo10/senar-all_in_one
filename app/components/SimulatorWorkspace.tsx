@@ -1783,14 +1783,21 @@ export default function SimulatorWorkspace({
                                 {bd.survivalTriggered}
                               </span>
                             )}
-                            <div className="text-[11px] text-slate-500 mt-1 font-mono">
-                              ATK {bd.atk.toLocaleString()} · DEF {bd.def.toLocaleString()} (방무{" "}
-                              {bd.defIgnorePct}%)
+                            <div className="text-[11px] text-slate-500 mt-1 font-mono leading-relaxed">
+                              ATK {bd.atk.toLocaleString()} × 계수 {Math.round(bd.atkCoeff * 100)}%
+                              {bd.hpCoeff > 0 ? ` (+HP ${Math.round(bd.hpCoeff * 100)}%)` : ""} · DEF{" "}
+                              {bd.def.toLocaleString()} (방무 {bd.defIgnorePct}% → 방어계수 ×{bd.defMult ?? "-"})
+                              <br />
+                              치확×{bd.hitTag.includes("CRIT") ? (bd.cbMult ?? 1) : 1}
                               {bd.hitTag.includes("CRIT") && bd.critDamage !== undefined
-                                ? ` · 치피${bd.critDamage}%-탄성${bd.resilience ?? 0}%(×${bd.cbMult ?? 1})`
+                                ? `(치피${bd.critDamage}%-탄성${bd.resilience ?? 0}%)`
                                 : ""}
-                              {" "}· 피증×{bd.dmgUpMult} · 취약×{bd.vulnMult} · 증폭×
+                              {" "}· 약공×{bd.weakMult ?? 1} · 빗나감×{bd.missMult ?? 1} · 막기×
+                              {bd.blockMult ?? 1} · 피증×{bd.dmgUpMult} · 취약×{bd.vulnMult} · 증폭×
                               {bd.ampMult} · 받피감×{bd.drMult}
+                              {(bd.condMult ?? 1) !== 1 ? ` · 조건×${bd.condMult}` : ""}
+                              {" "}→ <span className="font-bold text-slate-700">총계수 ×{bd.totalMult ?? bd.hitMult ?? "-"}</span>{" "}
+                              (산출 {bd.rawDamage.toLocaleString()})
                             </div>
                           </div>
 
