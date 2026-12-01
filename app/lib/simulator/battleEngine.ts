@@ -249,6 +249,9 @@ export function canCastSkill(
 ): { ok: boolean; failReason?: string } {
   if (!unit.alive) return { ok: false, failReason: "사망 상태" };
   if (isUnitCrowdControlled(unit)) return { ok: false, failReason: "행동불가 상태이상" };
+  if (skill.slot !== "basic" && unit.fifoMods.some((m) => m.stat === "silence")) {
+    return { ok: false, failReason: "침묵 상태" };
+  }
 
   if (skill.slot === "awakening") {
     if (skill.isAwakeningPassive) return { ok: false, failReason: "각성 패시브" };
@@ -485,6 +488,24 @@ export function runNvsNBattle(params: {
       return false;
     }
 
+    // 빙극 적용 중에는 일반 빙결 미적용
+    if (tpl.stat === "freeze" && target.fifoMods.some((m) => m.stat === "glacial_freeze")) {
+      return false;
+    }
+
+    // 즉사: 지속피해/즉사 면역 차단, 이미 즉사 보유 시 다시 걸리면 즉시 사망 (권능 발동 간주)
+    if (tpl.stat === "instant_death") {
+      if (target.fifoMods.some((m) => m.stat === "dot_immunity" || m.stat === "instant_death_immunity")) {
+        return false;
+      }
+      if (target.fifoMods.some((m) => m.stat === "instant_death")) {
+        if (target.authorityAvailable) target.authorityAvailable = false;
+        const killer = units.find((u) => u.spec.unitId === sourceUnitId) ?? null;
+        killUnitFromImmortalityLoss(target, "즉사 중첩 발동으로 즉시 사망", killer);
+        return true;
+      }
+    }
+
     if (tpl.stat === "camouflage" && getAliveSide(target.spec.side).length <= 1) {
       return false;
     }
@@ -577,7 +598,12 @@ export function runNvsNBattle(params: {
       return true;
     }
 
-    const defaultMaxStacks = tpl.maxStacks ?? 1;
+    const defaultMaxStacks =
+      tpl.stat === "mana_backflow"
+        ? 7
+        : tpl.stat === "bomb"
+        ? 3
+        : tpl.maxStacks ?? 1;
     const existing = target.fifoMods.find(
       (m) =>
         m.key === tpl.key ||
@@ -744,17 +770,71 @@ export function runNvsNBattle(params: {
     }
   };
 
+  const handleSpecialDebuffEnd = (
+    target: UnitState,
+    m: FifoModifier,
+    reason: "natural_tick" | "turn_reduction" | "dispel" | "detonate"
+  ) => {
+    if (!target.alive) return;
+    const src = units.find((u) => u.spec.unitId === m.sourceUnitId) ?? null;
+    const srcSnap = src ? computeUnitCombatSnapshot(src) : null;
+    const tSnap = computeUnitCombatSnapshot(target);
+
+    if (m.stat === "freeze") {
+      const raw = Math.floor(target.maxHp * 0.4 * (467 / (tSnap.def * 0.6 + 467)));
+      const cap = srcSnap ? Math.floor(srcSnap.atk * 3.0) : raw;
+      const dmg = Math.max(0, Math.min(raw, cap));
+      if (dmg > 0) applyDirectSingleHpDamage(src, target, dmg, false, false);
+    } else if (m.stat === "glacial_freeze") {
+      const raw = Math.floor(target.maxHp * 0.6 * (467 / (tSnap.def * 0.6 + 467)));
+      const cap = srcSnap ? Math.floor(srcSnap.atk * 4.0) : raw;
+      const dmg = Math.max(0, Math.min(raw, cap));
+      if (dmg > 0) applyDirectSingleHpDamage(src, target, dmg, false, false);
+    } else if (m.stat === "petrify") {
+      const atk = srcSnap ? srcSnap.atk : 1000;
+      const dmg = Math.max(0, Math.floor(atk * 1.2 * (467 / (tSnap.def + 467))));
+      if (dmg > 0) applyDirectSingleHpDamage(src, target, dmg, false, false);
+    } else if (m.stat === "instant_death" && reason !== "dispel") {
+      if (target.authorityAvailable) target.authorityAvailable = false;
+      killUnitFromImmortalityLoss(target, "즉사 지속시간 만료로 즉시 사망", src);
+    } else if (m.stat === "bomb" && reason !== "dispel") {
+      const stacks = Math.max(1, m.stacks);
+      const atk = srcSnap ? srcSnap.atk : 1000;
+      const dmg = Math.max(0, Math.floor(atk * 1.2 * stacks * (467 / (tSnap.def * 0.6 + 467))));
+      if (dmg > 0) applyDirectSingleHpDamage(src, target, dmg, false, false);
+      if (target.alive) {
+        reduceEnemyBuffTurns(target, 1, src);
+        if (target.alive && rng.chance(60)) {
+          addFifoMod(target, m.sourceUnitId, {
+            key: "bomb_paralysis",
+            label: "마비(폭탄)",
+            kind: "cc",
+            stat: "paralysis",
+            value: 1,
+            turns: 2,
+            baseChance: 100,
+          });
+        }
+      }
+    }
+  };
+
   const cleanseCC = (target: UnitState, maxCount = 3): number => {
     let removed = 0;
+    const removedMods: FifoModifier[] = [];
     const kept: FifoModifier[] = [];
     for (const m of target.fifoMods) {
       if (removed < maxCount && m.kind === "cc" && !m.undispellable) {
         removed++;
+        removedMods.push(m);
       } else {
         kept.push(m);
       }
     }
     target.fifoMods = kept;
+    for (const rm of removedMods) {
+      handleSpecialDebuffEnd(target, rm, "dispel");
+    }
     return removed;
   };
 
@@ -824,6 +904,7 @@ export function runNvsNBattle(params: {
   const dispelAllyDebuffs = (target: UnitState, count: number): number => {
     if (count <= 0 || !target.alive) return 0;
     let removed = 0;
+    const removedMods: FifoModifier[] = [];
     const kept: FifoModifier[] = [];
     for (const m of target.fifoMods) {
       if (
@@ -832,12 +913,16 @@ export function runNvsNBattle(params: {
         (m.kind === "debuff" || m.kind === "cc" || m.kind === "dot")
       ) {
         removed++;
+        removedMods.push(m);
       } else {
         kept.push(m);
       }
     }
     target.fifoMods = kept;
     syncUnitMaxHp(target);
+    for (const rm of removedMods) {
+      handleSpecialDebuffEnd(target, rm, "dispel");
+    }
     return removed;
   };
 
@@ -1047,16 +1132,33 @@ export function runNvsNBattle(params: {
       const fCaster = units.find((u) => u.spec.unitId === glacialMod.sourceUnitId) ?? attacker;
       const fcSnap = fCaster ? computeUnitCombatSnapshot(fCaster) : null;
       const rSnap = computeUnitCombatSnapshot(receiver);
-      const defIgn = fcSnap ? Math.min(100, fcSnap.defIgnorePct) / 100 : 0;
-      const gDmg = Math.max(
-        0,
-        Math.floor(receiver.maxHp * 0.6 * (467 / (rSnap.def * (1 - defIgn) + 467)))
-      );
+      const rawGlacial = Math.floor(receiver.maxHp * 0.6 * (467 / (rSnap.def * 0.6 + 467)));
+      const capGlacial = fcSnap ? Math.floor(fcSnap.atk * 4.0) : rawGlacial;
+      const gDmg = Math.max(0, Math.min(rawGlacial, capGlacial));
       if (gDmg > 0) {
         const res = applyDirectSingleHpDamage(fCaster, receiver, gDmg, false, false);
         activeEffectNotes?.push({
           kind: "debuff",
           text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+        });
+      }
+    }
+
+    // 5. 마력 역류 (피격 시 최대HP 12%, 시전자 공 90% 상한 x 적용 개수)
+    const backflowMod = receiver.fifoMods.find((m) => m.stat === "mana_backflow");
+    if (backflowMod && receiver.alive) {
+      const bfCaster = units.find((u) => u.spec.unitId === backflowMod.sourceUnitId) ?? attacker;
+      const bfSnap = bfCaster ? computeUnitCombatSnapshot(bfCaster) : null;
+      const perStack = Math.min(
+        Math.floor(receiver.maxHp * 0.12),
+        bfSnap ? Math.floor(bfSnap.atk * 0.9) : Math.floor(receiver.maxHp * 0.12)
+      );
+      const bfDmg = Math.max(0, perStack * Math.max(1, backflowMod.stacks));
+      if (bfDmg > 0) {
+        const res = applyDirectSingleHpDamage(bfCaster, receiver, bfDmg, true, false);
+        activeEffectNotes?.push({
+          kind: "debuff",
+          text: `[마력 역류 피해] ${receiver.spec.name}: ${bfDmg.toLocaleString()} (${backflowMod.stacks}개, 실피해 ${res.hpLoss.toLocaleString()})`,
         });
       }
     }
@@ -2263,6 +2365,20 @@ export function runNvsNBattle(params: {
         flushPainBatch(caster, painBatch);
       }
 
+      // 혼란(confusion): 공격 시전 시 타격 횟수만큼 차감 (남아있는 동안 모든 타격에 적용)
+      if (skill.hits > 0 && caster.fifoMods.some((m) => m.stat === "confusion")) {
+        const keptConf: FifoModifier[] = [];
+        for (const m of caster.fifoMods) {
+          if (m.stat === "confusion") {
+            m.value -= skill.hits;
+            if (m.value > 0) keptConf.push(m);
+          } else {
+            keptConf.push(m);
+          }
+        }
+        caster.fifoMods = keptConf;
+      }
+
       for (const target of orderedEnemyTargets) {
         // 피격 횟수 카운트 (공격 액션 1회당 +1)
         target.customCounters["attack_actions_taken"] =
@@ -2271,6 +2387,44 @@ export function runNvsNBattle(params: {
         const targetMissed =
           missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId);
         if (target.alive && !targetMissed) {
+          // 진탕(concussion): 2회 타격 이상 공격 적중 시 지속 턴 +1 (최초 적용 턴 초과 불가)
+          if (skill.hits >= 2) {
+            for (const m of target.fifoMods) {
+              if (m.stat === "concussion") {
+                m.turnsRemaining = Math.min(m.initialTurns ?? m.turnsRemaining, m.turnsRemaining + 1);
+              }
+            }
+          }
+          // 폭탄 폭파: 보유 폭탄 즉시 폭파 소모
+          if (skill.rawExcerpt.includes("폭탄 폭파")) {
+            const bombs = target.fifoMods.filter((m) => m.stat === "bomb");
+            if (bombs.length > 0) {
+              target.fifoMods = target.fifoMods.filter((m) => m.stat !== "bomb");
+              for (const bm of bombs) {
+                handleSpecialDebuffEnd(target, bm, "detonate");
+              }
+            }
+          }
+          // 즉사 턴 감소: 0 이하 내려가면 즉시 사망
+          if (skill.rawExcerpt.includes("즉사 턴")) {
+            const keptId: FifoModifier[] = [];
+            let triggerDeath = false;
+            for (const m of target.fifoMods) {
+              if (m.stat === "instant_death") {
+                m.turnsRemaining -= 1;
+                if (m.turnsRemaining <= 0) {
+                  triggerDeath = true;
+                  continue;
+                }
+              }
+              keptId.push(m);
+            }
+            target.fifoMods = keptId;
+            if (triggerDeath && target.alive) {
+              if (target.authorityAvailable) target.authorityAvailable = false;
+              killUnitFromImmortalityLoss(target, "즉사 턴 감소로 즉시 사망", caster);
+            }
+          }
           if (skill.rawExcerpt.includes("보호막 해제") && target.shield > 0) {
             target.shield = 0;
             target.shieldMax = 0;
@@ -2796,10 +2950,25 @@ export function runNvsNBattle(params: {
           `${mod.value.toLocaleString()} 분할 피해 (${mod.turnsRemaining}턴 남음)`,
           actor
         );
+      } else if (mod.stat === "instant_death") {
+        const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
+        const idDmg = Math.max(0, Math.floor(actor.hp * 0.2));
+        if (idDmg > 0) {
+          applyDirectSingleHpDamage(caster, actor, idDmg, true, false);
+        }
+        pushLog(
+          "dot",
+          `${actor.spec.name} 즉사 피해`,
+          `현재 생명력 20%(${idDmg.toLocaleString()}) 피해 (${mod.turnsRemaining}턴 남음)`,
+          actor
+        );
       } else if (mod.kind === "dot") {
         const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
         const cSnap = computeUnitCombatSnapshot(caster);
         const aSnap = computeUnitCombatSnapshot(actor);
+        const bleedCnt = actor.fifoMods.filter(
+          (m) => m.stat === "bleed" || m.stat === "split_bleed"
+        ).length;
         const rawTickDmg = computeDotTick({
           casterSnapAtk: cSnap.atk,
           casterMaxHp: caster.maxHp,
@@ -2810,6 +2979,8 @@ export function runNvsNBattle(params: {
           dotBasis: mod.dotBasis ?? "atk_pct",
           coeff: (mod.value * Math.max(1, mod.stacks)) / 100,
           attackType: mod.dotAttackType ?? caster.spec.attackType,
+          dotStat: mod.stat,
+          bleedCount: bleedCnt,
         });
         const tickDmg = Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
         applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
@@ -2865,18 +3036,23 @@ export function runNvsNBattle(params: {
 
     // Step 3: Post-basic FIFO turn decrement
     const nextMods: FifoModifier[] = [];
+    const expiredMods: FifoModifier[] = [];
     let immortalityExpired = false;
     for (const m of actor.fifoMods) {
       m.turnsRemaining -= 1;
       if (m.turnsRemaining <= 0) {
         if (m.stat === "shield") actor.shield = 0;
         if (m.stat === "immortality") immortalityExpired = true;
+        expiredMods.push(m);
         onFifoModifierExpired(hookRt, actor, m, "natural_tick");
       } else {
         nextMods.push(m);
       }
     }
     actor.fifoMods = nextMods;
+    for (const em of expiredMods) {
+      handleSpecialDebuffEnd(actor, em, "natural_tick");
+    }
     syncUnitMaxHp(actor);
     syncUnitImmortalityAndImmunity(actor);
     if (immortalityExpired && actor.immortalityTurnsRemaining <= 0 && actor.alive) {

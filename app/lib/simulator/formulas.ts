@@ -54,6 +54,7 @@ const CC_STATS = new Set([
   "aura",
   "paralysis",
   "petrify",
+  "concussion",
 ]);
 
 function sumUnitStatMods(unit: UnitState, stat: string): number {
@@ -334,14 +335,21 @@ export function computeSingleHitDamage(params: {
   let hitTag: DamageBreakdown["hitTag"] = "NORMAL";
 
   const superiorityMiss = defSnap.hasSuperiority && atkSnap.atk < defSnap.atk;
-  // 약점 공격 판정 시 일반 '빗나감 확률 증가' 디버프로는 빗나가지 않음 (우위/위장은 여전히 빗나감 가능)
+  const blindMiss =
+    isBasicOrCounter && attacker.fifoMods.some((m) => m.stat === "blind");
+  const confusionMiss = attacker.fifoMods.some(
+    (m) => m.stat === "confusion" && m.value > 0
+  );
+  // 약점 공격 판정 시 일반 '빗나감 확률 증가' 디버프로는 빗나가지 않음 (우위/위장/실명/혼란은 빗나감 가능)
   const randomMiss =
     !isMiss &&
     !superiorityMiss &&
+    !blindMiss &&
+    !confusionMiss &&
     !weakRolled &&
     atkSnap.missRate > 0 &&
     rng.chance(clampPct(atkSnap.missRate));
-  const forcedMiss = isMiss || superiorityMiss || randomMiss;
+  const forcedMiss = isMiss || superiorityMiss || blindMiss || confusionMiss || randomMiss;
 
   const effCritPct = clampPct(atkSnap.critRate);
   const effWeakPct = clampPct(atkSnap.weakRate);
@@ -438,13 +446,32 @@ export function computeDotTick(params: {
   dotBasis: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
   coeff: number;
   attackType: SimAttackType;
+  dotStat?: string;
+  bleedCount?: number;
 }): number {
-  const base =
+  let base =
     params.dotBasis === "atk_pct"
       ? params.casterSnapAtk * params.coeff
       : params.dotBasis === "caster_max_hp_pct"
       ? params.casterMaxHp * params.coeff
       : params.target.maxHp * params.coeff;
+
+  // 출혈/분혈: 적용 중인 출혈 개수마다 피해량 증가 (최대 5개)
+  if (params.dotStat === "bleed" || params.dotStat === "split_bleed") {
+    const cnt = Math.min(5, Math.max(1, params.bleedCount ?? 1));
+    if (cnt > 1) {
+      base *= 1 + (cnt - 1) * 0.2;
+    }
+  }
+
+  // 중독/극독/괴사: 시전자 공격력 150% 상한
+  if (
+    params.dotStat === "poison" ||
+    params.dotStat === "venom" ||
+    params.dotStat === "necrosis"
+  ) {
+    base = Math.min(base, params.casterSnapAtk * 1.5);
+  }
 
   const ignTotal = Math.min(95, params.casterDefIgnorePct) / 100;
   const defMult = 467 / (params.targetSnap.def * (1 - ignTotal) + 467);
