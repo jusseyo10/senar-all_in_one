@@ -528,7 +528,7 @@ export function onSkillResolvedHeroHook(
       skillId: `${targetSkill.skillId}_chain_${Math.round(ch.powerScale * 100)}`,
     };
     const pctLabel = Math.round(ch.powerScale * 100);
-    rt.enqueuePostAction(() => {
+    rt.enqueueInterrupt(() => {
       if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
       rt.triggerFreeSkill(
         caster,
@@ -599,7 +599,7 @@ export function onSkillResolvedHeroHook(
             isPenetrate: true,
             appliedModifiers: [],
           };
-          rt.enqueuePostAction(() => {
+          rt.enqueueInterrupt(() => {
             if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
             rt.triggerFreeSkill(caster, yungunBonus, "chain", "윤건 2회 행동 [신지의 관료] 3인 관통");
           });
@@ -994,7 +994,7 @@ export function onPostActionInterruptHooks(
             },
           ],
         };
-        rt.enqueuePostAction(() => {
+        rt.enqueueInterrupt(() => {
           if (!rad.alive || rad.fifoMods.some((m) => m.kind === "cc")) return;
           rt.triggerFreeSkill(rad, radFixedSkill, "chain", "[패시브] 라드그리드 준비된 병략 고정피해");
         });
