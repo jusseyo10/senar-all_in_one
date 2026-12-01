@@ -32,6 +32,15 @@ export interface UnitCombatSnapshot {
   missRate: number;
   counterRate: number;
   isCCed: boolean;
+  shieldOutPct: number;
+  shieldInPct: number;
+  dotApplyPct: number;
+  dotDmgUpPct: number;
+  incomingDotDmgPct: number;
+  lifestealPct: number;
+  basicDmgUpPct: number;
+  hastePct: number;
+  hpLocked: boolean;
 }
 
 const CC_STATS = new Set([
@@ -204,6 +213,15 @@ export function computeUnitCombatSnapshot(unit: UnitState): UnitCombatSnapshot {
     missRate: Math.max(0, sumUnitStatMods(unit, "miss_rate_pct")),
     counterRate: Math.max(0, sumUnitStatMods(unit, "counter_rate_pct")),
     isCCed: isUnitCrowdControlled(unit),
+    shieldOutPct: sumUnitStatMods(unit, "shield_out_pct"),
+    shieldInPct: sumUnitStatMods(unit, "shield_in_pct"),
+    dotApplyPct: sumUnitStatMods(unit, "dot_apply_pct"),
+    dotDmgUpPct: sumUnitStatMods(unit, "dot_dmg_up_pct"),
+    incomingDotDmgPct: sumUnitStatMods(unit, "incoming_dot_dmg_pct"),
+    lifestealPct: Math.max(0, sumUnitStatMods(unit, "lifesteal_pct")),
+    basicDmgUpPct: sumUnitStatMods(unit, "basic_dmg_up_pct"),
+    hastePct: Math.max(0, Math.min(80, sumUnitStatMods(unit, "haste_pct"))),
+    hpLocked: unit.fifoMods.some((m) => m.stat === "hp_lock"),
   };
 }
 
@@ -214,9 +232,11 @@ export function clampPct(val: number): number {
 export function computeStatusSuccessPct(
   baseChance: number,
   casterSnap: UnitCombatSnapshot,
-  targetSnap: UnitCombatSnapshot
+  targetSnap: UnitCombatSnapshot,
+  isDotCategory = false
 ): number {
-  const effectiveBase = baseChance * (1 + casterSnap.effectApplyUp / 100);
+  const dotBonus = isDotCategory ? casterSnap.dotApplyPct : 0;
+  const effectiveBase = baseChance * (1 + (casterSnap.effectApplyUp + dotBonus) / 100);
   // 100%+ uncapped hit & resist subtract first, then clamp [0, 1]
   const factor = Math.max(0, Math.min(1, 1 + (casterSnap.effectHit - targetSnap.effectResist) / 100));
   return Math.max(0, Math.min(100, effectiveBase * factor));
@@ -241,6 +261,8 @@ export function computeSingleHitDamage(params: {
   weakRolled?: boolean;
   isExecution?: boolean;
   isMiss?: boolean;
+  isBasicOrCounter?: boolean;
+  aoeTargetCount?: number;
 }): {
   damage: number;
   isCrit: boolean;
@@ -268,6 +290,8 @@ export function computeSingleHitDamage(params: {
     weakRolled,
     isExecution = false,
     isMiss = false,
+    isBasicOrCounter = false,
+    aoeTargetCount = 0,
   } = params;
 
   const hpPortion =
@@ -285,12 +309,21 @@ export function computeSingleHitDamage(params: {
   const effDef = defSnap.def * (1 - totalIgnoreDef);
   const defMult = 467 / (effDef + 467);
 
-  const dmgUpMult = Math.max(0.1, 1 + atkSnap.dmgUpPct / 100);
+  const defenderHasBuff =
+    defender.fifoMods.some((m) => m.kind === "buff") ||
+    defender.permanentMods.some((m) => m.kind === "buff");
+  const basicBonusPct = isBasicOrCounter && defenderHasBuff ? atkSnap.basicDmgUpPct : 0;
+  const dmgUpMult = Math.max(0.1, 1 + (atkSnap.dmgUpPct + basicBonusPct) / 100);
+  const basicVulnPct = isBasicOrCounter ? sumUnitStatMods(defender, "basic_vuln_pct") : 0;
+  const aoeVulnPct = aoeTargetCount >= 1 && aoeTargetCount <= 5 ? sumUnitStatMods(defender, `aoe_vuln_${aoeTargetCount}`) : 0;
   const vulnPct =
-    attacker.spec.attackType === "physical" ? defSnap.physVulnPct : defSnap.magicVulnPct;
+    (attacker.spec.attackType === "physical" ? defSnap.physVulnPct : defSnap.magicVulnPct) +
+    basicVulnPct +
+    aoeVulnPct;
   const vulnMult = Math.max(0.1, 1 + vulnPct / 100);
   const ampMult = Math.max(0.1, 1 + atkSnap.damageAmp / 100);
-  const drMult = Math.max(0.1, 1 - defSnap.damageReduction / 100);
+  const aoeDrPct = aoeTargetCount >= 1 && aoeTargetCount <= 5 ? sumUnitStatMods(defender, `aoe_dr_${aoeTargetCount}`) : 0;
+  const drMult = Math.max(0.1, 1 - (defSnap.damageReduction + aoeDrPct) / 100);
 
   // Uncapped probability subtraction before [0, 100] clamp
   let isCrit = false;
@@ -453,6 +486,7 @@ export function computeHealValue(params: {
 
 export function computeShieldValue(params: {
   casterSnap: UnitCombatSnapshot;
+  targetSnap?: UnitCombatSnapshot;
   casterMaxHp: number;
   basis: "caster_atk" | "caster_def" | "caster_max_hp";
   coeff: number;
@@ -463,5 +497,10 @@ export function computeShieldValue(params: {
       : params.basis === "caster_def"
       ? params.casterSnap.def * params.coeff
       : params.casterSnap.atk * params.coeff;
-  return Math.max(0, Math.floor(base));
+  const mult = Math.max(
+    0,
+    (1 + (params.casterSnap.shieldOutPct ?? 0) / 100) *
+      (1 + (params.targetSnap?.shieldInPct ?? 0) / 100)
+  );
+  return Math.max(0, Math.floor(base * mult));
 }

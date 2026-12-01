@@ -319,11 +319,13 @@ export interface FifoModifier {
   stat: string;
   value: number;
   turnsRemaining: number;
+  initialTurns?: number;
   stacks: number;
   maxStacks: number;
   undispellable: boolean;
   dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
   dotAttackType?: SimAttackType;
+  dotDmgMult?: number;
   crystalFixedDmg?: number;
   crystalCdIncSec?: number;
   auraFixedAtkPct?: number;
@@ -359,6 +361,7 @@ export interface UnitState {
   reviveAvailable: boolean;
   immortalityTurnsRemaining: number;
   indomitableHitsRemaining: number;
+  initialIndomitableHits?: number;
   nullifyHitsRemaining: number;
   allDamageImmuneTurns: number;
   /** FIFO queues */

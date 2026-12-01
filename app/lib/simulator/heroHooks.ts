@@ -105,6 +105,32 @@ export function onFifoModifierExpired(
       unit
     );
   }
+  if (mod.stat === "guardian_spirit" || mod.key.includes("guardian_spirit") || mod.label.includes("수호령")) {
+    rt.addFifoMod(unit, mod.sourceUnitId, {
+      key: "guardian_spirit_all_imm",
+      label: "수호령 모든 피해 면역",
+      kind: "buff",
+      stat: "all_immunity",
+      value: 1,
+      turns: 2,
+      baseChance: 100,
+    });
+    rt.addFifoMod(unit, mod.sourceUnitId, {
+      key: "guardian_spirit_cc_imm",
+      label: "수호령 행동 제어 면역",
+      kind: "buff",
+      stat: "cc_immunity",
+      value: 1,
+      turns: 2,
+      baseChance: 100,
+    });
+    rt.pushLog(
+      "survival",
+      `${unit.spec.name} 수호령 발동`,
+      "모든 피해 면역 + 행동 제어 면역 (2턴) 획득",
+      unit
+    );
+  }
 }
 
 /**
@@ -638,10 +664,11 @@ export function onAnyUnitDiedHeroHook(
   }
   const foesOfDead = rt.units.filter((u) => u.alive && u.spec.side !== deadUnit.spec.side);
   for (const hero of foesOfDead) {
-    if (hero.spec.name === "카마도 탄지로" || hero.spec.name === "여포") {
-      if (hero.indomitableHitsRemaining > 0 && hero.indomitableHitsRemaining < 8) {
+    if (hero.spec.name === "카마도 탄지로" || hero.spec.name === "여포" || hero.spec.name === "동영") {
+      const maxHits = hero.initialIndomitableHits ?? 8;
+      if (hero.indomitableHitsRemaining > 0 && hero.indomitableHitsRemaining < maxHits) {
         const gain = hero.spec.transcendence >= 2 ? 2 : 1;
-        hero.indomitableHitsRemaining = Math.min(8, hero.indomitableHitsRemaining + gain);
+        hero.indomitableHitsRemaining = Math.min(maxHits, hero.indomitableHitsRemaining + gain);
         rt.pushLog(
           "survival",
           `${hero.spec.name} 불굴 강화`,

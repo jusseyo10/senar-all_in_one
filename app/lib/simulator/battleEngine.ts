@@ -409,18 +409,25 @@ export function runNvsNBattle(params: {
 
   const checkSurvivorCamouflageStrip = (side: SimSide) => {
     const alive = getAliveSide(side);
-    if (alive.length === 1) {
-      const survivor = alive[0];
-      const before = survivor.fifoMods.length;
-      survivor.fifoMods = survivor.fifoMods.filter((m) => m.stat !== "camouflage");
-      if (survivor.fifoMods.length !== before) {
-        pushLog(
-          "survival",
-          `${survivor.spec.name} 위장 해제`,
-          "팀 마지막 생존자만 남아 위장 상태가 해제됨",
-          survivor
-        );
+    if (
+      alive.length > 0 &&
+      alive.every((u) => u.fifoMods.some((m) => m.stat === "camouflage"))
+    ) {
+      let strippedAny = false;
+      for (const survivor of alive) {
+        const before = survivor.fifoMods.length;
+        survivor.fifoMods = survivor.fifoMods.filter((m) => m.stat !== "camouflage");
+        if (survivor.fifoMods.length !== before) {
+          strippedAny = true;
+          pushLog(
+            "survival",
+            `${survivor.spec.name} 위장 해제`,
+            "팀 내 위장 외 공격 대상이 없어 위장 상태가 해제됨",
+            survivor
+          );
+        }
       }
+      void strippedAny;
     }
   };
 
@@ -482,6 +489,17 @@ export function runNvsNBattle(params: {
       return false;
     }
 
+    // 도발 / 집중 공격은 팀 내 1명만 보유 가능 (상호 배타)
+    if (tpl.stat === "taunt" || tpl.stat === "focus_target") {
+      for (const teammate of units) {
+        if (teammate.spec.side === target.spec.side) {
+          teammate.fifoMods = teammate.fifoMods.filter(
+            (m) => m.stat !== "taunt" && m.stat !== "focus_target"
+          );
+        }
+      }
+    }
+
     // 피해 무효화는 횟수제로 단일 카운터(nullifyHitsRemaining)에서 통합 관리
     if (tpl.stat === "nullify") {
       target.nullifyHitsRemaining = Math.max(target.nullifyHitsRemaining, tpl.value);
@@ -532,6 +550,12 @@ export function runNvsNBattle(params: {
       if (currentCount >= dotCap) {
         return false;
       }
+      const srcUnit = units.find((u) => u.spec.unitId === sourceUnitId);
+      const srcSnap = srcUnit ? computeUnitCombatSnapshot(srcUnit) : null;
+      const dotMult = Math.max(
+        0,
+        (1 + (srcSnap?.dotDmgUpPct ?? 0) / 100) * (1 + snap.incomingDotDmgPct / 100)
+      );
       target.fifoMods.push({
         uid: `mod_${globalModSeq++}`,
         sourceUnitId,
@@ -541,11 +565,13 @@ export function runNvsNBattle(params: {
         stat: tpl.stat,
         value: tpl.value,
         turnsRemaining: tpl.turns,
+        initialTurns: tpl.turns,
         stacks: 1,
         maxStacks: dotCap,
         undispellable: Boolean(tpl.undispellable),
         dotBasis: tpl.dotBasis,
         dotAttackType: tpl.dotAttackType,
+        dotDmgMult: dotMult,
       });
       syncUnitMaxHp(target);
       return true;
@@ -595,6 +621,7 @@ export function runNvsNBattle(params: {
       stat: tpl.stat,
       value: tpl.value,
       turnsRemaining: tpl.turns,
+      initialTurns: tpl.turns,
       stacks: 1,
       maxStacks: defaultMaxStacks,
       undispellable: Boolean(tpl.undispellable),
@@ -606,6 +633,9 @@ export function runNvsNBattle(params: {
     });
     syncUnitMaxHp(target);
     syncUnitImmortalityAndImmunity(target);
+    if (tpl.stat === "camouflage") {
+      checkSurvivorCamouflageStrip(target.spec.side);
+    }
     return true;
   };
 
@@ -680,7 +710,7 @@ export function runNvsNBattle(params: {
   ): number => {
     if (!target.alive || amount <= 0) return 0;
     const tSnap = computeUnitCombatSnapshot(target);
-    if (tSnap.healBlocked) return 0;
+    if (tSnap.healBlocked || tSnap.hpLocked) return 0;
     const prevHp = target.hp;
     target.hp = Math.min(target.maxHp, target.hp + amount);
     const healed = Math.max(0, target.hp - prevHp);
@@ -1277,6 +1307,11 @@ export function runNvsNBattle(params: {
   ): { shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
     if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0 };
 
+    // 생명력 고정: 피해 및 회복 차단
+    if (defender.fifoMods.some((m) => m.stat === "hp_lock")) {
+      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "생명력 고정" };
+    }
+
     // All damage nullify (hit-based, ignored by penetrate!)
     if (!isPenetrate && defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
@@ -1367,7 +1402,10 @@ export function runNvsNBattle(params: {
       }
 
       // Survival priority strictly: 권능 -> 부활 -> 불사 -> 불굴
-      // 1. 권능 (authority) — 처형·즉사는 권능 처리 없이 관통 사망
+      // 1. 권능 (authority) — 처형·즉사는 권능 처리 없이 관통 사망하되 권능이 발동한 것으로 간주
+      if (isExecution && defender.authorityAvailable) {
+        defender.authorityAvailable = false;
+      }
       if (!isExecution && defender.authorityAvailable) {
         defender.authorityAvailable = false;
         defender.hp = 1;
@@ -1479,6 +1517,7 @@ export function runNvsNBattle(params: {
         defender.deathCount += 1;
         const ind = defender.spec.survival.indomitable;
         defender.indomitableHitsRemaining = Math.max(1, ind.hits);
+        defender.initialIndomitableHits = defender.indomitableHitsRemaining;
         let initHeal = 0;
         if (ind.healAtkCoeff && ind.healAtkCoeff > 0) {
           const dSnap = computeUnitCombatSnapshot(defender);
@@ -1599,8 +1638,18 @@ export function runNvsNBattle(params: {
 
     if (enemies.length === 0) return [];
 
+    // 도발 / 집중 공격 보유 적군 우선 포함 (위장만 남았을 때는 위장 우선 제외)
+    const forcedEnemies = enemies.filter(
+      (e) =>
+        e.fifoMods.some((m) => m.stat === "taunt" || m.stat === "focus_target") &&
+        !e.fifoMods.some((m) => m.stat === "camouflage")
+    );
+
     // Single target selectors skip camouflage unless everyone has camouflage
     if (kind.startsWith("single_enemy")) {
+      if (forcedEnemies.length > 0) {
+        return [forcedEnemies[0]];
+      }
       const targetable = enemies.filter(
         (e) => !e.fifoMods.some((m) => m.stat === "camouflage")
       );
@@ -1683,9 +1732,14 @@ export function runNvsNBattle(params: {
       return ordered.slice(0, Math.min(enemies.length, count));
     }
 
-    // enemies_n: weighted sampling without replacement (front higher)
+    // enemies_n: weighted sampling without replacement (front higher), forcing taunt/focus target if present
     const remaining = [...enemies];
     const picked: UnitState[] = [];
+    if (forcedEnemies.length > 0 && count > 0) {
+      const f0 = forcedEnemies[0];
+      const fIdx = remaining.findIndex((e) => e.spec.unitId === f0.spec.unitId);
+      if (fIdx >= 0) picked.push(remaining.splice(fIdx, 1)[0]);
+    }
     while (picked.length < Math.min(enemies.length, count) && remaining.length > 0) {
       const weights = remaining.map((e) => (e.spec.row === "front" ? 1.8 : 1.0));
       const idx = rng.weightedIndex(weights);
@@ -1709,7 +1763,8 @@ export function runNvsNBattle(params: {
         caster.awakeningGauge = 0;
         caster.awakeningUsed = true;
       } else if (skill.slot !== "basic") {
-        caster.cooldowns[skill.skillId] = skill.cooldownSec;
+        const hastePct = computeUnitCombatSnapshot(caster).hastePct;
+        caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
         caster.skillCount += 1;
       } else {
         caster.basicCount += 1;
@@ -1805,13 +1860,15 @@ export function runNvsNBattle(params: {
         skill.targetKind === "all_allies" || skill.targetKind === "self"
           ? targets
           : [caster];
-      const val = computeShieldValue({
-        casterSnap,
-        casterMaxHp: caster.maxHp,
-        basis: skill.shieldBasis,
-        coeff: skill.shieldCoeff,
-      });
       for (const st of shieldTargets) {
+        const stSnap = computeUnitCombatSnapshot(st);
+        const val = computeShieldValue({
+          casterSnap,
+          targetSnap: stSnap,
+          casterMaxHp: caster.maxHp,
+          basis: skill.shieldBasis,
+          coeff: skill.shieldCoeff,
+        });
         applyShield(st, val, skill.shieldTurns ?? 2, caster.spec.unitId, `${skill.name} 보호막`);
       }
     }
@@ -1927,7 +1984,20 @@ export function runNvsNBattle(params: {
               continue;
             }
             const tSnap = computeUnitCombatSnapshot(mt);
-            const effPct = computeStatusSuccessPct(app.mod.baseChance, casterSnap, tSnap);
+            const isDotCat =
+              app.mod.kind === "dot" &&
+              [
+                "burn",
+                "flame",
+                "crimson_flame",
+                "nirvana_flame",
+                "bleed",
+                "split_bleed",
+                "poison",
+                "venom",
+                "necrosis",
+              ].includes(app.mod.stat);
+            const effPct = computeStatusSuccessPct(app.mod.baseChance, casterSnap, tSnap, isDotCat);
             if (rng.chance(effPct)) {
               if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
                 effectNotes.push({
@@ -2108,6 +2178,8 @@ export function runNvsNBattle(params: {
               weakRolled: actionIsWeak,
               isExecution: skill.isExecution,
               isMiss: hitIsMiss,
+              isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
+              aoeTargetCount: orderedEnemyTargets.length,
             });
             rawHitDmg = single.damage;
             singleMiss = single.isMiss;
@@ -2166,6 +2238,12 @@ export function runNvsNBattle(params: {
           );
           if (fullBreakdown) {
             breakdowns.push(fullBreakdown);
+            if (fullBreakdown.finalHpLoss > 0 && caster.alive && casterSnap.lifestealPct > 0) {
+              const lsHeal = Math.round((fullBreakdown.finalHpLoss * casterSnap.lifestealPct) / 100);
+              if (lsHeal > 0) {
+                applyHeal(caster, caster, lsHeal, "흡혈");
+              }
+            }
             if (fullBreakdown.survivalTriggered && fullBreakdown.survivalTriggered !== "사망") {
               effectNotes.push({
                 kind: "survival",
@@ -2193,6 +2271,15 @@ export function runNvsNBattle(params: {
         const targetMissed =
           missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId);
         if (target.alive && !targetMissed) {
+          if (skill.rawExcerpt.includes("보호막 해제") && target.shield > 0) {
+            target.shield = 0;
+            target.shieldMax = 0;
+            target.fifoMods = target.fifoMods.filter((m) => m.stat !== "shield");
+            effectNotes.push({
+              kind: "dispel",
+              text: `${target.spec.name}: 보호막 해제`,
+            });
+          }
           if (skill.dispelEnemyBuffCount > 0) {
             const dCnt = dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
             totalDispelled += dCnt;
@@ -2713,7 +2800,7 @@ export function runNvsNBattle(params: {
         const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
         const cSnap = computeUnitCombatSnapshot(caster);
         const aSnap = computeUnitCombatSnapshot(actor);
-        const tickDmg = computeDotTick({
+        const rawTickDmg = computeDotTick({
           casterSnapAtk: cSnap.atk,
           casterMaxHp: caster.maxHp,
           casterDefIgnorePct: cSnap.defIgnorePct,
@@ -2724,6 +2811,7 @@ export function runNvsNBattle(params: {
           coeff: (mod.value * Math.max(1, mod.stacks)) / 100,
           attackType: mod.dotAttackType ?? caster.spec.attackType,
         });
+        const tickDmg = Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
         applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
         pushLog(
           "dot",
