@@ -1,0 +1,1697 @@
+import {
+  ARMOR_MAIN_OPTIONS,
+  calculateHeroStats,
+  createDefaultExclusiveOptions,
+  EMPTY_SUB_OPTIONS,
+  EXCLUSIVE_EQUIP_OPTION_SPECS,
+  GEAR_MAX_FIXED,
+  GEAR_SUB_OPTION_SPECS,
+  maxPotentialLevel,
+  PotentialsData,
+  SubOptionTotals,
+  TranscendenceEntry,
+  WEAPON_MAIN_OPTIONS,
+} from "../growth";
+import { formationCounts } from "../guideCatalog";
+import { FORMATION_TABLE } from "./types";
+import type {
+  CastPrecondition,
+  CompiledModifierTemplate,
+  CompiledSkillSpec,
+  CompiledSurvivalSpec,
+  CompiledTeamSpec,
+  CompiledUnitSpec,
+  SimAttackType,
+  SimCatalog,
+  SimFormationKey,
+  SimHeroData,
+  SimHeroSkillData,
+  TargetSelectorKind,
+  TeamSetup,
+} from "./simTypes";
+
+function safeJson<T>(raw: string | undefined | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function parseFormationKey(label: string): SimFormationKey {
+  if (label.includes("보호")) return "protection";
+  if (label.includes("기본")) return "basic";
+  if (label.includes("공격")) return "attack";
+  return "balance";
+}
+
+function getEffectiveSkillLines(
+  rawExcerpt: string,
+  transcendence: number,
+  includeResetMarkers = false
+): string[] {
+  if (!rawExcerpt) return [];
+  const allLines = rawExcerpt.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const out: string[] = [];
+  let skipUntilNextSection = false;
+
+  for (const ln of allLines) {
+    if (ln.startsWith("부가효과 상세내용")) {
+      break;
+    }
+    const trMatch = ln.match(/^(\d+)초월 효과/);
+    if (trMatch) {
+      const req = Number(trMatch[1]);
+      skipUntilNextSection = transcendence < req;
+      if (!skipUntilNextSection && includeResetMarkers) out.push("__RESET_SELF__");
+      continue;
+    }
+    if (ln.startsWith("스킬 강화 효과")) {
+      skipUntilNextSection = false;
+      if (includeResetMarkers) out.push("__RESET_SELF__");
+      continue;
+    }
+    if (!skipUntilNextSection) {
+      out.push(ln);
+    }
+  }
+  return out;
+}
+
+function extractGlossaryValues(rawExcerpt: string): Map<string, number> {
+  const map = new Map<string, number>();
+  if (!rawExcerpt) return map;
+  const idx = rawExcerpt.indexOf("부가효과 상세내용");
+  if (idx < 0) return map;
+  const tail = rawExcerpt.slice(idx);
+  let curName = "";
+  for (const rawLine of tail.split(/\r?\n/)) {
+    const ln = rawLine.trim();
+    if (!ln) continue;
+    if (ln.startsWith("- ")) {
+      curName = ln.slice(2).trim();
+    } else if (curName) {
+      const pm = ln.match(/(\d+(?:\.\d+)?)%/);
+      if (pm && !map.has(curName)) {
+        map.set(curName, Number(pm[1]));
+      }
+    }
+  }
+  return map;
+}
+
+function resolveSkillRawText(sk: SimHeroSkillData): string {
+  if (sk.raw_excerpt && sk.raw_excerpt.trim().length > 0) {
+    return sk.raw_excerpt;
+  }
+  const comps = safeJson<
+    Array<{
+      section?: string;
+      section_level?: number | null;
+      target_selector_text?: string | null;
+      source_text?: string | null;
+    }>
+  >(sk.components_json, []);
+  if (!Array.isArray(comps) || comps.length === 0) return "";
+  const out: string[] = [sk.name || ""];
+  let curSecKey = "base";
+  let curTarget = "";
+  for (const c of comps) {
+    const sec = c.section || "base";
+    const secKey = sec === "transcendence" ? `tr_${c.section_level ?? 2}` : sec;
+    if (secKey !== curSecKey) {
+      curSecKey = secKey;
+      curTarget = "";
+      if (sec === "upgrade") out.push("스킬 강화 효과");
+      else if (sec === "transcendence") out.push(`${c.section_level ?? 2}초월 효과`);
+    }
+    const tgt = (c.target_selector_text || "").trim();
+    if (tgt && tgt !== curTarget) {
+      curTarget = tgt;
+      out.push(tgt);
+    }
+    const txt = (c.source_text || "").trim();
+    if (txt) {
+      out.push(txt.startsWith("-") ? txt : `- ${txt}`);
+    }
+  }
+  return out.join("\n");
+}
+
+function parseDamageAndEffectsFromText(
+  hero: SimHeroData,
+  sk: SimHeroSkillData,
+  transcendence: number,
+  attackType: SimAttackType
+): CompiledSkillSpec {
+  const raw = resolveSkillRawText(sk);
+  const activeLines = getEffectiveSkillLines(raw, transcendence);
+  const glossaryMap = extractGlossaryValues(raw);
+
+  // Extract glossary tail text separately so upgrades in raw text override base glossary values
+  const activeText = activeLines.join("\n");
+
+  const slotKey: CompiledSkillSpec["slot"] =
+    sk.slot === "basic" || sk.kind.includes("기본")
+      ? "basic"
+      : sk.slot === "awakening" || sk.kind.includes("각성")
+      ? "awakening"
+      : sk.slot === "passive" || sk.kind.includes("패시브")
+      ? "passive"
+      : sk.slot === "skill2" || sk.slot.endsWith("2")
+      ? "skill2"
+      : "skill1";
+
+  // Target selector helper
+  const parseTargetHeaderLine = (
+    ln: string
+  ): { kind: TargetSelectorKind; count: number; side: "self" | "ally" | "enemy" } | null => {
+    if (/^모든\s*적군/.test(ln)) {
+      return { kind: "all_enemies", count: 5, side: "enemy" };
+    }
+    if (/^단일\s*적군|^적군\s*1명/.test(ln)) {
+      let kind: TargetSelectorKind = "single_enemy";
+      if (ln.includes("후열")) kind = "single_enemy_back_priority";
+      else if (ln.includes("전열")) kind = "single_enemy_front_priority";
+      else if (ln.includes("공격력") && ln.includes("높")) kind = "single_enemy_highest_atk";
+      else if (ln.includes("방어력") && ln.includes("높")) kind = "single_enemy_highest_def";
+      else if (ln.includes("최대") && ln.includes("생명력") && ln.includes("높"))
+        kind = "single_enemy_highest_max_hp";
+      else if (ln.includes("생명력") && ln.includes("낮")) kind = "single_enemy_lowest_hp";
+      return { kind, count: 1, side: "enemy" };
+    }
+    const em = ln.match(/^적군\s*(\d+)명(.*)$/);
+    if (em) {
+      const cnt = Number(em[1]);
+      const extra = em[2] || "";
+      const kind: TargetSelectorKind = extra.includes("후열")
+        ? "enemies_n_back_priority"
+        : extra.includes("버프")
+        ? "enemies_n_most_buffs"
+        : extra.includes("방어력") && extra.includes("높")
+        ? cnt <= 1
+          ? "single_enemy_highest_def"
+          : "enemies_n_highest_def"
+        : "enemies_n";
+      return { kind, count: cnt, side: "enemy" };
+    }
+    if (/^최대\s*생명력이\s*가장\s*높은\s*적군/.test(ln)) {
+      const dm = ln.match(/(\d+)명/);
+      return { kind: "single_enemy_highest_max_hp", count: dm ? Number(dm[1]) : 1, side: "enemy" };
+    }
+    if (/^방어력이\s*가장\s*높은\s*적군/.test(ln)) {
+      const dm = ln.match(/(\d+)명/);
+      const cnt = dm ? Number(dm[1]) : 1;
+      return {
+        kind: cnt >= 2 ? "enemies_n_highest_def" : "single_enemy_highest_def",
+        count: cnt,
+        side: "enemy",
+      };
+    }
+    if (/^공격력이\s*가장\s*높은\s*적군/.test(ln)) {
+      return { kind: "single_enemy_highest_atk", count: 1, side: "enemy" };
+    }
+    if (/^적군\s*전열/.test(ln)) {
+      return { kind: "enemies_front_row", count: 5, side: "enemy" };
+    }
+    if (/^적군\s*후열/.test(ln)) {
+      return { kind: "enemies_back_row", count: 5, side: "enemy" };
+    }
+    if (/^모든\s*아군|^아군\s*\(/.test(ln)) {
+      return { kind: "all_allies", count: 5, side: "ally" };
+    }
+    if (/^사망한.*아군/.test(ln)) {
+      const dm = ln.match(/(\d+)명/);
+      return { kind: "dead_allies", count: dm ? Number(dm[1]) : 1, side: "ally" };
+    }
+    if (/^단일\s*아군|^아군\s*1명/.test(ln)) {
+      return { kind: "ally_lowest_hp", count: 1, side: "ally" };
+    }
+    if (/^자신$/.test(ln)) {
+      return { kind: "self", count: 1, side: "self" };
+    }
+    return null;
+  };
+
+  let firstHeader: { kind: TargetSelectorKind; count: number } | null = null;
+  let damageHeader: { kind: TargetSelectorKind; count: number } | null = null;
+  let scanHeader: { kind: TargetSelectorKind; count: number } | null = null;
+  for (const ln of activeLines) {
+    const hdr = parseTargetHeaderLine(ln);
+    if (hdr) {
+      scanHeader = { kind: hdr.kind, count: hdr.count };
+      if (!firstHeader) firstHeader = scanHeader;
+      continue;
+    }
+    const targetOverrideLine = ln.match(/대상\s*수\s*변경\s*:\s*(.+)/);
+    if (targetOverrideLine) {
+      const upd = parseTargetHeaderLine(targetOverrideLine[1].trim());
+      if (upd) {
+        if (firstHeader) firstHeader = { kind: upd.kind, count: upd.count };
+        if (damageHeader) damageHeader = { kind: upd.kind, count: upd.count };
+        if (scanHeader) scanHeader = { kind: upd.kind, count: upd.count };
+      }
+      continue;
+    }
+    if (
+      scanHeader &&
+      /공격력의\s*\d+(?:\.\d+)?%.*피해|방어력의\s*\d+(?:\.\d+)?%.*피해|최대\s*생명력의\s*\d+(?:\.\d+)?%.*피해|\d+회\s*(?:관통\s*|방어\s*무시\s*)?피해/.test(
+        ln
+      ) &&
+      !/추가\s*피해/.test(ln)
+    ) {
+      damageHeader = scanHeader;
+    }
+  }
+  let targetKind: TargetSelectorKind = (damageHeader ?? firstHeader)?.kind ?? "single_enemy";
+  let targetCount = (damageHeader ?? firstHeader)?.count ?? 1;
+
+  // Extract latest damage multiplier line (prefer "피해량 상승" or transcendence override over base)
+  let atkCoeff = 0;
+  let defCoeff = 0;
+  let casterMaxHpCoeff = 0;
+  let targetMaxHpCoeff = 0;
+  let targetMaxHpAtkCap = 1.0;
+  let fixedDamagePerHit = 0;
+  let hits = 1;
+  let ignoreDefensePct = 0;
+  let hpRatioDmgUpMaxPct: number | undefined;
+  const isPenetrate = /관통/.test(activeText);
+  const isExecution = /즉시\s*처형/.test(activeText);
+  let executionSpec: CompiledSkillSpec["executionSpec"];
+  let execHpPct: number | undefined;
+  let execExpandRow = false;
+  for (const ln of activeLines) {
+    const exM = ln.match(/생명력\s*(\d+)%\s*이하의\s*적을\s*즉시\s*처형/);
+    if (exM) execHpPct = Number(exM[1]);
+    const exUp = ln.match(/처형\s*조건\s*생명력\s*(\d+)%/);
+    if (exUp) execHpPct = Number(exUp[1]);
+    if (/처형\s*대상\s*동일\s*열\s*전체로\s*확장/.test(ln)) execExpandRow = true;
+  }
+  if (isExecution || execHpPct !== undefined) {
+    const capM = raw.match(/현재\s*생명력이\s*시전자\s*공격력의\s*(\d+)%를\s*초과/);
+    executionSpec = {
+      hpPct: execHpPct ?? 24,
+      atkCapPct: capM ? Number(capM[1]) : 120,
+      expandToTargetRow: execExpandRow || undefined,
+    };
+  }
+  let chainOnKill: CompiledSkillSpec["chainOnKill"];
+  let resetCdOnKill = false;
+  for (const ln of activeLines) {
+    const chM = ln.match(
+      /해당\s*스킬(?:의\s*(?:직접|적접)\s*피해)?로\s*적군\s*처치\s*시\s*(\d+)%\s*위력으로(?:\s*\[([^\]]+)\])?\s*(?:최대\s*(\d+)회\s*)?연속\s*발동/
+    );
+    if (chM) {
+      chainOnKill = {
+        powerScale: Number(chM[1]) / 100,
+        targetSkillName: chM[2] ? chM[2].trim() : undefined,
+        maxChains: chM[3] ? Number(chM[3]) : 1,
+      };
+    }
+    if (/(?:적군\s*(?:사망|처치)|처치)\s*시.*쿨타임\s*초기화/.test(ln)) {
+      resetCdOnKill = true;
+    }
+  }
+  const isGuaranteedCrit = /치명타\s*확률\s*100%\s*추가/.test(activeText);
+  const isGuaranteedWeak = /약점\s*공격\s*확률\s*100%\s*추가/.test(activeText);
+
+  const isDamageLine = (ln: string) =>
+    (/공격력의\s*\d+(?:\.\d+)?%.*피해|방어력의\s*\d+(?:\.\d+)?%.*피해|최대\s*생명력의\s*\d+(?:\.\d+)?%.*피해|\d[\d,]*만큼\s*\d+회\s*(?:관통\s*)?고정\s*피해|\d+회\s*(?:관통\s*|방어\s*무시\s*)?피해|피해량\s*상승/.test(
+      ln
+    ) && !(/추가\s*피해/.test(ln) && /경우|상태일/.test(ln)));
+
+  for (const ln of activeLines) {
+    if (!isDamageLine(ln)) {
+      continue;
+    }
+    const fixedM = ln.match(/(\d[\d,]*)만큼\s*(\d+)회\s*(?:관통\s*)?고정\s*피해/);
+    if (fixedM) {
+      fixedDamagePerHit = Number(fixedM[1].replace(/,/g, ""));
+      hits = Number(fixedM[2]);
+      continue;
+    }
+    const hm = ln.match(/(\d+)회\s*(?:관통\s*|방어\s*무시\s*)?피해/);
+    if (hm) hits = Number(hm[1]);
+
+    const hpScaleM = ln.match(/현재\s*생명력에\s*비례해\s*최대\s*(\d+(?:\.\d+)?)%만큼\s*피해량\s*증가/);
+    if (hpScaleM) hpRatioDmgUpMaxPct = Number(hpScaleM[1]);
+
+    const pmAtk = ln.match(/(?:물리|마법|모든)?\s*공격력의\s*(\d+(?:\.\d+)?)%/);
+    if (pmAtk) atkCoeff = Number(pmAtk[1]) / 100;
+
+    const pmDef = ln.match(/(?:대상\s*)?방어력의\s*(\d+(?:\.\d+)?)%/);
+    if (pmDef) defCoeff = Number(pmDef[1]) / 100;
+
+    const pmCastHp = ln.match(/시전자\s*최대\s*생명력의\s*(\d+(?:\.\d+)?)%/);
+    if (pmCastHp) casterMaxHpCoeff = Number(pmCastHp[1]) / 100;
+
+    const pmTgtHp = ln.match(/대상\s*최대\s*생명력의\s*(\d+(?:\.\d+)?)%/);
+    if (pmTgtHp) targetMaxHpCoeff = Number(pmTgtHp[1]) / 100;
+
+    if (/방어\s*무시/.test(ln)) {
+      const defIgMatch = raw.match(/대상의\s*방어력을\s*(\d+)%\s*무시/);
+      ignoreDefensePct = defIgMatch ? Number(defIgMatch[1]) : 100;
+    }
+  }
+
+  // Fallback for missing attack ratio on basic attacks
+  if (slotKey === "basic" && atkCoeff === 0 && defCoeff === 0 && casterMaxHpCoeff === 0) {
+    atkCoeff = 1.0;
+  }
+  // If raw text gives per-hit multiplier ("61%만큼 3회 피해"), total coeff = perHit * hits
+  // Note: Seven Knights Rebirth skill text says "X%만큼 N회 피해" meaning EACH hit deals X%!
+  // Wait: verify against Match 1/2/3 in verify-replays.mjs!
+  // Let's check: 동영 심연의 손길 155% -> 1 hit 155%; 윤건 신속연사 3타 -> X% per hit!
+  // Yes! "A%만큼 N회 피해" means A% PER HIT for N hits!
+
+  // Immediate heal check (exclude 지속 회복)
+  let isImmediateHeal = false;
+  let healBasis: CompiledSkillSpec["healBasis"] = "caster_atk";
+  let healCoeff = 0;
+  for (const ln of activeLines) {
+    if (/지속\s*회복/.test(ln) || /회복량\s*(?:감소|증가)/.test(ln)) continue;
+    if (/생명력\s*회복|생명력을\s*회복|체력을\s*회복|회복량\s*상승/.test(ln)) {
+      isImmediateHeal = true;
+      const mMax = ln.match(/최대\s*생명력의\s*(\d+(?:\.\d+)?)%/);
+      const mDef = ln.match(/방어력의\s*(\d+(?:\.\d+)?)%/);
+      const mAtk = ln.match(/(?:물리|마법|시전자)?\s*공격력의\s*(\d+(?:\.\d+)?)%/);
+      if (mMax) {
+        healBasis = "caster_max_hp";
+        healCoeff = Number(mMax[1]) / 100;
+      } else if (mDef) {
+        healBasis = "caster_def";
+        healCoeff = Number(mDef[1]) / 100;
+      } else if (mAtk) {
+        healBasis = "caster_atk";
+        healCoeff = Number(mAtk[1]) / 100;
+      }
+    }
+  }
+
+  // Shield check
+  let shieldBasis: CompiledSkillSpec["shieldBasis"];
+  let shieldCoeff = 0;
+  let shieldTurns = 2;
+  for (const ln of activeLines) {
+    if (!/보호막/.test(ln)) continue;
+    const mMax = ln.match(/최대\s*생명력의\s*(\d+(?:\.\d+)?)%/);
+    const mDef = ln.match(/방어력의\s*(\d+(?:\.\d+)?)%/);
+    const mAtk = ln.match(/(?:물리|마법|시전자)?\s*공격력의\s*(\d+(?:\.\d+)?)%/);
+    const tm = ln.match(/(\d+)턴/);
+    if (tm) shieldTurns = Number(tm[1]);
+    if (mMax) {
+      shieldBasis = "caster_max_hp";
+      shieldCoeff = Number(mMax[1]) / 100;
+    } else if (mDef) {
+      shieldBasis = "caster_def";
+      shieldCoeff = Number(mDef[1]) / 100;
+    } else if (mAtk) {
+      shieldBasis = "caster_atk";
+      shieldCoeff = Number(mAtk[1]) / 100;
+    }
+  }
+
+  // Revive check (primary active revive like 로지 성령의 기도, 유이 전장의 선율, 카린 소생, 클레미스 구원의 힘)
+  let reviveHpRatio: number | undefined;
+  let reviveMaxCount = 1;
+  let reviveWithAuthority = false;
+  let reviveWithImmortalityTurns = 0;
+  const isActiveRevive =
+    slotKey !== "passive" && /사망한\s*(?:대상|단일\s*아군|아군)/.test(activeText) && !/처치\s*시/.test(activeText);
+  if (isActiveRevive || (hero.name === "클레미스" && slotKey === "awakening")) {
+    const rm = activeText.match(/생명력\s*(\d+(?:\.\d+)?)%로?\s*부활/);
+    reviveHpRatio = rm ? Number(rm[1]) / 100 : 0.55;
+    const cm = activeText.match(/아군\s*(\d+)명/);
+    if (cm) reviveMaxCount = Number(cm[1]);
+    if (/권능/.test(activeText)) reviveWithAuthority = true;
+    const im = activeText.match(/불사.*?(\d+)턴/);
+    if (im) reviveWithImmortalityTurns = Number(im[1]);
+  }
+
+  // Dispel counts / turn reductions / cooldown shifts
+  let dispelEnemyBuffCount = 0;
+  let dispelAllyDebuffCount = 0;
+  let reduceEnemyBuffTurns = 0;
+  let reduceAllyCdSec = 0;
+  let increaseEnemyCdSec = 0;
+  for (const ln of activeLines) {
+    const bm = ln.match(/버프\s*해제\s*(\d+)개/);
+    if (bm) dispelEnemyBuffCount = Math.max(dispelEnemyBuffCount, Number(bm[1]));
+    if (/모든\s*버프\s*해제/.test(ln)) dispelEnemyBuffCount = 99;
+
+    const dm = ln.match(/디버프\s*해제\s*(\d+)개/);
+    if (dm) dispelAllyDebuffCount = Math.max(dispelAllyDebuffCount, Number(dm[1]));
+    if (/모든\s*디버프\s*해제/.test(ln)) dispelAllyDebuffCount = 99;
+
+    const rbm = ln.match(/턴제\s*버프\s*감소\s*(\d+)턴/);
+    if (rbm) reduceEnemyBuffTurns = Math.max(reduceEnemyBuffTurns, Number(rbm[1]));
+
+    const cdDown = ln.match(/스킬\s*쿨타임\s*감소\s*(\d+)초/);
+    if (cdDown) reduceAllyCdSec = Math.max(reduceAllyCdSec, Number(cdDown[1]));
+
+    const cdUp = ln.match(/스킬\s*쿨타임\s*증가\s*(\d+)초/);
+    if (cdUp) increaseEnemyCdSec = Math.max(increaseEnemyCdSec, Number(cdUp[1]));
+  }
+
+  // Parse modifiers applied (status CCs, DoTs, buffs, debuffs, immunity, nullify, etc.)
+  // Also parse 생명력 전환 (HP conversion) along with section target overrides
+  const appliedModifiers: CompiledSkillSpec["appliedModifiers"] = [];
+  let hpConversion: CompiledSkillSpec["hpConversion"];
+  let curSectionHeader: { kind: TargetSelectorKind; count: number } | undefined =
+    firstHeader ?? undefined;
+  let curTargetSide: "self" | "ally" | "enemy" =
+    targetKind === "all_allies" || targetKind === "ally_lowest_hp" || targetKind === "dead_allies"
+      ? "ally"
+      : targetKind === "self"
+      ? "self"
+      : "enemy";
+
+  const parseStatusChance = (ln: string, defChance = 100) => {
+    const m = ln.match(/\[(\d+)%\s*확률\]/);
+    return m ? Number(m[1]) : defChance;
+  };
+  const parseTurns = (ln: string, defTurns = 2) => {
+    const m = ln.match(/\[(\d+)턴\s*지속\]|(\d+)턴/);
+    return m ? Number(m[1] || m[2]) : defTurns;
+  };
+
+  const hasDamageLines =
+    atkCoeff > 0 ||
+    defCoeff > 0 ||
+    casterMaxHpCoeff > 0 ||
+    targetMaxHpCoeff > 0 ||
+    fixedDamagePerHit > 0;
+  let seenDamageLine = false;
+
+  for (const ln of activeLines) {
+    const hdr = parseTargetHeaderLine(ln);
+    if (hdr) {
+      curTargetSide = hdr.side;
+      curSectionHeader = { kind: hdr.kind, count: hdr.count };
+      continue;
+    }
+    const targetOverrideLine = ln.match(/대상\s*수\s*변경\s*:\s*(.+)/);
+    if (targetOverrideLine) {
+      const upd = parseTargetHeaderLine(targetOverrideLine[1].trim());
+      if (upd) {
+        curTargetSide = upd.side;
+        curSectionHeader = { kind: upd.kind, count: upd.count };
+      }
+      continue;
+    }
+    if (isDamageLine(ln) && !/피해량\s*상승/.test(ln)) {
+      seenDamageLine = true;
+    }
+
+    const hpConvM = ln.match(/생명력\s*전환\s*(\d+(?:\.\d+)?)%/);
+    if (hpConvM) {
+      const pctVal = Number(hpConvM[1]);
+      const prev = hpConversion;
+      const requireTargetStat =
+        /\[마법\s*취약\]\s*상태/.test(ln) ? "magic_vuln_pct" : prev?.requireTargetStat;
+      const roleReqM = ln.match(/전투\s*시작\s*시\s*아군에\s*(공격|마법|방어|지원|만능)형\s*영웅\s*(\d+)명\s*이상/);
+      const requireAllyRoleAtStart = roleReqM
+        ? { role: roleReqM[1], minCount: Number(roleReqM[2]) }
+        : prev?.requireAllyRoleAtStart;
+      const divConsumeM = ln.match(/\[신성\]을\s*(\d+)개\s*우선\s*소모/);
+      const consumeCounter = divConsumeM
+        ? {
+            key: "freya_divinity",
+            count: Number(divConsumeM[1]),
+            groupKey: "passive_freya_divinity",
+            stat: "magic_atk_pct",
+            unitValue: 5,
+            labelPrefix: "신성",
+          }
+        : prev?.consumeCounter;
+      const secOverride =
+        curSectionHeader &&
+        (curSectionHeader.kind !== targetKind || curSectionHeader.count !== targetCount)
+          ? { targetOverride: curSectionHeader.kind, targetCount: curSectionHeader.count }
+          : prev?.targetOverride
+          ? { targetOverride: prev.targetOverride, targetCount: prev.targetCount }
+          : {};
+      hpConversion = {
+        targetPct: pctVal,
+        ...secOverride,
+        requireTargetStat,
+        requireAllyRoleAtStart,
+        consumeCounter,
+      };
+    }
+
+    const chance = parseStatusChance(ln, 100);
+    const turns = parseTurns(ln, 2);
+    const modTiming: CompiledModifierTemplate["timing"] = /각\s*공격마다/.test(ln)
+      ? "per_hit"
+      : !seenDamageLine && hasDamageLines
+      ? "before_damage"
+      : "after_damage";
+    const minHpM = ln.match(/현재\s*생명력이\s*(\d+)%\s*이상일\s*경우/);
+    const minTargetHpPct = minHpM ? Number(minHpM[1]) : undefined;
+    const roleCondM = ln.match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상\s*편성\s*시/);
+    const requireAllyRole = roleCondM
+      ? { role: roleCondM[1], minCount: Number(roleCondM[2]) }
+      : undefined;
+    const modTargetOverride =
+      curSectionHeader &&
+      (curSectionHeader.kind !== targetKind || curSectionHeader.count !== targetCount)
+        ? { targetOverride: curSectionHeader.kind, targetCount: curSectionHeader.count }
+        : {};
+
+    // 깊은 수면 업그레이드 ("수면이 최대 생명력의 30% 이상 피해를 받을 시 해제되는 [깊은 수면] 으로 변경")
+    if (/깊은\s*수면/.test(ln) && /변경/.test(ln)) {
+      const dsM = ln.match(/최대\s*생명력의\s*(\d+)%/);
+      const dsPct = dsM ? Number(dsM[1]) : 30;
+      for (const am of appliedModifiers) {
+        if (am.mod.stat === "sleep") {
+          am.mod.key = "deep_sleep";
+          am.mod.stat = "deep_sleep";
+          am.mod.label = "깊은 수면";
+          am.mod.value = dsPct;
+        }
+      }
+      continue;
+    }
+
+    // Crowd control (separate 감전 shock, 빙극 glacial_freeze, 오라 aura, 깊은 수면 deep_sleep)
+    const ccPairs: Array<[RegExp, string, string]> = [
+      [/기절/, "stun", "기절"],
+      [/감전/, "shock", "감전"],
+      [/빙극/, "glacial_freeze", "빙극"],
+      [/빙결/, "freeze", "빙결"],
+      [/깊은\s*수면/, "deep_sleep", "깊은 수면"],
+      [/수면/, "sleep", "수면"],
+      [/공포/, "fear", "공포"],
+      [/마비/, "paralysis", "마비"],
+      [/석화/, "petrify", "석화"],
+      [/오라/, "aura", "오라"],
+    ];
+    for (const [re, stat, label] of ccPairs) {
+      if (re.test(ln) && !/면역|저항|상승\s*:/.test(ln)) {
+        if (stat === "freeze" && /빙극/.test(ln)) continue;
+        if (stat === "sleep" && /깊은\s*수면/.test(ln)) continue;
+        appliedModifiers.push({
+          side: curTargetSide,
+          ...modTargetOverride,
+          mod: {
+            key: stat,
+            label,
+            kind: "cc",
+            stat,
+            value: stat === "deep_sleep" ? 30 : stat === "sleep" ? 7 : 1,
+            turns,
+            baseChance: chance,
+            timing: modTiming,
+            minTargetHpPct,
+            requireAllyRole,
+            auraFixedAtkPct: stat === "aura" ? (glossaryMap.get("오라") ?? 15) : undefined,
+          },
+        });
+      }
+    }
+
+    // 수정 결정 / 수정 공명 (밀리아)
+    if (/수정\s*결정/.test(ln) && !/면역/.test(ln)) {
+      const upgHitM = ln.match(/수정\s*결정의\s*피격\s*횟수\s*(\d+)회로\s*감소/);
+      if (upgHitM) {
+        const newHits = Number(upgHitM[1]);
+        for (const am of appliedModifiers) {
+          if (am.mod.stat === "crystal") {
+            am.mod.crystalHits = newHits;
+            am.mod.value = newHits;
+          }
+        }
+      } else {
+        const hitM = ln.match(/\[피격\s*(\d+)회\]/);
+        const cHits = hitM ? Number(hitM[1]) : 6;
+        const upgChanceM = ln.match(/확률\s*상승\s*:\s*수정\s*결정\s*확률\s*(\d+)%/);
+        if (upgChanceM) {
+          for (const am of appliedModifiers) {
+            if (am.mod.stat === "crystal") am.mod.baseChance = Number(upgChanceM[1]);
+          }
+        } else {
+          appliedModifiers.push({
+            side: curTargetSide,
+            ...modTargetOverride,
+            mod: {
+              key: "crystal",
+              label: "수정 결정",
+              kind: "debuff",
+              stat: "crystal",
+              value: cHits,
+              turns: 99,
+              baseChance: chance,
+              timing: modTiming,
+              requireAllyRole,
+              crystalHits: cHits,
+              crystalFixedDmg: 2435,
+              crystalCdIncSec: 14,
+            },
+          });
+        }
+      }
+    }
+    if (/수정\s*공명/.test(ln)) {
+      const upgResM = ln.match(/감소시키는\s*피격\s*횟수\s*(\d+)회로\s*증가/);
+      if (upgResM) {
+        for (const am of appliedModifiers) {
+          if (am.mod.stat === "crystal_resonance") am.mod.value = Number(upgResM[1]);
+        }
+      } else {
+        const redM = ln.match(/피격\s*(\d+)회\s*감소/);
+        appliedModifiers.push({
+          side: curTargetSide,
+          ...modTargetOverride,
+          mod: {
+            key: "crystal_resonance",
+            label: "수정 공명",
+            kind: "debuff",
+            stat: "crystal_resonance",
+            value: redM ? Number(redM[1]) : 4,
+            turns: 1,
+            baseChance: chance,
+            timing: modTiming,
+          },
+        });
+      }
+    }
+
+    // DoTs
+    const dotPairs: Array<[RegExp, string, string, number]> = [
+      [/홍염/, "flame", "홍염", 1.2],
+      [/화상/, "burn", "화상", 0.8],
+      [/극독/, "poison", "극독", 0.3],
+      [/출혈/, "bleed", "출혈", 0.55],
+    ];
+    for (const [re, stat, label, fallbackCoeff] of dotPairs) {
+      if (re.test(ln) && !/면역|폭발/.test(ln)) {
+        const gPct = glossaryMap.get(label);
+        const pctVal = gPct ? gPct : fallbackCoeff * 100;
+        const isUndispellable =
+          /해제\s*불가|해제할\s*수\s*없/.test(ln) ||
+          (hero.name === "코쵸우 시노부" && /극독/.test(ln));
+        appliedModifiers.push({
+          side: curTargetSide,
+          ...modTargetOverride,
+          mod: {
+            key: stat,
+            label,
+            kind: "dot",
+            stat,
+            value: pctVal,
+            turns,
+            baseChance: chance,
+            undispellable: isUndispellable,
+            dotBasis: "atk_pct",
+            dotAttackType: attackType,
+          },
+        });
+      }
+    }
+
+    // Continuous heal (지속 회복)
+    if (/지속\s*회복/.test(ln) && !/해제한\s*디버프\s*1개당/.test(ln)) {
+      const gPct = glossaryMap.get("지속 회복");
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: "continuous_heal",
+          label: "지속 회복",
+          kind: "hot",
+          stat: "continuous_heal",
+          value: gPct ? gPct : 15,
+          turns,
+          baseChance: 100,
+        },
+      });
+    }
+
+    // Special Debuffs / Buffs
+    if (/영멸/.test(ln) && !/면역/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: "eternal_death",
+          label: "영멸",
+          kind: "debuff",
+          stat: "eternal_death",
+          value: -1,
+          turns,
+          baseChance: chance,
+          timing: modTiming,
+        },
+      });
+    }
+    if (/회복\s*불가/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: { key: "heal_block", label: "회복 불가", kind: "debuff", stat: "heal_block", value: -1, turns, baseChance: chance },
+      });
+    }
+    if (/버프\s*차단/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: { key: "buff_block", label: "버프 차단", kind: "debuff", stat: "buff_block", value: -1, turns, baseChance: chance },
+      });
+    }
+    if (/위장/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: { key: "camouflage", label: "위장", kind: "buff", stat: "camouflage", value: 1, turns, baseChance: 100 },
+      });
+    }
+    if (/모든\s*피해\s*면역/.test(ln) && !/무시/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: "all_immunity",
+          label: "모든 피해 면역",
+          kind: "buff",
+          stat: "all_immunity",
+          value: 1,
+          turns,
+          baseChance: 100,
+          undispellable: /해제\s*불가|해제할\s*수\s*없/.test(ln),
+        },
+      });
+    } else if (/물리\s*피해\s*면역/.test(ln) && !/무시/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: "phys_immunity",
+          label: "물리 피해 면역",
+          kind: "buff",
+          stat: "phys_immunity",
+          value: 1,
+          turns,
+          baseChance: 100,
+          undispellable: /해제\s*불가|해제할\s*수\s*없/.test(ln),
+        },
+      });
+    } else if (/마법\s*피해\s*면역/.test(ln) && !/무시/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: "magic_immunity",
+          label: "마법 피해 면역",
+          kind: "buff",
+          stat: "magic_immunity",
+          value: 1,
+          turns,
+          baseChance: 100,
+          undispellable: /해제\s*불가|해제할\s*수\s*없/.test(ln),
+        },
+      });
+    }
+    const nullM =
+      ln.match(/모든\s*피해\s*무효화\s*\[?피격\s*(\d+)회\]?/) ||
+      ln.match(/횟수\s*상승\s*:\s*모든\s*피해\s*무효화\s*횟수\s*(\d+)회/);
+    if (nullM) {
+      const nHits = Number(nullM[1]);
+      const prevNull = appliedModifiers.find(
+        (x) => x.side === curTargetSide && x.mod.stat === "nullify"
+      );
+      if (prevNull) {
+        prevNull.mod.value = Math.max(prevNull.mod.value, nHits);
+      } else {
+        appliedModifiers.push({
+          side: curTargetSide,
+          ...modTargetOverride,
+          mod: {
+            key: "nullify",
+            label: "피해 무효화",
+            kind: "buff",
+            stat: "nullify",
+            value: nHits,
+            turns: 99,
+            baseChance: 100,
+            undispellable: true,
+          },
+        });
+      }
+    }
+
+    // Standard % Buffs & Debuffs via Glossary Lookup
+    const statBuffPairs: Array<[string, string, number]> = [
+      ["모든 공격력 증가", "all_atk_pct", 20],
+      ["물리 공격력 증가", "phys_atk_pct", 25],
+      ["마법 공격력 증가", "magic_atk_pct", 25],
+      ["방어력 증가", "def_pct", 22],
+      ["피해량 증가", "dmg_up_pct", 20],
+      ["치명타 확률 증가", "crit_rate_pct", 20],
+      ["치명타 피해 증가", "crit_dmg_pct", 35],
+      ["약점 공격 확률 증가", "weak_rate_pct", 25],
+      ["막기 확률 증가", "block_rate_pct", 20],
+      ["효과 적중 증가", "effect_hit_pct", 25],
+      ["효과 저항 증가", "effect_resist_pct", 25],
+      ["받는 피해 감소", "dr_pct", 18],
+      ["모든 공격력 감소", "all_atk_pct", -22],
+      ["물리 공격력 감소", "phys_atk_pct", -25],
+      ["마법 공격력 감소", "magic_atk_pct", -25],
+      ["방어력 감소", "def_pct", -29],
+      ["막기 확률 감소", "block_rate_pct", -27],
+      ["치명타 확률 감소", "crit_rate_pct", -25],
+      ["약점 공격 확률 감소", "weak_rate_pct", -25],
+      ["효과 저항 감소", "effect_resist_pct", -30],
+      ["물리 취약", "phys_vuln_pct", 20],
+      ["마법 취약", "magic_vuln_pct", 20],
+      ["받는 회복량 감소", "heal_down_pct", -40],
+      ["받는 회복량 증가", "incoming_heal_pct", 30],
+      ["반격 확률 증가", "counter_rate_pct", 34],
+    ];
+    for (const [kName, stat, fallbackVal] of statBuffPairs) {
+      if (ln.includes(kName)) {
+        if (
+          kName === "피해량 증가" &&
+          (curTargetSide === "enemy" ||
+            /비례해|일\s*경우|추가\s*피해|감소할\s*때마다|감소하는\s*만큼/.test(ln))
+        ) {
+          continue;
+        }
+        const gVal = glossaryMap.get(kName);
+        const signed =
+          fallbackVal < 0
+            ? -(gVal ?? Math.abs(fallbackVal))
+            : gVal ?? fallbackVal;
+        appliedModifiers.push({
+          side: curTargetSide,
+          ...modTargetOverride,
+          mod: {
+            key: stat,
+            label: kName,
+            kind: signed < 0 || stat.includes("vuln") ? "debuff" : "buff",
+            stat,
+            value: signed,
+            turns,
+            baseChance: chance,
+          },
+        });
+      }
+    }
+  }
+
+  // Exact Cast Precondition per confirmed rules:
+  // 1) Awakening -> needs full awakening gauge
+  // 2) Active Revive (로지/유이/카린/클레미스) -> needs dead ally
+  // 3) Dispel-conditional ally skill ONLY if explicitly specified ("해제 가능한 디버프가 있어야 사용 가능" on 관우 진두지휘, or 루시 신내림) — NEVER enemy buff dispel (블랙로즈), NEVER 하연 봉월문!
+  // 4) Pure immediate heal skill (no damage) -> needs alive ally HP <= 75% (and cannot cast if none!)
+  let castPrecondition: CastPrecondition = "none";
+  if (isActiveRevive || (hero.name === "클레미스" && (slotKey as string) === "awakening")) {
+    castPrecondition = "ally_revivable";
+  } else if (slotKey === "awakening") {
+    castPrecondition = "awakening_gauge_full";
+  } else if (
+    raw.includes("아군에게 해제 가능한 디버프가 있어야 사용 가능") ||
+    (hero.name === "루시" && sk.name.includes("신내림"))
+  ) {
+    castPrecondition = "ally_has_removable_debuff";
+  } else if (
+    isImmediateHeal &&
+    atkCoeff === 0 &&
+    defCoeff === 0 &&
+    casterMaxHpCoeff === 0 &&
+    targetMaxHpCoeff === 0 &&
+    fixedDamagePerHit === 0
+  ) {
+    castPrecondition = "ally_hp_lte_75";
+  }
+
+  const isAwakeningPassive =
+    slotKey === "awakening" &&
+    /\[상시\]/.test(activeText) &&
+    !/변신\s*\[상시\]/.test(activeText) &&
+    !activeLines.some((ln) => isDamageLine(ln) && !/막기\s*성공|적중당할\s*시|피격\s*시/.test(ln));
+
+  return {
+    skillId: sk.id,
+    heroId: hero.id,
+    slot: slotKey,
+    kind: sk.kind,
+    name: sk.name,
+    iconPath: sk.icon_path,
+    cooldownSec: sk.cooldown_seconds ?? 80,
+    awakeningCost: sk.awakening_gauge_cost ?? 100,
+    targetKind,
+    targetCount,
+    attackType,
+    hits,
+    atkCoeffPerHit: atkCoeff,
+    defCoeffPerHit: defCoeff,
+    casterMaxHpCoeffPerHit: casterMaxHpCoeff,
+    targetMaxHpCoeffPerHit: targetMaxHpCoeff,
+    targetMaxHpAtkCap: 1.0,
+    ignoreDefensePct,
+    isPenetrate,
+    isGuaranteedCrit,
+    isGuaranteedWeak,
+    isExecution,
+    isAwakeningPassive: isAwakeningPassive || undefined,
+    executionSpec,
+    chainOnKill,
+    resetCdOnKill: resetCdOnKill || undefined,
+    fixedDamagePerHit: fixedDamagePerHit > 0 ? fixedDamagePerHit : undefined,
+    hpRatioDmgUpMaxPct,
+    hpConversion,
+    isImmediateHeal,
+    healBasis,
+    healCoeff,
+    reviveHpRatio,
+    reviveMaxCount,
+    reviveWithAuthority,
+    reviveWithImmortalityTurns,
+    shieldBasis,
+    shieldCoeff,
+    shieldTurns,
+    dispelEnemyBuffCount,
+    dispelAllyDebuffCount,
+    reduceEnemyBuffTurns,
+    reduceAllyCdSec,
+    increaseEnemyCdSec,
+    castPrecondition,
+    appliedModifiers,
+    rawExcerpt: raw,
+  };
+}
+
+function compileHeroSurvivalAndPassives(params: {
+  hero: SimHeroData;
+  passiveText: string;
+  transcendence: number;
+  mainAccName: string;
+  mainAccGrade: number;
+  mainAccText: string;
+  refAccName: string;
+  refAccGrade: number;
+  refAccText: string;
+}): {
+  survival: CompiledSurvivalSpec;
+  permanentMods: CompiledModifierTemplate[];
+  teamAuras: CompiledUnitSpec["passiveTeamAuras"];
+  hasRoleSupportBonus: boolean;
+} {
+  const {
+    hero,
+    passiveText,
+    transcendence,
+    mainAccName,
+    mainAccGrade,
+    refAccName,
+    refAccGrade,
+  } = params;
+
+  const lines = getEffectiveSkillLines(passiveText, transcendence, true);
+  const activeText = lines.filter((l) => l !== "__RESET_SELF__").join("\n");
+  const glossaryMap = extractGlossaryValues(passiveText);
+  const survival: CompiledSurvivalSpec = {};
+  const permanentMods: CompiledModifierTemplate[] = [];
+  const teamAuras: CompiledUnitSpec["passiveTeamAuras"] = [];
+
+  // 1) Survival from Passive
+  if (/권능/.test(activeText)) {
+    const sm = activeText.match(/공격력의\s*(\d+)%만큼\s*보호막\s*\[?(\d+)턴/);
+    survival.authority = {
+      shieldAtkRatio: sm ? Number(sm[1]) / 100 : 1.0,
+      shieldTurns: sm ? Number(sm[2]) : 3,
+    };
+  }
+  if (/사망\s*시\s*생명력\s*(\d+)%로\s*부활/.test(activeText) || /부활\s*효과\s*상승.*생명력\s*(\d+)%/.test(activeText)) {
+    let ratio = 0.8;
+    for (const ln of lines) {
+      const m = ln.match(/(?:사망\s*시|부활\s*시)\s*생명력\s*(\d+)%/);
+      if (m) ratio = Math.max(ratio, Number(m[1]) / 100);
+    }
+    const awM = activeText.match(/각성\s*게이지\s*증가\s*(\d+)/);
+    const nullM = activeText.match(/부활\s*시.*무효화\s*\[?피격\s*(\d+)회/);
+    const camM = activeText.match(/부활\s*시\s*위장\s*\[?(\d+)턴/);
+    survival.revive = {
+      hpRatio: ratio,
+      awGaugeGain: awM ? Number(awM[1]) : undefined,
+      nullifyHits: nullM ? Number(nullM[1]) : undefined,
+      camouflageTurns: camM ? Number(camM[1]) : undefined,
+    };
+  }
+  if (/불사\s*상태로\s*부활/.test(activeText)) {
+    const im = activeText.match(/불사.*?(\d+)턴/);
+    survival.immortality = { turns: im ? Number(im[1]) : 2 };
+  }
+  if (/불굴\s*상태로\s*부활/.test(activeText)) {
+    const hm = activeText.match(/불굴.*?(\d+)회/);
+    const healM = activeText.match(/불굴\s*발동\s*시.*공격력의\s*(\d+)%/);
+    survival.indomitable = {
+      hits: hm ? Number(hm[1]) : 8,
+      healAtkCoeff: healM ? Number(healM[1]) / 100 : undefined,
+    };
+  }
+
+  // Merge Main & Refined Ring Survival (never duplicate, highest grade wins!)
+  const ringInputs = [
+    { name: mainAccName, grade: mainAccGrade },
+    { name: refAccName, grade: refAccGrade },
+  ];
+  for (const rg of ringInputs) {
+    if (!rg.name) continue;
+    if (rg.name.includes("권능")) {
+      const ratio = rg.grade === 6 ? 1.5 : rg.grade === 5 ? 0.75 : 0.3;
+      const turns = rg.grade === 6 ? 4 : rg.grade === 5 ? 3 : 2;
+      if (!survival.authority || ratio > survival.authority.shieldAtkRatio) {
+        survival.authority = { shieldAtkRatio: ratio, shieldTurns: turns };
+      }
+    } else if (rg.name.includes("부활")) {
+      const ratio = rg.grade === 6 ? 1.0 : rg.grade === 5 ? 0.5 : 0.25;
+      if (!survival.revive || ratio > survival.revive.hpRatio) {
+        survival.revive = { ...(survival.revive || {}), hpRatio: ratio };
+      }
+    } else if (rg.name.includes("불사")) {
+      const turns = rg.grade === 6 ? 3 : rg.grade === 5 ? 2 : 1;
+      if (!survival.immortality || turns > survival.immortality.turns) {
+        survival.immortality = { turns };
+      }
+    } else if (rg.name.includes("축복")) {
+      const cap = rg.grade === 6 ? 0.25 : rg.grade === 5 ? 0.35 : 0.45;
+      if (!survival.blessingRatio || cap < survival.blessingRatio) {
+        survival.blessingRatio = cap;
+      }
+    }
+  }
+
+  // Starting nullify / blessing / camouflage / shield from passive
+  for (const ln of lines) {
+    if (!/부활\s*시|지연\s*버프|발동\s*시/.test(ln)) {
+      const nm = ln.match(/모든\s*피해\s*무효화\s*\[?피격\s*(\d+)회/);
+      if (nm) survival.nullifyHits = Math.max(survival.nullifyHits || 0, Number(nm[1]));
+    }
+    const bl = ln.match(/최대\s*생명력의\s*(\d+)%\s*이상\s*피해를\s*받지/);
+    if (bl) survival.blessingRatio = Math.min(survival.blessingRatio ?? 1, Number(bl[1]) / 100);
+
+    if (/전투\s*시작\s*시.*위장/.test(ln) || (/자신/.test(activeText) && /^-\s*위장\s*\[?(\d+)턴/.test(ln))) {
+      const tm = ln.match(/(\d+)턴/);
+      survival.startingCamouflageTurns = Math.max(survival.startingCamouflageTurns || 0, tm ? Number(tm[1]) : 2);
+    }
+    if (
+      /전투\s*시작\s*시.*모든\s*피해\s*면역/.test(ln) ||
+      /^-\s*(?:턴\s*상승\s*:\s*)?모든\s*피해\s*면역/.test(ln)
+    ) {
+      if (!/생명력이\s*\d+%\s*이하|부활\s*시|발동\s*시/.test(ln)) {
+        const tm = ln.match(/(\d+)턴/);
+        if (tm) {
+          survival.startingAllImmunityTurns = Math.max(
+            survival.startingAllImmunityTurns || 0,
+            Number(tm[1])
+          );
+        }
+        if (/해제\s*불가/.test(ln)) {
+          survival.startingAllImmunityUndispellable = true;
+        }
+      }
+    }
+    if (/모든\s*피해\s*면역\s*\[?해제\s*불가\]?/.test(ln)) {
+      survival.startingAllImmunityUndispellable = true;
+    }
+    if (/전투\s*시작\s*시.*보호막/.test(ln) || /^-\s*(?:시전자|자신).*보호막/.test(ln)) {
+      const mMax = ln.match(/최대\s*생명력의\s*(\d+)%/);
+      const mAtk = ln.match(/공격력의\s*(\d+)%/);
+      const mDef = ln.match(/방어력의\s*(\d+)%/);
+      const tm = ln.match(/(\d+)턴/);
+      if (mMax || mAtk || mDef) {
+        survival.startingShieldRatio = {
+          basis: mMax ? "max_hp" : mDef ? "def" : "atk",
+          coeff: Number((mMax || mDef || mAtk)![1]) / 100,
+          turns: tm ? Number(tm[1]) : 3,
+        };
+      }
+    }
+  }
+
+  // Parse permanent self & team buffs/debuffs in passive
+  let curSide:
+    | "self"
+    | "all_allies"
+    | "all_enemies"
+    | "enemies_atk_mag"
+    | "enemies_def_sup_uni" = "self";
+  const permMap: Array<[string, string, number]> = [
+    ["모든 공격력 증가", "all_atk_pct", 20],
+    ["물리 공격력 증가", "phys_atk_pct", 22],
+    ["마법 공격력 증가", "magic_atk_pct", 22],
+    ["방어력 증가", "def_pct", 20],
+    ["최대 생명력 증가", "hp_pct", 20],
+    ["피해량 증가", "dmg_up_pct", 20],
+    ["치명타 확률 증가", "crit_rate_pct", 20],
+    ["치명타 피해 증가", "crit_dmg_pct", 30],
+    ["약점 공격 확률 증가", "weak_rate_pct", 25],
+    ["막기 확률 증가", "block_rate_pct", 20],
+    ["효과 적중 증가", "effect_hit_pct", 37],
+    ["효과 저항 증가", "effect_resist_pct", 25],
+    ["효과 적용 확률 증가", "effect_apply_pct", 15],
+    ["받는 피해 감소", "dr_pct", 18],
+    ["모든 공격력 감소", "all_atk_pct", -22],
+    ["물리 공격력 감소", "phys_atk_pct", -22],
+    ["마법 공격력 감소", "magic_atk_pct", -22],
+    ["방어력 감소", "def_pct", -24],
+    ["받는 회복량 감소", "heal_down_pct", -44],
+    ["물리 취약", "phys_vuln_pct", 20],
+    ["마법 취약", "magic_vuln_pct", 20],
+  ];
+
+  for (const ln of lines) {
+    if (ln === "__RESET_SELF__") {
+      curSide = "self";
+      continue;
+    }
+    if (/^모든\s*아군|^아군/.test(ln)) {
+      curSide = "all_allies";
+      continue;
+    }
+    if (/^적군\s*\(\s*공격형/.test(ln)) {
+      curSide = "enemies_atk_mag";
+      continue;
+    }
+    if (/^적군\s*\(\s*방어형/.test(ln)) {
+      curSide = "enemies_def_sup_uni";
+      continue;
+    }
+    if (/^모든\s*적군|^적군/.test(ln)) {
+      curSide = "all_enemies";
+      continue;
+    }
+    if (/^자신/.test(ln)) {
+      curSide = "self";
+      continue;
+    }
+    if (!/상시/.test(ln) && !/효과\s*상승/.test(ln)) continue;
+    for (const [kName, stat, fb] of permMap) {
+      if (ln.includes(kName)) {
+        const inlineM = ln.match(/(\d+(?:\.\d+)?)%/);
+        const valNum = inlineM ? Number(inlineM[1]) : glossaryMap.get(kName) ?? Math.abs(fb);
+        const signed = fb < 0 ? -valNum : valNum;
+        const tpl: CompiledModifierTemplate = {
+          key: `${hero.id}_${stat}`,
+          label: kName,
+          kind: signed < 0 || stat.includes("vuln") ? "debuff" : "buff",
+          stat,
+          value: signed,
+          turns: 99,
+          baseChance: 100,
+          undispellable: true,
+        };
+        if (curSide === "self") {
+          permanentMods.push(tpl);
+        } else {
+          teamAuras.push({ target: curSide, mod: tpl });
+        }
+      }
+    }
+  }
+
+  // Passive counterattack rate (반격 [N% 확률] [상시] / 확률 상승 : 반격 확률 N%) — all other heroes default to 0%
+  let passiveCounterRate = 0;
+  for (const ln of lines) {
+    if (/반격\s*발동\s*시/.test(ln)) continue;
+    const cm = ln.match(/반격\s*\[?(\d+(?:\.\d+)?)%\s*확률\]?/);
+    if (cm) passiveCounterRate = Math.max(passiveCounterRate, Number(cm[1]));
+    const cu = ln.match(/확률\s*상승\s*:\s*반격\s*확률\s*(\d+(?:\.\d+)?)%/);
+    if (cu) passiveCounterRate = Math.max(passiveCounterRate, Number(cu[1]));
+  }
+  if (passiveCounterRate > 0) {
+    permanentMods.push({
+      key: `${hero.id}_counter_rate`,
+      label: "반격 확률",
+      kind: "buff",
+      stat: "counter_rate_pct",
+      value: passiveCounterRate,
+      turns: 99,
+      baseChance: 100,
+      undispellable: true,
+    });
+  }
+
+  return {
+    survival,
+    permanentMods,
+    teamAuras,
+    hasRoleSupportBonus: /아군\s*역할\s*지원/.test(activeText),
+  };
+}
+
+function compilePetStats(
+  petName: string,
+  petSkillLevel: 0 | 1 | 2 | 3,
+  catalog: SimCatalog
+): {
+  petFixedAtk: number;
+  petFixedDef: number;
+  petFixedHp: number;
+  cheerMods: CompiledModifierTemplate[];
+  enemyMods: CompiledModifierTemplate[];
+} {
+  const pet = catalog.pets.find((p) => p.name === petName);
+  if (!pet) {
+    return { petFixedAtk: 0, petFixedDef: 0, petFixedHp: 0, cheerMods: [], enemyMods: [] };
+  }
+  const lvMap = pet.skill_levels || {};
+  const lvEntry = lvMap[String(petSkillLevel)] || lvMap["3"] || null;
+  const stats = lvEntry?.stats || pet.cheer_stats || {};
+  const cheerMods: CompiledModifierTemplate[] = [];
+  const enemyMods: CompiledModifierTemplate[] = [];
+
+  for (const [k, v] of Object.entries(stats)) {
+    if (!v) continue;
+    const isEnemyTarget = k.startsWith("enemy_") || pet.cheer_target.includes("적");
+    if (isEnemyTarget) {
+      const cleanStat = k.replace(/^enemy_/, "");
+      enemyMods.push({
+        key: `pet_${pet.name}_${k}`,
+        label: `${pet.name} 응원`,
+        kind: "debuff",
+        stat: cleanStat,
+        value: -Math.abs(v),
+        turns: 99,
+        baseChance: 100,
+        undispellable: true,
+      });
+    } else {
+      cheerMods.push({
+        key: `pet_${pet.name}_${k}`,
+        label: `${pet.name} 응원`,
+        kind: "buff",
+        stat: k === "attack_pct" ? "all_atk_pct" : k === "defense_pct" ? "def_pct" : k,
+        value: v,
+        turns: 99,
+        baseChance: 100,
+        undispellable: true,
+      });
+    }
+  }
+
+  // Fallback exact meta pet texts in case cheer_stats uses normalized keys or misses enemy debuffs
+  const txt = lvEntry?.text || pet.cheer_text || "";
+  if (pet.name === "유" && enemyMods.length === 0) {
+    const dm = txt.match(/방어력\s*(\d+)%/);
+    const hm = txt.match(/회복량\s*(\d+)%/);
+    if (dm) {
+      enemyMods.push({ key: "pet_yu_def", label: "유 응원(방깎)", kind: "debuff", stat: "def_pct", value: -Number(dm[1]), turns: 99, baseChance: 100, undispellable: true });
+    }
+    if (hm) {
+      enemyMods.push({ key: "pet_yu_heal", label: "유 응원(회감)", kind: "debuff", stat: "heal_down_pct", value: -Number(hm[1]), turns: 99, baseChance: 100, undispellable: true });
+    }
+  }
+  if (pet.name === "요랑" && !enemyMods.some((e) => e.stat === "weak_rate_pct")) {
+    const wm = txt.match(/약점\s*공격\s*확률\s*(\d+)%/);
+    if (wm) {
+      enemyMods.push({ key: "pet_yorang_weak", label: "요랑 응원(약확감)", kind: "debuff", stat: "weak_rate_pct", value: -Number(wm[1]), turns: 99, baseChance: 100, undispellable: true });
+    }
+  }
+
+  return {
+    petFixedAtk: pet.attack_bonus || 0,
+    petFixedDef: pet.defense_bonus || 0,
+    petFixedHp: pet.hp_bonus || 0,
+    cheerMods,
+    enemyMods,
+  };
+}
+
+export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): CompiledTeamSpec {
+  const { side, teamConfig } = setup;
+  const heroMap = new Map(catalog.heroes.map((h) => [h.id, h]));
+  const formationKey = parseFormationKey(teamConfig.formation);
+  const formBonus = FORMATION_TABLE[formationKey];
+  const { front } = formationCounts(teamConfig.formation);
+
+  const petCompiled = compilePetStats(
+    teamConfig.petName,
+    teamConfig.petSkillLevel ?? 3,
+    catalog
+  );
+
+  // Sum pet potential % (applies to every hero on the team)
+  let petPotAtkPct = 0;
+  let petPotDefPct = 0;
+  let petPotHpPct = 0;
+  for (const pp of teamConfig.petPotentials || []) {
+    if (pp.statKey === "attack_pct") petPotAtkPct += pp.value || 0;
+    if (pp.statKey === "defense_pct") petPotDefPct += pp.value || 0;
+    if (pp.statKey === "hp_pct") petPotHpPct += pp.value || 0;
+  }
+
+  const filledSlots = teamConfig.slots
+    .filter((s) => Boolean(s.heroId) && heroMap.has(s.heroId))
+    .slice(0, setup.maxTeamSize);
+
+  const units: CompiledUnitSpec[] = [];
+  const roleCounts: Record<string, number> = {};
+
+  for (const sl of filledSlots) {
+    const hero = heroMap.get(sl.heroId)!;
+    roleCounts[hero.role] = (roleCounts[hero.role] || 0) + 1;
+
+    const formDetail =
+      hero.forms.find((f) => f.form === sl.form) || hero.forms[0] || null;
+    const baseStats = safeJson<Record<string, number | null>>(
+      formDetail?.base_stats_json,
+      {}
+    );
+    const trEntries = safeJson<TranscendenceEntry[]>(
+      formDetail?.transcendence_json,
+      []
+    );
+    const potentials = safeJson<PotentialsData>(formDetail?.potentials_json, {
+      stage_rules: [],
+      levels: [],
+    });
+    const maxPotLv = maxPotentialLevel(potentials, sl.transcendence);
+    const potSel = sl.potentials
+      ? {
+          attack: Math.min(Math.max(0, sl.potentials.attack || 0), maxPotLv),
+          defense: Math.min(Math.max(0, sl.potentials.defense || 0), maxPotLv),
+          hp: Math.min(Math.max(0, sl.potentials.hp || 0), maxPotLv),
+        }
+      : { attack: maxPotLv, defense: maxPotLv, hp: maxPotLv };
+
+    const growth = calculateHeroStats({
+      weaponType: hero.weapon_type,
+      baseStats,
+      transcendenceStats: trEntries,
+      potentials,
+      transcendence: sl.transcendence,
+      potentialSelections: potSel,
+    });
+
+    const attackField = growth.attackField;
+    const attackType: SimAttackType = attackField === "magic_attack" ? "magic" : "physical";
+    const isMagic = attackType === "magic";
+    const row: "front" | "back" = sl.slot <= front || sl.position === "전열" ? "front" : "back";
+
+    const rawBaseAtk = Number(baseStats?.[attackField] ?? 0);
+    const rawBaseDef = Number(baseStats?.defense ?? 0);
+    const rawBaseHp = Number(baseStats?.hp ?? 0);
+
+    const pct = {
+      attack: growth.percentages.attack + petPotAtkPct + (row === "back" ? formBonus.backAtkPct : 0),
+      defense: growth.percentages.defense + petPotDefPct + (row === "front" ? formBonus.frontDefPct : 0),
+      hp: growth.percentages.hp + petPotHpPct,
+    };
+
+    const isSupportOrTank = hero.role === "방어형" || hero.role === "지원형";
+    const exEquipped = sl.exclusiveEquipped !== false;
+    const exOptions =
+      sl.exclusiveOptions && sl.exclusiveOptions.length === 4
+        ? sl.exclusiveOptions
+        : createDefaultExclusiveOptions(hero.role);
+
+    const flat = {
+      attack:
+        growth.selectedBonuses.attack +
+        GEAR_MAX_FIXED.weaponAtk * 2 +
+        (exEquipped && !isSupportOrTank ? GEAR_MAX_FIXED.exclusiveAtk : 0) +
+        petCompiled.petFixedAtk,
+      defense:
+        growth.selectedBonuses.defense +
+        GEAR_MAX_FIXED.armorDef * 2 +
+        (exEquipped && isSupportOrTank ? GEAR_MAX_FIXED.exclusiveDef : 0) +
+        petCompiled.petFixedDef,
+      hp:
+        growth.selectedBonuses.hp +
+        GEAR_MAX_FIXED.armorHp * 2 +
+        (exEquipped && isSupportOrTank ? GEAR_MAX_FIXED.exclusiveHp : 0) +
+        petCompiled.petFixedHp,
+    };
+
+    const sec: Record<string, number> = {
+      speed: Number(growth.stats.speed ?? 0),
+      crit_rate: Number(growth.stats.crit_rate ?? 0),
+      crit_damage: Number(growth.stats.crit_damage ?? 150),
+      weak_attack_rate: Number(growth.stats.weak_attack_rate ?? 0),
+      weak_attack_damage: 0,
+      block_rate: Number(growth.stats.block_rate ?? 0),
+      effect_hit: Number(growth.stats.effect_hit ?? 0),
+      effect_resist: Number(growth.stats.effect_resist ?? 0),
+      effect_apply_rate: 0,
+      damage_reduction: Number(growth.stats.damage_reduction ?? 0),
+      damage_amplification: Number(growth.stats.damage_amplification ?? 0),
+      shred: Number(growth.stats.penetration ?? growth.stats.shred ?? 0),
+      resilience: Number(growth.stats.resilience ?? 0),
+      regeneration: Number(growth.stats.regeneration ?? 0),
+      ignore_defense_pct: 0,
+      incoming_heal_pct: 0,
+    };
+
+    const applyMap = (m: Record<string, number>) => {
+      for (const [k, v] of Object.entries(m || {})) {
+        if (!v) continue;
+        if (k === "attack_pct" || (k === "physical_attack_pct" && !isMagic) || (k === "magic_attack_pct" && isMagic)) {
+          pct.attack += v;
+        } else if (k === "defense_pct") pct.defense += v;
+        else if (k === "hp_pct") pct.hp += v;
+        else if (k === "attack_flat") flat.attack += v;
+        else if (k === "defense_flat") flat.defense += v;
+        else if (k === "hp_flat") flat.hp += v;
+        else if (k in sec) sec[k] += v;
+      }
+    };
+
+    // Gear Mains (search both weapon & armor option tables so support/tank weapons like defense_pct match accurately)
+    const ALL_MAIN_OPTIONS = [...WEAPON_MAIN_OPTIONS, ...ARMOR_MAIN_OPTIONS];
+    const w1 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.weaponMain1) || WEAPON_MAIN_OPTIONS[0];
+    const w2 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.weaponMain2) || WEAPON_MAIN_OPTIONS[0];
+    const a1 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.armorMain1) || ARMOR_MAIN_OPTIONS[0];
+    const a2 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.armorMain2) || ARMOR_MAIN_OPTIONS[1];
+    applyMap({ [w1.key]: w1.defaultValue });
+    applyMap({ [w2.key]: w2.defaultValue });
+    applyMap({ [a1.key]: a1.defaultValue });
+    applyMap({ [a2.key]: a2.defaultValue });
+
+    // Gear Sub-Options (from compactSubOptions)
+    const subTotals: SubOptionTotals = { ...EMPTY_SUB_OPTIONS };
+    for (const o of sl.compactSubOptions || []) {
+      const sp = GEAR_SUB_OPTION_SPECS.find((x) => x.key === o.key);
+      if (sp) subTotals[o.key] += sp.perRoll * (o.count || 0);
+    }
+    applyMap(subTotals as unknown as Record<string, number>);
+
+    // Gear Sets
+    const s1 = sl.set1Id || "set_2";
+    const s2 = sl.set2Id || s1;
+    const g1 = catalog.gearSets.find((g) => g.id === s1);
+    const g2 = catalog.gearSets.find((g) => g.id === s2);
+    if (s1 === s2 && g1) applyMap(g1.four_set_stats);
+    else {
+      if (g1) applyMap(g1.two_set_stats);
+      if (g2) applyMap(g2.two_set_stats);
+    }
+
+    // Exclusive tuning options
+    if (exEquipped) {
+      for (const eo of exOptions) {
+        const sp = EXCLUSIVE_EQUIP_OPTION_SPECS.find((x) => x.key === eo.key);
+        if (sp) applyMap({ [sp.key]: sp.values[eo.tier || "전설"] || 0 });
+      }
+    }
+
+    // Main Ring Stage-1 Base Stats (+10% / +7% / +5%)
+    const mainAcc = catalog.accessories.find(
+      (a) => a.base_name === sl.mainAccId && a.grade === (sl.mainAccGrade || 6)
+    );
+    const refAcc = catalog.accessories.find(
+      (a) => a.base_name === sl.refAccId && a.grade === (sl.refAccGrade || 6)
+    );
+    if (mainAcc) applyMap(mainAcc.base_stats);
+
+    // Stage 1 unfloored!
+    const s1Atk = rawBaseAtk * (1 + pct.attack / 100) + flat.attack;
+    const s1Def = rawBaseDef * (1 + pct.defense / 100) + flat.defense;
+    const s1Hp = rawBaseHp * (1 + pct.hp / 100) + flat.hp;
+
+    // Compile hero skills
+    const formId = formDetail?.id;
+    const formSkills = (hero.skills || []).filter((sk) => !formId || sk.form_id === formId);
+    const compiledSkills = formSkills.map((sk) =>
+      parseDamageAndEffectsFromText(hero, sk, sl.transcendence, attackType)
+    );
+
+    const basicSkill =
+      compiledSkills.find((s) => s.slot === "basic") ||
+      ({
+        skillId: `${hero.id}_basic_fb`,
+        heroId: hero.id,
+        slot: "basic",
+        kind: "기본 공격",
+        name: "기본 공격",
+        iconPath: null,
+        cooldownSec: 0,
+        awakeningCost: 0,
+        targetKind: "single_enemy",
+        targetCount: 1,
+        attackType,
+        hits: 1,
+        atkCoeffPerHit: 1.0,
+        defCoeffPerHit: 0,
+        casterMaxHpCoeffPerHit: 0,
+        targetMaxHpCoeffPerHit: 0,
+        targetMaxHpAtkCap: 1.0,
+        ignoreDefensePct: 0,
+        isPenetrate: false,
+        isGuaranteedCrit: false,
+        isGuaranteedWeak: false,
+        isExecution: false,
+        isImmediateHeal: false,
+        dispelEnemyBuffCount: 0,
+        dispelAllyDebuffCount: 0,
+        reduceEnemyBuffTurns: 0,
+        reduceAllyCdSec: 0,
+        increaseEnemyCdSec: 0,
+        castPrecondition: "none",
+        appliedModifiers: [],
+        rawExcerpt: "",
+      } satisfies CompiledSkillSpec);
+
+    const activeSkills = compiledSkills.filter((s) => s.slot === "skill1" || s.slot === "skill2");
+    const awakeningSkill = compiledSkills.find((s) => s.slot === "awakening") || null;
+    const passiveRawText = compiledSkills.find((s) => s.slot === "passive")?.rawExcerpt || "";
+
+    // Build passive counterattack skill if passive contains "반격 발동 시" (리, 루디, 제이브, 밀리아)
+    let counterSkill: CompiledSkillSpec | undefined;
+    if (/반격\s*발동\s*시/.test(passiveRawText)) {
+      const pLines = getEffectiveSkillLines(passiveRawText, sl.transcendence, false);
+      const cLines: string[] = [];
+      let inCounter = false;
+      for (const rawLn of pLines) {
+        const ln = rawLn.trim();
+        if (!ln) continue;
+        if (/^반격\s*발동\s*시\s*/.test(ln)) {
+          inCounter = true;
+          const rest = ln.replace(/^반격\s*발동\s*시\s*/, "").trim();
+          if (rest) cLines.push(rest);
+          continue;
+        }
+        if (inCounter) {
+          if (
+            /^(?:모든\s*아군|아군|자신|효과\s*상승|반격\s*피해량\s*상승|확률\s*상승|효과\s*추가|효과\s*변경|회복\s*추가|2초월|6초월)/.test(
+              ln
+            ) &&
+            !/^반격/.test(ln)
+          ) {
+            inCounter = false;
+          } else {
+            cLines.push(ln);
+            continue;
+          }
+        }
+        // Include counter-specific upgrade/transcendence lines
+        if (/^-\s*반격\s*피해량\s*상승/.test(ln)) {
+          cLines.push(ln.replace(/반격\s*피해량\s*상승/, "피해량 상승"));
+        } else if (
+          /^-\s*(?:확률\s*상승\s*:.*(?:화상|기절|감전)|효과\s*추가\s*:.*(?:물리\s*공격력\s*감소|혼란)|효과\s*변경\s*:.*(?:용염|화상))/.test(
+            ln
+          )
+        ) {
+          cLines.push(ln);
+        }
+      }
+      if (cLines.length > 0) {
+        const syntheticSk: SimHeroSkillData = {
+          id: `${hero.id}_passive_counter`,
+          hero_id: hero.id,
+          form_id: formId || `${hero.id}_6`,
+          slot: "basic",
+          name: "반격",
+          kind: "반격",
+          cooldown_seconds: 0,
+          awakening_gauge_cost: 0,
+          icon_path: null,
+          raw_excerpt: ["반격", ...cLines].join("\n"),
+          components_json: "[]",
+        };
+        counterSkill = parseDamageAndEffectsFromText(hero, syntheticSk, sl.transcendence, attackType);
+      }
+    }
+
+    const passiveInfo = compileHeroSurvivalAndPassives({
+      hero,
+      passiveText: passiveRawText,
+      transcendence: sl.transcendence,
+      mainAccName: mainAcc?.base_name || sl.mainAccId || "",
+      mainAccGrade: sl.mainAccGrade || 6,
+      mainAccText: mainAcc?.effect_text_6star || "",
+      refAccName: refAcc?.base_name || sl.refAccId || "",
+      refAccGrade: sl.refAccGrade || 6,
+      refAccText: refAcc?.effect_text_6star || "",
+    });
+
+    units.push({
+      unitId: `${side}_${sl.slot}`,
+      side,
+      heroId: hero.id,
+      name: hero.name,
+      imagePath: hero.image_path,
+      role: hero.role,
+      form: sl.form,
+      transcendence: sl.transcendence,
+      slot: Math.min(5, Math.max(1, sl.slot)) as 1 | 2 | 3 | 4 | 5,
+      row,
+      attackType,
+      s1Atk,
+      s1Def,
+      s1Hp,
+      baseSpeed: sec.speed,
+      critRate: sec.crit_rate,
+      critDamage: sec.crit_damage,
+      weakRate: sec.weak_attack_rate,
+      weakDmgUp: sec.weak_attack_damage,
+      blockRate: sec.block_rate,
+      effectHit: sec.effect_hit,
+      effectResist: sec.effect_resist,
+      effectApplyUp: sec.effect_apply_rate,
+      damageReduction: sec.damage_reduction,
+      damageAmp: sec.damage_amplification,
+      shred: sec.shred,
+      resilience: sec.resilience,
+      regeneration: sec.regeneration,
+      defIgnorePct: sec.ignore_defense_pct,
+      incomingHealPct: sec.incoming_heal_pct,
+      survival: passiveInfo.survival,
+      basicSkill,
+      counterSkill,
+      activeSkills,
+      awakeningSkill,
+      passiveRawText,
+      passivePermanentMods: passiveInfo.permanentMods,
+      passiveTeamAuras: passiveInfo.teamAuras,
+      hasRoleSupportBonus: passiveInfo.hasRoleSupportBonus,
+      ringEffects: {
+        mainBaseName: sl.mainAccId || "",
+        mainGrade: sl.mainAccGrade || 6,
+        refBaseName: sl.refAccId || "",
+        refGrade: sl.refAccGrade || 6,
+      },
+    });
+  }
+
+  return {
+    side,
+    formation: formationKey,
+    formationLabel: teamConfig.formation,
+    petName: teamConfig.petName,
+    petSkillLevel: teamConfig.petSkillLevel ?? 3,
+    petCheerMods: petCompiled.cheerMods,
+    petEnemyMods: petCompiled.enemyMods,
+    reservedSkillIds: (teamConfig.reservedSkills || [])
+      .map((r) => r.skillId)
+      .filter((id): id is string => Boolean(id)),
+    controlMode: setup.controlMode,
+    units,
+    totalSpeed: units.reduce((acc, u) => acc + u.baseSpeed, 0),
+    roleCounts,
+  };
+}

@@ -1,0 +1,186 @@
+{
+  "id": "match3",
+  "title": "3판 — 보호 vs 밸런스 (이브·태오·윤건 vs 하연·동영·시노부7, 노템·노펫)",
+  "allyFormation": "protection",
+  "enemyFormation": "balance",
+  "units": [
+    {
+      "id": "ally_eve",
+      "name": "아군 이브",
+      "side": "ally",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370 },
+      "survival": { "blessingRatio": 0.25, "authorityReady": true }
+    },
+    {
+      "id": "ally_tao",
+      "name": "아군 태오",
+      "side": "ally",
+      "slot": 2,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1500, "baseDef": 571, "baseHp": 3326, "speed": 29, "critRate": 5, "critDamage": 174 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370 }
+    },
+    {
+      "id": "ally_yg",
+      "name": "아군 윤건",
+      "side": "ally",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370 },
+      "survival": { "blessingRatio": 0.25 }
+    },
+    {
+      "id": "enemy_ha",
+      "name": "상대 하연",
+      "side": "enemy",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "magic", "baseAtk": 1253, "baseDef": 774, "baseHp": 5127, "speed": 19, "critRate": 5, "critDamage": 150 },
+      "growth": { "trDefPct": 36, "trHpPct": 18, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "authorityReady": true }
+    },
+    {
+      "id": "enemy_dy",
+      "name": "상대 동영",
+      "side": "enemy",
+      "slot": 4,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "indomitableHits": 8, "indomitableHealAtkPct": 0.65 }
+    },
+    {
+      "id": "enemy_sh",
+      "name": "상대 시노부",
+      "side": "enemy",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 38, "trDefPct": 2, "trHpPct": 20, "potAtkFlat": 370, "potDefFlat": 150, "potHpFlat": 680 },
+      "survival": { "reviveReady": true, "reviveHpRatio": 1.0 }
+    }
+  ],
+  "initialModifiers": [
+    { "targetIds": ["ally_eve", "ally_tao", "ally_yg"], "modifier": { "id": "ha_atk_down", "label": "하연 6초 공깎 22%", "stat": "all_atk_pct", "slotType": "permanent", "value": -22 } },
+    { "targetIds": ["enemy_sh"], "modifier": { "id": "sh_poison_stack", "label": "독 축적 3중첩", "stat": "magic_atk_pct", "slotType": "stack", "value": 5, "stacks": 3 } }
+  ],
+  "events": [
+    {
+      "step": "T0_C",
+      "time": "00:12",
+      "type": "hp_convert",
+      "targetId": "enemy_dy",
+      "ratio": 0.39
+    },
+    {
+      "step": "T0",
+      "time": "00:13",
+      "type": "attack",
+      "casterId": "ally_yg",
+      "skillName": "신속연사(3타)",
+      "hits": [
+        { "targetId": "enemy_dy", "atkCoeff": 0.58, "skillDefIgnorePct": 40, "useCurrentHpScaling": 0.50, "isCrit": true, "isWeak": true },
+        { "targetId": "enemy_dy", "atkCoeff": 0.58, "skillDefIgnorePct": 40, "useCurrentHpScaling": 0.50, "isCrit": true, "isWeak": true, "expectedIndomitableTriggered": true }
+      ]
+    },
+    {
+      "step": "T0_SH_S4",
+      "time": "00:17",
+      "type": "add_modifier",
+      "targetIds": ["enemy_sh"],
+      "modifier": { "id": "sh_poison_stack", "label": "독 축적 4중첩", "stat": "magic_atk_pct", "slotType": "stack", "value": 5, "stacks": 4 }
+    },
+    {
+      "step": "T0_SH_H1",
+      "time": "00:17",
+      "type": "heal",
+      "casterId": "enemy_sh",
+      "targetIds": ["enemy_sh"],
+      "label": "피격2회 회복(35%, 4중첩)",
+      "basis": "caster_atk",
+      "coeff": 0.35,
+      "expectedHeal": 1298,
+      "tolerance": 1
+    },
+    {
+      "step": "T4_SH_S6",
+      "time": "00:32",
+      "type": "add_modifier",
+      "targetIds": ["enemy_sh"],
+      "modifier": { "id": "sh_poison_stack", "label": "독 축적 6중첩", "stat": "magic_atk_pct", "slotType": "stack", "value": 5, "stacks": 6 }
+    },
+    {
+      "step": "T4_SH_H2",
+      "time": "00:32",
+      "type": "heal",
+      "casterId": "enemy_sh",
+      "targetIds": ["enemy_sh"],
+      "label": "피격2회 회복(35%, 6중첩)",
+      "basis": "caster_atk",
+      "coeff": 0.35,
+      "expectedHeal": 1406,
+      "tolerance": 1
+    },
+    {
+      "step": "T6_SH_H3",
+      "time": "00:37",
+      "type": "heal",
+      "casterId": "enemy_sh",
+      "targetIds": ["enemy_sh"],
+      "label": "아군스킬2회 회복(30%, 6중첩)",
+      "basis": "caster_atk",
+      "coeff": 0.30,
+      "expectedHeal": 1205,
+      "tolerance": 1
+    },
+    {
+      "step": "T8_DOT1",
+      "time": "00:46",
+      "type": "dot_tick",
+      "casterId": "enemy_sh",
+      "targetId": "ally_eve",
+      "dotName": "시노부 사망 극독(30%)",
+      "dotType": "target_max_hp_pct",
+      "coeff": 0.30,
+      "attackType": "magic",
+      "expectedDamage": 526,
+      "tolerance": 1
+    },
+    {
+      "step": "T10_DOT2",
+      "time": "00:48",
+      "type": "dot_tick",
+      "casterId": "enemy_sh",
+      "targetId": "ally_tao",
+      "dotName": "시노부 사망 극독(30%)",
+      "dotType": "target_max_hp_pct",
+      "coeff": 0.30,
+      "attackType": "magic",
+      "expectedDamage": 500,
+      "tolerance": 1
+    },
+    {
+      "step": "T10_SH_S4",
+      "time": "00:48",
+      "type": "add_modifier",
+      "targetIds": ["enemy_sh"],
+      "modifier": { "id": "sh_poison_stack", "label": "부활후 독 축적 4중첩", "stat": "magic_atk_pct", "slotType": "stack", "value": 5, "stacks": 4 }
+    },
+    {
+      "step": "T10_SH_H4",
+      "time": "00:48",
+      "type": "heal",
+      "casterId": "enemy_sh",
+      "targetIds": ["enemy_sh"],
+      "label": "부활후 피격2회 회복(35%, 4중첩)",
+      "basis": "caster_atk",
+      "coeff": 0.35,
+      "expectedHeal": 1298,
+      "tolerance": 1
+    }
+  ]
+}

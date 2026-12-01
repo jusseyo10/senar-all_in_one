@@ -1,0 +1,2951 @@
+import {
+  clampPct,
+  computeDotTick,
+  computeHealValue,
+  computeShieldValue,
+  computeSingleHitDamage,
+  computeStatusSuccessPct,
+  computeUnitCombatSnapshot,
+  isUnitCrowdControlled,
+} from "./formulas";
+import {
+  HookRuntime,
+  onAnyUnitDiedHeroHook,
+  onBattleStartHeroHook,
+  onFifoModifierExpired,
+  onPostActionInterruptHooks,
+  onSkillResolvedHeroHook,
+  onSurvivalTriggeredHeroHook,
+  pickCounterattacker,
+  getPreHitConditionalMult,
+} from "./heroHooks";
+import { SeededRng } from "./prng";
+import {
+  BattleEffectNote,
+  BattleEventLog,
+  BattleResult,
+  CompiledModifierTemplate,
+  CompiledSkillSpec,
+  CompiledTeamSpec,
+  CompiledUnitSpec,
+  DamageBreakdown,
+  DEFAULT_SIM_TUNING,
+  FifoModifier,
+  PermanentModifier,
+  SimAttackType,
+  SimSide,
+  SimTuningConfig,
+  TargetSelectorKind,
+  UnitMiniSnapshot,
+  UnitState,
+} from "./simTypes";
+import { FORMATION_TABLE } from "./types";
+
+let globalModSeq = 1;
+
+function makeUnitState(spec: CompiledUnitSpec): UnitState {
+  const cooldowns: Record<string, number> = {};
+  for (const sk of spec.activeSkills) {
+    cooldowns[sk.skillId] = 0;
+  }
+  const s = spec.survival;
+  return {
+    spec,
+    maxHp: Math.floor(spec.s1Hp),
+    hp: Math.floor(spec.s1Hp),
+    shield: 0,
+    shieldMax: 0,
+    alive: true,
+    deathCount: 0,
+    cooldowns,
+    awakeningGauge: 0,
+    awakeningUsed: false,
+    awakeningPassiveActive: false,
+    transformed: false,
+    authorityAvailable: Boolean(s.authority),
+    reviveAvailable: Boolean(s.revive),
+    immortalityTurnsRemaining: 0,
+    indomitableHitsRemaining: 0,
+    nullifyHitsRemaining: s.nullifyHits ?? 0,
+    allDamageImmuneTurns: 0,
+    permanentMods: spec.passivePermanentMods.map((m) => ({
+      key: m.key,
+      groupKey: m.key,
+      label: m.label,
+      kind: m.kind === "debuff" ? "debuff" : "buff",
+      stat: m.stat,
+      value: m.value,
+    })),
+    fifoMods: [],
+    basicCount: 0,
+    skillCount: 0,
+    hitTakenCount: 0,
+    allySkillSeenCount: 0,
+    enemySkillSeenCount: 0,
+    customCounters: {},
+    ccCleansePassiveAvailable: true,
+    thresholdPassiveUsed: false,
+    totalDamageDealt: 0,
+    totalHealingDone: 0,
+    totalDamageTaken: 0,
+    kills: 0,
+  };
+}
+
+const PERCENT_STATS = new Set([
+  "all_atk_pct",
+  "phys_atk_pct",
+  "magic_atk_pct",
+  "def_pct",
+  "hp_pct",
+  "crit_rate_pct",
+  "crit_dmg_pct",
+  "weak_rate_pct",
+  "weak_dmg_up_pct",
+  "block_rate_pct",
+  "effect_hit_pct",
+  "effect_resist_pct",
+  "effect_apply_pct",
+  "dr_pct",
+  "damage_amp_pct",
+  "shred_pct",
+  "resilience_pct",
+  "regeneration_pct",
+  "def_ignore_pct",
+  "dmg_up_pct",
+  "phys_dmg_up_pct",
+  "magic_dmg_up_pct",
+  "phys_vuln_pct",
+  "magic_vuln_pct",
+  "heal_down_pct",
+  "incoming_heal_pct",
+  "miss_rate_pct",
+  "counter_rate_pct",
+  "continuous_heal",
+  "burn",
+  "flame",
+  "poison",
+  "bleed",
+]);
+
+function formatModValueText(stat: string, value: number, stacks = 1): string | undefined {
+  if (!PERCENT_STATS.has(stat)) return undefined;
+  const total = Math.round(value * Math.max(1, stacks) * 10) / 10;
+  return `${total > 0 ? "+" : ""}${total}%`;
+}
+
+function buildSnapshot(units: UnitState[]): UnitMiniSnapshot[] {
+  return units.map((u) => {
+    const snap = computeUnitCombatSnapshot(u);
+    const curMaxHp = snap.maxHp;
+    return {
+      unitId: u.spec.unitId,
+      side: u.spec.side,
+      slot: u.spec.slot,
+      row: u.spec.row,
+      name: u.spec.name,
+      imagePath: u.spec.imagePath,
+      alive: u.alive,
+      hp: Math.max(0, Math.min(curMaxHp, u.hp)),
+      maxHp: curMaxHp,
+      shield: u.shield,
+      shieldMax: u.shield > 0 ? Math.max(u.shield, u.shieldMax) : 0,
+      awakeningGauge: Math.min(100, Math.round(u.awakeningGauge)),
+      awakeningMax: u.spec.awakeningSkill?.awakeningCost ?? 100,
+      liveStats: {
+        atk: snap.atk,
+        def: snap.def,
+        maxHp: curMaxHp,
+        speed: Math.round(snap.speed),
+        critRate: Math.round(snap.critRate * 10) / 10,
+        critDamage: Math.round(snap.critDamage * 10) / 10,
+        weakRate: Math.round(snap.weakRate * 10) / 10,
+        blockRate: Math.round(snap.blockRate * 10) / 10,
+        effectHit: Math.round(snap.effectHit * 10) / 10,
+        effectResist: Math.round(snap.effectResist * 10) / 10,
+        damageReduction: Math.round(snap.damageReduction * 10) / 10,
+        damageAmp: Math.round(snap.damageAmp * 10) / 10,
+        resilience: Math.round(snap.resilience * 10) / 10,
+        defIgnorePct: Math.round(snap.defIgnorePct * 10) / 10,
+      },
+      indomitableHits: u.indomitableHitsRemaining,
+      nullifyHits: u.nullifyHitsRemaining,
+      authorityAvailable: u.authorityAvailable,
+      reviveAvailable: u.reviveAvailable,
+      immortalityTurns: u.immortalityTurnsRemaining,
+      permanentBadges: u.permanentMods
+        .filter((m) => !m.key.startsWith("pet_") && !m.key.startsWith("formation_"))
+        .map((m) => ({
+          label: m.label,
+          valueText: formatModValueText(m.stat, m.value),
+          kind: m.kind,
+        })),
+      fieldBadges: u.permanentMods
+        .filter((m) => m.key.startsWith("pet_") || m.key.startsWith("formation_"))
+        .map((m) => ({
+          label: m.label,
+          valueText:
+            m.stat === "formation_display"
+              ? undefined
+              : formatModValueText(m.stat, m.value),
+          kind: m.kind,
+        })),
+      fifoBadges: u.fifoMods.map((m) => ({
+        label: m.label,
+        valueText: formatModValueText(m.stat, m.value, m.stacks),
+        kind: m.kind,
+        turns: m.turnsRemaining,
+        stacks: m.stacks,
+        undispellable: m.undispellable,
+      })),
+      cooldowns: [
+        ...u.spec.activeSkills.map((sk) => ({
+          skillName: sk.name,
+          slot: sk.slot as "skill1" | "skill2",
+          iconPath: sk.iconPath,
+          remainingSec: Math.max(0, Math.round((u.cooldowns[sk.skillId] ?? 0) * 10) / 10),
+          isAwakening: false,
+        })),
+        ...(u.spec.awakeningSkill
+          ? [
+              {
+                skillName: u.spec.awakeningSkill.name,
+                slot: "awakening" as const,
+                iconPath: u.spec.awakeningSkill.iconPath,
+                remainingSec: u.awakeningUsed
+                  ? 999
+                  : Math.max(0, u.spec.awakeningSkill.awakeningCost - u.awakeningGauge),
+                isAwakening: true,
+                awakeningReady:
+                  !u.awakeningUsed && u.awakeningGauge >= u.spec.awakeningSkill.awakeningCost,
+                awakeningUsed: u.awakeningUsed,
+              },
+            ]
+          : []),
+      ],
+    };
+  });
+}
+
+function syncUnitMaxHp(u: UnitState): void {
+  const newMax = computeUnitCombatSnapshot(u).maxHp;
+  if (newMax !== u.maxHp && u.maxHp > 0) {
+    if (u.alive) {
+      const ratio = u.hp / u.maxHp;
+      u.maxHp = newMax;
+      u.hp = Math.max(1, Math.min(newMax, Math.round(newMax * ratio)));
+    } else {
+      u.maxHp = newMax;
+    }
+  }
+}
+
+export function canCastSkill(
+  unit: UnitState,
+  skill: CompiledSkillSpec,
+  allUnits: UnitState[],
+  tuning: SimTuningConfig = DEFAULT_SIM_TUNING,
+  isReserved = false
+): { ok: boolean; failReason?: string } {
+  if (!unit.alive) return { ok: false, failReason: "사망 상태" };
+  if (isUnitCrowdControlled(unit)) return { ok: false, failReason: "행동불가 상태이상" };
+
+  if (skill.slot === "awakening") {
+    if (skill.isAwakeningPassive) return { ok: false, failReason: "각성 패시브" };
+    if (unit.awakeningUsed) return { ok: false, failReason: "각성기 이미 사용" };
+    if (unit.awakeningGauge < skill.awakeningCost) {
+      return { ok: false, failReason: "각성 게이지 부족" };
+    }
+  } else if (skill.slot !== "basic") {
+    if ((unit.cooldowns[skill.skillId] ?? 0) > 0.01) {
+      return { ok: false, failReason: "쿨타임 대기중" };
+    }
+  }
+
+  const allies = allUnits.filter((u) => u.spec.side === unit.spec.side);
+  const aliveAllies = allies.filter((u) => u.alive);
+
+  switch (skill.castPrecondition) {
+    case "awakening_gauge_full":
+      if (unit.awakeningUsed || unit.awakeningGauge < skill.awakeningCost) {
+        return { ok: false, failReason: "각성 게이지 미충족" };
+      }
+      break;
+    case "ally_hp_lte_75": {
+      const hasInjured = aliveAllies.some((a) => {
+        const mh = Math.max(1, a.maxHp);
+        return isReserved ? a.hp < mh : a.hp / mh <= tuning.healThresholdRatio;
+      });
+      if (!hasInjured) {
+        return {
+          ok: false,
+          failReason: `체력 ${Math.round(tuning.healThresholdRatio * 100)}% 이하 아군 없음`,
+        };
+      }
+      break;
+    }
+    case "ally_has_removable_debuff": {
+      // 오직 턴제 디버프(fifoMods)만 검사 — [상시] permanentMods는 절대 해제 불가
+      const hasRemovable = aliveAllies.some((a) =>
+        a.fifoMods.some(
+          (m) =>
+            !m.undispellable &&
+            (m.kind === "debuff" || m.kind === "cc" || m.kind === "dot")
+        )
+      );
+      if (!hasRemovable) {
+        return { ok: false, failReason: "해제 가능한 턴제 디버프 없음" };
+      }
+      break;
+    }
+    case "ally_revivable": {
+      const hasDead = allies.some((a) => !a.alive);
+      if (!hasDead) {
+        return { ok: false, failReason: "부활 가능한 사망 아군 없음" };
+      }
+      break;
+    }
+    default:
+      break;
+  }
+
+  return { ok: true };
+}
+
+export function runNvsNBattle(params: {
+  allyTeam: CompiledTeamSpec;
+  enemyTeam: CompiledTeamSpec;
+  seed?: number;
+  tuning?: Partial<SimTuningConfig>;
+  captureSnapshots?: boolean;
+}): BattleResult {
+  const tuning: SimTuningConfig = { ...DEFAULT_SIM_TUNING, ...(params.tuning ?? {}) };
+  const seed = params.seed ?? 12345;
+  const rng = new SeededRng(seed);
+  const captureSnapshots = params.captureSnapshots ?? true;
+
+  const units: UnitState[] = [
+    ...params.allyTeam.units.map(makeUnitState),
+    ...params.enemyTeam.units.map(makeUnitState),
+  ];
+
+  // Remaining pending reservations per side (mutated as cast or cancelled)
+  const pendingReserved: Record<SimSide, string[]> = {
+    ally:
+      params.allyTeam.controlMode === "full_ai"
+        ? []
+        : [...params.allyTeam.reservedSkillIds],
+    enemy:
+      params.enemyTeam.controlMode === "full_ai"
+        ? []
+        : [...params.enemyTeam.reservedSkillIds],
+  };
+
+  const logs: BattleEventLog[] = [];
+  let turn = 0;
+  let elapsedSec = 0;
+  let stepIdx = 0;
+  let reactionDepth = 0;
+
+  let activeEffectNotes: BattleEffectNote[] | null = null;
+  let activeStackQueue: Array<{ unit: UnitState; run: () => void }> | null = null;
+  let activeInterruptQueue: Array<() => void> | null = null;
+  let activePostQueue: Array<() => void> | null = null;
+  let activeTurnCounteredSides: Set<SimSide> | null = null;
+  let activeCounterEligibleExtras: Set<string> | null = null;
+
+  const runTurnDeque = (initialAction: () => void) => {
+    const prevCounterSides = activeTurnCounteredSides;
+    activeTurnCounteredSides = new Set<SimSide>();
+    const deque: Array<() => void> = [initialAction];
+    let guard = 0;
+    while (deque.length > 0 && guard < 30) {
+      guard++;
+      const fn = deque.shift()!;
+      const interrupts: Array<() => void> = [];
+      const postActions: Array<() => void> = [];
+      const prevInt = activeInterruptQueue;
+      const prevPost = activePostQueue;
+      activeInterruptQueue = interrupts;
+      activePostQueue = postActions;
+      fn();
+      activeInterruptQueue = prevInt;
+      activePostQueue = prevPost;
+      if (interrupts.length > 0) deque.unshift(...interrupts);
+      if (postActions.length > 0) deque.push(...postActions);
+    }
+    activeTurnCounteredSides = prevCounterSides;
+  };
+
+  const pushLog = (
+    kind: BattleEventLog["kind"],
+    title: string,
+    detail: string,
+    actor?: UnitState,
+    breakdowns?: DamageBreakdown[],
+    effectNotes?: BattleEffectNote[]
+  ) => {
+    if (!captureSnapshots && logs.length > 0 && kind !== "end") {
+      // Monte Carlo speed optimization when snapshots are not needed
+      return;
+    }
+    logs.push({
+      stepIdx: stepIdx++,
+      turn,
+      elapsedSec: Math.round(elapsedSec * 10) / 10,
+      kind,
+      actorSide: actor?.spec.side,
+      actorName: actor?.spec.name,
+      title,
+      detail,
+      breakdowns,
+      effectNotes: effectNotes && effectNotes.length > 0 ? effectNotes : undefined,
+      snapshot: captureSnapshots ? buildSnapshot(units) : [],
+    });
+  };
+
+  const getAliveSide = (side: SimSide) =>
+    units.filter((u) => u.spec.side === side && u.alive);
+
+  const checkSurvivorCamouflageStrip = (side: SimSide) => {
+    const alive = getAliveSide(side);
+    if (alive.length === 1) {
+      const survivor = alive[0];
+      const before = survivor.fifoMods.length;
+      survivor.fifoMods = survivor.fifoMods.filter((m) => m.stat !== "camouflage");
+      if (survivor.fifoMods.length !== before) {
+        pushLog(
+          "survival",
+          `${survivor.spec.name} 위장 해제`,
+          "팀 마지막 생존자만 남아 위장 상태가 해제됨",
+          survivor
+        );
+      }
+    }
+  };
+
+  const addPermMod = (target: UnitState, mod: PermanentModifier) => {
+    if (target.permanentMods.some((m) => m.key === mod.key)) return;
+    // 마법 공격 영웅에게 물리 공격력 버프(양수) 미적용, 물리 공격 영웅에게 마법 공격력 버프(양수) 미적용
+    if (mod.value > 0) {
+      if (
+        target.spec.attackType === "magic" &&
+        (mod.stat === "phys_atk_pct" || mod.stat === "phys_dmg_up_pct")
+      ) {
+        return;
+      }
+      if (
+        target.spec.attackType === "physical" &&
+        (mod.stat === "magic_atk_pct" || mod.stat === "magic_dmg_up_pct")
+      ) {
+        return;
+      }
+    }
+    // 같은 상시 그룹/동일 스탯(aura_*)에 자기보다 높은 수치가 이미 있으면 적용 안 함
+    if (mod.value > 0 && mod.groupKey.startsWith("aura_")) {
+      const idx = target.permanentMods.findIndex(
+        (m) => (m.groupKey === mod.groupKey || m.stat === mod.stat) && m.value > 0
+      );
+      if (idx >= 0) {
+        if (mod.value <= target.permanentMods[idx].value) {
+          return;
+        }
+        target.permanentMods[idx] = mod;
+        syncUnitMaxHp(target);
+        return;
+      }
+    }
+    target.permanentMods.push(mod);
+    syncUnitMaxHp(target);
+  };
+
+  const addFifoMod = (
+    target: UnitState,
+    sourceUnitId: string,
+    tpl: CompiledModifierTemplate
+  ): boolean => {
+    if (!target.alive) return false;
+    const snap = computeUnitCombatSnapshot(target);
+
+    if (
+      (tpl.kind === "buff" || tpl.kind === "hot" || tpl.kind === "shield") &&
+      snap.buffBlocked
+    ) {
+      return false;
+    }
+
+    if (tpl.kind === "cc" && target.fifoMods.some((m) => m.stat === "cc_immunity")) {
+      return false;
+    }
+
+    if (tpl.stat === "camouflage" && getAliveSide(target.spec.side).length <= 1) {
+      return false;
+    }
+
+    // 피해 무효화는 횟수제로 단일 카운터(nullifyHitsRemaining)에서 통합 관리
+    if (tpl.stat === "nullify") {
+      target.nullifyHitsRemaining = Math.max(target.nullifyHitsRemaining, tpl.value);
+      return true;
+    }
+
+    // 방호로 보호받는 대상은 링크 효과를 받을 수 없음 (나무위키/효과 상세)
+    if (tpl.stat === "link" && target.permanentMods.some((m) => m.stat === "guard_protected")) {
+      return false;
+    }
+
+    // 수정 공명: 대상에게 적용된 수정 결정의 피격 횟수를 감소시킴
+    if (tpl.stat === "crystal_resonance") {
+      decrementCrystalCounters(target, tpl.value);
+      return true;
+    }
+
+    // 수정 결정: 독립 인스턴스로 적재되어 피격/도트마다 카운트 감소 후 폭발
+    if (tpl.stat === "crystal") {
+      const cHits = tpl.crystalHits ?? tpl.value;
+      target.fifoMods.push({
+        uid: `mod_${globalModSeq++}`,
+        sourceUnitId,
+        key: tpl.key,
+        label: tpl.label,
+        kind: tpl.kind,
+        stat: tpl.stat,
+        value: cHits,
+        turnsRemaining: tpl.turns,
+        stacks: 1,
+        maxStacks: 1,
+        undispellable: Boolean(tpl.undispellable),
+        crystalFixedDmg: tpl.crystalFixedDmg ?? 2435,
+        crystalCdIncSec: tpl.crystalCdIncSec ?? 14,
+      });
+      return true;
+    }
+
+    // 턴제 도트딜 디버프는 갯수 한계가 있는 도트(예: 홍염 1, 화상 3, 중독 3) 제외하고는 계속 독립 인스턴스로 FIFO 큐에 쌓임
+    if (tpl.kind === "dot") {
+      const dotCap =
+        tpl.stat === "flame"
+          ? 1
+          : tpl.stat === "burn" || tpl.stat === "poison"
+          ? 3
+          : tpl.maxStacks ?? 99;
+      const currentCount = target.fifoMods.filter((m) => m.stat === tpl.stat).length;
+      if (currentCount >= dotCap) {
+        return false;
+      }
+      target.fifoMods.push({
+        uid: `mod_${globalModSeq++}`,
+        sourceUnitId,
+        key: tpl.key,
+        label: tpl.label,
+        kind: tpl.kind,
+        stat: tpl.stat,
+        value: tpl.value,
+        turnsRemaining: tpl.turns,
+        stacks: 1,
+        maxStacks: dotCap,
+        undispellable: Boolean(tpl.undispellable),
+        dotBasis: tpl.dotBasis,
+        dotAttackType: tpl.dotAttackType,
+      });
+      syncUnitMaxHp(target);
+      return true;
+    }
+
+    const defaultMaxStacks = tpl.maxStacks ?? 1;
+    const existing = target.fifoMods.find(
+      (m) =>
+        m.key === tpl.key ||
+        (!tpl.undispellable &&
+          !m.undispellable &&
+          tpl.kind === m.kind &&
+          m.stat === tpl.stat &&
+          defaultMaxStacks === 1 &&
+          (m.maxStacks ?? 1) === 1 &&
+          tpl.stat !== "shield" &&
+          tpl.kind !== "dot" &&
+          tpl.kind !== "cc")
+    );
+    if (existing) {
+      if (defaultMaxStacks > 1) {
+        existing.stacks = Math.min(defaultMaxStacks, existing.stacks + 1);
+        existing.turnsRemaining = Math.max(existing.turnsRemaining, tpl.turns);
+        existing.sourceUnitId = sourceUnitId;
+      } else {
+        // 턴제 버프·디버프 갱신 규칙: 새 수치가 기존보다 작으면 남은 턴수가 더 길어도 무시, 같거나 크면 새 효과·새 턴수로 교체
+        if (Math.abs(tpl.value) < Math.abs(existing.value)) {
+          return false;
+        }
+        existing.key = tpl.key;
+        existing.label = tpl.label;
+        existing.value = tpl.value;
+        existing.turnsRemaining = tpl.turns;
+        existing.sourceUnitId = sourceUnitId;
+      }
+      syncUnitMaxHp(target);
+      syncUnitImmortalityAndImmunity(target);
+      return true;
+    }
+
+    target.fifoMods.push({
+      uid: `mod_${globalModSeq++}`,
+      sourceUnitId,
+      key: tpl.key,
+      label: tpl.label,
+      kind: tpl.kind,
+      stat: tpl.stat,
+      value: tpl.value,
+      turnsRemaining: tpl.turns,
+      stacks: 1,
+      maxStacks: defaultMaxStacks,
+      undispellable: Boolean(tpl.undispellable),
+      dotBasis: tpl.dotBasis,
+      dotAttackType: tpl.dotAttackType,
+      crystalFixedDmg: tpl.crystalFixedDmg,
+      crystalCdIncSec: tpl.crystalCdIncSec,
+      auraFixedAtkPct: tpl.auraFixedAtkPct,
+    });
+    syncUnitMaxHp(target);
+    syncUnitImmortalityAndImmunity(target);
+    return true;
+  };
+
+  const syncUnitImmortalityAndImmunity = (u: UnitState) => {
+    u.allDamageImmuneTurns = u.fifoMods
+      .filter((m) => m.stat === "all_immunity")
+      .reduce((mx, m) => Math.max(mx, m.turnsRemaining), 0);
+    u.immortalityTurnsRemaining = u.fifoMods
+      .filter((m) => m.stat === "immortality")
+      .reduce((mx, m) => Math.max(mx, m.turnsRemaining), 0);
+  };
+
+  const grantImmortalityBuff = (target: UnitState, turns: number) => {
+    target.fifoMods = target.fifoMods.filter((m) => m.stat !== "immortality");
+    target.fifoMods.push({
+      uid: `mod_${globalModSeq++}`,
+      sourceUnitId: target.spec.unitId,
+      key: "immortality_buff",
+      label: "불사",
+      kind: "buff",
+      stat: "immortality",
+      value: 1,
+      turnsRemaining: turns,
+      stacks: 1,
+      maxStacks: 1,
+      undispellable: false,
+    });
+    syncUnitImmortalityAndImmunity(target);
+  };
+
+  const IMMUNITY_STATS = new Set(["all_immunity", "phys_immunity", "magic_immunity"]);
+
+  const hasDamageImmunity = (defender: UnitState, attackType?: SimAttackType): boolean => {
+    if (defender.allDamageImmuneTurns > 0) return true;
+    return defender.fifoMods.some(
+      (m) =>
+        m.stat === "all_immunity" ||
+        (attackType === "physical" && m.stat === "phys_immunity") ||
+        (attackType === "magic" && m.stat === "magic_immunity")
+    );
+  };
+
+  const killUnitFromImmortalityLoss = (
+    target: UnitState,
+    reasonDetail: string,
+    killer?: UnitState | null
+  ) => {
+    if (!target.alive) return;
+    target.hp = 0;
+    target.alive = false;
+    target.shield = 0;
+    target.shieldMax = 0;
+    target.immortalityTurnsRemaining = 0;
+    target.allDamageImmuneTurns = 0;
+    target.deathCount += 1;
+    target.fifoMods = [];
+    if (killer) killer.kills += 1;
+    const emit = () => {
+      pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
+      checkSurvivorCamouflageStrip(target.spec.side);
+      onAnyUnitDiedHeroHook(hookRt, target);
+    };
+    if (activeStackQueue) activeStackQueue.push({ unit: target, run: emit });
+    else emit();
+  };
+
+  const applyHeal = (
+    caster: UnitState,
+    target: UnitState,
+    amount: number,
+    _label: string
+  ): number => {
+    if (!target.alive || amount <= 0) return 0;
+    const tSnap = computeUnitCombatSnapshot(target);
+    if (tSnap.healBlocked) return 0;
+    const prevHp = target.hp;
+    target.hp = Math.min(target.maxHp, target.hp + amount);
+    const healed = Math.max(0, target.hp - prevHp);
+    caster.totalHealingDone += healed;
+    return healed;
+  };
+
+  const applyShield = (
+    target: UnitState,
+    amount: number,
+    turns: number,
+    sourceUnitId: string,
+    label: string
+  ) => {
+    if (!target.alive || amount <= 0) return;
+    const snap = computeUnitCombatSnapshot(target);
+    if (snap.buffBlocked) return;
+    // Higher shield overwrites lower shield; lower shield ignored
+    if (amount >= target.shield) {
+      target.shield = amount;
+      target.shieldMax = amount;
+      addFifoMod(target, sourceUnitId, {
+        key: "active_shield",
+        label,
+        kind: "shield",
+        stat: "shield",
+        value: amount,
+        turns,
+        baseChance: 100,
+      });
+    }
+  };
+
+  const cleanseCC = (target: UnitState, maxCount = 3): number => {
+    let removed = 0;
+    const kept: FifoModifier[] = [];
+    for (const m of target.fifoMods) {
+      if (removed < maxCount && m.kind === "cc" && !m.undispellable) {
+        removed++;
+      } else {
+        kept.push(m);
+      }
+    }
+    target.fifoMods = kept;
+    return removed;
+  };
+
+  const dispelEnemyBuffs = (target: UnitState, count: number, killer?: UnitState | null): number => {
+    if (count <= 0 || !target.alive) return 0;
+    let removed = 0;
+    let immortalityRemoved = false;
+    const kept: FifoModifier[] = [];
+    for (const m of target.fifoMods) {
+      // 버프 해제는 피해 면역(물리/마법/모든) · 피해 무효화 · 권능을 해제할 수 없음
+      const immuneToDispel = IMMUNITY_STATS.has(m.stat) || m.stat === "nullify";
+      if (
+        removed < count &&
+        !m.undispellable &&
+        !immuneToDispel &&
+        (m.kind === "buff" || m.kind === "hot" || m.kind === "shield")
+      ) {
+        removed++;
+        if (m.stat === "shield") target.shield = 0;
+        if (m.stat === "immortality") immortalityRemoved = true;
+        onFifoModifierExpired(hookRt, target, m, "dispel");
+      } else {
+        kept.push(m);
+      }
+    }
+    target.fifoMods = kept;
+    syncUnitMaxHp(target);
+    syncUnitImmortalityAndImmunity(target);
+    if (immortalityRemoved && target.immortalityTurnsRemaining <= 0 && target.alive) {
+      killUnitFromImmortalityLoss(target, "버프 해제로 불사 제거 사망", killer);
+    }
+    return removed;
+  };
+
+  const reduceEnemyBuffTurns = (target: UnitState, dec: number, killer?: UnitState | null): number => {
+    if (dec <= 0 || !target.alive) return 0;
+    let expiredCount = 0;
+    let immortalityExpired = false;
+    const kept: FifoModifier[] = [];
+    for (const m of target.fifoMods) {
+      // 턴제 버프 감소는 피해 면역을 포함해 모든 턴제 버프(해제불가 제외)에 적용 (횟수제 무효화는 제외)
+      if (
+        !m.undispellable &&
+        m.stat !== "nullify" &&
+        (m.kind === "buff" || m.kind === "hot" || m.kind === "shield")
+      ) {
+        m.turnsRemaining -= dec;
+        if (m.turnsRemaining <= 0) {
+          expiredCount++;
+          if (m.stat === "shield") target.shield = 0;
+          if (m.stat === "immortality") immortalityExpired = true;
+          onFifoModifierExpired(hookRt, target, m, "turn_reduction");
+          continue;
+        }
+      }
+      kept.push(m);
+    }
+    target.fifoMods = kept;
+    syncUnitMaxHp(target);
+    syncUnitImmortalityAndImmunity(target);
+    if (immortalityExpired && target.immortalityTurnsRemaining <= 0 && target.alive) {
+      killUnitFromImmortalityLoss(target, "턴제 버프 감소로 불사 만료 사망", killer);
+    }
+    return expiredCount;
+  };
+
+  const dispelAllyDebuffs = (target: UnitState, count: number): number => {
+    if (count <= 0 || !target.alive) return 0;
+    let removed = 0;
+    const kept: FifoModifier[] = [];
+    for (const m of target.fifoMods) {
+      if (
+        removed < count &&
+        !m.undispellable &&
+        (m.kind === "debuff" || m.kind === "cc" || m.kind === "dot")
+      ) {
+        removed++;
+      } else {
+        kept.push(m);
+      }
+    }
+    target.fifoMods = kept;
+    syncUnitMaxHp(target);
+    return removed;
+  };
+
+  const reduceCooldowns = (target: UnitState, sec: number) => {
+    for (const sk of target.spec.activeSkills) {
+      target.cooldowns[sk.skillId] = Math.max(0, (target.cooldowns[sk.skillId] ?? 0) - sec);
+    }
+  };
+
+  const increaseCooldowns = (target: UnitState, sec: number) => {
+    if (!target.alive || sec <= 0) return;
+    for (const sk of target.spec.activeSkills) {
+      target.cooldowns[sk.skillId] = Math.min(
+        sk.cooldownSec + 30,
+        (target.cooldowns[sk.skillId] ?? 0) + sec
+      );
+    }
+    const ownedIds = new Set(target.spec.activeSkills.map((s) => s.skillId));
+    const q = pendingReserved[target.spec.side];
+    for (let i = q.length - 1; i >= 0; i--) {
+      if (ownedIds.has(q[i])) {
+        const removedId = q.splice(i, 1)[0];
+        const skName = target.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
+        pushLog(
+          "reserve_cancel",
+          `${target.spec.name} 예약 취소`,
+          `[${skName}] 쿨타임 증가로 스킬 예약 해제`,
+          target
+        );
+      }
+    }
+  };
+
+  const gainAwakening = (target: UnitState, amount: number, isNaturalGain = false) => {
+    if (!target.alive || !target.spec.awakeningSkill || target.awakeningUsed) return;
+    const awSkill = target.spec.awakeningSkill;
+    if (target.awakeningPassiveActive && isNaturalGain) return;
+    target.awakeningGauge = Math.max(
+      0,
+      Math.min(awSkill.awakeningCost, target.awakeningGauge + amount)
+    );
+    if (
+      awSkill.isAwakeningPassive &&
+      !target.awakeningPassiveActive &&
+      target.awakeningGauge >= awSkill.awakeningCost
+    ) {
+      target.awakeningPassiveActive = true;
+      pushLog(
+        "skill",
+        `${target.spec.name} [${awSkill.name}] 각성 패시브 발동`,
+        `게이지 ${awSkill.awakeningCost} 도달로 상시 각성 패시브 활성화`,
+        target
+      );
+      if (target.spec.name.includes("아리스")) {
+        const enemies = units.filter((u) => u.alive && u.spec.side !== target.spec.side);
+        for (const e of enemies) {
+          addPermMod(e, {
+            key: `awakening_passive_${target.spec.unitId}_heal_down`,
+            groupKey: "awakening_passive_heal_down",
+            label: `${awSkill.name} (받회감 -52%)`,
+            kind: "debuff",
+            stat: "heal_down_pct",
+            value: -52,
+          });
+          addPermMod(e, {
+            key: `awakening_passive_${target.spec.unitId}_block_down`,
+            groupKey: "awakening_passive_block_down",
+            label: `${awSkill.name} (막확감 -23%)`,
+            kind: "debuff",
+            stat: "block_rate_pct",
+            value: -23,
+          });
+        }
+        addPermMod(target, {
+          key: `awakening_passive_${target.spec.unitId}_def_ignore`,
+          groupKey: "awakening_passive_def_ignore",
+          label: `${awSkill.name} (방어 무시 +95%)`,
+          kind: "buff",
+          stat: "def_ignore_pct",
+          value: 95,
+        });
+        const tSnap = computeUnitCombatSnapshot(target);
+        const healAmt = Math.round(tSnap.atk * 0.95);
+        const allies = units.filter((u) => u.alive && u.spec.side === target.spec.side);
+        for (const a of allies) {
+          if (healAmt > 0) applyHeal(target, a, healAmt, awSkill.name);
+          dispelAllyDebuffs(a, 2);
+        }
+      }
+    }
+  };
+
+  const decrementCrystalCounters = (target: UnitState, count: number, depth = 0) => {
+    if (!target.alive || count <= 0 || depth > 12) return;
+    const popped: FifoModifier[] = [];
+    const kept: FifoModifier[] = [];
+    for (const m of target.fifoMods) {
+      if (m.stat === "crystal") {
+        m.value -= count;
+        if (m.value <= 0) {
+          popped.push(m);
+          continue;
+        }
+      }
+      kept.push(m);
+    }
+    if (popped.length === 0) return;
+    target.fifoMods = kept;
+
+    for (const cm of popped) {
+      if (!target.alive) break;
+      const srcUnit = units.find((u) => u.spec.unitId === cm.sourceUnitId) ?? null;
+      const fixedDmg = cm.crystalFixedDmg ?? 2435;
+      // 수정 결정 폭발은 도트/상태이상 고정 피해로 방호·링크·고통감내를 거치지 않음
+      const res = applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false);
+      activeEffectNotes?.push({
+        kind: "debuff",
+        text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (실피해 ${res.hpLoss.toLocaleString()})`,
+      });
+      pushLog(
+        "dot",
+        `${target.spec.name} 수정 결정 폭발`,
+        `${fixedDmg.toLocaleString()} 고정 피해`,
+        target
+      );
+      if (target.alive && (cm.crystalCdIncSec ?? 14) > 0 && !target.fifoMods.some((x) => x.stat === "cd_inc_immunity")) {
+        const srcSnap = srcUnit ? computeUnitCombatSnapshot(srcUnit) : null;
+        const tSnap = computeUnitCombatSnapshot(target);
+        const effPct = srcSnap ? computeStatusSuccessPct(100, srcSnap, tSnap) : 100;
+        if (rng.chance(effPct)) {
+          increaseCooldowns(target, cm.crystalCdIncSec ?? 14);
+          activeEffectNotes?.push({
+            kind: "cd",
+            text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cm.crystalCdIncSec ?? 14}초`,
+          });
+        }
+      }
+      // 수정 결정이 터지면서 이 역시 도트 딜 처리가 되어 다른 수정 결정의 카운트를 줄임
+      if (target.alive && target.fifoMods.some((m) => m.stat === "crystal")) {
+        decrementCrystalCounters(target, 1, depth + 1);
+      }
+    }
+  };
+
+  const triggerOnDirectDamageReceived = (
+    attacker: UnitState | null,
+    receiver: UnitState,
+    directDmgDealt: number,
+    isDirectTarget: boolean
+  ) => {
+    if (!receiver.alive) return;
+
+    // 1. 수정 결정 카운트 감소: 자신이 직접 대상일 때만 감소 (방호·링크 전이 피해는 제외)
+    if (isDirectTarget && receiver.fifoMods.some((m) => m.stat === "crystal")) {
+      decrementCrystalCounters(receiver, 1);
+      if (!receiver.alive) return;
+    }
+
+    // 2. 오라 (피격당할 시 시전자 공격력 15% 고정 피해 — 직접·방호·링크 모두 발동)
+    const auraMods = receiver.fifoMods.filter((m) => m.stat === "aura");
+    for (const am of auraMods) {
+      if (!receiver.alive) break;
+      const auraCaster = units.find((u) => u.spec.unitId === am.sourceUnitId) ?? attacker;
+      if (!auraCaster) continue;
+      const cSnap = computeUnitCombatSnapshot(auraCaster);
+      const auraDmg = Math.max(0, Math.floor(cSnap.atk * ((am.auraFixedAtkPct ?? 15) / 100)));
+      if (auraDmg > 0) {
+        const res = applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false);
+        activeEffectNotes?.push({
+          kind: "debuff",
+          text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+        });
+      }
+    }
+
+    // 3. 감전 (피격당할 시 시전자 공격력 40% 추가 피해 — 직접·방호·링크 모두 발동)
+    const shockMods = receiver.fifoMods.filter((m) => m.stat === "shock");
+    for (const sm of shockMods) {
+      if (!receiver.alive) break;
+      const shockCaster = units.find((u) => u.spec.unitId === sm.sourceUnitId) ?? attacker;
+      if (!shockCaster) continue;
+      const hitRes = computeSingleHitDamage({
+        attacker: shockCaster,
+        defender: receiver,
+        atkSnap: computeUnitCombatSnapshot(shockCaster),
+        defSnap: computeUnitCombatSnapshot(receiver),
+        rng,
+        atkCoeff: 0.4,
+        isMiss: false,
+      });
+      if (hitRes.damage > 0) {
+        const res = applyDirectSingleHpDamage(shockCaster, receiver, hitRes.damage, false, false);
+        activeEffectNotes?.push({
+          kind: "debuff",
+          text: `[감전 추가 피해] ${receiver.spec.name}: ${hitRes.damage.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+        });
+      }
+    }
+
+    // 4. 빙극 / 빙결 (적의 공격에 적중당할 시 해제 + 피해 — 직접·방호·링크 모두 발동)
+    const glacialMod = receiver.fifoMods.find((m) => m.stat === "glacial_freeze");
+    if (glacialMod && receiver.alive) {
+      receiver.fifoMods = receiver.fifoMods.filter((m) => m.uid !== glacialMod.uid);
+      if (attacker && attacker.alive && directDmgDealt > 0) {
+        applyHeal(attacker, attacker, directDmgDealt, "빙극 회복");
+      }
+      const fCaster = units.find((u) => u.spec.unitId === glacialMod.sourceUnitId) ?? attacker;
+      const fcSnap = fCaster ? computeUnitCombatSnapshot(fCaster) : null;
+      const rSnap = computeUnitCombatSnapshot(receiver);
+      const defIgn = fcSnap ? Math.min(100, fcSnap.defIgnorePct) / 100 : 0;
+      const gDmg = Math.max(
+        0,
+        Math.floor(receiver.maxHp * 0.6 * (467 / (rSnap.def * (1 - defIgn) + 467)))
+      );
+      if (gDmg > 0) {
+        const res = applyDirectSingleHpDamage(fCaster, receiver, gDmg, false, false);
+        activeEffectNotes?.push({
+          kind: "debuff",
+          text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+        });
+      }
+    }
+
+    const freezeMod = receiver.fifoMods.find((m) => m.stat === "freeze");
+    if (freezeMod && receiver.alive) {
+      receiver.fifoMods = receiver.fifoMods.filter((m) => m.uid !== freezeMod.uid);
+      const fCaster = units.find((u) => u.spec.unitId === freezeMod.sourceUnitId) ?? attacker;
+      const fcSnap = fCaster ? computeUnitCombatSnapshot(fCaster) : null;
+      const rSnap = computeUnitCombatSnapshot(receiver);
+      const rawFreeze = Math.floor(receiver.maxHp * 0.4 * (467 / (rSnap.def * 0.6 + 467)));
+      const capFreeze = fcSnap ? Math.floor(fcSnap.atk * 3.0) : rawFreeze;
+      const fDmg = Math.max(0, Math.min(rawFreeze, capFreeze));
+      if (fDmg > 0) {
+        const res = applyDirectSingleHpDamage(fCaster, receiver, fDmg, false, false);
+        activeEffectNotes?.push({
+          kind: "debuff",
+          text: `[빙결 해제 피해] ${receiver.spec.name}: ${fDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+        });
+      }
+    }
+  };
+
+  const findAliveGuardian = (defender: UnitState): UnitState | null => {
+    if (!defender.permanentMods.some((m) => m.stat === "guard_protected")) return null;
+    const gSlot = defender.customCounters["guarded_by_slot"];
+    if (!gSlot) return null;
+    return (
+      units.find(
+        (u) =>
+          u.alive &&
+          u.spec.side === defender.spec.side &&
+          u.spec.slot === gSlot &&
+          u.spec.unitId !== defender.spec.unitId &&
+          (u.spec.name === "토미오카 기유" || u.spec.name === "라드그리드")
+      ) ?? null
+    );
+  };
+
+  const applyHitOrBufferPain = (
+    attacker: UnitState | null,
+    target: UnitState,
+    dmg: number,
+    isPenetrate: boolean,
+    isExecution: boolean,
+    isFixedDamage: boolean,
+    painBatch?: Map<string, number>
+  ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
+    if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0 };
+    if (!isPenetrate && target.nullifyHitsRemaining > 0) {
+      target.nullifyHitsRemaining -= 1;
+      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
+    }
+    if (!isPenetrate && hasDamageImmunity(target, attacker?.spec.attackType)) {
+      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
+    }
+    if (
+      painBatch &&
+      !isFixedDamage &&
+      !isExecution &&
+      target.permanentMods.some((m) => m.stat === "pain_endurance")
+    ) {
+      painBatch.set(target.spec.unitId, (painBatch.get(target.spec.unitId) || 0) + Math.max(0, Math.floor(dmg)));
+      return { blocked: false, shieldAbsorbed: 0, hpLoss: 0 };
+    }
+    const res = applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution);
+    return { blocked: false, ...res };
+  };
+
+  const flushPainBatch = (attacker: UnitState | null, painBatch: Map<string, number>) => {
+    for (const [unitId, totalDmg] of painBatch.entries()) {
+      const u = units.find((x) => x.spec.unitId === unitId);
+      if (!u || !u.alive || totalDmg <= 0) continue;
+      const threshold = Math.floor(u.maxHp * 0.1);
+      if (totalDmg >= threshold) {
+        const immediate = Math.floor(totalDmg * 0.25);
+        const deferred = totalDmg - immediate;
+        const perTurn = Math.max(1, Math.floor(deferred / 5));
+        applyDirectSingleHpDamage(attacker, u, immediate, true, false);
+        if (u.alive && perTurn > 0) {
+          u.fifoMods.push({
+            uid: `mod_${globalModSeq++}`,
+            sourceUnitId: u.spec.unitId,
+            key: `pain_endurance_tick_${globalModSeq}`,
+            label: "고통 감내 분할",
+            kind: "special",
+            stat: "pain_endurance_tick",
+            value: perTurn,
+            turnsRemaining: 5,
+            stacks: 1,
+            maxStacks: 1,
+            undispellable: true,
+          });
+          activeEffectNotes?.push({
+            kind: "buff",
+            text: `[고통 감내] ${u.spec.name}: 합산 피해 ${totalDmg.toLocaleString()} → 즉시 ${immediate.toLocaleString()}, 5턴간 매턴 ${perTurn.toLocaleString()} 분할`,
+          });
+        }
+      } else {
+        applyDirectSingleHpDamage(attacker, u, totalDmg, true, false);
+      }
+    }
+    painBatch.clear();
+  };
+
+  /**
+   * Apply a single raw hit against one target, including:
+   * Primary nullify/immunity check -> 방호(35%, fixed dmg unmitigated) or 링크(80% / N) split,
+   * direct-damage reception status triggers (오라/감전/빙결/빙극/수정결정), 고통 감내 accumulation,
+   * shield, lethal survival priority (권능 -> 부활 -> 불사 -> 불굴), and death processing.
+   */
+  const applyDamageToTargetWithSurvival = (
+    attacker: UnitState | null,
+    defender: UnitState,
+    rawDmg: number,
+    isPenetrate: boolean,
+    isExecution: boolean,
+    baseBreakdown?: Omit<
+      DamageBreakdown,
+      "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered"
+    >,
+    isFixedDamage = false,
+    painBatch?: Map<string, number>
+  ): DamageBreakdown | null => {
+    if (!defender.alive) return null;
+
+    defender.hitTakenCount += 1;
+
+    // 1. Primary target nullify / immunity BEFORE Guard / Link (방호·링크 대상이 무효화/면역으로 씹으면 전이 X)
+    if (!isPenetrate && defender.nullifyHitsRemaining > 0) {
+      defender.nullifyHitsRemaining -= 1;
+      if (!baseBreakdown) return null;
+      return {
+        ...baseBreakdown,
+        shieldAbsorbed: 0,
+        finalHpLoss: 0,
+        survivalTriggered: "피해 무효화",
+      };
+    }
+    if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
+      if (!baseBreakdown) return null;
+      return {
+        ...baseBreakdown,
+        shieldAbsorbed: 0,
+        finalHpLoss: 0,
+        survivalTriggered: "피해 면역",
+      };
+    }
+
+    const guardian = findAliveGuardian(defender);
+    const hasLink = !guardian && defender.fifoMods.some((m) => m.stat === "link");
+    const alliesWithLink =
+      hasLink && rawDmg > 0
+        ? getAliveSide(defender.spec.side)
+            .filter((u) => u.fifoMods.some((m) => m.stat === "link"))
+            .sort((a, b) => a.spec.slot - b.spec.slot)
+        : [];
+    let primaryDmg = rawDmg;
+    let guardDmg = 0;
+    let guardTakeRaw = 0;
+    let linkShared = 0;
+
+    if (guardian && rawDmg > 0) {
+      guardTakeRaw = Math.floor(rawDmg * 0.35);
+      primaryDmg = rawDmg - guardTakeRaw;
+      // 고정데미지는 방호의 50% 추가 감쇄 미적용
+      guardDmg = isFixedDamage ? guardTakeRaw : Math.floor(guardTakeRaw * 0.5);
+    } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
+      const shareTotal = Math.floor(rawDmg * 0.8);
+      const perAlly = Math.floor(shareTotal / alliesWithLink.length);
+      primaryDmg = perAlly;
+      linkShared = perAlly;
+    }
+
+    // 2. Primary target (자신) damage FIRST -> then immediate direct-hit reactions (오라/감전/빙극/빙결/수정결정)
+    // (윤건 2스 + 링크: 오라 걸림 -> 자신 데미지 처리 -> 자신 오라 데미지 처리 -> 링크 데미지 처리 -> 링크 오라 데미지 처리)
+    const res =
+      painBatch &&
+      !isFixedDamage &&
+      !isExecution &&
+      defender.permanentMods.some((m) => m.stat === "pain_endurance")
+        ? (() => {
+            painBatch.set(
+              defender.spec.unitId,
+              (painBatch.get(defender.spec.unitId) || 0) + Math.max(0, Math.floor(primaryDmg))
+            );
+            return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: undefined };
+          })()
+        : applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
+
+    if (defender.alive) {
+      triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
+    }
+
+    // 3. Guard (방호) or Link (링크) shared damage SECOND -> then reactions (링크·방호로 인한 오라/감전/빙극 등)
+    if (guardian && guardTakeRaw > 0) {
+      const gRes = applyHitOrBufferPain(
+        attacker,
+        guardian,
+        guardDmg,
+        false,
+        false,
+        isFixedDamage,
+        painBatch
+      );
+      if (gRes.survivalTriggered && guardian.alive) {
+        activeEffectNotes?.push({
+          kind: "survival",
+          text: `${guardian.spec.name}: 방호 중 ${gRes.survivalTriggered}`,
+        });
+      }
+      if (!gRes.blocked) {
+        activeCounterEligibleExtras?.add(guardian.spec.unitId);
+        if (guardian.alive) {
+          triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss + gRes.shieldAbsorbed, false);
+        }
+      }
+    } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
+      for (const ally of alliesWithLink) {
+        if (ally.spec.unitId !== defender.spec.unitId) {
+          const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, painBatch);
+          if (!lRes.blocked) {
+            activeCounterEligibleExtras?.add(ally.spec.unitId);
+            if (ally.alive) {
+              triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss + lRes.shieldAbsorbed, false);
+            }
+          }
+        }
+      }
+    }
+
+    if (!baseBreakdown) return null;
+    return {
+      ...baseBreakdown,
+      linkSharedDamage: linkShared > 0 ? linkShared : undefined,
+      shieldAbsorbed: res.shieldAbsorbed,
+      finalHpLoss: res.hpLoss,
+      survivalTriggered: res.survivalTriggered,
+    };
+  };
+
+  const applyDirectSingleHpDamage = (
+    attacker: UnitState | null,
+    defender: UnitState,
+    dmg: number,
+    isPenetrate: boolean,
+    isExecution: boolean
+  ): { shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
+    if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0 };
+
+    // All damage nullify (hit-based, ignored by penetrate!)
+    if (!isPenetrate && defender.nullifyHitsRemaining > 0) {
+      defender.nullifyHitsRemaining -= 1;
+      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
+    }
+
+    // Damage immunity (turn-based all/physical/magic, ignored by penetrate!)
+    if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
+      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
+    }
+
+    // Indomitable active state at 1 HP: consumes 1 hit count per incoming hit! (Execution pierces indomitable)
+    if (!isExecution && defender.indomitableHitsRemaining > 0 && defender.hp <= 1) {
+      defender.indomitableHitsRemaining -= 1;
+      if (defender.indomitableHitsRemaining > 0) {
+        return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: `불굴(${defender.indomitableHitsRemaining}회 남음)` };
+      }
+      // When hits drop to 0, subsequent check below may kill if lethal!
+    }
+
+    // Blessing cap (from buff window blessing_cap_pct or ring/passive survival.blessingRatio), floored
+    let remaining = Math.max(0, Math.floor(dmg));
+    const blessingPerm = defender.permanentMods.find((m) => m.stat === "blessing_cap_pct");
+    const blessing = blessingPerm
+      ? Math.min(defender.spec.survival.blessingRatio ?? 1, blessingPerm.value / 100)
+      : defender.spec.survival.blessingRatio;
+    if (blessing && !isExecution && defender.maxHp > 0) {
+      remaining = Math.min(remaining, Math.floor(defender.maxHp * blessing));
+    }
+
+    let shieldAbsorbed = 0;
+    if (defender.shield > 0 && remaining > 0) {
+      shieldAbsorbed = Math.min(defender.shield, remaining);
+      defender.shield -= shieldAbsorbed;
+      remaining -= shieldAbsorbed;
+      if (defender.shield <= 0) {
+        defender.shieldMax = 0;
+        defender.fifoMods = defender.fifoMods.filter((m) => m.stat !== "shield");
+      }
+    }
+
+    if (remaining <= 0) {
+      return { shieldAbsorbed, hpLoss: 0 };
+    }
+
+    const prevHp = defender.hp;
+    const wouldDie = defender.hp - remaining <= 0;
+    const hasEternalDeath = defender.fifoMods.some((m) => m.stat === "eternal_death");
+
+    const checkSleepWakeup = (hpLost: number) => {
+      if (!defender.alive || hpLost <= 0) return;
+      const hasSleep = defender.fifoMods.some((m) => m.stat === "sleep" || m.stat === "deep_sleep");
+      if (!hasSleep) return;
+      defender.fifoMods = defender.fifoMods.filter((m) => {
+        if (m.stat !== "sleep" && m.stat !== "deep_sleep") return true;
+        const pct = m.stat === "deep_sleep" ? (m.value > 1 ? m.value : 30) : (m.value > 1 ? m.value : 7);
+        const req = Math.floor(defender.maxHp * (pct / 100));
+        const wake = hpLost >= req;
+        if (wake) {
+          activeEffectNotes?.push({
+            kind: "dispel",
+            text: `[${m.label} 해제] ${defender.spec.name}: 최대 생명력 ${pct}% 이상 피해(${hpLost.toLocaleString()} ≥ ${req.toLocaleString()})로 해제`,
+          });
+        }
+        return !wake;
+      });
+    };
+
+    if (wouldDie) {
+      // Check 불사 active already (Execution pierces immortality)
+      if (!isExecution && defender.immortalityTurnsRemaining > 0) {
+        defender.hp = 1;
+        const hpLoss = Math.max(0, prevHp - 1);
+        if (attacker) attacker.totalDamageDealt += hpLoss;
+        defender.totalDamageTaken += hpLoss;
+        checkSleepWakeup(hpLoss);
+        return { shieldAbsorbed, hpLoss, survivalTriggered: `불사(${defender.immortalityTurnsRemaining}턴)` };
+      }
+
+      // Check 불굴 if not yet depleted (Execution pierces indomitable)
+      if (!isExecution && defender.indomitableHitsRemaining > 0) {
+        defender.hp = 1;
+        const hpLoss = Math.max(0, prevHp - 1);
+        if (attacker) attacker.totalDamageDealt += hpLoss;
+        defender.totalDamageTaken += hpLoss;
+        checkSleepWakeup(hpLoss);
+        return { shieldAbsorbed, hpLoss, survivalTriggered: `불굴 유지` };
+      }
+
+      // Survival priority strictly: 권능 -> 부활 -> 불사 -> 불굴
+      // 1. 권능 (authority) — 처형·즉사는 권능 처리 없이 관통 사망
+      if (!isExecution && defender.authorityAvailable) {
+        defender.authorityAvailable = false;
+        defender.hp = 1;
+        const hpLoss = Math.max(0, prevHp - 1);
+        if (attacker) attacker.totalDamageDealt += hpLoss;
+        defender.totalDamageTaken += hpLoss;
+        checkSleepWakeup(hpLoss);
+
+        const auth = defender.spec.survival.authority!;
+        const snap = computeUnitCombatSnapshot(defender);
+        const shieldVal = Math.max(100, Math.floor(snap.atk * auth.shieldAtkRatio));
+        applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막");
+        const emit = () => {
+          onSurvivalTriggeredHeroHook(hookRt, defender, "authority");
+          pushLog(
+            "survival",
+            `${defender.spec.name} 권능 발동!`,
+            `생명력 1로 생존 + 보호막 ${shieldVal.toLocaleString()} 획득`,
+            defender
+          );
+        };
+        if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
+        else emit();
+        return { shieldAbsorbed, hpLoss, survivalTriggered: "권능" };
+      }
+
+      // 2. 부활 (revive): 영멸 보유 시 발동 불가, 부활 발동도 처치/사망 1회로 카운트
+      if (!hasEternalDeath && defender.reviveAvailable) {
+        defender.reviveAvailable = false;
+        defender.deathCount += 1;
+        const rev = defender.spec.survival.revive!;
+        const hpLoss = Math.max(0, prevHp);
+        if (attacker) attacker.totalDamageDealt += hpLoss;
+        defender.totalDamageTaken += hpLoss;
+        defender.alive = false;
+        defender.hp = 0;
+        const emit = () => {
+          defender.alive = true;
+          defender.fifoMods = defender.fifoMods.filter(
+            (m) => m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
+          );
+          // 부활 시 [상시] 패시브는 유지되나 '전투 시작 시 귀면 3중첩' 등 비-[상시] 시작 스택은 초기화됨
+          defender.permanentMods = defender.permanentMods.filter(
+            (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
+          );
+          defender.customCounters["gwimyeon_stacks"] = 0;
+          defender.customCounters["revived_this_action"] = 1;
+          defender.hp = Math.max(1, Math.floor(defender.maxHp * rev.hpRatio));
+          if (rev.nullifyHits) {
+            defender.nullifyHitsRemaining = Math.max(defender.nullifyHitsRemaining, rev.nullifyHits);
+          }
+          if (rev.awGaugeGain) {
+            gainAwakening(defender, rev.awGaugeGain);
+          }
+          if (rev.camouflageTurns) {
+            addFifoMod(defender, defender.spec.unitId, {
+              key: "revive_camouflage",
+              label: "위장",
+              kind: "buff",
+              stat: "camouflage",
+              value: 1,
+              turns: rev.camouflageTurns,
+              baseChance: 100,
+            });
+          }
+          onSurvivalTriggeredHeroHook(hookRt, defender, "revive");
+          pushLog(
+            "survival",
+            `${defender.spec.name} 부활 발동!`,
+            `생명력 ${Math.round(rev.hpRatio * 100)}%로 즉시 부활`,
+            defender
+          );
+        };
+        if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
+        else emit();
+        return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
+      }
+
+      // 3. 불사 (immortality, pierced by execution & blocked by eternal_death)
+      if (!isExecution && !hasEternalDeath && defender.spec.survival.immortality) {
+        const imm = defender.spec.survival.immortality;
+        if (defender.immortalityTurnsRemaining === 0 && !(defender as UnitState & { _immortalityUsed?: boolean })._immortalityUsed) {
+          (defender as UnitState & { _immortalityUsed?: boolean })._immortalityUsed = true;
+          defender.deathCount += 1;
+          defender.hp = 1;
+          grantImmortalityBuff(defender, imm.turns);
+          const hpLoss = Math.max(0, prevHp - 1);
+          if (attacker) attacker.totalDamageDealt += hpLoss;
+          defender.totalDamageTaken += hpLoss;
+          checkSleepWakeup(hpLoss);
+          const emit = () => {
+            onSurvivalTriggeredHeroHook(hookRt, defender, "immortality");
+            pushLog(
+              "survival",
+              `${defender.spec.name} 불사 발동!`,
+              `생명력 1 상태로 ${imm.turns}턴간 사망 면역`,
+              defender
+            );
+          };
+          if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
+          else emit();
+          return { shieldAbsorbed, hpLoss, survivalTriggered: "불사" };
+        }
+      }
+
+      // 4. 불굴 (indomitable, pierced by execution & blocked by eternal_death)
+      if (!isExecution && !hasEternalDeath && defender.spec.survival.indomitable && !(defender as UnitState & { _indomUsed?: boolean })._indomUsed) {
+        (defender as UnitState & { _indomUsed?: boolean })._indomUsed = true;
+        defender.deathCount += 1;
+        const ind = defender.spec.survival.indomitable;
+        defender.indomitableHitsRemaining = Math.max(1, ind.hits);
+        let initHeal = 0;
+        if (ind.healAtkCoeff && ind.healAtkCoeff > 0) {
+          const dSnap = computeUnitCombatSnapshot(defender);
+          initHeal = Math.max(
+            0,
+            Math.floor(
+              dSnap.atk *
+                ind.healAtkCoeff *
+                Math.max(0, 1 + (dSnap.incomingHealPct + dSnap.regeneration - dSnap.healDownPct) / 100)
+            )
+          );
+          defender.totalHealingDone += 0;
+          defender.hp = Math.min(defender.maxHp, 1 + initHeal);
+        } else {
+          defender.hp = 1;
+        }
+        const hpLoss = Math.max(0, prevHp - 1);
+        if (attacker) attacker.totalDamageDealt += hpLoss;
+        defender.totalDamageTaken += hpLoss;
+        const emit = () => {
+          onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
+          pushLog(
+            "survival",
+            `${defender.spec.name} 불굴 발동!`,
+            initHeal > 0
+              ? `생명력 1 부활 + ${initHeal.toLocaleString()} 즉시 회복 (피격 ${defender.indomitableHitsRemaining}회 버팀)`
+              : `생명력 1로 부활 (피격 ${defender.indomitableHitsRemaining}회 버팀)`,
+            defender
+          );
+        };
+        if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
+        else emit();
+        return { shieldAbsorbed, hpLoss, survivalTriggered: "불굴" };
+      }
+
+      // Actual Death
+      defender.hp = 0;
+      defender.alive = false;
+      defender.shield = 0;
+      defender.shieldMax = 0;
+      defender.deathCount += 1;
+      defender.fifoMods = [];
+      if (defender.spec.awakeningSkill && !defender.awakeningUsed && defender.awakeningGauge > 0) {
+        defender.awakeningGauge = Math.max(
+          0,
+          defender.awakeningGauge - Math.floor(defender.awakeningGauge * 0.1)
+        );
+        if (
+          defender.awakeningPassiveActive &&
+          defender.awakeningGauge < defender.spec.awakeningSkill.awakeningCost
+        ) {
+          defender.awakeningPassiveActive = false;
+          const prefix = `awakening_passive_${defender.spec.unitId}_`;
+          for (const u of units) {
+            u.permanentMods = u.permanentMods.filter((m) => !m.key.startsWith(prefix));
+          }
+        }
+      }
+      if (attacker) {
+        attacker.totalDamageDealt += prevHp;
+        attacker.kills += 1;
+      }
+      defender.totalDamageTaken += prevHp;
+      const emit = () => {
+        pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
+        checkSurvivorCamouflageStrip(defender.spec.side);
+        onAnyUnitDiedHeroHook(hookRt, defender);
+      };
+      if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
+      else emit();
+      return { shieldAbsorbed, hpLoss: prevHp, survivalTriggered: "사망" };
+    }
+
+    // Normal non-lethal HP loss
+    defender.hp -= remaining;
+    if (attacker) attacker.totalDamageDealt += remaining;
+    defender.totalDamageTaken += remaining;
+    checkSleepWakeup(remaining);
+    return { shieldAbsorbed, hpLoss: remaining };
+  };
+
+  const applyDirectFixedDamage = (
+    attacker: UnitState,
+    defender: UnitState,
+    amount: number,
+    _label: string,
+    isPenetrate = false
+  ): number => {
+    const bd = applyDamageToTargetWithSurvival(attacker, defender, amount, isPenetrate, false, undefined, true);
+    return bd ? bd.finalHpLoss : 0;
+  };
+
+  const selectTargets = (
+    caster: UnitState,
+    kind: TargetSelectorKind,
+    count: number
+  ): UnitState[] => {
+    const allies = getAliveSide(caster.spec.side);
+    const enemies = getAliveSide(caster.spec.side === "ally" ? "enemy" : "ally");
+
+    if (kind === "self") return caster.alive ? [caster] : [];
+    if (kind === "all_allies") return allies;
+    if (kind === "allies_front") {
+      const f = allies.filter((a) => a.spec.row === "front");
+      return f.length > 0 ? f : allies;
+    }
+    if (kind === "allies_back") {
+      const b = allies.filter((a) => a.spec.row === "back");
+      return b.length > 0 ? b : allies;
+    }
+    if (kind === "ally_lowest_hp") {
+      return [...allies].sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp)).slice(0, 1);
+    }
+    if (kind === "dead_allies") {
+      const dead = units.filter((u) => u.spec.side === caster.spec.side && !u.alive);
+      return dead.slice(0, Math.max(1, count));
+    }
+
+    if (enemies.length === 0) return [];
+
+    // Single target selectors skip camouflage unless everyone has camouflage
+    if (kind.startsWith("single_enemy")) {
+      const targetable = enemies.filter(
+        (e) => !e.fifoMods.some((m) => m.stat === "camouflage")
+      );
+      const pool = targetable.length > 0 ? targetable : enemies;
+
+      if (kind === "single_enemy_highest_atk") {
+        return [[...pool].sort((a, b) => computeUnitCombatSnapshot(b).atk - computeUnitCombatSnapshot(a).atk)[0]];
+      }
+      if (kind === "single_enemy_highest_max_hp") {
+        return [[...pool].sort((a, b) => b.maxHp - a.maxHp)[0]];
+      }
+      if (kind === "single_enemy_highest_def") {
+        return [[...pool].sort((a, b) => computeUnitCombatSnapshot(b).def - computeUnitCombatSnapshot(a).def)[0]];
+      }
+      if (kind === "single_enemy_lowest_hp") {
+        // 약점 공격 타겟팅 시 불사 및 공격 타입(물리/마법/모든) 피해 면역 대상은 우선 제외 (관통 여부 무관)
+        const isImmuneToCaster = (e: UnitState) =>
+          e.immortalityTurnsRemaining > 0 ||
+          e.allDamageImmuneTurns > 0 ||
+          e.fifoMods.some(
+            (m) =>
+              m.stat === "all_immunity" ||
+              (caster.spec.attackType === "physical"
+                ? m.stat === "phys_immunity"
+                : m.stat === "magic_immunity")
+          );
+        const nonImmune = pool.filter((e) => !isImmuneToCaster(e));
+        const effectivePool = nonImmune.length > 0 ? nonImmune : pool;
+        return [
+          [...effectivePool].sort((a, b) => {
+            const ratioDiff = a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp);
+            if (Math.abs(ratioDiff) > 1e-6) return ratioDiff;
+            return a.hp - b.hp;
+          })[0],
+        ];
+      }
+      if (kind === "single_enemy_back_priority") {
+        const back = pool.filter((e) => e.spec.row === "back");
+        const sub = back.length > 0 ? back : pool;
+        return [sub[rng.int(sub.length)]];
+      }
+      if (kind === "single_enemy_front_priority") {
+        const front = pool.filter((e) => e.spec.row === "front");
+        const sub = front.length > 0 ? front : pool;
+        return [sub[rng.int(sub.length)]];
+      }
+      // Weighted front-row bias
+      const weighted = pool.map((e) => (e.spec.row === "front" ? 2.2 : 1.0));
+      const idx = rng.weightedIndex(weighted);
+      return [pool[idx]];
+    }
+
+    if (kind === "all_enemies") return enemies;
+    if (kind === "enemies_front_row") {
+      const f = enemies.filter((e) => e.spec.row === "front");
+      return f.length > 0 ? f : enemies;
+    }
+    if (kind === "enemies_back_row") {
+      const b = enemies.filter((e) => e.spec.row === "back");
+      return b.length > 0 ? b : enemies;
+    }
+    if (kind === "enemies_n_most_buffs") {
+      return [...enemies]
+        .sort(
+          (a, b) =>
+            b.fifoMods.filter((m) => m.kind === "buff").length -
+            a.fifoMods.filter((m) => m.kind === "buff").length
+        )
+        .slice(0, Math.min(enemies.length, count));
+    }
+    if (kind === "enemies_n_highest_def") {
+      return [...enemies]
+        .sort((a, b) => computeUnitCombatSnapshot(b).def - computeUnitCombatSnapshot(a).def)
+        .slice(0, Math.min(enemies.length, count));
+    }
+    if (kind === "enemies_n_back_priority") {
+      const back = enemies.filter((e) => e.spec.row === "back").sort(() => rng.next() - 0.5);
+      const front = enemies.filter((e) => e.spec.row === "front").sort(() => rng.next() - 0.5);
+      const ordered = [...back, ...front];
+      return ordered.slice(0, Math.min(enemies.length, count));
+    }
+
+    // enemies_n: weighted sampling without replacement (front higher)
+    const remaining = [...enemies];
+    const picked: UnitState[] = [];
+    while (picked.length < Math.min(enemies.length, count) && remaining.length > 0) {
+      const weights = remaining.map((e) => (e.spec.row === "front" ? 1.8 : 1.0));
+      const idx = rng.weightedIndex(weights);
+      picked.push(remaining.splice(idx, 1)[0]);
+    }
+    return picked;
+  };
+
+  const executeSkill = (
+    caster: UnitState,
+    skill: CompiledSkillSpec,
+    reasonTag?: "chain" | "counter" | "passive",
+    overrideLabel?: string,
+    powerScale = 1.0,
+    forcedSingleTarget?: UnitState
+  ) => {
+    if (!caster.alive) return;
+
+    if (!reasonTag) {
+      if (skill.slot === "awakening") {
+        caster.awakeningGauge = 0;
+        caster.awakeningUsed = true;
+      } else if (skill.slot !== "basic") {
+        caster.cooldowns[skill.skillId] = skill.cooldownSec;
+        caster.skillCount += 1;
+      } else {
+        caster.basicCount += 1;
+      }
+    }
+
+    const casterSnap = computeUnitCombatSnapshot(caster);
+    const hasAttackPortion =
+      skill.hits > 0 &&
+      (skill.atkCoeffPerHit > 0 ||
+        skill.defCoeffPerHit > 0 ||
+        skill.casterMaxHpCoeffPerHit > 0 ||
+        skill.targetMaxHpCoeffPerHit > 0 ||
+        (skill.fixedDamagePerHit ?? 0) > 0);
+    // 약점 공격: 공격 시작 전 선판정 -> 1인 공격이면 생명력 비율 적은 쪽 -> 현재 생명력 적은 쪽 우선 타겟, 2인 이상은 증폭만
+    const actionIsWeak =
+      hasAttackPortion &&
+      (skill.isGuaranteedWeak || rng.chance(clampPct(casterSnap.weakRate)));
+    const effectiveTargetKind: TargetSelectorKind =
+      actionIsWeak && skill.targetKind.startsWith("single_enemy")
+        ? "single_enemy_lowest_hp"
+        : skill.targetKind;
+
+    const isSingleTargetSkill = effectiveTargetKind.startsWith("single_enemy");
+    const targets =
+      reasonTag === "counter" && isSingleTargetSkill && forcedSingleTarget
+        ? forcedSingleTarget.alive
+          ? [forcedSingleTarget]
+          : []
+        : selectTargets(caster, effectiveTargetKind, skill.targetCount);
+    const breakdowns: DamageBreakdown[] = [];
+    const hitTargets: UnitState[] = [];
+    const killedTargets: UnitState[] = [];
+    const nonMissedTargetIds = new Set<string>();
+    const missedTargetIds = new Set<string>();
+    const effectNotes: BattleEffectNote[] = [];
+    const prevEffectNotes = activeEffectNotes;
+    const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
+    const prevStackQueue = activeStackQueue;
+    const counterEligibleExtras = new Set<string>();
+    const prevCounterExtras = activeCounterEligibleExtras;
+    activeEffectNotes = effectNotes;
+    activeStackQueue = stackQueue;
+    activeCounterEligibleExtras = counterEligibleExtras;
+    let totalDispelled = 0;
+
+    // 1. Revive dead allies first if this is a revive skill
+    if (skill.reviveHpRatio && skill.reviveHpRatio > 0) {
+      const deadPool = targets.filter((t) => !t.alive);
+      const count = skill.reviveMaxCount ?? 1;
+      for (const dead of deadPool.slice(0, count)) {
+        dead.alive = true;
+        dead.fifoMods = [];
+        syncUnitMaxHp(dead);
+        dead.hp = Math.max(1, Math.floor(dead.maxHp * skill.reviveHpRatio));
+        if (skill.reviveWithAuthority) dead.authorityAvailable = true;
+        if (skill.reviveWithImmortalityTurns) {
+          grantImmortalityBuff(dead, skill.reviveWithImmortalityTurns);
+        }
+        pushLog(
+          "survival",
+          `${caster.spec.name} 부활 지원`,
+          `${dead.spec.name} 생명력 ${Math.round(skill.reviveHpRatio * 100)}%로 부활`,
+          caster
+        );
+      }
+    }
+
+    // 2. Immediate heal (healCoeff)
+    if (skill.healCoeff && skill.healCoeff > 0 && skill.healBasis) {
+      const healTargets =
+        skill.targetKind === "ally_lowest_hp" || skill.targetKind === "all_allies" || skill.targetKind === "self"
+          ? targets
+          : getAliveSide(caster.spec.side);
+      for (const ht of healTargets) {
+        if (!ht.alive) continue;
+        const htSnap = computeUnitCombatSnapshot(ht);
+        const hVal = computeHealValue({
+          casterSnap,
+          casterMaxHp: caster.maxHp,
+          targetMaxHp: ht.maxHp,
+          targetSnap: htSnap,
+          basis: skill.healBasis,
+          coeff: skill.healCoeff,
+        });
+        applyHeal(caster, ht, hVal, skill.name);
+      }
+    }
+
+    // 3. Shield
+    if (skill.shieldCoeff && skill.shieldCoeff > 0 && skill.shieldBasis) {
+      const shieldTargets =
+        skill.targetKind === "all_allies" || skill.targetKind === "self"
+          ? targets
+          : [caster];
+      const val = computeShieldValue({
+        casterSnap,
+        casterMaxHp: caster.maxHp,
+        basis: skill.shieldBasis,
+        coeff: skill.shieldCoeff,
+      });
+      for (const st of shieldTargets) {
+        applyShield(st, val, skill.shieldTurns ?? 2, caster.spec.unitId, `${skill.name} 보호막`);
+      }
+    }
+
+    // 4. Ally debuff dispel / CD reduce
+    if (skill.dispelAllyDebuffCount > 0 || skill.reduceAllyCdSec > 0) {
+      const allyTargets =
+        skill.targetKind === "all_allies" || skill.targetKind === "self"
+          ? targets
+          : getAliveSide(caster.spec.side);
+      for (const a of allyTargets) {
+        if (!a.alive) continue;
+        if (skill.dispelAllyDebuffCount > 0) {
+          totalDispelled += dispelAllyDebuffs(a, skill.dispelAllyDebuffCount);
+        }
+        if (skill.reduceAllyCdSec > 0) {
+          reduceCooldowns(a, skill.reduceAllyCdSec);
+        }
+      }
+    }
+
+    // 4-B. Non-damage enemy utility (예: 플라튼 이계의 빛 - 버프 해제 후 생명력 전환)
+    if (
+      !hasAttackPortion &&
+      (skill.dispelEnemyBuffCount > 0 || skill.reduceEnemyBuffTurns > 0 || skill.increaseEnemyCdSec > 0)
+    ) {
+      for (const target of targets) {
+        if (!target.alive || target.spec.side === caster.spec.side) continue;
+        const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
+        if (!isSingleTargetSkill && targetHadCamouflage) {
+          missedTargetIds.add(target.spec.unitId);
+          effectNotes.push({
+            kind: "blocked",
+            text: `[${target.spec.name} 위장] 비-데미지 부가효과 미적용`,
+          });
+          continue;
+        }
+        if (skill.dispelEnemyBuffCount > 0) {
+          const dCnt = dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
+          totalDispelled += dCnt;
+          if (dCnt > 0) {
+            effectNotes.push({ kind: "dispel", text: `${target.spec.name}: 버프 ${dCnt}개 해제` });
+          }
+        }
+        if (skill.reduceEnemyBuffTurns > 0) {
+          const exp = reduceEnemyBuffTurns(target, skill.reduceEnemyBuffTurns, caster);
+          effectNotes.push({
+            kind: "dispel",
+            text: `${target.spec.name}: 턴제 버프 ${skill.reduceEnemyBuffTurns}턴 감소 (만료 ${exp}개)`,
+          });
+        }
+        if (!target.alive) {
+          killedTargets.push(target);
+        }
+        if (skill.increaseEnemyCdSec > 0) {
+          increaseCooldowns(target, skill.increaseEnemyCdSec);
+          effectNotes.push({
+            kind: "cd",
+            text: `${target.spec.name}: 스킬 쿨타임 +${skill.increaseEnemyCdSec}초`,
+          });
+        }
+      }
+    }
+
+    // Helper to apply a single compiled modifier entry to specific targets
+    const applySingleModifierGroup = (
+      apps: CompiledSkillSpec["appliedModifiers"],
+      restrictedTargets?: UnitState[]
+    ) => {
+      for (const app of apps) {
+        if (app.mod.requireAllyRole) {
+          const req = app.mod.requireAllyRole;
+          const cnt = caster.customCounters[`start_role_${req.role}`] || 0;
+          if (cnt < req.minCount) continue;
+        }
+        let modTargets: UnitState[] = [];
+        if (restrictedTargets) {
+          modTargets = restrictedTargets;
+        } else if (app.side === "self") {
+          modTargets = caster.alive ? [caster] : [];
+        } else if (app.targetOverride) {
+          modTargets = selectTargets(caster, app.targetOverride, app.targetCount ?? 5);
+        } else if (app.side === "ally") {
+          modTargets = getAliveSide(caster.spec.side);
+        } else {
+          modTargets =
+            hitTargets.length > 0
+              ? hitTargets.filter((t) => t.alive)
+              : targets.filter((t) => t.alive && t.spec.side !== caster.spec.side);
+        }
+
+        for (const mt of modTargets) {
+          if (!mt.alive) continue;
+          if (app.mod.minTargetHpPct !== undefined) {
+            const curPct = (mt.hp / Math.max(1, mt.maxHp)) * 100;
+            if (curPct < app.mod.minTargetHpPct) continue;
+          }
+          const pctStr = formatModValueText(app.mod.stat, app.mod.value) ?? "";
+          if (app.side === "enemy") {
+            if (!restrictedTargets && missedTargetIds.has(mt.spec.unitId) && !nonMissedTargetIds.has(mt.spec.unitId)) {
+              continue;
+            }
+            // 비-데미지 또는 타격전(before_damage) 다중 타깃 효과는 위장 대상에게 미적용
+            if (
+              (!hasAttackPortion || app.mod.timing === "before_damage") &&
+              !isSingleTargetSkill &&
+              mt.fifoMods.some((m) => m.stat === "camouflage")
+            ) {
+              effectNotes.push({
+                kind: "blocked",
+                text: `[${mt.spec.name} 위장] ${app.mod.label} 미적용`,
+              });
+              continue;
+            }
+            const tSnap = computeUnitCombatSnapshot(mt);
+            const effPct = computeStatusSuccessPct(app.mod.baseChance, casterSnap, tSnap);
+            if (rng.chance(effPct)) {
+              if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
+                effectNotes.push({
+                  kind: "debuff",
+                  text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.stat === "crystal" ? `피격 ${app.mod.value}회` : `${app.mod.turns}턴`}) 적용`,
+                });
+              }
+            } else {
+              effectNotes.push({
+                kind: "blocked",
+                text: `${mt.spec.name}: ${app.mod.label} 저항/실패 (성공률 ${Math.round(effPct)}%)`,
+              });
+            }
+          } else {
+            if (rng.chance(app.mod.baseChance)) {
+              if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
+                effectNotes.push({
+                  kind: "buff",
+                  text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.turns}턴) 획득`,
+                });
+              }
+            }
+          }
+        }
+      }
+    };
+
+    // 4-C. Pre-damage modifiers FIRST (예: 윤건 2스 50% 이상 오라 -> 생명력 전환 39% -> 타격 시 오라 즉시 반응)
+    const beforeMods = skill.appliedModifiers.filter((a) => a.mod.timing === "before_damage");
+    if (beforeMods.length > 0) {
+      applySingleModifierGroup(beforeMods);
+    }
+
+    // 4-D. 생명력 전환 (보호막·피해면역·무효화 무시, 효적·효저 무관 확정 적용 — 데미지 타격 직전 실행)
+    if (skill.hpConversion) {
+      const conv = skill.hpConversion;
+      let canConvert = true;
+      if (conv.requireAllyRoleAtStart) {
+        const req = conv.requireAllyRoleAtStart;
+        const cntKey = `start_role_${req.role}`;
+        if ((caster.customCounters[cntKey] || 0) < req.minCount) {
+          canConvert = false;
+        }
+      }
+      if (canConvert && conv.consumeCounter) {
+        const cc = conv.consumeCounter;
+        const curStacks = caster.customCounters[cc.key] || 0;
+        if (curStacks >= cc.count) {
+          const nextStacks = curStacks - cc.count;
+          caster.customCounters[cc.key] = nextStacks;
+          caster.permanentMods = caster.permanentMods.filter((m) => m.groupKey !== cc.groupKey);
+          if (nextStacks > 0) {
+            addPermMod(caster, {
+              key: cc.key,
+              groupKey: cc.groupKey,
+              label: `${cc.labelPrefix} (${nextStacks}중첩)`,
+              kind: "buff",
+              stat: cc.stat,
+              value: nextStacks * cc.unitValue,
+            });
+          }
+          effectNotes.push({
+            kind: "buff",
+            text: `${caster.spec.name}: [${cc.labelPrefix}] ${cc.count}개 소모 (잔여 ${nextStacks}개)`,
+          });
+        } else {
+          canConvert = false;
+          effectNotes.push({
+            kind: "blocked",
+            text: `${caster.spec.name}: [${cc.labelPrefix}] 부족 (${curStacks}/${cc.count})으로 생명력 전환 미발동`,
+          });
+        }
+      }
+      if (canConvert) {
+        const convTargets = conv.targetOverride
+          ? selectTargets(caster, conv.targetOverride, conv.targetCount ?? 1)
+          : targets;
+        for (const ct of convTargets) {
+          if (!ct.alive || ct.spec.side === caster.spec.side) continue;
+          if (conv.requireTargetStat) {
+            const hasReq =
+              ct.fifoMods.some((m) => m.stat === conv.requireTargetStat) ||
+              ct.permanentMods.some((m) => m.stat === conv.requireTargetStat);
+            if (!hasReq) continue;
+          }
+          const convertedHp = Math.max(1, Math.floor(ct.maxHp * (conv.targetPct / 100)));
+          if (ct.hp > convertedHp) {
+            const prevHp = ct.hp;
+            ct.hp = convertedHp;
+            effectNotes.push({
+              kind: "survival",
+              text: `[생명력 전환 ${conv.targetPct}%] ${ct.spec.name}: HP ${prevHp.toLocaleString()} → ${ct.hp.toLocaleString()}`,
+            });
+          } else {
+            effectNotes.push({
+              kind: "survival",
+              text: `[생명력 전환 ${conv.targetPct}%] ${ct.spec.name}: 현재 HP(${ct.hp.toLocaleString()})가 목표(${convertedHp.toLocaleString()}) 이하로 유지`,
+            });
+          }
+        }
+      }
+    }
+
+    // 5. Enemy hits (진형 번호순 1 -> 5, 타수별 순차 처리) & dispels
+    const perHitMods = skill.appliedModifiers.filter((a) => a.mod.timing === "per_hit");
+    if (hasAttackPortion) {
+      // 타수 루프가 바깥, 타겟(진형 번호 1->5) 루프가 안쪽 (방호·무효화·고통감내 순서 일치)
+      const orderedEnemyTargets = targets
+        .filter((t) => t.alive && t.spec.side !== caster.spec.side)
+        .sort((a, b) => a.spec.slot - b.spec.slot);
+      const wasAliveMap = new Map<string, boolean>();
+      const prevDeathCountMap = new Map<string, number>();
+      const targetTriggeredSuperiorityMap = new Map<string, boolean>();
+      for (const target of orderedEnemyTargets) {
+        hitTargets.push(target);
+        wasAliveMap.set(target.spec.unitId, target.alive);
+        prevDeathCountMap.set(target.spec.unitId, target.deathCount);
+      }
+
+      const painBatch = new Map<string, number>();
+      const isSkillFixed = (skill.fixedDamagePerHit ?? 0) > 0 && skill.atkCoeffPerHit === 0 && skill.defCoeffPerHit === 0 && skill.casterMaxHpCoeffPerHit === 0 && skill.targetMaxHpCoeffPerHit === 0;
+
+      for (let h = 0; h < skill.hits; h++) {
+        for (const target of orderedEnemyTargets) {
+          if (!target.alive) continue;
+          const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
+          const hitIsMiss = !isSingleTargetSkill && targetHadCamouflage;
+          const defSnap = computeUnitCombatSnapshot(target);
+          const hookCond = getPreHitConditionalMult(caster, target, skill);
+
+          let rawHitDmg = 0;
+          let singleMiss = false;
+          let baseBd: Omit<
+            DamageBreakdown,
+            "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered"
+          >;
+
+          if (isSkillFixed) {
+            rawHitDmg = Math.floor((skill.fixedDamagePerHit ?? 0) * powerScale);
+            singleMiss = hitIsMiss;
+            if (singleMiss) rawHitDmg = Math.floor(rawHitDmg * 0.8);
+            baseBd = {
+              attackerName: caster.spec.name,
+              defenderName: target.spec.name,
+              atk: casterSnap.atk,
+              def: defSnap.def,
+              defIgnorePct: 100,
+              atkCoeff: 0,
+              hpCoeff: 0,
+              critDamage: casterSnap.critDamage,
+              resilience: defSnap.resilience,
+              cbMult: 1,
+              dmgUpMult: 1,
+              vulnMult: 1,
+              ampMult: 1,
+              drMult: 1,
+              hitTag: singleMiss ? "MISS" : "NORMAL",
+              isPenetrate: hookCond.forcePenetrate,
+              rawDamage: rawHitDmg,
+            };
+          } else {
+            const single = computeSingleHitDamage({
+              attacker: caster,
+              defender: target,
+              atkSnap: casterSnap,
+              defSnap,
+              rng,
+              atkCoeff: skill.atkCoeffPerHit * powerScale,
+              defCoeff: skill.defCoeffPerHit * powerScale,
+              casterMaxHpCoeff: skill.casterMaxHpCoeffPerHit * powerScale,
+              targetMaxHpCoeff: skill.targetMaxHpCoeffPerHit * powerScale,
+              targetMaxHpAtkCap: skill.targetMaxHpAtkCap,
+              skillDefIgnorePct: skill.ignoreDefensePct + hookCond.extraIgnoreDefPct,
+              condMult: hookCond.condMult,
+              isPenetrate: hookCond.forcePenetrate,
+              isGuaranteedCrit: skill.isGuaranteedCrit,
+              isGuaranteedWeak: skill.isGuaranteedWeak,
+              weakRolled: actionIsWeak,
+              isExecution: skill.isExecution,
+              isMiss: hitIsMiss,
+            });
+            rawHitDmg = single.damage;
+            singleMiss = single.isMiss;
+            baseBd = single.breakdown;
+          }
+
+          if (singleMiss) {
+            missedTargetIds.add(target.spec.unitId);
+            const alreadySup = targetTriggeredSuperiorityMap.get(target.spec.unitId);
+            if (!isSkillFixed && defSnap.hasSuperiority && casterSnap.atk < defSnap.atk && !alreadySup) {
+              targetTriggeredSuperiorityMap.set(target.spec.unitId, true);
+              if (caster.alive) {
+                addFifoMod(caster, target.spec.unitId, {
+                  key: "superiority_def_down",
+                  label: "방어력 감소(우위)",
+                  kind: "debuff",
+                  stat: "def_pct",
+                  value: -36,
+                  turns: 2,
+                  baseChance: 100,
+                });
+                addFifoMod(caster, target.spec.unitId, {
+                  key: "superiority_miss_up",
+                  label: "빗나감 확률 증가(우위)",
+                  kind: "debuff",
+                  stat: "miss_rate_pct",
+                  value: 60,
+                  turns: 2,
+                  baseChance: 100,
+                });
+              }
+              effectNotes.push({
+                kind: "superiority",
+                text: `[${target.spec.name} 우위 발동] ${caster.spec.name}(ATK ${casterSnap.atk.toLocaleString()}) < ${target.spec.name}(ATK ${defSnap.atk.toLocaleString()}) → 빗나감 확정 · 피해 -20% 추가 감소 · 버프해제/디버프 무효 · ${caster.spec.name}에게 방어력 감소 -36% & 빗나감 확률 증가 +60% (2턴)`,
+              });
+            } else if (!alreadySup && hitIsMiss) {
+              targetTriggeredSuperiorityMap.set(target.spec.unitId, true);
+              effectNotes.push({
+                kind: "blocked",
+                text: `[${target.spec.name} 위장 빗나감] 광역 타격 빗나감 (버프해제/디버프 미적용)`,
+              });
+            }
+          } else {
+            nonMissedTargetIds.add(target.spec.unitId);
+          }
+
+          const fullBreakdown = applyDamageToTargetWithSurvival(
+            caster,
+            target,
+            rawHitDmg,
+            hookCond.forcePenetrate,
+            skill.executionSpec ? false : skill.isExecution,
+            baseBd,
+            isSkillFixed,
+            painBatch
+          );
+          if (fullBreakdown) {
+            breakdowns.push(fullBreakdown);
+            if (fullBreakdown.survivalTriggered && fullBreakdown.survivalTriggered !== "사망") {
+              effectNotes.push({
+                kind: "survival",
+                text: `${target.spec.name}: ${fullBreakdown.survivalTriggered} 발동`,
+              });
+            }
+          }
+
+          if (!singleMiss && target.alive && perHitMods.length > 0) {
+            applySingleModifierGroup(
+              perHitMods.filter((pm) => pm.side === "enemy"),
+              [target]
+            );
+          }
+        }
+        // 해당 타수의 고통 감내 합산 피해 정산
+        flushPainBatch(caster, painBatch);
+      }
+
+      for (const target of orderedEnemyTargets) {
+        // 피격 횟수 카운트 (공격 액션 1회당 +1)
+        target.customCounters["attack_actions_taken"] =
+          (target.customCounters["attack_actions_taken"] || 0) + 1;
+        // 적중(비빗나감)한 대상에게만 버프 해제 / 턴 감소 / 쿨타임 증가 적용
+        const targetMissed =
+          missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId);
+        if (target.alive && !targetMissed) {
+          if (skill.dispelEnemyBuffCount > 0) {
+            const dCnt = dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
+            totalDispelled += dCnt;
+            if (dCnt > 0) {
+              effectNotes.push({
+                kind: "dispel",
+                text: `${target.spec.name}: 버프 ${dCnt}개 해제`,
+              });
+            }
+          }
+          if (skill.reduceEnemyBuffTurns > 0) {
+            const exp = reduceEnemyBuffTurns(target, skill.reduceEnemyBuffTurns, caster);
+            effectNotes.push({
+              kind: "dispel",
+              text: `${target.spec.name}: 턴제 버프 ${skill.reduceEnemyBuffTurns}턴 감소 (만료 ${exp}개)`,
+            });
+          }
+          if (skill.increaseEnemyCdSec > 0) {
+            increaseCooldowns(target, skill.increaseEnemyCdSec);
+            effectNotes.push({
+              kind: "cd",
+              text: `${target.spec.name}: 스킬 쿨타임 +${skill.increaseEnemyCdSec}초`,
+            });
+          }
+        }
+
+        // 처형 조건 충족 시 즉시 사망 (권능·불사·불굴·축복·보호막·면역 관통, 부활은 영멸 없을 시만 발동)
+        if (skill.executionSpec && target.alive && !targetMissed) {
+          const ex = skill.executionSpec;
+          const execTargets: UnitState[] = [target];
+          if (ex.expandToTargetRow) {
+            for (const rowMate of getAliveSide(target.spec.side)) {
+              if (rowMate.spec.unitId !== target.spec.unitId && rowMate.spec.row === target.spec.row) {
+                execTargets.push(rowMate);
+              }
+            }
+          }
+          for (const et of execTargets) {
+            if (!et.alive) continue;
+            const prevEtDeath = prevDeathCountMap.get(et.spec.unitId) ?? et.deathCount;
+            const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
+            const atkLim = Math.floor(casterSnap.atk * (ex.atkCapPct / 100));
+            if (et.hp <= hpLim && et.hp <= atkLim) {
+              const exRes = applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
+              effectNotes.push({
+                kind: "survival",
+                text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}`,
+              });
+              if (!et.alive || et.deathCount > prevEtDeath) {
+                if (!killedTargets.some((k) => k.spec.unitId === et.spec.unitId)) {
+                  killedTargets.push(et);
+                }
+              }
+            }
+          }
+        }
+
+        // 공격 대상(orderedEnemyTargets)으로 지정된 적이 사망·부활·불사·불굴 발동 시에만 처치(연쇄) 인정 (링크·방호로 대신 죽은 비타겟은 제외)
+        const prevDc = prevDeathCountMap.get(target.spec.unitId) ?? 0;
+        if (
+          (wasAliveMap.get(target.spec.unitId) && !target.alive) ||
+          target.deathCount > prevDc
+        ) {
+          if (!killedTargets.some((k) => k.spec.unitId === target.spec.unitId)) {
+            killedTargets.push(target);
+          }
+        }
+      }
+    }
+
+    // 6. Apply compiled after-damage / self / ally modifiers (and non-enemy per_hit buffs)
+    const afterMods = skill.appliedModifiers.filter(
+      (a) =>
+        (a.mod.timing !== "before_damage" && a.mod.timing !== "per_hit") ||
+        (a.mod.timing === "per_hit" && (!hasAttackPortion || a.side !== "enemy"))
+    );
+    if (afterMods.length > 0) {
+      applySingleModifierGroup(afterMods);
+    }
+
+    const totalDmg = breakdowns.reduce((s, b) => s + b.finalHpLoss + b.shieldAbsorbed, 0);
+    const kindLog: BattleEventLog["kind"] =
+      reasonTag === "chain"
+        ? "chain"
+        : reasonTag === "counter"
+        ? "counter"
+        : skill.slot === "basic"
+        ? "basic"
+        : "skill";
+
+    const actionVerb =
+      overrideLabel ??
+      (skill.slot === "basic"
+        ? `기본 공격`
+        : skill.slot === "awakening"
+        ? `[각성] ${skill.name}`
+        : `[${skill.name}]`);
+
+    pushLog(
+      kindLog,
+      `${caster.spec.name} ${actionVerb}`,
+      totalDmg > 0
+        ? `${targets.map((t) => t.spec.name).join(", ")}에게 총 ${totalDmg.toLocaleString()} 피해`
+        : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
+      caster,
+      breakdowns,
+      effectNotes
+    );
+    activeEffectNotes = prevEffectNotes;
+    activeStackQueue = prevStackQueue;
+    activeCounterEligibleExtras = prevCounterExtras;
+
+    // 사이에 낀 스택 처리: 동시 발동 패시브(부활/권능/불사/불굴/사망 등)는 1. 속공 내림차순 2. 진형 번호 오름차순으로 처리
+    stackQueue.sort((a, b) => {
+      const sa = computeUnitCombatSnapshot(a.unit).speed;
+      const sb = computeUnitCombatSnapshot(b.unit).speed;
+      if (sb !== sa) return sb - sa;
+      if (a.unit.spec.slot !== b.unit.spec.slot) return a.unit.spec.slot - b.unit.spec.slot;
+      return sideOrder.indexOf(a.unit.spec.side) - sideOrder.indexOf(b.unit.spec.side);
+    });
+    for (const item of stackQueue) {
+      item.run();
+    }
+
+    // Hero post-skill hooks (kill CD reset, 관우/루시 해제 후 지속회복, 밀리아 고정피해, 윤건 70% 연쇄 등)
+    onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
+
+    // Interrupt & Post-action reactions (CC해제 -> unshift, 카운터/여포패시브/반격 -> push)
+    onPostActionInterruptHooks(hookRt, caster, skill.slot !== "basic", hitTargets);
+
+    const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
+    if (
+      reasonTag !== "counter" &&
+      hasAttackPortion &&
+      !activeTurnCounteredSides?.has(defenderSide) &&
+      (hitTargets.length > 0 || counterEligibleExtras.size > 0)
+    ) {
+      const extraUnits = Array.from(counterEligibleExtras)
+        .map((uid) => units.find((u) => u.spec.unitId === uid))
+        .filter((u): u is UnitState => Boolean(u && u.alive));
+      const counterUnit = pickCounterattacker(hookRt, caster, [...hitTargets, ...extraUnits]);
+      if (counterUnit && counterUnit.alive && caster.alive) {
+        activeTurnCounteredSides?.add(counterUnit.spec.side);
+        const cu = counterUnit;
+        hookRt.enqueuePostAction(() => {
+          if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
+            executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
+          }
+        });
+      }
+    }
+  };
+
+  const triggerFreeSkill = (
+    caster: UnitState,
+    skill: CompiledSkillSpec,
+    reason: "chain" | "counter",
+    label: string,
+    powerScale = 1.0
+  ) => {
+    if (!caster.alive) return;
+    executeSkill(caster, skill, reason, label, powerScale);
+  };
+
+  const hookRt: HookRuntime = {
+    units,
+    rng,
+    turn,
+    elapsedSec,
+    addFifoMod,
+    addPermMod,
+    applyHeal,
+    applyShield,
+    applyDirectFixedDamage,
+    reduceCooldowns,
+    increaseCooldowns,
+    gainAwakening,
+    cleanseCC,
+    triggerFreeSkill,
+    enqueueInterrupt: (fn) => {
+      if (activeInterruptQueue) activeInterruptQueue.push(fn);
+      else fn();
+    },
+    enqueuePostAction: (fn) => {
+      if (activePostQueue) activePostQueue.push(fn);
+      else fn();
+    },
+    pushLog: (kind, title, detail, actor) => pushLog(kind, title, detail, actor),
+    addEffectNote: (kind, text) => {
+      activeEffectNotes?.push({ kind, text });
+    },
+  };
+
+  // =========================================================
+  // STAGE 0: Game Start Passives -> Starting Turn Buffs -> First Turn Coin
+  // =========================================================
+  const allySpeed = params.allyTeam.totalSpeed;
+  const enemySpeed = params.enemyTeam.totalSpeed;
+  let firstSkillSide: SimSide;
+  if (allySpeed > enemySpeed) firstSkillSide = "ally";
+  else if (enemySpeed > allySpeed) firstSkillSide = "enemy";
+  else firstSkillSide = rng.chance(50) ? "ally" : "enemy";
+
+  const secondSkillSide: SimSide = firstSkillSide === "ally" ? "enemy" : "ally";
+  const sideOrder: SimSide[] =
+    tuning.sameSlotOrder === "first_turn_team"
+      ? [firstSkillSide, secondSkillSide]
+      : ["ally", "enemy"];
+
+  // 전투 시작 [상시] 패시브 적용 순서는 진형 슬롯 오름차순 -> sideOrder
+  const initUnitsSorted = [...units].sort((a, b) => {
+    if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
+    return sideOrder.indexOf(a.spec.side) - sideOrder.indexOf(b.spec.side);
+  });
+
+  // 0-A. Permanent passives / pet cheers / team auras (1 -> 5)
+  const applyTeamPetAndAuras = (team: CompiledTeamSpec) => {
+    const teamUnits = units.filter((u) => u.spec.side === team.side);
+    const foeUnits = units.filter((u) => u.spec.side !== team.side);
+    const fLabel = team.formationLabel.split(" (")[0] || "진형";
+    const fBonus = FORMATION_TABLE[team.formation];
+    for (const u of teamUnits) {
+      addPermMod(u, {
+        key: `formation_${team.formation}_${u.spec.row}`,
+        groupKey: `formation_${u.spec.row}`,
+        label:
+          u.spec.row === "front"
+            ? `진형 버프 (전열 · 방어 +${fBonus.frontDefPct}%)`
+            : `진형 버프 (후열 · 공 +${fBonus.backAtkPct}%)`,
+        kind: "buff",
+        stat: "formation_display",
+        value: 1,
+      });
+    }
+    for (const pm of team.petCheerMods) {
+      for (const u of teamUnits) {
+        addPermMod(u, {
+          key: `pet_${team.petName}_${pm.key}`,
+          groupKey: `pet_${pm.stat}`,
+          label: `${team.petName} 응원`,
+          kind: "buff",
+          stat: pm.stat,
+          value: pm.value,
+        });
+      }
+    }
+    for (const pm of team.petEnemyMods) {
+      for (const e of foeUnits) {
+        addPermMod(e, {
+          key: `pet_${team.petName}_${pm.key}`,
+          groupKey: `pet_enemy_${pm.stat}`,
+          label: `${team.petName} 약화`,
+          kind: "debuff",
+          stat: pm.stat,
+          value: pm.value,
+        });
+      }
+    }
+  };
+  applyTeamPetAndAuras(params.allyTeam);
+  applyTeamPetAndAuras(params.enemyTeam);
+
+  for (const u of initUnitsSorted) {
+    for (const aura of u.spec.passiveTeamAuras) {
+      const targets = units.filter((x) => {
+        if (aura.target === "all_allies") return x.spec.side === u.spec.side;
+        if (aura.target === "allies_front") return x.spec.side === u.spec.side && x.spec.row === "front";
+        if (aura.target === "allies_back") return x.spec.side === u.spec.side && x.spec.row === "back";
+        if (aura.target === "enemies_atk_mag") {
+          return x.spec.side !== u.spec.side && (x.spec.role.includes("공격") || x.spec.role.includes("마법"));
+        }
+        if (aura.target === "enemies_def_sup_uni") {
+          return (
+            x.spec.side !== u.spec.side &&
+            (x.spec.role.includes("방어") || x.spec.role.includes("지원") || x.spec.role.includes("만능"))
+          );
+        }
+        return x.spec.side !== u.spec.side;
+      });
+      for (const t of targets) {
+        addPermMod(t, {
+          key: `${u.spec.heroId}_aura_${aura.mod.key}`,
+          groupKey: `aura_${aura.mod.stat}`,
+          label: `${u.spec.name} ${aura.mod.label}`,
+          kind: aura.mod.kind === "debuff" ? "debuff" : "buff",
+          stat: aura.mod.stat,
+          value: aura.mod.value,
+        });
+      }
+    }
+    onBattleStartHeroHook(hookRt, u);
+  }
+
+  // Record battle-start effective role counts per side (for e.g. 란드그리드 5공격형 조건)
+  for (const side of ["ally", "enemy"] as const) {
+    const sideUnits = units.filter((x) => x.spec.side === side);
+    for (const role of ["공격", "마법", "방어", "지원", "만능"]) {
+      const cnt = sideUnits.filter(
+        (x) =>
+          x.spec.role.includes(role) ||
+          x.permanentMods.some((m) => m.stat === "role_support")
+      ).length;
+      for (const u of sideUnits) {
+        u.customCounters[`start_role_${role}`] = cnt;
+      }
+    }
+  }
+
+  // 0-B. Starting turn shields / camouflage / ring blessing (1 -> 5)
+  for (const u of initUnitsSorted) {
+    const s = u.spec.survival;
+    if (s.blessingRatio && !u.permanentMods.some((m) => m.stat === "blessing_cap_pct")) {
+      const capPct = Math.round(s.blessingRatio * 100);
+      addPermMod(u, {
+        key: "survival_blessing",
+        groupKey: "passive_blessing",
+        label: `축복 (피해 상한 ${capPct}%)`,
+        kind: "buff",
+        stat: "blessing_cap_pct",
+        value: capPct,
+      });
+    }
+    if (s.startingShieldRatio) {
+      const snap = computeUnitCombatSnapshot(u);
+      const val = computeShieldValue({
+        casterSnap: snap,
+        casterMaxHp: u.maxHp,
+        basis:
+          s.startingShieldRatio.basis === "max_hp"
+            ? "caster_max_hp"
+            : s.startingShieldRatio.basis === "def"
+            ? "caster_def"
+            : "caster_atk",
+        coeff: s.startingShieldRatio.coeff,
+      });
+      applyShield(u, val, s.startingShieldRatio.turns, u.spec.unitId, "개시 보호막");
+    }
+    if (s.startingCamouflageTurns && s.startingCamouflageTurns > 0) {
+      addFifoMod(u, u.spec.unitId, {
+        key: "starting_camouflage",
+        label: "위장",
+        kind: "buff",
+        stat: "camouflage",
+        value: 1,
+        turns: s.startingCamouflageTurns,
+        baseChance: 100,
+      });
+    }
+    if (s.startingAllImmunityTurns && s.startingAllImmunityTurns > 0) {
+      addFifoMod(u, u.spec.unitId, {
+        key: "starting_all_immunity",
+        label: "모든 피해 면역",
+        kind: "buff",
+        stat: "all_immunity",
+        value: 1,
+        turns: s.startingAllImmunityTurns,
+        baseChance: 100,
+        undispellable: Boolean(s.startingAllImmunityUndispellable),
+      });
+    }
+  }
+
+  pushLog(
+    "init",
+    "전투 개시",
+    `아군 속공 ${allySpeed} vs 적군 속공 ${enemySpeed} -> 선공: ${firstSkillSide === "ally" ? "아군" : "적군"}`
+  );
+
+  // =========================================================
+  // Skill picker: Reservation FIFO (auto-cancel uncastable) -> AI Fallback
+  // =========================================================
+  const teamAwakeningLockSkillTurns: Record<SimSide, number> = { ally: 0, enemy: 0 };
+
+  const pickSkillForSide = (side: SimSide): { caster: UnitState; skill: CompiledSkillSpec } | null => {
+    const queue = pendingReserved[side];
+
+    // 1. Scan pending reserved queue from front
+    while (queue.length > 0) {
+      const nextSkillId = queue[0];
+      let owner: UnitState | undefined;
+      let skill: CompiledSkillSpec | undefined;
+
+      for (const u of units) {
+        if (u.spec.side !== side) continue;
+        const found =
+          u.spec.awakeningSkill?.skillId === nextSkillId
+            ? u.spec.awakeningSkill
+            : u.spec.activeSkills.find((s) => s.skillId === nextSkillId);
+        if (found) {
+          owner = u;
+          skill = found;
+          break;
+        }
+      }
+
+      if (!owner || !skill || !owner.alive) {
+        // Owner dead -> discard reservation
+        queue.shift();
+        continue;
+      }
+
+      if (isUnitCrowdControlled(owner)) {
+        queue.shift();
+        pushLog(
+          "reserve_cancel",
+          `${owner.spec.name} 예약 취소`,
+          `[${skill.name}] 행동불가 상태로 예약 해제`,
+          owner
+        );
+        continue;
+      }
+
+      if (skill.slot !== "awakening" && (owner.cooldowns[skill.skillId] ?? 0) > 0.01) {
+        // 예약 스킬이 쿨타임 중이면 다른 스킬을 대신 사용하지 않고 해당 스킬 턴을 넘김
+        return null;
+      }
+
+      if (skill.slot === "awakening" && teamAwakeningLockSkillTurns[side] > 0) {
+        return null;
+      }
+
+      const check = canCastSkill(owner, skill, units, tuning, true);
+      if (check.ok) {
+        queue.shift();
+        return { caster: owner, skill };
+      } else {
+        // 발동 조건 불충족 시 예약 자동 해제
+        queue.shift();
+        pushLog(
+          "reserve_cancel",
+          `${owner.spec.name} 예약 자동 해제`,
+          `[${skill.name}] 발동 불가 (${check.failReason}) -> 다음 스킬로 전환`,
+          owner
+        );
+      }
+    }
+
+    // 2. AI Priority Fallback
+    const candidates: Array<{ caster: UnitState; skill: CompiledSkillSpec; tier: number }> = [];
+    for (const u of units) {
+      if (u.spec.side !== side || !u.alive || isUnitCrowdControlled(u)) continue;
+
+      if (
+        teamAwakeningLockSkillTurns[side] <= 0 &&
+        u.spec.awakeningSkill &&
+        canCastSkill(u, u.spec.awakeningSkill, units, tuning).ok
+      ) {
+        candidates.push({ caster: u, skill: u.spec.awakeningSkill, tier: 1 });
+      }
+      for (const sk of u.spec.activeSkills) {
+        if (!canCastSkill(u, sk, units, tuning).ok) continue;
+        // Tier 2: Urgent heal / revive / dispel when precondition passed!
+        const isSupportPriority =
+          sk.isImmediateHeal ||
+          (sk.reviveHpRatio ?? 0) > 0 ||
+          sk.castPrecondition === "ally_hp_lte_75" ||
+          sk.castPrecondition === "ally_revivable" ||
+          sk.castPrecondition === "ally_has_removable_debuff";
+        candidates.push({ caster: u, skill: sk, tier: isSupportPriority ? 2 : 3 });
+      }
+    }
+
+    if (candidates.length === 0) return null;
+    candidates.sort((a, b) => a.tier - b.tier);
+    const bestTier = candidates[0].tier;
+    const tierPool = candidates.filter((c) => c.tier === bestTier);
+    const picked = tierPool[rng.int(tierPool.length)];
+    return { caster: picked.caster, skill: picked.skill };
+  };
+
+  const elapseCooldowns = (dtSec: number) => {
+    elapsedSec += dtSec;
+    hookRt.elapsedSec = elapsedSec;
+    for (const u of units) {
+      for (const sk of u.spec.activeSkills) {
+        if ((u.cooldowns[sk.skillId] ?? 0) > 0) {
+          u.cooldowns[sk.skillId] = Math.max(0, u.cooldowns[sk.skillId] - dtSec);
+        }
+      }
+    }
+  };
+
+  const runPersonalTurn = (actor: UnitState) => {
+    if (!actor.alive) return;
+    pushLog(
+      "turn_start",
+      `평타 턴 · ${actor.spec.name}`,
+      `${actor.spec.name} 개인 턴 개시 (사전 도트/지속회복 전 상태 확인)`,
+      actor
+    );
+
+    // Step 1: Pre-basic HoT (지속 회복) -> DoT (화상/작열/중독/출혈)
+    const dotsAndHots = [...actor.fifoMods];
+    for (const mod of dotsAndHots) {
+      if (!actor.alive) break;
+      if (mod.kind === "hot" && mod.stat === "continuous_heal") {
+        const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
+        const cSnap = computeUnitCombatSnapshot(caster);
+        const aSnap = computeUnitCombatSnapshot(actor);
+        const healAmt = computeHealValue({
+          casterSnap: cSnap,
+          casterMaxHp: caster.maxHp,
+          targetMaxHp: actor.maxHp,
+          targetSnap: aSnap,
+          basis: "caster_max_hp",
+          coeff: mod.value / 100,
+        });
+        applyHeal(caster, actor, healAmt, mod.label);
+      } else if (mod.stat === "pain_endurance_tick") {
+        applyDirectSingleHpDamage(actor, actor, mod.value, true, false);
+        pushLog(
+          "dot",
+          `${actor.spec.name} 고통 감내 분할 피해`,
+          `${mod.value.toLocaleString()} 분할 피해 (${mod.turnsRemaining}턴 남음)`,
+          actor
+        );
+      } else if (mod.kind === "dot") {
+        const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
+        const cSnap = computeUnitCombatSnapshot(caster);
+        const aSnap = computeUnitCombatSnapshot(actor);
+        const tickDmg = computeDotTick({
+          casterSnapAtk: cSnap.atk,
+          casterMaxHp: caster.maxHp,
+          casterDefIgnorePct: cSnap.defIgnorePct,
+          casterDmgUpPct: cSnap.dmgUpPct,
+          target: actor,
+          targetSnap: aSnap,
+          dotBasis: mod.dotBasis ?? "atk_pct",
+          coeff: (mod.value * Math.max(1, mod.stacks)) / 100,
+          attackType: mod.dotAttackType ?? caster.spec.attackType,
+        });
+        applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
+        pushLog(
+          "dot",
+          `${actor.spec.name} ${mod.label} 피해`,
+          `${tickDmg.toLocaleString()} 지속 피해 (${mod.stacks}중첩)`,
+          actor
+        );
+        // 평타턴 도트 딜이 터지면 그 횟수만큼 수정 결정 카운트 감소
+        if (actor.alive && actor.fifoMods.some((m) => m.stat === "crystal")) {
+          decrementCrystalCounters(actor, 1);
+        }
+      }
+    }
+
+    if (!actor.alive) return;
+
+    // Step 2: Basic attack or CC skip
+    if (isUnitCrowdControlled(actor)) {
+      const ccs = actor.fifoMods
+        .filter((m) => m.kind === "cc")
+        .map((m) => m.label)
+        .join(", ");
+      elapseCooldowns(tuning.dtSkipSec);
+      pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
+    } else {
+      runTurnDeque(() => executeSkill(actor, actor.spec.basicSkill));
+      gainAwakening(actor, tuning.basicGaugeGain, true);
+      elapseCooldowns(tuning.dtBasicSec);
+    }
+
+    if (!actor.alive) return;
+
+    if (actor.awakeningPassiveActive && actor.spec.awakeningSkill) {
+      const decay = Math.floor(actor.spec.awakeningSkill.awakeningCost * 0.33);
+      actor.awakeningGauge = Math.max(0, actor.awakeningGauge - decay);
+      if (actor.awakeningGauge <= 0) {
+        actor.awakeningPassiveActive = false;
+        actor.awakeningUsed = true;
+        const prefix = `awakening_passive_${actor.spec.unitId}_`;
+        for (const u of units) {
+          u.permanentMods = u.permanentMods.filter((m) => !m.key.startsWith(prefix));
+        }
+        pushLog(
+          "skill",
+          `${actor.spec.name} 각성 패시브 종료`,
+          `게이지 소진으로 [${actor.spec.awakeningSkill.name}] 비활성화`,
+          actor
+        );
+      }
+    }
+
+    // Step 3: Post-basic FIFO turn decrement
+    const nextMods: FifoModifier[] = [];
+    let immortalityExpired = false;
+    for (const m of actor.fifoMods) {
+      m.turnsRemaining -= 1;
+      if (m.turnsRemaining <= 0) {
+        if (m.stat === "shield") actor.shield = 0;
+        if (m.stat === "immortality") immortalityExpired = true;
+        onFifoModifierExpired(hookRt, actor, m, "natural_tick");
+      } else {
+        nextMods.push(m);
+      }
+    }
+    actor.fifoMods = nextMods;
+    syncUnitMaxHp(actor);
+    syncUnitImmortalityAndImmunity(actor);
+    if (immortalityExpired && actor.immortalityTurnsRemaining <= 0 && actor.alive) {
+      killUnitFromImmortalityLoss(actor, "불사 지속 턴 종료로 사망");
+    }
+  };
+
+  // =========================================================
+  // MAIN LOOP: Skill -> Basic -> Basic (Speed Round-Robin)
+  // =========================================================
+  let nextSkillSide: SimSide = firstSkillSide;
+  let basicQueue: string[] = [];
+
+  const refillBasicQueue = () => {
+    const alive = units.filter((u) => u.alive);
+    alive.sort((a, b) => {
+      const sa = computeUnitCombatSnapshot(a).speed;
+      const sb = computeUnitCombatSnapshot(b).speed;
+      if (sb !== sa) return sb - sa;
+      return rng.next() - 0.5;
+    });
+    basicQueue = alive.map((u) => u.spec.unitId);
+  };
+
+  const resultOutcome: { winner: SimSide | "draw"; reason: "wipeout" | "timeout" } = {
+    winner: "draw",
+    reason: "timeout",
+  };
+
+  const isBattleOver = (): boolean => {
+    const allyAlive = getAliveSide("ally").length;
+    const enemyAlive = getAliveSide("enemy").length;
+    if (allyAlive === 0 && enemyAlive === 0) {
+      resultOutcome.winner = "draw";
+      resultOutcome.reason = "wipeout";
+      return true;
+    }
+    if (enemyAlive === 0) {
+      resultOutcome.winner = "ally";
+      resultOutcome.reason = "wipeout";
+      return true;
+    }
+    if (allyAlive === 0) {
+      resultOutcome.winner = "enemy";
+      resultOutcome.reason = "wipeout";
+      return true;
+    }
+    if (elapsedSec >= tuning.timeoutSec || turn >= tuning.maxTurns) {
+      // Timeout: compare surviving count, then total HP ratio
+      if (allyAlive !== enemyAlive) {
+        resultOutcome.winner = allyAlive > enemyAlive ? "ally" : "enemy";
+      } else {
+        const allyPct =
+          getAliveSide("ally").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        const enemyPct =
+          getAliveSide("enemy").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        resultOutcome.winner = allyPct > enemyPct ? "ally" : enemyPct > allyPct ? "enemy" : "draw";
+      }
+      resultOutcome.reason = "timeout";
+      return true;
+    }
+    return false;
+  };
+
+  while (!isBattleOver()) {
+    hookRt.turn = turn;
+
+    // 1. Team Skill Phase (alternating sides: 선공 -> 후공 -> 선공...)
+    const skillChoice = pickSkillForSide(nextSkillSide);
+    if (skillChoice) {
+      pushLog(
+        "turn_start",
+        `스킬 턴 · ${skillChoice.caster.spec.name} [${skillChoice.skill.name}]`,
+        `${skillChoice.caster.spec.name} 스킬 발동 직전 상태 확인`,
+        skillChoice.caster
+      );
+      runTurnDeque(() => executeSkill(skillChoice.caster, skillChoice.skill));
+      if (skillChoice.skill.slot === "awakening" && !skillChoice.skill.isAwakeningPassive) {
+        teamAwakeningLockSkillTurns[nextSkillSide] = 2;
+      } else {
+        if (teamAwakeningLockSkillTurns[nextSkillSide] > 0) {
+          teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
+        }
+        if (skillChoice.skill.slot !== "awakening") {
+          gainAwakening(skillChoice.caster, tuning.skillGaugeGain, true);
+        }
+      }
+      elapseCooldowns(tuning.dtSkillSec);
+      nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
+    } else {
+      // 사용 가능한 스킬이 없거나 예약 스킬이 쿨타임 중이면 스킬 턴을 넘기고 글로벌 쿨타임을 진행
+      if (teamAwakeningLockSkillTurns[nextSkillSide] > 0) {
+        teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
+      }
+      elapseCooldowns(tuning.dtSkipSec);
+      nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
+    }
+
+    if (isBattleOver()) break;
+
+    // 2. Two Basic Attacks Phase: 1st basic on even turn (e.g. 0턴), 2nd basic on odd turn (e.g. 1턴)
+    for (let b = 0; b < 2; b++) {
+      if (b === 1) {
+        turn += 1;
+        hookRt.turn = turn;
+      }
+      if (isBattleOver()) break;
+      if (basicQueue.length === 0) refillBasicQueue();
+
+      let nextUnit: UnitState | undefined;
+      while (basicQueue.length > 0) {
+        const uid = basicQueue.shift()!;
+        const found = units.find((u) => u.spec.unitId === uid && u.alive);
+        if (found) {
+          nextUnit = found;
+          break;
+        }
+      }
+      if (!nextUnit) {
+        refillBasicQueue();
+        const uid = basicQueue.shift();
+        if (uid) nextUnit = units.find((u) => u.spec.unitId === uid && u.alive);
+      }
+      if (nextUnit) {
+        runPersonalTurn(nextUnit);
+      }
+    }
+    turn += 1;
+    hookRt.turn = turn;
+  }
+
+  pushLog(
+    "end",
+    resultOutcome.winner === "ally" ? "아군 승리" : resultOutcome.winner === "enemy" ? "적군 승리" : "무승부",
+    `${resultOutcome.reason === "wipeout" ? "전멸" : "시간 초과"} (${turn}턴, ${Math.round(elapsedSec)}초)`
+  );
+
+  return {
+    seed,
+    winner: resultOutcome.winner,
+    reason: resultOutcome.reason,
+    firstSkillSide,
+    totalTurns: turn,
+    elapsedSec: Math.round(elapsedSec * 10) / 10,
+    logs,
+    finalSnapshots: buildSnapshot(units),
+    unitStats: units.map((u) => ({
+      unitId: u.spec.unitId,
+      side: u.spec.side,
+      name: u.spec.name,
+      imagePath: u.spec.imagePath,
+      alive: u.alive,
+      hpRatio: Math.round((u.hp / Math.max(1, u.maxHp)) * 1000) / 10,
+      damageDealt: u.totalDamageDealt,
+      healingDone: u.totalHealingDone,
+      damageTaken: u.totalDamageTaken,
+      kills: u.kills,
+    })),
+  };
+}

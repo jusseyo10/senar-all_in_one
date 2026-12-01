@@ -1,0 +1,119 @@
+{
+  "id": "match1",
+  "title": "1판 — 보호 vs 보호 (루디6·리나10·델론즈6 미러전, 노템·노펫)",
+  "allyFormation": "protection",
+  "enemyFormation": "protection",
+  "units": [
+    {
+      "id": "ally_rudy",
+      "name": "아군 루디",
+      "side": "ally",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 727, "baseDef": 892, "baseHp": 4825, "speed": 19, "critRate": 5, "critDamage": 150, "blockRate": 18 },
+      "growth": { "trDefPct": 36, "trHpPct": 18, "trBlockRate": 18, "potDefFlat": 250, "potHpFlat": 1130 }
+    },
+    {
+      "id": "ally_lina",
+      "name": "아군 리나",
+      "side": "ally",
+      "slot": 2,
+      "row": "front",
+      "base": { "attackType": "magic", "baseAtk": 1095, "baseDef": 675, "baseHp": 4458, "speed": 19, "critRate": 5, "critDamage": 150, "damageReduction": 10 },
+      "growth": { "trAtkPct": 8, "trDefPct": 44, "trHpPct": 26, "trDrPct": 10, "potHpFlat": 680 }
+    },
+    {
+      "id": "ally_dellons",
+      "name": "아군 델론즈",
+      "side": "ally",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "trCritRate": 18, "potAtkFlat": 370 }
+    },
+    {
+      "id": "enemy_rudy",
+      "name": "상대 루디",
+      "side": "enemy",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 727, "baseDef": 892, "baseHp": 4825, "speed": 19, "critRate": 5, "critDamage": 150, "blockRate": 18 },
+      "growth": { "trDefPct": 36, "trHpPct": 18, "trBlockRate": 18, "potDefFlat": 250, "potHpFlat": 1130 }
+    },
+    {
+      "id": "enemy_lina",
+      "name": "상대 리나",
+      "side": "enemy",
+      "slot": 2,
+      "row": "front",
+      "base": { "attackType": "magic", "baseAtk": 1095, "baseDef": 675, "baseHp": 4458, "speed": 19, "critRate": 5, "critDamage": 150, "damageReduction": 10 },
+      "growth": { "trAtkPct": 8, "trDefPct": 44, "trHpPct": 26, "trDrPct": 10, "potHpFlat": 680 }
+    },
+    {
+      "id": "enemy_dellons",
+      "name": "상대 델론즈",
+      "side": "enemy",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "trCritRate": 18, "potAtkFlat": 370 }
+    }
+  ],
+  "events": [
+    {
+      "step": "T0",
+      "time": "00:08",
+      "type": "shield",
+      "casterId": "ally_lina",
+      "targetIds": ["ally_lina"],
+      "label": "불협화음 보호막(45%)",
+      "basis": "caster_max_hp",
+      "coeff": 0.45,
+      "expectedShield": 2833
+    },
+    {
+      "step": "T3",
+      "time": "00:21",
+      "type": "heal",
+      "casterId": "ally_lina",
+      "targetIds": ["ally_rudy"],
+      "label": "평타 패시브 회복(7%)",
+      "basis": "caster_max_hp",
+      "coeff": 0.07,
+      "expectedHeal": 440
+    },
+    {
+      "step": "T10",
+      "time": "00:39",
+      "type": "heal",
+      "casterId": "ally_lina",
+      "targetIds": ["ally_rudy", "ally_lina", "ally_dellons"],
+      "label": "행진가 즉시 회복(24%)",
+      "basis": "caster_max_hp",
+      "coeff": 0.24,
+      "expectedHeal": 1511
+    },
+    {
+      "step": "T13",
+      "time": "00:49",
+      "type": "heal",
+      "casterId": "ally_lina",
+      "targetIds": ["ally_rudy"],
+      "label": "행진가 지속 회복(15%)",
+      "basis": "caster_max_hp",
+      "coeff": 0.15,
+      "expectedHeal": 944
+    },
+    {
+      "step": "T15",
+      "time": "00:53",
+      "type": "heal",
+      "casterId": "ally_lina",
+      "targetIds": ["ally_dellons"],
+      "label": "행진가 지속 회복(15%)",
+      "basis": "caster_max_hp",
+      "coeff": 0.15,
+      "expectedHeal": 944
+    }
+  ]
+}

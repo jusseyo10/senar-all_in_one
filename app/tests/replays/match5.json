@@ -1,0 +1,230 @@
+{
+  "id": "match5",
+  "title": "5판 — 보호 vs 보호 (에이스·지크·선란12 vs 에이스·지크·시노부7, 노템·노펫)",
+  "allyFormation": "protection",
+  "enemyFormation": "protection",
+  "units": [
+    {
+      "id": "ally_ace",
+      "name": "아군 에이스",
+      "side": "ally",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1500, "baseDef": 571, "baseHp": 3326, "speed": 25, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18 }
+    },
+    {
+      "id": "ally_sieg",
+      "name": "아군 지크",
+      "side": "ally",
+      "slot": 2,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1500, "baseDef": 571, "baseHp": 3326, "speed": 25, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18 }
+    },
+    {
+      "id": "ally_sr",
+      "name": "아군 선란",
+      "side": "ally",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 48, "trDefPct": 12, "trHpPct": 30, "potAtkFlat": 370, "potDefFlat": 250 }
+    },
+    {
+      "id": "enemy_ace",
+      "name": "상대 에이스",
+      "side": "enemy",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1500, "baseDef": 571, "baseHp": 3326, "speed": 25, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18 }
+    },
+    {
+      "id": "enemy_sieg",
+      "name": "상대 지크",
+      "side": "enemy",
+      "slot": 2,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1500, "baseDef": 571, "baseHp": 3326, "speed": 25, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18 }
+    },
+    {
+      "id": "enemy_sh",
+      "name": "상대 시노부",
+      "side": "enemy",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 38, "trDefPct": 2, "trHpPct": 20, "potAtkFlat": 370, "potDefFlat": 150, "potHpFlat": 680 },
+      "survival": { "reviveReady": true, "reviveHpRatio": 1.0 }
+    }
+  ],
+  "initialModifiers": [
+    { "targetIds": ["ally_ace", "ally_sieg", "ally_sr"], "modifier": { "id": "sr_patk", "label": "선란 물공 +25%", "stat": "phys_atk_pct", "slotType": "permanent", "value": 25 } },
+    { "targetIds": ["ally_sr"], "modifier": { "id": "sieg_patk_2t", "label": "지크 후열 물공 +23% [2턴]", "stat": "phys_atk_pct", "slotType": "turn", "value": 23, "turns": 2 } },
+    { "targetIds": ["ally_sr"], "modifier": { "id": "sr_guimyeon_atk", "label": "귀면 3중첩 물공", "stat": "phys_atk_pct", "slotType": "stack", "value": 7, "stacks": 3 } },
+    { "targetIds": ["ally_sr"], "modifier": { "id": "sr_guimyeon_cd", "label": "귀면 3중첩 치피", "stat": "crit_dmg_pct", "slotType": "stack", "value": 10, "stacks": 3 } },
+    { "targetIds": ["enemy_sh"], "modifier": { "id": "sh_poison_stack", "label": "독 축적 4중첩", "stat": "magic_atk_pct", "slotType": "stack", "value": 5, "stacks": 4 } },
+    { "targetIds": ["enemy_sh"], "modifier": { "id": "sh_camo", "label": "위장 2턴", "stat": "camouflage", "slotType": "turn", "value": 1, "turns": 2 } }
+  ],
+  "events": [
+    {
+      "step": "T0_SK",
+      "time": "00:12",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 0,
+      "casterId": "enemy_sh",
+      "skillName": "1스 봉아의 춤(단일)",
+      "hits": [
+        { "targetId": "ally_ace", "atkCoeff": 3.0, "isCrit": true }
+      ]
+    },
+    {
+      "step": "T1_B",
+      "time": "00:13",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 1,
+      "casterId": "enemy_sh",
+      "skillName": "평타 → 아군 에이스 사망",
+      "hits": [
+        { "targetId": "ally_ace", "atkCoeff": 1.5, "isCrit": true, "expectedTargetDead": true }
+      ]
+    },
+    {
+      "step": "T2_B",
+      "time": "00:14",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 2,
+      "casterId": "ally_sr",
+      "skillName": "평타(위장 제외 → 에이스 약공)",
+      "hits": [
+        { "targetId": "enemy_ace", "atkCoeff": 1.0, "isWeak": true }
+      ]
+    },
+    {
+      "step": "T2_SK",
+      "time": "00:16",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 2,
+      "casterId": "ally_sieg",
+      "skillName": "1스 부숴버려!(단일, 위장 제외→에이스)",
+      "hits": [
+        { "targetId": "enemy_ace", "atkCoeff": 3.75, "expectedTargetDead": true }
+      ]
+    },
+    {
+      "step": "T3_B",
+      "time": "00:18",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 3,
+      "casterId": "enemy_sieg",
+      "skillName": "평타(3턴)",
+      "hits": [{ "targetId": "ally_sieg", "atkCoeff": 1.0 }]
+    },
+    {
+      "step": "T4_B",
+      "time": "00:20",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 4,
+      "casterId": "ally_sieg",
+      "skillName": "평타(4턴)",
+      "hits": [{ "targetId": "enemy_sieg", "atkCoeff": 1.0 }]
+    },
+    {
+      "step": "T4_SK",
+      "time": "00:22",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 4,
+      "casterId": "enemy_sh",
+      "skillName": "2스 복안 육각 → 아군 지크 사망",
+      "hits": [
+        { "targetId": "ally_sieg", "atkCoeff": 2.0, "isCrit": true, "expectedTargetDead": true }
+      ]
+    },
+    {
+      "step": "T4_SH_H",
+      "time": "00:23",
+      "type": "heal",
+      "casterId": "enemy_sh",
+      "targetIds": ["enemy_sieg", "enemy_sh"],
+      "label": "스킬2회 회복(30%, 보호후열+4중첩)",
+      "basis": "caster_atk",
+      "coeff": 0.30,
+      "expectedHeal": 1242,
+      "tolerance": 1
+    },
+    {
+      "step": "T5_B",
+      "time": "00:24",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 5,
+      "casterId": "enemy_sh",
+      "skillName": "평타(5턴)",
+      "hits": [{ "targetId": "ally_sr", "atkCoeff": 1.0 }]
+    },
+    {
+      "step": "T6_B",
+      "time": "00:25",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 6,
+      "casterId": "ally_sr",
+      "skillName": "평타(위장 제외 → 지크)",
+      "hits": [{ "targetId": "enemy_sieg", "atkCoeff": 1.0, "isWeak": true }]
+    },
+    {
+      "step": "T6_SK",
+      "time": "00:29",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 6,
+      "casterId": "ally_sr",
+      "skillName": "2스 무영비검(지크 처치→시노부 위장 해제)",
+      "hits": [
+        { "targetId": "enemy_sieg", "atkCoeff": 1.65, "isWeak": true, "expectedTargetDead": true },
+        { "targetId": "enemy_sh", "atkCoeff": 0.55, "targetMaxHpCoeff": 0.07, "isMiss": true }
+      ]
+    },
+    {
+      "step": "T6_CAMO_OFF",
+      "time": "00:30",
+      "type": "remove_modifier",
+      "targetIds": ["enemy_sh"],
+      "modifierId": "sh_camo"
+    },
+    {
+      "step": "T7_DOT",
+      "time": "00:31",
+      "type": "dot_tick",
+      "casterId": "enemy_sh",
+      "targetId": "ally_sr",
+      "dotName": "극독(평타 전 틱, 30%)",
+      "dotType": "target_max_hp_pct",
+      "coeff": 0.30,
+      "attackType": "magic",
+      "expectedDamage": 476,
+      "tolerance": 1
+    },
+    {
+      "step": "T7_B",
+      "time": "00:32",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 7,
+      "casterId": "ally_sr",
+      "skillName": "평타(위장 해제 후 시노부 치명 직격)",
+      "hits": [
+        { "targetId": "enemy_sh", "atkCoeff": 1.5, "isCrit": true, "isWeak": true }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,550 @@
+import type { GuideTeamConfig } from "../guideCatalog";
+import type { AccessoryItem, GearSetItem, PetItem } from "../growth";
+
+export type SimSide = "ally" | "enemy";
+export type SimFormationKey = "protection" | "balance" | "basic" | "attack";
+export type SimAttackType = "physical" | "magic";
+
+export interface SimHeroFormData {
+  id: string;
+  hero_id: string;
+  form: string;
+  image_path: string | null;
+  base_stats_json: string;
+  transcendence_json: string;
+  potentials_json: string;
+}
+
+export interface SimHeroSkillData {
+  id: string;
+  form_id: string;
+  hero_id: string;
+  sort_order?: number;
+  slot: string; // basic | skill1 | skill2 | passive | awakening
+  kind: string; // 기본 공격 | 액티브 | 패시브 | 각성 스킬
+  name: string;
+  cooldown_seconds: number | null;
+  awakening_gauge_cost: number | null;
+  icon_path: string | null;
+  components_json?: string;
+  raw_excerpt?: string;
+}
+
+export interface SimHeroData {
+  id: string;
+  name: string;
+  role: string;
+  rarity_code: number;
+  rarity_label: string;
+  faction: string;
+  weapon_type: number | null;
+  attack_type: string;
+  image_path: string | null;
+  forms: SimHeroFormData[];
+  skills: SimHeroSkillData[];
+}
+
+export interface SimCatalog {
+  heroes: SimHeroData[];
+  gearSets: GearSetItem[];
+  accessories: AccessoryItem[];
+  pets: PetItem[];
+}
+
+export interface SimTuningConfig {
+  /** Real-time cooldown seconds elapsed per normal basic attack */
+  dtBasicSec: number;
+  /** Real-time cooldown seconds elapsed when basic attack is skipped by CC */
+  dtSkipSec: number;
+  /** Real-time cooldown seconds elapsed per skill cast */
+  dtSkillSec: number;
+  /** Default awakening gauge gained after casting a skill */
+  skillGaugeGain: number;
+  /** Default awakening gauge gained after a hero's own basic turn */
+  basicGaugeGain: number;
+  /** Timeout limit in seconds (default 210s = 3m30s) */
+  timeoutSec: number;
+  /** Maximum safety turn guard */
+  maxTurns: number;
+  /** Heal skill AI trigger/castability HP ratio threshold (default 0.75) */
+  healThresholdRatio: number;
+  /** Same formation slot startup priority */
+  sameSlotOrder: "first_turn_team" | "attacker_team";
+}
+
+export const DEFAULT_SIM_TUNING: SimTuningConfig = {
+  dtBasicSec: 3.0,
+  dtSkipSec: 0.1,
+  dtSkillSec: 5.5,
+  skillGaugeGain: 45,
+  basicGaugeGain: 15,
+  timeoutSec: 210,
+  maxTurns: 300,
+  healThresholdRatio: 0.70,
+  sameSlotOrder: "first_turn_team",
+};
+
+export interface TeamSetup {
+  side: SimSide;
+  teamConfig: GuideTeamConfig;
+  maxTeamSize: 1 | 2 | 3 | 4 | 5;
+  controlMode: "reservation_then_ai" | "full_ai";
+}
+
+export type CastPrecondition =
+  | "none"
+  | "awakening_gauge_full"
+  | "ally_hp_lte_75"
+  | "ally_has_removable_debuff"
+  | "ally_revivable";
+
+export type TargetSelectorKind =
+  | "self"
+  | "single_enemy"
+  | "single_enemy_back_priority"
+  | "single_enemy_front_priority"
+  | "single_enemy_highest_atk"
+  | "single_enemy_highest_max_hp"
+  | "single_enemy_highest_def"
+  | "single_enemy_lowest_hp"
+  | "enemies_n"
+  | "enemies_n_back_priority"
+  | "enemies_n_most_buffs"
+  | "enemies_n_highest_def"
+  | "enemies_front_row"
+  | "enemies_back_row"
+  | "all_enemies"
+  | "all_allies"
+  | "ally_lowest_hp"
+  | "allies_front"
+  | "allies_back"
+  | "dead_allies";
+
+export interface CompiledModifierTemplate {
+  key: string;
+  label: string;
+  kind: "buff" | "debuff" | "cc" | "dot" | "hot" | "shield" | "special";
+  stat: string; // e.g., all_atk_pct, def_pct, dr_pct, dmg_up_pct, phys_vuln_pct, burn, flame, poison, bleed, stun, freeze, sleep, fear, aura, paralysis, continuous_heal, heal_block, buff_block, camouflage, shield, effect_hit_pct, effect_resist_pct, crit_rate_pct, crit_dmg_pct, weak_rate_pct, block_rate_pct, heal_down_pct, def_ignore_pct, nullify, immunity, blessing, link
+  value: number;
+  turns: number;
+  hits?: number;
+  baseChance: number; // e.g. 100, 60
+  undispellable?: boolean;
+  maxStacks?: number;
+  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
+  dotAttackType?: SimAttackType;
+  timing?: "before_damage" | "per_hit" | "after_damage";
+  minTargetHpPct?: number;
+  requireAllyRole?: { role: string; minCount: number };
+  crystalHits?: number;
+  crystalFixedDmg?: number;
+  crystalCdIncSec?: number;
+  auraFixedAtkPct?: number;
+}
+
+export interface CompiledSkillSpec {
+  skillId: string;
+  heroId: string;
+  slot: "basic" | "skill1" | "skill2" | "passive" | "awakening";
+  kind: string;
+  name: string;
+  iconPath: string | null;
+  cooldownSec: number;
+  awakeningCost: number;
+  targetKind: TargetSelectorKind;
+  targetCount: number;
+  attackType: SimAttackType;
+  hits: number;
+  atkCoeffPerHit: number; // e.g. 1.55 / 3
+  defCoeffPerHit: number;
+  casterMaxHpCoeffPerHit: number;
+  targetMaxHpCoeffPerHit: number;
+  targetMaxHpAtkCap: number;
+  ignoreDefensePct: number;
+  isPenetrate: boolean;
+  isGuaranteedCrit: boolean;
+  isGuaranteedWeak: boolean;
+  isExecution: boolean;
+  isAwakeningPassive?: boolean;
+  executionSpec?: {
+    hpPct: number;
+    atkCapPct: number;
+    expandToTargetRow?: boolean;
+  };
+  chainOnKill?: {
+    powerScale: number;
+    targetSkillName?: string;
+    maxChains: number;
+  };
+  resetCdOnKill?: boolean;
+  fixedDamagePerHit?: number;
+  hpRatioDmgUpMaxPct?: number;
+  hpConversion?: {
+    targetPct: number;
+    targetOverride?: TargetSelectorKind;
+    targetCount?: number;
+    requireTargetStat?: string;
+    requireAllyRoleAtStart?: { role: string; minCount: number };
+    consumeCounter?: {
+      key: string;
+      count: number;
+      groupKey: string;
+      stat: string;
+      unitValue: number;
+      labelPrefix: string;
+    };
+  };
+  isImmediateHeal: boolean;
+  healBasis?: "caster_atk" | "caster_def" | "caster_max_hp" | "target_max_hp";
+  healCoeff?: number;
+  reviveHpRatio?: number;
+  reviveMaxCount?: number;
+  reviveWithAuthority?: boolean;
+  reviveWithImmortalityTurns?: number;
+  shieldBasis?: "caster_atk" | "caster_max_hp" | "caster_def";
+  shieldCoeff?: number;
+  shieldTurns?: number;
+  dispelEnemyBuffCount: number;
+  dispelAllyDebuffCount: number;
+  reduceEnemyBuffTurns: number;
+  reduceAllyCdSec: number;
+  increaseEnemyCdSec: number;
+  castPrecondition: CastPrecondition;
+  appliedModifiers: Array<{
+    side: "self" | "ally" | "enemy";
+    targetOverride?: TargetSelectorKind;
+    targetCount?: number;
+    mod: CompiledModifierTemplate;
+  }>;
+  rawExcerpt: string;
+}
+
+export interface CompiledSurvivalSpec {
+  authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number };
+  revive?: { hpRatio: number; awGaugeGain?: number; nullifyHits?: number; camouflageTurns?: number };
+  immortality?: { turns: number; fromRingOnly?: boolean };
+  indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number };
+  nullifyHits?: number;
+  blessingRatio?: number; // e.g. 0.25 max damage per hit
+  startingShieldRatio?: { basis: "max_hp" | "atk" | "def"; coeff: number; turns: number };
+  startingCamouflageTurns?: number;
+  startingAllImmunityTurns?: number;
+  startingAllImmunityUndispellable?: boolean;
+}
+
+export interface CompiledUnitSpec {
+  unitId: string; // `${side}_${slot}`
+  side: SimSide;
+  heroId: string;
+  name: string;
+  imagePath: string | null;
+  role: string;
+  form: string;
+  transcendence: number;
+  slot: 1 | 2 | 3 | 4 | 5;
+  row: "front" | "back";
+  attackType: SimAttackType;
+  /** Unfloored Stage-1 core stats */
+  s1Atk: number;
+  s1Def: number;
+  s1Hp: number;
+  /** Uncapped percentage rates (can exceed 100 internally!) */
+  baseSpeed: number;
+  critRate: number;
+  critDamage: number;
+  weakRate: number;
+  weakDmgUp: number;
+  blockRate: number;
+  effectHit: number;
+  effectResist: number;
+  effectApplyUp: number;
+  damageReduction: number;
+  damageAmp: number;
+  shred: number;
+  resilience: number;
+  regeneration: number;
+  defIgnorePct: number;
+  incomingHealPct: number;
+  /** Survival abilities (ring vs passive already merged max) */
+  survival: CompiledSurvivalSpec;
+  /** Compiled basic / skill1 / skill2 / passive / awakening */
+  basicSkill: CompiledSkillSpec;
+  counterSkill?: CompiledSkillSpec;
+  activeSkills: CompiledSkillSpec[];
+  awakeningSkill: CompiledSkillSpec | null;
+  passiveRawText: string;
+  passivePermanentMods: CompiledModifierTemplate[];
+  passiveTeamAuras: Array<{
+    target:
+      | "all_allies"
+      | "all_enemies"
+      | "allies_front"
+      | "allies_back"
+      | "enemies_atk_mag"
+      | "enemies_def_sup_uni";
+    mod: CompiledModifierTemplate;
+  }>;
+  hasRoleSupportBonus: boolean; // 하연 등 동일 역할 +1 지원
+  /** Ring effects like 불사/권능/부활/건강/생명/기합/방어/철벽 etc. */
+  ringEffects: {
+    mainBaseName: string;
+    mainGrade: number;
+    refBaseName: string;
+    refGrade: number;
+  };
+}
+
+export interface CompiledTeamSpec {
+  side: SimSide;
+  formation: SimFormationKey;
+  formationLabel: string;
+  petName: string;
+  petSkillLevel: 0 | 1 | 2 | 3;
+  petCheerMods: CompiledModifierTemplate[];
+  petEnemyMods: CompiledModifierTemplate[];
+  reservedSkillIds: string[]; // ordered skillIds
+  controlMode: "reservation_then_ai" | "full_ai";
+  units: CompiledUnitSpec[];
+  totalSpeed: number;
+  roleCounts: Record<string, number>;
+}
+
+/** Timed / Stackable / DoT / HoT modifier sitting inside UnitState.fifoMods */
+export interface FifoModifier {
+  uid: string;
+  sourceUnitId: string;
+  key: string;
+  label: string;
+  kind: "buff" | "debuff" | "cc" | "dot" | "hot" | "shield" | "special";
+  stat: string;
+  value: number;
+  turnsRemaining: number;
+  stacks: number;
+  maxStacks: number;
+  undispellable: boolean;
+  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
+  dotAttackType?: SimAttackType;
+  crystalFixedDmg?: number;
+  crystalCdIncSec?: number;
+  auraFixedAtkPct?: number;
+}
+
+/** Permanent passive/aura modifier */
+export interface PermanentModifier {
+  key: string;
+  groupKey: string;
+  label: string;
+  kind: "buff" | "debuff";
+  stat: string;
+  value: number;
+}
+
+export interface UnitState {
+  spec: CompiledUnitSpec;
+  maxHp: number;
+  hp: number;
+  shield: number;
+  shieldMax: number;
+  alive: boolean;
+  deathCount: number;
+  /** Cooldown remaining in seconds per skillId */
+  cooldowns: Record<string, number>;
+  awakeningGauge: number;
+  awakeningUsed: boolean;
+  awakeningPassiveActive?: boolean;
+  /** Transformed state (e.g. 델론즈 강림) */
+  transformed: boolean;
+  /** Survival states remaining */
+  authorityAvailable: boolean;
+  reviveAvailable: boolean;
+  immortalityTurnsRemaining: number;
+  indomitableHitsRemaining: number;
+  nullifyHitsRemaining: number;
+  allDamageImmuneTurns: number;
+  /** FIFO queues */
+  permanentMods: PermanentModifier[];
+  fifoMods: FifoModifier[];
+  /** Passive trigger & cumulative counters */
+  basicCount: number;
+  skillCount: number;
+  hitTakenCount: number;
+  allySkillSeenCount: number;
+  enemySkillSeenCount: number;
+  customCounters: Record<string, number>;
+  ccCleansePassiveAvailable: boolean;
+  thresholdPassiveUsed: boolean;
+  /** Stats for analytics */
+  totalDamageDealt: number;
+  totalHealingDone: number;
+  totalDamageTaken: number;
+  kills: number;
+}
+
+export interface DamageBreakdown {
+  attackerName: string;
+  defenderName: string;
+  atk: number;
+  def: number;
+  defIgnorePct: number;
+  atkCoeff: number;
+  hpCoeff: number;
+  critDamage?: number;
+  resilience?: number;
+  cbMult?: number;
+  dmgUpMult: number;
+  vulnMult: number;
+  ampMult: number;
+  drMult: number;
+  hitTag: "CRIT" | "WEAK" | "CRIT+WEAK" | "WEAK+BLOCK" | "BLOCK" | "MISS" | "MISS+BLOCK" | "NORMAL";
+  isPenetrate: boolean;
+  rawDamage: number;
+  linkSharedDamage?: number;
+  shieldAbsorbed: number;
+  finalHpLoss: number;
+  survivalTriggered?: string;
+}
+
+export interface UnitMiniSnapshot {
+  unitId: string;
+  side: SimSide;
+  slot: number;
+  row: "front" | "back";
+  name: string;
+  imagePath: string | null;
+  alive: boolean;
+  hp: number;
+  maxHp: number;
+  shield: number;
+  shieldMax: number;
+  awakeningGauge: number;
+  awakeningMax: number;
+  liveStats?: {
+    atk: number;
+    def: number;
+    maxHp: number;
+    speed: number;
+    critRate: number;
+    critDamage: number;
+    weakRate: number;
+    blockRate: number;
+    effectHit: number;
+    effectResist: number;
+    damageReduction: number;
+    damageAmp: number;
+    resilience: number;
+    defIgnorePct: number;
+  };
+  indomitableHits: number;
+  nullifyHits: number;
+  authorityAvailable: boolean;
+  reviveAvailable: boolean;
+  immortalityTurns: number;
+  permanentBadges?: Array<{
+    label: string;
+    valueText?: string;
+    kind: "buff" | "debuff";
+  }>;
+  fieldBadges?: Array<{
+    label: string;
+    valueText?: string;
+    kind: "buff" | "debuff";
+  }>;
+  fifoBadges: Array<{
+    label: string;
+    valueText?: string;
+    kind: FifoModifier["kind"];
+    turns: number;
+    stacks: number;
+    undispellable?: boolean;
+  }>;
+  cooldowns: Array<{
+    skillName: string;
+    slot?: "skill1" | "skill2" | "awakening";
+    iconPath?: string | null;
+    remainingSec: number;
+    isAwakening?: boolean;
+    awakeningReady?: boolean;
+    awakeningUsed?: boolean;
+  }>;
+}
+
+export interface BattleEffectNote {
+  kind: "superiority" | "survival" | "dispel" | "buff" | "debuff" | "blocked" | "heal" | "cd";
+  text: string;
+}
+
+export interface BattleEventLog {
+  stepIdx: number;
+  turn: number;
+  elapsedSec: number;
+  kind:
+    | "init"
+    | "turn_start"
+    | "skill"
+    | "basic"
+    | "cc_skip"
+    | "dot"
+    | "hot"
+    | "survival"
+    | "chain"
+    | "counter"
+    | "death"
+    | "reserve_cancel"
+    | "end";
+  actorSide?: SimSide;
+  actorName?: string;
+  title: string;
+  detail: string;
+  breakdowns?: DamageBreakdown[];
+  effectNotes?: BattleEffectNote[];
+  snapshot: UnitMiniSnapshot[];
+}
+
+export interface BattleResult {
+  seed: number;
+  winner: SimSide | "draw";
+  reason: "wipeout" | "timeout";
+  firstSkillSide: SimSide;
+  totalTurns: number;
+  elapsedSec: number;
+  logs: BattleEventLog[];
+  finalSnapshots: UnitMiniSnapshot[];
+  unitStats: Array<{
+    unitId: string;
+    side: SimSide;
+    name: string;
+    imagePath: string | null;
+    alive: boolean;
+    hpRatio: number;
+    damageDealt: number;
+    healingDone: number;
+    damageTaken: number;
+    kills: number;
+  }>;
+}
+
+export interface MonteCarloSummary {
+  runs: number;
+  allyWins: number;
+  enemyWins: number;
+  draws: number;
+  timeouts: number;
+  allyWinRate: number;
+  firstTurnCount: number;
+  firstTurnWinRate: number;
+  secondTurnWinRate: number;
+  avgTurns: number;
+  avgDurationSec: number;
+  winSampleSeed: number | null;
+  lossSampleSeed: number | null;
+  heroMetrics: Array<{
+    unitId: string;
+    side: SimSide;
+    name: string;
+    imagePath: string | null;
+    avgDamage: number;
+    avgHealing: number;
+    survivalRate: number;
+    avgKills: number;
+  }>;
+}

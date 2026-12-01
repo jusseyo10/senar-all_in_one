@@ -1,0 +1,145 @@
+{
+  "id": "match6",
+  "title": "6판 — 밸런스 vs 밸런스 (루디[부활+불사]·파이[권능+불사]·동영[부활+권능] 미러전, 반지만 장착)",
+  "allyFormation": "balance",
+  "enemyFormation": "balance",
+  "units": [
+    {
+      "id": "ally_rudy",
+      "name": "아군 루디",
+      "side": "ally",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 727, "baseDef": 892, "baseHp": 4825, "speed": 19, "critRate": 5, "critDamage": 150, "blockRate": 18 },
+      "growth": { "trDefPct": 36, "trHpPct": 18, "trBlockRate": 18, "gearAtkPct": 10, "gearDefPct": 10, "gearHpPct": 10, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "reviveReady": true, "reviveHpRatio": 1.0 }
+    },
+    {
+      "id": "ally_pai",
+      "name": "아군 파이",
+      "side": "ally",
+      "slot": 4,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "gearAtkPct": 10, "gearDefPct": 10, "gearHpPct": 10, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "authorityReady": true, "reviveReady": true, "reviveHpRatio": 1.0, "reviveAwakeningGauge": 180 }
+    },
+    {
+      "id": "ally_dy",
+      "name": "아군 동영",
+      "side": "ally",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "gearAtkPct": 10, "gearDefPct": 10, "gearHpPct": 10, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "authorityReady": true, "reviveReady": true, "reviveHpRatio": 1.0, "indomitableHits": 8, "indomitableHealAtkPct": 0.65 }
+    },
+    {
+      "id": "enemy_rudy",
+      "name": "상대 루디",
+      "side": "enemy",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 727, "baseDef": 892, "baseHp": 4825, "speed": 19, "critRate": 5, "critDamage": 150, "blockRate": 18 },
+      "growth": { "trDefPct": 36, "trHpPct": 18, "trBlockRate": 18, "gearAtkPct": 10, "gearDefPct": 10, "gearHpPct": 10, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "reviveReady": true, "reviveHpRatio": 1.0 }
+    },
+    {
+      "id": "enemy_pai",
+      "name": "상대 파이",
+      "side": "enemy",
+      "slot": 4,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "gearAtkPct": 10, "gearDefPct": 10, "gearHpPct": 10, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "authorityReady": true, "reviveReady": true, "reviveHpRatio": 1.0, "reviveAwakeningGauge": 180 }
+    },
+    {
+      "id": "enemy_dy",
+      "name": "상대 동영",
+      "side": "enemy",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "gearAtkPct": 10, "gearDefPct": 10, "gearHpPct": 10, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "authorityReady": true, "reviveReady": true, "reviveHpRatio": 1.0, "indomitableHits": 8, "indomitableHealAtkPct": 0.65 }
+    }
+  ],
+  "initialModifiers": [
+    { "targetIds": ["ally_rudy", "ally_pai", "ally_dy"], "modifier": { "id": "ally_rudy_def", "label": "루디 방증 24%", "stat": "def_pct", "slotType": "permanent", "value": 24 } },
+    { "targetIds": ["enemy_rudy", "enemy_pai", "enemy_dy"], "modifier": { "id": "enemy_rudy_def", "label": "상대 루디 방증 24%", "stat": "def_pct", "slotType": "permanent", "value": 24 } },
+    { "targetIds": ["ally_rudy", "ally_pai", "ally_dy"], "modifier": { "id": "ally_pai_ign", "label": "파이 방무 10%", "stat": "def_ignore_pct", "slotType": "permanent", "value": 10 } },
+    { "targetIds": ["enemy_rudy", "enemy_pai", "enemy_dy"], "modifier": { "id": "enemy_pai_ign", "label": "상대 파이 방무 10%", "stat": "def_ignore_pct", "slotType": "permanent", "value": 10 } },
+    { "targetIds": ["enemy_rudy", "enemy_pai", "enemy_dy"], "modifier": { "id": "ally_pai_pv", "label": "물리 취약 20%", "stat": "phys_vuln_pct", "slotType": "permanent", "value": 20 } },
+    { "targetIds": ["ally_rudy", "ally_pai", "ally_dy"], "modifier": { "id": "enemy_pai_pv", "label": "상대 물리 취약 20%", "stat": "phys_vuln_pct", "slotType": "permanent", "value": 20 } },
+    { "targetIds": ["ally_rudy", "ally_pai", "ally_dy"], "modifier": { "id": "ally_dy_md", "label": "마법 피증 20%", "stat": "magic_dmg_up_pct", "slotType": "permanent", "value": 20 } },
+    { "targetIds": ["enemy_rudy", "enemy_pai", "enemy_dy"], "modifier": { "id": "enemy_dy_md", "label": "상대 마법 피증 20%", "stat": "magic_dmg_up_pct", "slotType": "permanent", "value": 20 } }
+  ],
+  "events": [
+    {
+      "step": "T0_DD",
+      "time": "00:11",
+      "type": "add_modifier",
+      "targetIds": ["enemy_rudy", "enemy_pai", "enemy_dy"],
+      "modifier": { "id": "pai_dd", "label": "파이 방깎 -29%", "stat": "def_pct", "slotType": "turn", "value": -29, "turns": 3 }
+    },
+    {
+      "step": "T2_HONG_DD",
+      "time": "00:16",
+      "type": "dot_tick",
+      "casterId": "ally_pai",
+      "targetId": "enemy_dy",
+      "dotName": "홍염(120%, 방깎O)",
+      "dotType": "atk_pct",
+      "coeff": 1.20,
+      "attackType": "physical",
+      "expectedDamage": 1658,
+      "tolerance": 2
+    },
+    {
+      "step": "T13_HONG_NO_DD",
+      "time": "01:01",
+      "type": "dot_tick",
+      "casterId": "enemy_pai",
+      "targetId": "ally_dy",
+      "dotName": "홍염(120%, 방깎X)",
+      "dotType": "atk_pct",
+      "coeff": 1.20,
+      "attackType": "physical",
+      "expectedDamage": 1386,
+      "tolerance": 2
+    },
+    {
+      "step": "T16_GEUK",
+      "time": "01:07",
+      "type": "dot_tick",
+      "casterId": "enemy_dy",
+      "targetId": "ally_pai",
+      "dotName": "극독(30%, 취약만료)",
+      "dotType": "target_max_hp_pct",
+      "coeff": 0.30,
+      "attackType": "magic",
+      "expectedDamage": 648,
+      "tolerance": 2
+    },
+    {
+      "step": "T16_HD",
+      "time": "01:12",
+      "type": "add_modifier",
+      "targetIds": ["enemy_dy", "ally_dy"],
+      "modifier": { "id": "dy_hd", "label": "회감 -20%", "stat": "heal_down_pct", "slotType": "stack", "value": -20, "stacks": 1 }
+    },
+    {
+      "step": "T17_DY_H",
+      "time": "01:13",
+      "type": "heal",
+      "casterId": "enemy_dy",
+      "targetIds": ["enemy_dy"],
+      "label": "불굴 회복(65%, 회감20%)",
+      "basis": "caster_atk",
+      "coeff": 0.65,
+      "expectedHeal": 1678,
+      "tolerance": 2
+    }
+  ]
+}

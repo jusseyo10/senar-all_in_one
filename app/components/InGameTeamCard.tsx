@@ -1,0 +1,527 @@
+"use client";
+
+import React from "react";
+import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
+import { HeroListItem } from "./HeroesWorkspace";
+import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
+import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
+
+function calcSlotSpeed(slot: GuideHeroSlot): number {
+  if (!slot.heroId) return 0;
+  const baseSpeed = 28;
+  if (slot.compactSubOptions && slot.compactSubOptions.length > 0) {
+    const spdOpt = slot.compactSubOptions.find((o) => o.key === "speed");
+    return baseSpeed + (spdOpt ? spdOpt.count * 4 : 0);
+  }
+  const gearSlots = [...(slot.weapons || []), ...(slot.armors || [])];
+  if (!gearSlots.length) return baseSpeed;
+  const sub = computeGearSubTotals(gearSlots);
+  return baseSpeed + (sub.speed || 0);
+}
+
+export function getHeroRoleStyle(role: string): { icon: string; bg: string } {
+  if (role.includes("공격")) return { icon: "⚔", bg: "bg-red-600 text-white" };
+  if (role.includes("마법")) return { icon: "✦", bg: "bg-blue-600 text-white" };
+  if (role.includes("방어")) return { icon: "🛡", bg: "bg-amber-600 text-white" };
+  if (role.includes("지원")) return { icon: "✚", bg: "bg-emerald-600 text-white" };
+  return { icon: "★", bg: "bg-purple-600 text-white" };
+}
+
+export function getHeroRarityBg(rarity: string): { cardBg: string; border: string } {
+  if (rarity.includes("구세나"))
+    return {
+      cardBg: "bg-gradient-to-b from-fuchsia-600/80 via-purple-700/80 to-indigo-900",
+      border: "border-fuchsia-300",
+    };
+  if (rarity.includes("스페셜"))
+    return {
+      cardBg: "bg-gradient-to-b from-rose-500/80 via-amber-500/80 to-orange-900",
+      border: "border-amber-200",
+    };
+  if (rarity.includes("전설"))
+    return {
+      cardBg: "bg-gradient-to-b from-amber-500/80 via-orange-600/80 to-amber-950",
+      border: "border-amber-400",
+    };
+  if (rarity.includes("희귀"))
+    return {
+      cardBg: "bg-gradient-to-b from-sky-500/80 via-blue-700/80 to-slate-900",
+      border: "border-sky-300",
+    };
+  return {
+    cardBg: "bg-gradient-to-b from-emerald-600/70 to-slate-900",
+    border: "border-emerald-300",
+  };
+}
+
+/** 2D Staggered In-Game Formation Symbol (Back=Red Left-Up, Front=Blue Right-Down) */
+export function FormationDiamondSymbol({
+  front,
+  back,
+  size = "md",
+}: {
+  front: number;
+  back: number;
+  size?: "sm" | "md";
+}) {
+  const dot = size === "sm" ? "w-1.5 h-1.5" : "w-2 h-2";
+  const renderCol = (count: number, colorClass: string) => (
+    <div className="flex flex-col items-center justify-center gap-0.5">
+      {Array.from({ length: count }).map((_, i) => (
+        <span
+          key={i}
+          style={{
+            transform: `translateX(${(count - 1 - i) * 2.5 - (count - 1) * 1.25}px) rotate(45deg)`,
+          }}
+          className={`${dot} rounded-[1.5px] ${colorClass} shadow-sm inline-block`}
+        />
+      ))}
+    </div>
+  );
+
+  return (
+    <div className="flex items-center justify-center gap-1.5">
+      {back > 0 && renderCol(back, "bg-rose-400 shadow-rose-500/50")}
+      {front > 0 && renderCol(front, "bg-sky-400 shadow-sky-500/50")}
+    </div>
+  );
+}
+
+export default function InGameTeamCard({
+  team,
+  heroes,
+  pets,
+  isActive,
+  selectedSlotIdx,
+  isPetSelected = false,
+  compact = false,
+  readOnly = false,
+  accent = "default",
+  duplicateHeroIds,
+  onSelectTeam,
+  onSelectSlot,
+  onRemoveSlot,
+  onMoveOrSwapSlot,
+  onSelectPetSlot,
+  onOpenHeroInfo,
+  onOpenPetModal,
+  onOpenFormationModal,
+  onOpenSkillReserveModal,
+  onResetTeam,
+}: {
+  team: GuideTeamConfig;
+  teamSize?: 3 | 5;
+  heroes: HeroListItem[];
+  gearSets?: GearSetItem[];
+  pets: PetItem[];
+  isActive: boolean;
+  selectedSlotIdx: number | null;
+  isPetSelected?: boolean;
+  compact?: boolean;
+  readOnly?: boolean;
+  accent?: "default" | "attack" | "defense";
+  duplicateHeroIds?: Set<string>;
+  onSelectTeam?: () => void;
+  onSelectSlot?: (slotIdx: number) => void;
+  onRemoveSlot?: (slotIdx: number) => void;
+  onMoveOrSwapSlot?: (fromIdx: number, toIdx: number) => void;
+  onSelectPetSlot?: () => void;
+  onOpenHeroInfo?: (slotIdx: number) => void;
+  onOpenPetModal?: () => void;
+  onOpenFormationModal?: () => void;
+  onOpenSkillReserveModal?: () => void;
+  onResetTeam?: () => void;
+}) {
+  const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
+  const isDraggingRef = React.useRef(false);
+
+  const heroMap = new Map<string, HeroListItem>();
+  heroes.forEach((h) => heroMap.set(h.id, h));
+
+  const totalSpeed = team.slots.reduce((sum, s) => sum + calcSlotSpeed(s), 0);
+  const { front, back } = formationCounts(team.formation);
+
+  const frontSlots = team.slots
+    .map((s, idx) => ({ s, idx }))
+    .filter((x) => x.s.position === "전열");
+  const backSlots = team.slots
+    .map((s, idx) => ({ s, idx }))
+    .filter((x) => x.s.position === "후열");
+
+  const matchedPet = pets.find((p) => p.name === team.petName);
+  const reservedCount = team.reservedSkills.length;
+
+  const borderClass =
+    accent === "attack"
+      ? "border-amber-400/90 shadow-[0_0_24px_rgba(245,158,11,0.2)]"
+      : accent === "defense"
+      ? "border-sky-400/80 shadow-[0_0_20px_rgba(56,189,248,0.16)]"
+      : isActive
+      ? "border-[#efcf8d] ring-2 ring-[#efcf8d]/40 shadow-[0_10px_28px_rgba(15,23,42,0.35)]"
+      : "border-slate-500/50 hover:border-slate-300/70";
+
+  // Fixed dimensions so formation changes NEVER resize the card, and 5 teams fit cleanly in 1 row!
+  const cardWidth = compact ? "w-[186px]" : "w-[228px]";
+  const bodyHeight = compact ? "h-[246px]" : "h-[304px]";
+  const tileSize = compact ? "w-[54px] h-[56px]" : "w-[66px] h-[70px]";
+  const imgHeight = compact ? "h-[40px]" : "h-[52px]";
+  const petBoxSize = compact ? "w-[50px] h-[54px]" : "w-[60px] h-[64px]";
+  const circleSize = compact ? "w-[44px] h-[44px]" : "w-[54px] h-[54px]";
+
+  const renderSlotTile = (entry: { s: GuideHeroSlot; idx: number }) => {
+    const { s, idx } = entry;
+    const hero = heroMap.get(s.heroId);
+    const isDup = Boolean(s.heroId && duplicateHeroIds?.has(s.heroId));
+    const isSelected = isActive && selectedSlotIdx === idx && !isPetSelected;
+    const rarityStyle = hero ? getHeroRarityBg(hero.rarity_label) : null;
+    const roleStyle = hero ? getHeroRoleStyle(hero.role) : null;
+    const spd = calcSlotSpeed(s);
+    const isDropTarget = dragOverIdx === idx;
+    const isDraggingThis = dragFromIdx === idx;
+
+    return (
+      <div
+        key={s.slot}
+        className={`relative group ${isDraggingThis ? "opacity-50" : ""}`}
+        onDragOver={(e) => {
+          if (readOnly || dragFromIdx === null || dragFromIdx === idx) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          if (dragOverIdx !== idx) setDragOverIdx(idx);
+        }}
+        onDragLeave={() => {
+          if (dragOverIdx === idx) setDragOverIdx(null);
+        }}
+        onDrop={(e) => {
+          if (readOnly) return;
+          e.preventDefault();
+          e.stopPropagation();
+          const raw = e.dataTransfer.getData("text/plain");
+          const from = dragFromIdx !== null ? dragFromIdx : Number(raw);
+          if (!Number.isNaN(from) && from !== idx) {
+            onMoveOrSwapSlot?.(from, idx);
+          }
+          setDragFromIdx(null);
+          setDragOverIdx(null);
+          setTimeout(() => {
+            isDraggingRef.current = false;
+          }, 50);
+        }}
+      >
+        <button
+          type="button"
+          draggable={!readOnly && Boolean(hero)}
+          onDragStart={(e) => {
+            if (readOnly || !hero) {
+              e.preventDefault();
+              return;
+            }
+            isDraggingRef.current = true;
+            setDragFromIdx(idx);
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("text/plain", String(idx));
+          }}
+          onDragEnd={() => {
+            setDragFromIdx(null);
+            setDragOverIdx(null);
+            setTimeout(() => {
+              isDraggingRef.current = false;
+            }, 50);
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isDraggingRef.current) return;
+            onSelectTeam?.();
+            if (readOnly) return;
+            if (hero) {
+              if (onRemoveSlot) onRemoveSlot(idx);
+              else onSelectSlot?.(idx);
+            } else {
+              onSelectSlot?.(idx);
+            }
+          }}
+          className={`relative ${tileSize} rounded-xl border-2 transition flex flex-col items-center justify-center overflow-hidden ${
+            isDropTarget
+              ? `border-cyan-300 ring-2 ring-cyan-300/90 shadow-[0_0_16px_rgba(34,211,238,0.75)] scale-[1.06] ${rarityStyle?.cardBg || "bg-slate-800"}`
+              : isSelected
+              ? `border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] scale-[1.03] ${rarityStyle?.cardBg || "bg-slate-900"}`
+              : hero
+              ? isDup
+                ? `border-red-400 ${rarityStyle?.cardBg || "bg-slate-900"}`
+                : `${rarityStyle?.border || "border-amber-300"} ${rarityStyle?.cardBg || "bg-slate-900"} hover:border-amber-200 cursor-grab active:cursor-grabbing`
+              : "border-slate-500/40 border-dashed bg-slate-800/50 hover:border-amber-300/70 hover:bg-slate-700/60"
+          }`}
+          title={
+            hero
+              ? readOnly
+                ? `${hero.name} (${s.transcendence}초 · ${s.position})`
+                : `${hero.name} (${s.transcendence}초 · ${s.position}) — 클릭: 편성 빼기 / 드래그: 위치 이동·교체 / 우하단: 정보 보기`
+              : "클릭하여 슬롯 활성화 또는 영웅을 여기로 드래그"
+          }
+        >
+          {hero ? (
+            <>
+              {hero.image_path ? (
+                <img
+                  src={hero.image_path}
+                  alt={hero.name}
+                  className={`w-full ${imgHeight} object-cover object-top`}
+                />
+              ) : (
+                <div className={`w-full ${imgHeight} grid place-items-center text-[10px] font-bold text-white`}>
+                  {hero.name.slice(0, 2)}
+                </div>
+              )}
+
+              {roleStyle && (
+                <span
+                  className={`absolute bottom-[17px] left-0.5 w-3.5 h-3.5 rounded text-[8px] font-black grid place-items-center shadow ${roleStyle.bg}`}
+                >
+                  {roleStyle.icon}
+                </span>
+              )}
+
+              <span
+                className={`absolute bottom-[17px] right-0.5 px-0.5 rounded text-[8px] font-black shadow ${
+                  s.transcendence >= 6
+                    ? "bg-purple-600/95 text-fuchsia-100"
+                    : "bg-black/80 text-amber-300"
+                }`}
+              >
+                {s.transcendence}초
+              </span>
+
+              <span className="absolute top-0.5 right-0.5 px-0.5 rounded bg-black/75 text-[8px] font-bold text-amber-200">
+                {spd}
+              </span>
+
+              {s.form === "각성" && !isDup && (
+                <span className="absolute top-0.5 left-0.5 px-0.5 rounded bg-purple-600/95 text-[7px] font-black text-white">
+                  각
+                </span>
+              )}
+
+              {isDup && (
+                <span className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-red-600 text-white grid place-items-center">
+                  <AlertTriangle className="w-2.5 h-2.5" />
+                </span>
+              )}
+
+              <div className="w-full h-[16px] bg-black/95 px-0.5 flex items-center justify-center">
+                <span className="text-[9px] font-black text-white truncate">{hero.name}</span>
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-col items-center gap-0.5 text-slate-400">
+              <Plus className="w-3.5 h-3.5" />
+              <span className="text-[8px] font-bold">{s.position}</span>
+            </div>
+          )}
+        </button>
+
+        {hero && onOpenHeroInfo && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectTeam?.();
+              onOpenHeroInfo(idx);
+            }}
+            title="영웅 상세 정보 보기"
+            className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
+          >
+            <Search className="w-2.5 h-2.5" />
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      onClick={onSelectTeam}
+      className={`rounded-2xl bg-gradient-to-b from-[#2b3042]/95 via-[#232736]/95 to-[#1b1e2b]/95 border p-2.5 text-white flex flex-col justify-between gap-2 cursor-pointer transition select-none shrink-0 ${cardWidth} ${borderClass}`}
+    >
+      {/* Top Bar */}
+      <div className="flex items-center justify-between gap-1 border-b border-white/10 pb-1.5">
+        <div className="text-[11px] font-black tracking-wide text-slate-100 truncate">
+          {team.teamLabel}
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#151824] border border-[#efcf8d]/40 text-[10px] font-black text-[#efcf8d]">
+            <Footprints className="w-2.5 h-2.5" />
+            {totalSpeed}
+          </span>
+          {!readOnly && onResetTeam && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onResetTeam();
+              }}
+              title="팀 초기화"
+              className="w-4 h-4 rounded-full bg-white/10 hover:bg-white/20 grid place-items-center text-slate-300"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Main Body — Fixed Height so formation changes NEVER alter card size! */}
+      <div className={`flex items-center justify-between gap-1.5 ${bodyHeight}`}>
+        <div className="flex items-center gap-1.5 h-full">
+          <div className="flex flex-col items-center justify-center gap-1.5 h-full">
+            {backSlots.map((entry) => renderSlotTile(entry))}
+          </div>
+          <div className="flex flex-col items-center justify-center gap-1.5 h-full">
+            {frontSlots.map((entry) => renderSlotTile(entry))}
+          </div>
+        </div>
+
+        {/* Right Column: Pet Portrait + ⚙ Detail | 2D Formation | 3-Star Skill Reserve */}
+        <div className="flex flex-col items-center justify-evenly h-full shrink-0">
+          {/* Pet Tile with Portrait + ⚙ Settings Button */}
+          <div className="relative">
+            <button
+              type="button"
+              disabled={readOnly}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectTeam?.();
+                if (!readOnly) onSelectPetSlot?.();
+              }}
+              className={`relative ${petBoxSize} rounded-xl border-2 overflow-hidden flex flex-col items-center justify-center text-center transition ${
+                isActive && isPetSelected
+                  ? "border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] bg-slate-900"
+                  : matchedPet
+                  ? matchedPet.rarity === "전설"
+                    ? "border-amber-300 bg-gradient-to-b from-amber-300 via-amber-500 to-orange-700 hover:border-amber-100"
+                    : matchedPet.rarity === "희귀"
+                    ? "border-purple-300 bg-gradient-to-b from-purple-400 via-purple-600 to-indigo-800 hover:border-purple-100"
+                    : matchedPet.rarity === "고급"
+                    ? "border-emerald-300 bg-gradient-to-b from-emerald-400 via-emerald-600 to-green-800 hover:border-emerald-100"
+                    : "border-slate-300 bg-gradient-to-b from-slate-200 via-slate-300 to-slate-500 hover:border-white"
+                  : "border-slate-500/50 border-dashed bg-[#151824] hover:border-amber-300"
+              }`}
+              title={
+                matchedPet
+                  ? `${matchedPet.name} (${team.petSkillLevel}강) — 클릭: 펫 교체 / ⚙: 스킬강화·잠재능력 설정`
+                  : "클릭하여 하단 펫 목록에서 선택"
+              }
+            >
+              {matchedPet?.image_path ? (
+                <>
+                  <img
+                    src={matchedPet.image_path}
+                    alt={matchedPet.name}
+                    className="w-full h-[calc(100%-15px)] object-contain p-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
+                  />
+                  <span className="absolute top-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
+                    {team.petSkillLevel}강
+                  </span>
+                  <div className="w-full h-[15px] bg-black/95 px-0.5 flex items-center justify-center">
+                    <span className="text-[8px] font-black text-white truncate">
+                      {matchedPet.name}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <div className="p-1 flex flex-col items-center">
+                  <PawPrint className="w-3.5 h-3.5 text-[#efcf8d]" />
+                  <span className="text-[8px] font-black text-white truncate mt-0.5">
+                    {team.petName || "펫 선택"}
+                  </span>
+                </div>
+              )}
+            </button>
+
+            {!readOnly && matchedPet && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectTeam?.();
+                  onOpenPetModal?.();
+                }}
+                title="펫 스킬강화(0~3강) · 잠재능력 4슬롯 세부 설정"
+                className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
+              >
+                <Settings2 className="w-2.5 h-2.5" />
+              </button>
+            )}
+          </div>
+
+          {/* 2D Formation Circle */}
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectTeam?.();
+              if (!readOnly) onOpenFormationModal?.();
+            }}
+            className={`${circleSize} rounded-full bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438] flex items-center justify-center transition disabled:cursor-default`}
+            title={`${team.formation} — 클릭하여 진형 변경`}
+          >
+            <FormationDiamondSymbol front={front} back={back} size={compact ? "sm" : "md"} />
+          </button>
+
+          {/* 3-Star Skill Reservation Circle */}
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectTeam?.();
+              if (!readOnly) onOpenSkillReserveModal?.();
+            }}
+            className={`${circleSize} rounded-full bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438] flex items-center justify-center transition disabled:cursor-default`}
+            title={`클릭하여 스킬 사전 예약 (${reservedCount}/3)`}
+          >
+            <div className="relative w-8 h-8">
+              <span
+                className={`absolute top-0 right-0.5 text-sm leading-none transition ${
+                  reservedCount >= 1
+                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
+                    : "text-slate-600"
+                }`}
+              >
+                ✦
+              </span>
+              <span
+                className={`absolute top-2 left-0.5 text-sm leading-none transition ${
+                  reservedCount >= 2
+                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
+                    : "text-slate-600"
+                }`}
+              >
+                ✦
+              </span>
+              <span
+                className={`absolute bottom-0 right-1 text-sm leading-none transition ${
+                  reservedCount >= 3
+                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
+                    : "text-slate-600"
+                }`}
+              >
+                ✦
+              </span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom Bar */}
+      <div className="pt-1 border-t border-white/10 flex items-center justify-between text-[9px]">
+        <span className="text-slate-400 truncate max-w-[110px]">
+          {team.formation.split(" (")[0]}
+        </span>
+        <span className="font-bold text-[#efcf8d]">
+          {readOnly ? "방어팀" : isActive ? "● 선택" : "선택"}
+        </span>
+      </div>
+    </div>
+  );
+}

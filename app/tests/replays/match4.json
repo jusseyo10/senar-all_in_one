@@ -1,0 +1,372 @@
+{
+  "id": "match4",
+  "title": "4판 — 밸런스 vs 밸런스 (여포·선란12·파이 vs 하연·윤건·동영, 노템·노펫)",
+  "allyFormation": "balance",
+  "enemyFormation": "balance",
+  "units": [
+    {
+      "id": "ally_lubu",
+      "name": "아군 여포",
+      "side": "ally",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1500, "baseDef": 571, "baseHp": 3326, "speed": 29, "critRate": 5, "critDamage": 150, "weakRate": 20 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "trWeakRate": 20, "potAtkFlat": 370 },
+      "survival": { "blessingRatio": 0.25, "reviveReady": true, "reviveHpRatio": 1.0 }
+    },
+    {
+      "id": "ally_sr",
+      "name": "아군 선란",
+      "side": "ally",
+      "slot": 4,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 48, "trDefPct": 12, "trHpPct": 30, "potAtkFlat": 370, "potDefFlat": 250 },
+      "survival": { "reviveReady": true, "reviveHpRatio": 1.0 }
+    },
+    {
+      "id": "ally_pai",
+      "name": "아군 파이",
+      "side": "ally",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "reviveReady": true, "reviveHpRatio": 1.0, "reviveAwakeningGauge": 180 }
+    },
+    {
+      "id": "enemy_ha",
+      "name": "상대 하연",
+      "side": "enemy",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "magic", "baseAtk": 1253, "baseDef": 774, "baseHp": 5127, "speed": 19, "critRate": 5, "critDamage": 150 },
+      "growth": { "trDefPct": 36, "trHpPct": 18, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "authorityReady": true }
+    },
+    {
+      "id": "enemy_yg",
+      "name": "상대 윤건",
+      "side": "enemy",
+      "slot": 4,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370 },
+      "survival": { "blessingRatio": 0.25 }
+    },
+    {
+      "id": "enemy_dy",
+      "name": "상대 동영",
+      "side": "enemy",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "indomitableHits": 8, "indomitableHealAtkPct": 0.65 }
+    }
+  ],
+  "initialModifiers": [
+    { "targetIds": ["ally_lubu", "ally_sr", "ally_pai"], "modifier": { "id": "lubu_patk", "label": "용이무모 +31%", "stat": "phys_atk_pct", "slotType": "permanent", "groupKey": "phys_atk", "value": 31 } },
+    { "targetIds": ["ally_lubu", "ally_sr", "ally_pai"], "modifier": { "id": "sr_patk", "label": "선란 물공 +25%", "stat": "phys_atk_pct", "slotType": "permanent", "groupKey": "phys_atk", "value": 25 } },
+    { "targetIds": ["ally_lubu", "ally_sr", "ally_pai"], "modifier": { "id": "ha_atk_down", "label": "하연 공깎 -22%", "stat": "all_atk_pct", "slotType": "permanent", "value": -22 } },
+    { "targetIds": ["ally_sr"], "modifier": { "id": "sr_guimyeon_atk", "label": "귀면 3중첩 물공", "stat": "phys_atk_pct", "slotType": "stack", "value": 7, "stacks": 3 } },
+    { "targetIds": ["ally_sr"], "modifier": { "id": "sr_guimyeon_cd", "label": "귀면 3중첩 치피", "stat": "crit_dmg_pct", "slotType": "stack", "value": 10, "stacks": 3 } },
+    { "targetIds": ["ally_lubu", "ally_sr", "ally_pai"], "modifier": { "id": "pai_ign", "label": "파이 방무 10%", "stat": "def_ignore_pct", "slotType": "permanent", "value": 10 } },
+    { "targetIds": ["enemy_ha", "enemy_yg", "enemy_dy"], "modifier": { "id": "pai_pv", "label": "파이 물리취약 20%", "stat": "phys_vuln_pct", "slotType": "permanent", "value": 20 } }
+  ],
+  "events": [
+    {
+      "step": "T0_SK",
+      "time": "00:11",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 0,
+      "casterId": "ally_sr",
+      "skillName": "2스 무영비검(3타)",
+      "hits": [
+        { "targetId": "enemy_ha", "atkCoeff": 0.55, "targetMaxHpCoeff": 0.07, "hpDmgAtkCapCoeff": 1.0, "isWeak": true, "expectedDamage": 1190, "tolerance": 2 },
+        { "targetId": "enemy_ha", "atkCoeff": 0.55, "targetMaxHpCoeff": 0.07, "hpDmgAtkCapCoeff": 1.0, "isWeak": true, "expectedDamage": 1190, "tolerance": 2 },
+        { "targetId": "enemy_ha", "atkCoeff": 0.55, "targetMaxHpCoeff": 0.07, "hpDmgAtkCapCoeff": 1.0, "isWeak": true, "expectedDamage": 1190, "tolerance": 2 }
+      ]
+    },
+    {
+      "step": "T0_HA_H",
+      "time": "00:13",
+      "type": "heal",
+      "casterId": "enemy_ha",
+      "targetIds": ["enemy_ha", "enemy_yg", "enemy_dy"],
+      "label": "50%이하 패시브 회복(22%)",
+      "basis": "caster_max_hp",
+      "coeff": 0.22,
+      "expectedHeal": 1579,
+      "tolerance": 1
+    },
+    {
+      "step": "T0_HA_S",
+      "time": "00:13",
+      "type": "shield",
+      "casterId": "enemy_ha",
+      "targetIds": ["enemy_ha", "enemy_yg", "enemy_dy"],
+      "label": "50%이하 패시브 보호막(25%)",
+      "basis": "caster_max_hp",
+      "coeff": 0.25,
+      "expectedShield": 1794,
+      "tolerance": 1
+    },
+    {
+      "step": "T1_B",
+      "time": "00:13",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 1,
+      "casterId": "ally_lubu",
+      "skillName": "평타(1턴)",
+      "hits": [
+        { "targetId": "enemy_ha", "atkCoeff": 1.0, "isWeak": true }
+      ]
+    },
+    {
+      "step": "T2_B",
+      "time": "00:14",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 2,
+      "casterId": "ally_sr",
+      "skillName": "평타(2턴, 치명)",
+      "hits": [
+        { "targetId": "enemy_ha", "atkCoeff": 1.30, "isCrit": true, "isWeak": true }
+      ]
+    },
+    {
+      "step": "T2_SK",
+      "time": "00:16",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 2,
+      "casterId": "enemy_yg",
+      "skillName": "1스 십연자포(여포 축복)",
+      "hits": [
+        { "targetId": "ally_lubu", "atkCoeff": 1.20, "skillDefIgnorePct": 40, "isCrit": true, "isWeak": true, "expectedDamage": 981, "tolerance": 1 }
+      ]
+    },
+    {
+      "step": "T3_B",
+      "time": "00:19",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 3,
+      "casterId": "enemy_yg",
+      "skillName": "평타(3턴)",
+      "hits": [
+        { "targetId": "ally_lubu", "atkCoeff": 1.0, "isCrit": true, "isWeak": true, "expectedDamage": 981, "tolerance": 1 }
+      ]
+    },
+    {
+      "step": "T3_YG_P",
+      "time": "00:20",
+      "type": "attack",
+      "actionKind": "passive_chain",
+      "expectedTurn": 3,
+      "casterId": "enemy_yg",
+      "skillName": "2회 공격 패시브 추가타",
+      "hits": [
+        { "targetId": "ally_lubu", "atkCoeff": 0.75, "targetMaxHpCoeff": 0.22, "isCrit": true, "isWeak": true, "expectedDamage": 981, "tolerance": 1 }
+      ]
+    },
+    {
+      "step": "T4_B_AUTH",
+      "time": "00:21",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 4,
+      "casterId": "ally_pai",
+      "skillName": "평타 → 하연 권능 발동",
+      "hits": [
+        { "targetId": "enemy_ha", "atkCoeff": 1.30, "isWeak": true, "expectedAuthorityTriggered": true }
+      ]
+    },
+    {
+      "step": "T4_SWAP",
+      "time": "00:21",
+      "type": "hp_swap",
+      "sourceId": "enemy_ha",
+      "targetId": "ally_pai",
+      "label": "하연 권능 생명력 교환(→파이)"
+    },
+    {
+      "step": "T4_BLK",
+      "time": "00:21",
+      "type": "add_modifier",
+      "targetIds": ["ally_pai"],
+      "modifier": { "id": "ha_heal_block", "label": "회복 불가 2턴", "stat": "heal_block", "slotType": "turn", "value": -1, "turns": 2 }
+    },
+    {
+      "step": "T4_BBLK",
+      "time": "00:21",
+      "type": "add_modifier",
+      "targetIds": ["ally_pai"],
+      "modifier": { "id": "ha_buff_block", "label": "버프 차단 2턴", "stat": "buff_block", "slotType": "turn", "value": -1, "turns": 2 }
+    },
+    {
+      "step": "T4_SK",
+      "time": "00:24",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 4,
+      "casterId": "ally_pai",
+      "skillName": "1스 아그니아의 창(75% 치명)",
+      "hits": [
+        { "targetId": "enemy_ha", "atkCoeff": 0.75, "isCrit": true, "isWeak": true, "expectedDamage": 1583, "tolerance": 15 }
+      ]
+    },
+    {
+      "step": "T5_B",
+      "time": "00:26",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 5,
+      "casterId": "enemy_dy",
+      "skillName": "평타(4→5턴)",
+      "hits": [
+        { "targetId": "ally_lubu", "atkCoeff": 1.0 }
+      ]
+    },
+    {
+      "step": "T6_B_REV",
+      "time": "00:27",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 6,
+      "casterId": "enemy_ha",
+      "skillName": "평타(5→6턴) → 파이 사망/부활",
+      "hits": [
+        { "targetId": "ally_pai", "atkCoeff": 1.0, "expectedReviveTriggered": true }
+      ]
+    },
+    {
+      "step": "T6_COOP",
+      "time": "00:28",
+      "type": "attack",
+      "actionKind": "coop",
+      "expectedTurn": 6,
+      "casterId": "enemy_yg",
+      "skillName": "하연 엄호 협공(윤건 평타, 턴 미증가)",
+      "hits": [
+        { "targetId": "ally_lubu", "atkCoeff": 1.0 }
+      ]
+    },
+    {
+      "step": "T6_SK",
+      "time": "00:31",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 6,
+      "casterId": "enemy_ha",
+      "skillName": "1스 귀결박(6턴)",
+      "hits": [
+        { "targetId": "ally_lubu", "atkCoeff": 0.80 }
+      ]
+    },
+    {
+      "step": "T7_B_KILL",
+      "time": "00:34",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 7,
+      "casterId": "ally_sr",
+      "skillName": "공격(7턴) → 하연 최종 사망",
+      "hits": [
+        { "targetId": "enemy_ha", "atkCoeff": 3.0, "isCrit": true, "isWeak": true, "expectedTargetDead": true }
+      ]
+    },
+    {
+      "step": "T8_B",
+      "time": "00:36",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 8,
+      "casterId": "enemy_yg",
+      "skillName": "평타(8턴)",
+      "hits": [
+        { "targetId": "ally_lubu", "atkCoeff": 1.0 }
+      ]
+    },
+    {
+      "step": "T8_AW",
+      "time": "00:43",
+      "type": "attack",
+      "actionKind": "awakening",
+      "expectedTurn": 8,
+      "casterId": "ally_pai",
+      "skillName": "각성기 홍염의 대지(8턴)",
+      "hits": [
+        { "targetId": "enemy_yg", "atkCoeff": 2.0, "isCrit": true, "isWeak": true, "expectedDamage": 1131, "tolerance": 1 },
+        { "targetId": "enemy_dy", "atkCoeff": 3.0, "isCrit": true, "isWeak": true, "expectedIndomitableTriggered": true }
+      ]
+    },
+    {
+      "step": "T8_DY_H",
+      "time": "00:45",
+      "type": "heal",
+      "casterId": "enemy_dy",
+      "targetIds": ["enemy_dy"],
+      "label": "불굴 회복(65%)",
+      "basis": "caster_atk",
+      "coeff": 0.65,
+      "expectedHeal": 1987,
+      "tolerance": 1
+    },
+    {
+      "step": "T9_B",
+      "time": "00:46",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 9,
+      "casterId": "ally_sr",
+      "skillName": "평타(9턴)",
+      "hits": [{ "targetId": "enemy_dy", "atkCoeff": 1.0 }]
+    },
+    {
+      "step": "T10_B",
+      "time": "00:47",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 10,
+      "casterId": "ally_pai",
+      "skillName": "평타(10턴)",
+      "hits": [{ "targetId": "enemy_dy", "atkCoeff": 1.0 }]
+    },
+    {
+      "step": "T11_B",
+      "time": "00:50",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 11,
+      "casterId": "ally_sr",
+      "skillName": "평타(11턴)",
+      "hits": [{ "targetId": "enemy_dy", "atkCoeff": 1.0 }]
+    },
+    {
+      "step": "T12_B",
+      "time": "00:51",
+      "type": "attack",
+      "actionKind": "basic",
+      "expectedTurn": 12,
+      "casterId": "ally_pai",
+      "skillName": "평타(12턴)",
+      "hits": [{ "targetId": "enemy_dy", "atkCoeff": 1.0 }]
+    },
+    {
+      "step": "T12_EXEC",
+      "time": "00:55",
+      "type": "attack",
+      "actionKind": "skill",
+      "expectedTurn": 12,
+      "casterId": "ally_pai",
+      "skillName": "2스 염룡의 연주(처형, 12턴)",
+      "hits": [
+        { "targetId": "enemy_dy", "atkCoeff": 2.0, "isExecution": true, "expectedTargetDead": true }
+      ]
+    }
+  ]
+}

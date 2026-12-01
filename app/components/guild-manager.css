@@ -1,0 +1,864 @@
+
+.gm-root {
+  --fgColor-default: #1f2328;
+  --fgColor-muted: #59636e;
+  --fgColor-accent: #0969da;
+  --fgColor-success: #1a7f37;
+  --fgColor-danger: #d1242f;
+  --fgColor-attention: #9a6700;
+  --fgColor-done: #8250df;
+  --fgColor-onEmphasis: #fff;
+  --bgColor-default: #fff;
+  --bgColor-muted: #f6f8fa;
+  --bgColor-accent-muted: #ddf4ff;
+  --bgColor-accent-emphasis: #0969da;
+  --bgColor-success-muted: #dafbe1;
+  --bgColor-success-emphasis: #1f883d;
+  --bgColor-danger-muted: #ffebe9;
+  --bgColor-danger-emphasis: #cf222e;
+  --bgColor-attention-muted: #fff8c5;
+  --bgColor-attention-emphasis: #9a6700;
+  --bgColor-done-muted: #fbefff;
+  --borderColor-default: #d1d9e0;
+  --borderColor-muted: #d8dee4;
+  --ink: var(--fgColor-default);
+  --muted: var(--fgColor-muted);
+  --line: var(--borderColor-default);
+  --canvas: var(--bgColor-muted);
+  --navy: #172943;
+  --blue: var(--fgColor-accent);
+  --blue-soft: var(--bgColor-accent-muted);
+  --green: var(--fgColor-success);
+  --amber: var(--fgColor-attention);
+  --purple: var(--fgColor-done);
+  --radius: 15px;
+}
+
+.gm-root * { box-sizing: border-box; }
+.gm-root { min-height: 100%; background: var(--canvas); }
+.gm-root { min-height: 100vh; margin: 0; color: var(--ink); background: var(--canvas); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", Arial, sans-serif; font-size: 14px; }
+.gm-root button, .gm-root input, .gm-root select { font: inherit; }
+.gm-root button { cursor: pointer; }
+.gm-root button:disabled { cursor: not-allowed; opacity: .45; }
+.gm-root ::selection { color: var(--fgColor-default); background: var(--bgColor-accent-muted); }
+
+.gm-root .app-shell { min-height: 100vh; display: flex; background: var(--canvas); }
+.gm-root .sidebar { position: fixed; z-index: 20; inset: 0 auto 0 0; width: 246px; display: flex; flex-direction: column; padding: 25px 17px 18px; color: #dce5f3; background: #17263d; }
+.gm-root .brand-lockup { display: flex; align-items: center; gap: 11px; padding: 0 10px; }
+.gm-root .brand-mark { width: 39px; height: 39px; display: grid; place-items: center; color: #fff; border-radius: 12px; background: linear-gradient(145deg,#7795f5,#4565d0); box-shadow: 0 6px 16px #0b183b66; }
+.gm-root .brand-title { margin: 0; color: #fff; font-size: 14px; font-weight: 800; letter-spacing: .18em; }
+.gm-root .brand-subtitle { margin: 3px 0 0; color: #8090a8; font-size: 9px; font-weight: 700; letter-spacing: .2em; }
+.gm-root .guild-identity { height: 62px; display: flex; align-items: center; gap: 10px; margin: 29px 0 30px; padding: 0 11px; border: 1px solid #33435a; border-radius: 12px; background: #202f47; }
+.gm-root .guild-emblem { width: 33px; height: 33px; display: grid; place-items: center; color: #efcf8d; border: 1px solid #bd9d60; border-radius: 10px; background: #36445a; font-family: Georgia,serif; font-size: 18px; font-weight: 700; }
+.gm-root .guild-name-wrap { display: flex; flex: 1; flex-direction: column; gap: 3px; }
+.gm-root .guild-name-wrap strong { color: #f8fafd; font-size: 12px; }
+.gm-root .guild-name-wrap span { color: #8898ae; font-size: 10px; }
+.gm-root .muted { color: #97a3b4; }
+.gm-root .nav-caption { margin: 0 10px 11px; color: #70819a; font-size: 10px; font-weight: 700; letter-spacing: .12em; }
+.gm-root .main-nav { display: grid; gap: 5px; }
+.gm-root .nav-link { position: relative; height: 43px; display: flex; align-items: center; gap: 12px; padding: 0 12px; color: #a8b5c8; border: 0; border-radius: 10px; background: transparent; text-align: left; transition: .16s ease; }
+.gm-root .nav-link span:nth-child(2) { flex: 1; font-size: 12px; font-weight: 600; }
+.gm-root .nav-link:hover { color: #fff; background: #253650; }
+.gm-root .nav-link.active { color: #fff; background: linear-gradient(90deg,#38568d,#30476d); box-shadow: inset 3px 0 #91a9ff, 0 4px 12px #101c32aa; }
+.gm-root .nav-link.active svg { color: #a9bcff; }
+.gm-root .nav-indicator { width: 6px; height: 6px; border-radius: 50%; background: #9eb3ff; }
+.gm-root .sidebar-spacer { flex: 1; min-height: 45px; }
+.gm-root .season-mini-card { padding: 13px 12px 14px; border: 1px solid #33445b; border-radius: 12px; background: #202f46; }
+.gm-root .season-mini-top { display: flex; align-items: center; gap: 7px; color: #d9e2ee; font-size: 10px; font-weight: 700; }
+.gm-root .season-mini-top > span:last-child { margin-left: auto; color: #92a1b6; font-size: 9px; font-weight: 500; }
+.gm-root .live-dot, .gm-root .footer-dot { width: 6px; height: 6px; border-radius: 50%; background: #58c79e; box-shadow: 0 0 0 3px #58c79e20; }
+.gm-root .season-mini-card > strong { display: block; margin: 12px 0 11px; color: #fff; font-size: 10px; font-weight: 600; }
+.gm-root .mini-progress { height: 3px; overflow: hidden; border-radius: 6px; background: #34455e; }
+.gm-root .mini-progress span { display: block; height: 100%; border-radius: inherit; background: #809aff; }
+.gm-root .profile-button { display: flex; align-items: center; gap: 10px; margin-top: 17px; padding: 12px 5px 2px; color: inherit; border: 0; border-top: 1px solid #334159; background: transparent; text-align: left; }
+.gm-root .profile-avatar { width: 34px; height: 34px; display: grid; place-items: center; color: #f5dfab; border: 1px solid #746648; border-radius: 50%; background: #464231; }
+.gm-root .profile-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; }
+.gm-root .profile-copy strong { color: #f6f8fb; font-size: 11px; }
+.gm-root .profile-copy span { color: #8593a7; font-size: 9px; }
+
+.gm-root .main-area { width: calc(100% - 246px); min-height: 100vh; display: flex; flex-direction: column; margin-left: 246px; }
+.gm-root .topbar { position: sticky; z-index: 10; top: 0; height: 66px; display: flex; align-items: center; justify-content: space-between; padding: 0 42px; border-bottom: 1px solid #e9edf2; background: #ffffffed; backdrop-filter: blur(12px); }
+.gm-root .breadcrumb { display: flex; align-items: center; gap: 10px; color: #9aa5b3; font-size: 11px; }
+.gm-root .breadcrumb strong { color: #37465a; font-weight: 700; }
+.gm-root .crumb-divider { color: #d4dae2; }
+.gm-root .topbar-actions { display: flex; align-items: center; gap: 18px; }
+.gm-root .season-indicator { display: flex; align-items: center; gap: 7px; color: #45546a; font-size: 11px; font-weight: 700; }
+.gm-root .season-indicator-dot { width: 7px; height: 7px; border-radius: 50%; background: #6788ed; }
+.gm-root .topbar-divider { width: 1px; height: 20px; background: #e8ecf1; }
+.gm-root .topbar-date { display: flex; align-items: center; gap: 7px; color: #778598; font-size: 11px; }
+.gm-root .sync-pill { display: flex; align-items: center; gap: 6px; color: #60a486; font-size: 9px; white-space: nowrap; }
+.gm-root .sync-pill > span { width: 6px; height: 6px; border-radius: 50%; background: #58b88d; }
+.gm-root .sync-pill.loading, .gm-root .sync-pill.saving { color: #a9874d; }
+.gm-root .sync-pill.loading > span, .gm-root .sync-pill.saving > span { background: #d3a34e; }
+.gm-root .sync-pill.offline { color: #bd7770; }
+.gm-root .sync-pill.offline > span { background: #d38378; }
+.gm-root .content-wrap { width: 100%; max-width: 1460px; flex: 1; margin: 0 auto; padding: 35px 42px 26px; }
+.gm-root .sync-warning { display: flex; align-items: center; gap: 6px; margin: 0 0 16px; padding: 10px 12px; color: #9d7068; border: 1px solid #f1ded9; border-radius: 8px; background: #fff8f5; font-size: 9px; }
+.gm-root .sync-warning a { color: #b3655c; font-weight: 700; text-decoration: underline; text-underline-offset: 2px; }
+.gm-root .warning-mark { width: 14px; height: 14px; display: grid; place-items: center; color: #fff; border-radius: 50%; background: #d18d7d; font-size: 9px; font-weight: 700; }
+.gm-root .page-heading { margin-bottom: 23px; }
+.gm-root .heading-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.gm-root .eyebrow, .gm-root .section-kicker { margin: 0 0 9px; color: #8390a3; font-size: 9px; font-weight: 800; letter-spacing: .15em; }
+.gm-root .eyebrow span { color: #bdc7d6; }
+.gm-root .page-heading h1 { margin: 0; color: #1e2c41; font-size: 26px; font-weight: 750; letter-spacing: -.04em; }
+.gm-root .heading-description { margin: 8px 0 0; color: #8995a4; font-size: 12px; }
+.gm-root .primary-button, .gm-root .outline-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 39px; padding: 0 15px; border-radius: 9px; font-size: 11px; font-weight: 700; transition: .16s ease; }
+.gm-root .primary-button { color: #fff; border: 1px solid #4e6fdb; background: #5375df; box-shadow: 0 4px 10px #5478df26; }
+.gm-root .primary-button:hover { background: #4264ce; transform: translateY(-1px); }
+.gm-root .outline-button { color: #526177; border: 1px solid #dfe5ed; background: #fff; }
+.gm-root .outline-button:hover { color: #355dc6; border-color: #b7c8f5; background: #f8faff; }
+.gm-root .text-button { display: inline-flex; align-items: center; gap: 5px; padding: 5px 2px; color: #6077bb; border: 0; background: transparent; font-size: 10px; font-weight: 700; }
+.gm-root .text-button:hover { color: #314eaa; }
+
+.gm-root .season-banner { position: relative; min-height: 199px; overflow: hidden; display: flex; align-items: center; justify-content: space-between; padding: 27px 37px; color: #fff; border: 1px solid #273e61; border-radius: 17px; background: linear-gradient(109deg,#213a60 0%,#263f67 48%,#273956 100%); box-shadow: 0 12px 28px #19305317; }
+.gm-root .season-banner::before { position: absolute; inset: 0; content: ""; opacity: .17; background-image: radial-gradient(#d6e2ff 0.6px,transparent .6px); background-size: 14px 14px; mask-image: linear-gradient(90deg,transparent 30%,#000 100%); }
+.gm-root .banner-orbit { position: absolute; right: 26px; top: -164px; width: 378px; height: 378px; border: 1px solid #8297c53b; border-radius: 50%; }
+.gm-root .orbit-two { right: -32px; top: -117px; width: 288px; height: 288px; border-color: #9aaed52b; }
+.gm-root .banner-content { position: relative; z-index: 1; }
+.gm-root .banner-kicker { display: flex; align-items: center; gap: 8px; color: #a9bddf; font-size: 9px; font-weight: 800; letter-spacing: .16em; }
+.gm-root .banner-star { color: #f5d486; font-size: 14px; }
+.gm-root .banner-status { margin-left: 5px; padding: 4px 7px; color: #b9e4d3; border: 1px solid #83c9a64d; border-radius: 10px; background: #65ae8a1c; font-size: 8px; letter-spacing: .02em; }
+.gm-root .banner-content h2 { margin: 16px 0 7px; color: #fff; font-size: 22px; font-weight: 650; letter-spacing: -.04em; }
+.gm-root .banner-dash { margin: 0 9px; color: #8197bd; font-weight: 300; }
+.gm-root .banner-content > p { margin: 0; color: #b8c6dd; font-size: 11px; }
+.gm-root .banner-meta { display: flex; align-items: center; gap: 13px; margin-top: 20px; color: #c0cde1; font-size: 10px; }
+.gm-root .banner-meta span { display: flex; align-items: center; gap: 6px; }
+.gm-root .banner-meta svg { color: #91a8cc; }
+.gm-root .banner-meta i { width: 3px; height: 3px; border-radius: 50%; background: #8496b2; }
+.gm-root .banner-medallion { position: relative; z-index: 1; width: 105px; margin-right: 20px; text-align: center; }
+.gm-root .banner-medallion > div { width: 70px; height: 70px; display: grid; place-items: center; margin: 0 auto 9px; color: #efd491; border: 1px solid #bd9e63; border-radius: 50%; background: linear-gradient(145deg,#52658c,#293e60); box-shadow: 0 0 0 6px #c1a46c12, inset 0 0 18px #0e214280; }
+.gm-root .banner-medallion svg { margin-top: -3px; }
+.gm-root .banner-medallion span { display: block; margin-top: -10px; color: #e9cc8a; font-family: Georgia,serif; font-size: 10px; font-weight: 700; }
+.gm-root .banner-medallion small { color: #a7b9d5; font-size: 8px; font-weight: 700; letter-spacing: .17em; }
+
+.gm-root .stats-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; margin: 18px 0; }
+.gm-root .stat-card { min-width: 0; min-height: 117px; padding: 15px 16px 12px; border: 1px solid #e8edf3; border-radius: 13px; background: #fff; box-shadow: 0 3px 9px #18294306; }
+.gm-root .stat-top { display: flex; align-items: center; gap: 8px; }
+.gm-root .stat-icon { width: 27px; height: 27px; display: grid; place-items: center; border-radius: 8px; }
+.gm-root .tone-blue .stat-icon { color: #5879dc; background: #eef2ff; }
+.gm-root .tone-violet .stat-icon { color: #8266d7; background: #f2efff; }
+.gm-root .tone-amber .stat-icon { color: #c38a2e; background: #fff5e3; }
+.gm-root .tone-green .stat-icon { color: #279b78; background: #e7f7f0; }
+.gm-root .stat-label { color: #768398; font-size: 10px; font-weight: 600; }
+.gm-root .stat-arrow { margin-left: auto; color: #c2cad5; }
+.gm-root .stat-value { overflow: hidden; margin-top: 9px; color: #1d2c42; font-size: 25px; font-weight: 750; letter-spacing: -.05em; text-overflow: ellipsis; white-space: nowrap; }
+.gm-root .stat-value small { margin-left: 4px; color: #8b96a5; font-size: 10px; font-weight: 500; letter-spacing: 0; }
+.gm-root .stat-value-compact { font-size: 18px; letter-spacing: -.03em; }
+.gm-root .stat-detail { overflow: hidden; margin: 4px 0 0; color: #99a3b0; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.gm-root .dashboard-grid { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(300px,.9fr); gap: 16px; }
+.gm-root .panel { border: 1px solid #e7ecf2; border-radius: 14px; background: #fff; box-shadow: 0 3px 12px #18294305; }
+.gm-root .activity-panel, .gm-root .quick-panel, .gm-root .ranking-preview { padding: 19px 20px; }
+.gm-root .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.gm-root .panel-heading .section-kicker { margin-bottom: 6px; font-size: 8px; }
+.gm-root .panel-heading h3 { margin: 0; color: #28374b; font-size: 14px; font-weight: 700; letter-spacing: -.02em; }
+.gm-root .content-trackers { display: grid; gap: 20px; margin-top: 21px; }
+.gm-root .tracker-row { display: flex; align-items: flex-start; gap: 12px; }
+.gm-root .tracker-icon { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; border-radius: 10px; }
+.gm-root .tracker-blue { color: #5778dc; background: #eff3ff; }
+.gm-root .tracker-purple { color: #886cdd; background: #f3f0ff; }
+.gm-root .tracker-amber { color: #c4872d; background: #fff5e5; }
+.gm-root .tracker-main { flex: 1; min-width: 0; }
+.gm-root .tracker-title-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.gm-root .tracker-title-line strong { color: #36455a; font-size: 11px; }
+.gm-root .tracker-title-line > span { color: #4e5e73; font-size: 12px; font-weight: 750; }
+.gm-root .tracker-title-line small { color: #8c99a9; font-size: 9px; font-weight: 500; }
+.gm-root .tracker-main p { margin: 4px 0 9px; color: #9ba5b2; font-size: 9px; }
+.gm-root .tracker-progress { height: 4px; overflow: hidden; border-radius: 8px; background: #eff2f6; }
+.gm-root .tracker-progress span { height: 100%; display: block; border-radius: inherit; background: linear-gradient(90deg,#728feb,#98aaf1); }
+.gm-root .tracker-row:nth-child(2) .tracker-progress span { background: linear-gradient(90deg,#9376e3,#b19ae9); }
+.gm-root .tracker-row:nth-child(3) .tracker-progress span { background: linear-gradient(90deg,#dfa64a,#f0c47d); }
+.gm-root .panel-footer-note, .gm-root .defense-footnote, .gm-root .season-note { display: flex; align-items: center; gap: 8px; color: #8c98a7; font-size: 9px; }
+.gm-root .panel-footer-note { margin-top: 18px; padding-top: 13px; border-top: 1px solid #f0f2f5; }
+.gm-root .note-mark { width: 14px; height: 14px; flex: 0 0 14px; display: inline-grid; place-items: center; color: #7e8da2; border: 1px solid #d5dce5; border-radius: 50%; font-family: Georgia,serif; font-size: 9px; font-style: italic; }
+.gm-root .next-event-card { display: flex; align-items: center; gap: 11px; margin-top: 21px; padding: 11px; border: 1px solid #edf0f4; border-radius: 11px; background: #fbfcfe; }
+.gm-root .event-date-tile { width: 42px; height: 47px; flex: 0 0 42px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: #4c6ed0; border: 1px solid #dfe7ff; border-radius: 8px; background: #eef2ff; }
+.gm-root .event-date-tile b { font-size: 17px; line-height: 1; }
+.gm-root .event-date-tile span { color: #8494c1; font-size: 8px; }
+.gm-root .next-event-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.gm-root .event-type-tag { color: #7c8fc6; font-size: 8px; font-weight: 700; }
+.gm-root .next-event-copy strong { color: #36455a; font-size: 10px; }
+.gm-root .next-event-copy small { color: #99a4b2; font-size: 8px; }
+.gm-root .event-countdown { padding: 5px 7px; color: #5774cc; border-radius: 6px; background: #eef2ff; font-size: 8px; font-weight: 700; white-space: nowrap; }
+.gm-root .mini-schedule { display: flex; gap: 14px; margin: 14px 1px; }
+.gm-root .mini-schedule > div { display: flex; align-items: center; gap: 6px; color: #758398; font-size: 9px; font-weight: 600; }
+.gm-root .mini-schedule small { color: #a2acb8; font-size: 8px; font-weight: 400; }
+.gm-root .schedule-dot { width: 6px; height: 6px; border-radius: 50%; }
+.gm-root .schedule-dot.prep { background: #e0a749; }
+.gm-root .schedule-dot.battle { background: #5977dc; }
+.gm-root .full-button { width: 100%; min-height: 34px; font-size: 9px; }
+.gm-root .ranking-preview { margin-top: 16px; }
+.gm-root .ranking-list { margin-top: 8px; }
+.gm-root .ranking-row { min-height: 55px; display: flex; align-items: center; gap: 11px; border-bottom: 1px solid #f0f2f5; }
+.gm-root .ranking-row:last-child { border-bottom: 0; }
+.gm-root .rank-number { width: 26px; flex: 0 0 26px; color: #9aa5b3; font-size: 10px; font-weight: 750; text-align: center; }
+.gm-root .rank-number.rank-1 { color: #c0913e; }
+.gm-root .rank-number.rank-2 { color: #7c8ca3; }
+.gm-root .rank-number.rank-3 { color: #ac8064; }
+.gm-root .member-avatar { width: 31px; height: 31px; flex: 0 0 31px; display: inline-grid; place-items: center; overflow: hidden; color: #5774c7; border: 1px solid #dae3fb; border-radius: 50%; background: #edf2ff; font-size: 11px; font-weight: 700; }
+.gm-root .member-avatar.role-leader { color: #ac8241; border-color: #eddfbd; background: #fff7e4; }
+.gm-root .member-avatar.role-viceroy { color: #617fbb; border-color: #d7e4f8; background: #edf5ff; }
+.gm-root .member-avatar.role-elite { color: #755cbd; border-color: #e2daf8; background: #f4efff; }
+.gm-root .rank-member { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 85px; }
+.gm-root .rank-member strong { color: #344359; font-size: 10px; }
+.gm-root .rank-member span { color: #9aa4b1; font-size: 8px; }
+.gm-root .rank-bar { height: 4px; flex: 1; overflow: hidden; border-radius: 6px; background: #eef1f5; }
+.gm-root .rank-bar span { height: 100%; display: block; border-radius: inherit; background: linear-gradient(90deg,#6684e3,#a4b5f0); }
+.gm-root .rank-score { color: #4b5e7d; font-size: 11px; }
+.gm-root .rank-score small { margin-left: 3px; color: #9aa5b3; font-size: 8px; font-weight: 500; }
+.gm-root .empty-state { display: flex; flex-direction: column; align-items: center; padding: 35px 12px 25px; text-align: center; }
+.gm-root .empty-icon { width: 42px; height: 42px; display: grid; place-items: center; margin-bottom: 12px; color: #8096d8; border-radius: 13px; background: #f0f4ff; }
+.gm-root .empty-state > strong { color: #46566d; font-size: 12px; }
+.gm-root .empty-state p { max-width: 320px; margin: 6px 0 15px; color: #9aa5b3; font-size: 10px; line-height: 1.6; }
+.gm-root .page-bottom-note { display: flex; align-items: center; gap: 6px; margin-top: 17px; color: #a0aab7; font-size: 9px; }
+
+.gm-root .app-footer { display: flex; align-items: center; justify-content: space-between; padding: 15px 42px 18px; color: #a4adba; border-top: 1px solid #e9edf2; font-size: 8px; letter-spacing: .04em; }
+.gm-root .app-footer > span:last-child { display: flex; align-items: center; gap: 8px; }
+
+.gm-root .roster-summary-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 12px; margin: 18px 0; }
+.gm-root .roster-summary-card { min-height: 66px; display: flex; align-items: center; gap: 10px; padding: 0 15px; border: 1px solid #e8edf3; border-radius: 12px; background: #fff; }
+.gm-root .roster-summary-card { width: 100%; color: inherit; text-align: left; cursor: pointer; transition: .15s ease; }
+.gm-root .roster-summary-card:hover { border-color: #ccd8f6; box-shadow: 0 3px 10px #243e650a; }
+.gm-root .roster-summary-card.selected { border-color: #c6d4fa; background: #f4f7ff; box-shadow: inset 0 0 0 1px #e8eeff; }
+.gm-root .roster-summary-card > span:nth-child(2) { flex: 1; color: #718095; font-size: 10px; }
+.gm-root .roster-summary-card strong { color: #29394e; font-size: 18px; }
+.gm-root .role-dot { width: 8px; height: 8px; border-radius: 50%; }
+.gm-root .role-dot.role-leader { background: #c89b4a; }
+.gm-root .role-dot.role-viceroy { background: #5d87d2; }
+.gm-root .role-dot.role-elite { background: #8768d3; }
+.gm-root .role-dot.role-member { background: #a8b2bf; }
+.gm-root .roster-panel, .gm-root .departed-panel { overflow: hidden; }
+.gm-root .roster-heading { padding: 18px 20px; }
+.gm-root .heading-count { margin-left: 7px; padding: 3px 7px; color: #7185bd; border-radius: 6px; background: #f0f3ff; font-size: 9px; font-weight: 700; vertical-align: 1px; }
+.gm-root .search-field { width: 215px; height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 10px; color: #a0aab7; border: 1px solid #e6ebf1; border-radius: 8px; background: #fcfdff; }
+.gm-root .search-field input { width: 100%; min-width: 0; color: #43536a; border: 0; outline: 0; background: transparent; font-size: 9px; }
+.gm-root .search-field input::placeholder { color: #a5afbc; }
+.gm-root .table-scroll { width: 100%; overflow-x: auto; }
+.gm-root .data-table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+.gm-root .data-table thead { background: #f9fafc; }
+.gm-root .data-table th { height: 39px; padding: 0 15px; color: #919cab; font-size: 9px; font-weight: 700; text-align: left; }
+.gm-root .data-table td { height: 54px; padding: 0 15px; color: #516177; border-top: 1px solid #f0f2f5; font-size: 10px; }
+.gm-root .member-table th:first-child, .gm-root .member-table td:first-child { padding-left: 20px; }
+.gm-root .member-cell { display: flex; align-items: center; gap: 9px; min-width: 140px; }
+.gm-root .member-name-input { width: 134px; color: #394a60; border: 1px solid transparent; border-radius: 5px; outline: none; background: transparent; font-size: 10px; font-weight: 650; }
+.gm-root .member-name-input:hover, .gm-root .member-name-input:focus { padding: 4px 6px; border-color: #dfe6f3; background: #fff; }
+.gm-root .member-inline { display: flex; flex-direction: column; gap: 3px; }
+.gm-root .member-inline strong { color: #394a60; font-size: 10px; }
+.gm-root .member-inline span { color: #9ba6b3; font-size: 8px; }
+.gm-root .role-select, .gm-root .role-chip { min-width: 72px; padding: 5px 8px; border: 1px solid transparent; border-radius: 6px; font-size: 9px; font-weight: 650; }
+.gm-root .role-select { outline: none; cursor: pointer; }
+.gm-root .role-leader { color: #98733a; border-color: #f0e3c7; background: #fff8e9; }
+.gm-root .role-viceroy { color: #5179bd; border-color: #dfeafb; background: #f0f6ff; }
+.gm-root .role-elite { color: #765bb9; border-color: #e9e1fc; background: #f6f2ff; }
+.gm-root .role-member { color: #758194; border-color: #e7ebf0; background: #f6f8fa; }
+.gm-root .muted-cell { color: #98a3b1 !important; font-size: 9px !important; }
+.gm-root .status-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 20px; font-size: 8px; font-weight: 700; }
+.gm-root .status-chip-button { border: 0; cursor: pointer; }
+.gm-root .status-chip-button:hover { filter: brightness(.97); }
+.gm-root .status-chip > span { width: 5px; height: 5px; border-radius: 50%; }
+.gm-root .status-good { color: #288a69; background: #eaf7f1; }
+.gm-root .status-good > span { background: #37a77f; }
+.gm-root .status-pending { color: #b58231; background: #fff5e4; }
+.gm-root .status-pending > span { background: #dda743; }
+.gm-root .record-count { color: #516582; font-size: 11px; }
+.gm-root .table-action { width: 27px; height: 27px; color: #9ba6b3; border: 0; border-radius: 6px; background: transparent; font-size: 17px; line-height: 1; }
+.gm-root .table-action:hover { color: #bc5d5d; background: #fff2f2; }
+.gm-root .leave-button { min-height: 29px; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; color: #ad6266; border: 1px solid #f0dfe0; border-radius: 7px; background: #fff7f7; font-size: 9px; font-weight: 700; }
+.gm-root .leave-button:hover:not(:disabled) { color: #fff; border-color: #bd7275; background: #bd7275; }
+.gm-root .leave-button:disabled { cursor: not-allowed; opacity: .42; }
+.gm-root .member-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; }
+.gm-root .delete-button { min-height: 29px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; color: #9a6469; border: 1px solid #f0e1e2; border-radius: 7px; background: #fff; font-size: 8px; font-weight: 700; white-space: nowrap; }
+.gm-root .delete-button:hover { color: #fff; border-color: #b86169; background: #b86169; }
+.gm-root .table-footnote { padding: 13px 20px; color: #99a4b1; border-top: 1px solid #eef1f5; font-size: 9px; }
+.gm-root .departed-panel { margin-top: 15px; padding-bottom: 6px; }
+.gm-root .departed-panel > .panel-heading { padding: 17px 20px; }
+.gm-root .history-count { color: #99a4b1; font-size: 9px; }
+.gm-root .departed-row { min-height: 50px; display: flex; align-items: center; gap: 11px; padding: 0 20px; border-top: 1px solid #f1f3f6; }
+.gm-root .departed-row strong { color: #59687c; font-size: 10px; }
+.gm-root .departed-row > span:nth-last-child(3) { color: #99a4b1; font-size: 9px; }
+.gm-root .departed-row small { margin-left: auto; color: #a1abb7; font-size: 9px; }
+.gm-root .restore-button { min-height: 29px; padding: 0 9px; color: #647ec4; border: 1px solid #e0e7f8; border-radius: 7px; background: #f6f8ff; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.gm-root .restore-button:hover { color: #fff; border-color: #647ec4; background: #647ec4; }
+
+.gm-root .date-control { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: #74839a; border: 1px solid #e1e7ee; border-radius: 8px; background: #fff; }
+.gm-root .date-control input { width: 106px; color: #4a5b73; border: 0; outline: 0; background: transparent; font-size: 10px; }
+.gm-root .date-control input::-webkit-calendar-picker-indicator { opacity: .55; }
+.gm-root .record-tabs { display: flex; gap: 8px; margin: 20px 0 0; border-bottom: 1px solid #e5eaf0; }
+.gm-root .record-tabs button { position: relative; min-height: 49px; display: flex; align-items: center; gap: 8px; padding: 0 14px; color: #8b97a7; border: 0; background: transparent; font-size: 10px; font-weight: 650; }
+.gm-root .record-tabs button.selected { color: #4e69bb; }
+.gm-root .tab-underline { position: absolute; right: 11px; bottom: -1px; left: 11px; height: 2px; border-radius: 5px; background: #5f7cdb; }
+.gm-root .record-tab-icon { display: inline-grid; place-items: center; }
+.gm-root .record-tab-icon.siege { color: #5778dc; }.gm-root .record-tab-icon.raid { color: #8666d2; }.gm-root .record-tab-icon.war { color: #c28b3b; }
+.gm-root .record-mode-switch { display: flex; gap: 7px; margin: 15px 0; }
+.gm-root .record-mode-switch button { min-height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 10px; color: #8692a3; border: 1px solid #e7ebf1; border-radius: 7px; background: #fff; font-size: 9px; font-weight: 650; }
+.gm-root .record-mode-switch button.active { color: #5370c8; border-color: #d9e2fb; background: #f3f6ff; }
+.gm-root .record-mode-switch button span { color: #c18b39; font-size: 8px; }
+.gm-root .record-panel { overflow: hidden; margin-top: 15px; }
+.gm-root .record-heading { padding: 19px 20px 11px; }
+.gm-root .record-heading h3 .heading-count { font-family: ui-monospace, monospace; font-size: 9px; }
+.gm-root .saved-indicator { display: flex; align-items: center; gap: 6px; color: #71a58d; font-size: 9px; }
+.gm-root .saved-indicator > span { width: 6px; height: 6px; border-radius: 50%; background: #64bd94; }
+.gm-root .saved-indicator.offline { color: #b77a70; }
+.gm-root .saved-indicator.offline > span { background: #d3877b; }
+.gm-root .saved-indicator.saving { color: #aa894b; }
+.gm-root .saved-indicator.saving > span { background: #d3a34e; }
+.gm-root .record-helper { padding: 0 20px 15px; color: #929ead; font-size: 9px; }
+.gm-root .entry-table th, .gm-root .entry-table td { padding-right: 12px; padding-left: 12px; }
+.gm-root .entry-table th:first-child, .gm-root .entry-table td:first-child { padding-left: 20px; }
+.gm-root .entry-table td { height: 58px; }
+.gm-root .score-input-wrap { width: 86px; height: 28px; display: flex; align-items: center; padding: 0 7px; border: 1px solid #e5eaf0; border-radius: 6px; background: #fff; }
+.gm-root .score-input-wrap input { width: 100%; min-width: 0; color: #4b5d75; border: 0; outline: 0; background: transparent; font-size: 10px; }
+.gm-root .score-input-wrap input::placeholder { color: #bdc5cf; }
+.gm-root .score-input-wrap span { color: #a5afbb; font-size: 8px; }
+.gm-root .attack-buttons { display: flex; gap: 5px; }
+.gm-root .attack-result { min-width: 45px; height: 25px; padding: 0 6px; border: 1px solid #e5eaf0; border-radius: 5px; background: #fafbfd; color: #929ead; font-size: 8px; }
+.gm-root .attack-result.win { color: #238562; border-color: #d1ecdf; background: #eff9f3; }
+.gm-root .attack-result.loss { color: #bd6570; border-color: #f0dcde; background: #fff4f4; }
+.gm-root .record-panel-footer { display: flex; justify-content: space-between; padding: 12px 20px; color: #98a3b0; border-top: 1px solid #edf0f4; font-size: 9px; }
+.gm-root .record-panel-footer strong { margin-left: 4px; color: #657791; }
+.gm-root .record-panel-footer > span:last-child { color: #adb6c1; }
+.gm-root .defense-panel { overflow: hidden; margin-top: 15px; }
+.gm-root .defense-intro { display: flex; align-items: center; gap: 13px; padding: 20px; border-bottom: 1px solid #edf0f4; background: linear-gradient(90deg,#fff,#fcfdff); }
+.gm-root .defense-intro-icon { width: 42px; height: 42px; flex: 0 0 42px; display: grid; place-items: center; color: #c48b37; border: 1px solid #f3e3c7; border-radius: 11px; background: #fff7e8; }
+.gm-root .defense-intro > div:nth-child(2) { flex: 1; }
+.gm-root .defense-intro .section-kicker { margin-bottom: 5px; }
+.gm-root .defense-intro h3 { margin: 0; color: #324258; font-size: 13px; }
+.gm-root .defense-intro p:last-child { margin: 5px 0 0; color: #98a3b0; font-size: 9px; }
+.gm-root .defense-progress { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.gm-root .defense-progress strong { color: #3a4c65; font-size: 22px; }
+.gm-root .defense-progress strong small { color: #9ba6b3; font-size: 11px; font-weight: 500; }
+.gm-root .defense-progress span { color: #9ba6b3; font-size: 8px; }
+.gm-root .defense-member-row { min-height: 55px; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid #f0f2f5; }
+.gm-root .defense-member-copy { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.gm-root .defense-member-copy strong { color: #405169; font-size: 10px; }
+.gm-root .defense-member-copy span { color: #9aa5b2; font-size: 8px; }
+.gm-root .toggle-switch { width: 33px; height: 19px; position: relative; padding: 2px; border: 0; border-radius: 20px; background: #dce2e9; transition: .16s; }
+.gm-root .toggle-switch span { width: 15px; height: 15px; display: block; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #1d2d432b; transition: .16s; }
+.gm-root .toggle-switch.on { background: #56ad8b; }
+.gm-root .toggle-switch.on span { transform: translateX(14px); }
+.gm-root .defense-footnote { padding: 13px 20px; background: #fcfdff; }
+
+.gm-root .season-chip-large { display: flex; align-items: center; gap: 8px; padding: 9px 11px; color: #5d77c5; border: 1px solid #e0e7fb; border-radius: 8px; background: #f8faff; font-size: 10px; font-weight: 700; }
+.gm-root .season-chip-large span { margin-left: 5px; color: #96a2b3; font-size: 8px; font-weight: 500; }
+.gm-root .scoring-callout { display: flex; align-items: center; gap: 12px; margin: 18px 0; padding: 14px 16px; border: 1px solid #e4eafb; border-radius: 11px; background: #f7f9ff; }
+.gm-root .callout-icon { width: 31px; height: 31px; display: grid; place-items: center; color: #617cce; border-radius: 8px; background: #e9efff; }
+.gm-root .scoring-callout > div:nth-child(2) { display: flex; flex: 1; flex-direction: column; gap: 4px; }
+.gm-root .scoring-callout strong { color: #50648d; font-size: 10px; }
+.gm-root .scoring-callout span { color: #8d9ab0; font-size: 9px; }
+.gm-root .ranking-panel { overflow: hidden; }
+.gm-root .ranking-panel > .panel-heading { padding: 18px 20px; }
+.gm-root .ranking-member-count { color: #98a3b1; font-size: 9px; }
+.gm-root .ranking-table th, .gm-root .ranking-table td { padding-right: 17px; padding-left: 17px; }
+.gm-root .ranking-table td { height: 58px; }
+.gm-root .ranking-table th:first-child, .gm-root .ranking-table td:first-child { padding-left: 20px; }
+.gm-root .ranking-table .member-cell { min-width: 135px; }
+.gm-root .ranking-table .member-cell > strong { color: #405168; font-size: 10px; }
+.gm-root .role-chip { display: inline-block; min-width: auto; padding: 4px 7px; }
+.gm-root .score-cell { color: #61718a !important; font-variant-numeric: tabular-nums; }
+.gm-root .no-score { color: #b2bbc5; font-size: 9px; }
+.gm-root .overall-score { color: #425c9f; font-size: 12px; }
+.gm-root .overall-score small { margin-left: 3px; color: #97a4b7; font-size: 8px; font-weight: 500; }
+
+.gm-root .season-settings-panel, .gm-root .data-tools-panel { padding: 19px 20px; margin-bottom: 15px; }
+.gm-root .season-state { display: inline-flex; align-items: center; gap: 6px; color: #a28859; font-size: 9px; }
+.gm-root .season-state > span { width: 6px; height: 6px; border-radius: 50%; background: #d6a547; }
+.gm-root .season-state.state-live { color: #498f77; }
+.gm-root .season-state.state-live > span { background: #49aa82; }
+.gm-root .season-date-grid { display: grid; grid-template-columns: minmax(190px,1fr) 30px minmax(190px,1fr); align-items: end; gap: 14px; max-width: 620px; margin-top: 22px; }
+.gm-root .season-date-grid label { display: flex; flex-direction: column; gap: 7px; color: #8793a3; font-size: 9px; }
+.gm-root .season-date-grid input { height: 37px; padding: 0 10px; color: #4e5f77; border: 1px solid #e3e8ef; border-radius: 7px; outline: 0; background: #fcfdff; font-size: 10px; }
+.gm-root .date-range-arrow { padding-bottom: 10px; color: #b1bbc7; text-align: center; }
+.gm-root .season-note { margin-top: 17px; padding-top: 14px; border-top: 1px solid #eff2f5; }
+.gm-root .panel-subtitle { margin: 6px 0 0; color: #9aa5b2; font-size: 9px; }
+.gm-root .weight-total { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.gm-root .weight-total strong { color: #526cbd; font-size: 20px; }
+.gm-root .weight-total small { margin-left: 2px; font-size: 10px; }
+.gm-root .weight-total span { color: #a0aab6; font-size: 8px; }
+.gm-root .weight-list { display: grid; gap: 16px; margin-top: 21px; }
+.gm-root .weight-row { display: grid; grid-template-columns: 32px 175px minmax(100px,1fr) 55px 12px; align-items: center; gap: 12px; }
+.gm-root .weight-icon { width: 31px; height: 31px; display: grid; place-items: center; border-radius: 8px; }
+.gm-root .weight-icon.siege { color: #5577d7; background: #eef2ff; }.gm-root .weight-icon.raid { color: #8566d5; background: #f3efff; }.gm-root .weight-icon.war { color: #bd8838; background: #fff5e5; }
+.gm-root .weight-icon.war-sub-0 { color: #5577d7; background: #eef2ff; }.gm-root .weight-icon.war-sub-1 { color: #8064d9; background: #f3efff; }.gm-root .weight-icon.war-sub-2 { color: #268e70; background: #eaf7f1; }.gm-root .weight-icon.war-sub-3 { color: #bd8838; background: #fff5e5; }
+.gm-root .weight-label { display: flex; flex-direction: column; gap: 4px; }
+.gm-root .weight-label strong { color: #43536a; font-size: 10px; }
+.gm-root .weight-label small { color: #9ba6b3; font-size: 8px; }
+.gm-root .weight-row input[type="range"] { width: 100%; accent-color: #6380da; }
+.gm-root .weight-number { height: 31px; width: 55px; padding: 0 6px; color: #52627a; border: 1px solid #e5eaf0; border-radius: 6px; outline: 0; background: #fcfdff; text-align: center; font-size: 10px; }
+.gm-root .weight-percent { color: #9ba6b3; font-size: 9px; }
+.gm-root .data-tools-panel .panel-heading { align-items: center; }
+.gm-root .backup-icon { width: 39px; height: 39px; display: grid; place-items: center; color: #6480d0; border-radius: 10px; background: #eff3ff; }
+.gm-root .backup-actions { display: flex; gap: 9px; margin-top: 18px; }
+.gm-root .hidden-input { display: none; }
+.gm-root .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+.gm-root .board-heading { align-items: center; margin-bottom: 20px; }
+.gm-root .board-heading .saved-indicator { padding: 8px 10px; border: 1px solid #e2ece7; border-radius: 8px; background: #f8fcfa; white-space: nowrap; }
+.gm-root .board-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 12px; }
+.gm-root .period-navigation { display: flex; align-items: center; gap: 9px; }
+.gm-root .period-arrow { width: 32px; height: 32px; display: grid; place-items: center; color: #72829a; border: 1px solid #e4e9ef; border-radius: 8px; background: #fff; }
+.gm-root .period-arrow:hover { color: #4f6fcf; border-color: #cad6f6; background: #f8faff; }
+.gm-root .period-copy { min-width: 175px; display: flex; flex-direction: column; gap: 4px; }
+.gm-root .period-copy strong { color: #34445a; font-size: 11px; }
+.gm-root .period-copy span { color: #9aa5b2; font-size: 8px; }
+.gm-root .period-date-input { height: 32px; display: flex; align-items: center; gap: 5px; padding: 0 8px; color: #8290a2; border: 1px solid #e7ebf0; border-radius: 7px; background: #fff; }
+.gm-root .period-date-input input { width: 102px; color: #738198; border: 0; outline: 0; background: transparent; font-size: 8px; }
+.gm-root .board-filter { display: flex; align-items: center; gap: 4px; padding: 3px; border: 1px solid #e7ebf1; border-radius: 9px; background: #fff; }
+.gm-root .board-filter button { min-height: 29px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; color: #8390a1; border: 0; border-radius: 6px; background: transparent; font-size: 9px; font-weight: 650; white-space: nowrap; }
+.gm-root .board-filter button.selected { color: #536fc8; background: #edf2ff; }
+.gm-root .board-filter small { color: #a0aaba; font-size: 8px; font-weight: 500; }
+.gm-root .board-filter button.selected small { color: #7388c6; }
+.gm-root .board-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 13px; margin: 0 0 12px; color: #8c98a7; font-size: 8px; }
+.gm-root .board-notes > span:not(.no-score-note) { display: inline-flex; align-items: center; gap: 5px; }
+.gm-root .legend-dot { width: 6px; height: 6px; border-radius: 50%; }
+.gm-root .siege-dot { background: #6583df; }.gm-root .raid-dot { background: #9477dc; }.gm-root .war-dot { background: #d6a047; }
+.gm-root .no-score-note { margin-left: auto; color: #9c8a6b; font-weight: 700; }
+.gm-root .calendar-panel { overflow: hidden; }
+.gm-root .calendar-table-scroll { max-height: calc(100vh - 366px); min-height: 410px; overflow: auto; }
+.gm-root .calendar-table { width: max-content; min-width: 1350px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.gm-root .calendar-table th, .gm-root .calendar-table td { border-right: 1px solid #edf0f4; border-bottom: 1px solid #edf0f4; }
+.gm-root .calendar-table thead th { position: sticky; z-index: 3; background: #f8fafc; }
+.gm-root .calendar-table thead tr:first-child th { top: 0; height: 34px; }
+.gm-root .calendar-table thead tr:nth-child(2) th { top: 34px; height: 51px; }
+.gm-root .calendar-table .calendar-member-head { z-index: 6; left: 0; width: 174px; min-width: 174px; padding: 0 13px; color: #708096; border-right-color: #e5eaf0; text-align: left; font-size: 9px; }
+.gm-root .calendar-member-head span { float: right; color: #9da8b5; font-size: 8px; font-weight: 500; }
+.gm-root .calendar-table .week-group { color: #6e7e93; font-size: 9px; font-weight: 700; text-align: center; }
+.gm-root .week-group small { margin-left: 8px; color: #a0aab6; font-size: 8px; font-weight: 500; }
+.gm-root .calendar-table .date-head { width: 84px; min-width: 84px; padding: 5px 4px; color: #77869a; text-align: center; }
+.gm-root .date-head strong { display: inline-block; margin-right: 4px; font-size: 9px; font-weight: 600; }
+.gm-root .date-head > span { color: #34445a; font-size: 11px; font-weight: 750; }
+.gm-root .date-head small { display: block; width: fit-content; margin: 4px auto 0; padding: 2px 5px; border-radius: 8px; font-size: 8px; font-weight: 700; }
+.gm-root .date-head small.battle-day-label { color: #5270cb; background: #eaf0ff; }
+.gm-root .date-head small.prep-day-label { color: #b28035; background: #fff4df; }
+.gm-root .date-head.weekend { background: #f6f8fc; }
+.gm-root .calendar-table tbody th.calendar-member-cell { position: sticky; z-index: 2; left: 0; width: 174px; min-width: 174px; height: 48px; padding: 0 11px; background: #fff; border-right-color: #e5eaf0; text-align: left; vertical-align: middle; }
+.gm-root .calendar-member-content { min-width: 0; display: flex; align-items: center; gap: 8px; }
+.gm-root .calendar-member-cell .member-avatar { width: 28px; height: 28px; flex-basis: 28px; font-size: 10px; }
+.gm-root .calendar-member-content > span:last-child { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.gm-root .calendar-member-cell strong { overflow: hidden; color: #46566c; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.gm-root .calendar-member-cell small { color: #a1abb7; font-size: 8px; }
+.gm-root .calendar-day-cell { width: 84px; min-width: 84px; height: 60px; padding: 3px; background: #fff; text-align: center; }
+.gm-root .calendar-day-cell:nth-child(odd) { background: #fcfdff; }
+.gm-root .calendar-table tbody tr:hover .calendar-day-cell { background: #f7f9ff; }
+.gm-root .calendar-event-stack { min-height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.gm-root .calendar-event { min-width: 56px; min-height: 18px; display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 6px; border: 1px solid transparent; border-radius: 5px; font-size: 8px; line-height: 1.2; }
+.gm-root .calendar-event .event-short { font-weight: 750; }
+.gm-root .calendar-event.siege { color: #6179bd; border-color: #e7edff; background: #f3f6ff; }
+.gm-root .calendar-event.siege.event-attended { color: #fff; border-color: #4f6fc7; background: #4f6fc7; }
+.gm-root .calendar-event.siege.event-absent { color: #8290a2; border-color: #e5eaf0; background: #f4f6f9; }
+.gm-root .calendar-event.raid { color: #8069b9; border-color: #ebe3fc; background: #f8f4ff; }
+.gm-root .calendar-event.raid.event-attended { color: #fff; border-color: #765dbb; background: #765dbb; }
+.gm-root .calendar-event.raid.event-absent { color: #8290a2; border-color: #e5eaf0; background: #f4f6f9; }
+.gm-root .calendar-event.war-battle { color: #8793a3; border-color: #e5eaf0; background: #f4f6f9; }
+.gm-root .calendar-event.war-battle.event-recorded { color: #fff; border-color: #397c62; background: #397c62; }
+.gm-root .calendar-event.war-battle.event-defense-only { color: #fff; border-color: #94631f; background: #94631f; }
+.gm-root .calendar-event .event-fill { width: 10px; height: 10px; flex: 0 0 10px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; background: currentColor; opacity: .35; }
+.gm-root .calendar-event.event-attended .event-fill { background: transparent; opacity: 1; }
+.gm-root .calendar-event.event-attended .event-fill::after { content: "✓"; color: currentColor; font-size: 9px; font-weight: 900; line-height: 1; }
+.gm-root .calendar-event.war-battle { min-width: 52px; min-height: 18px; justify-content: center; gap: 4px; }
+.gm-root .calendar-event.readonly { cursor: default; }
+.gm-root .calendar-event.editable { width: 100%; cursor: pointer; user-select: none; touch-action: none; transition: transform .12s ease, filter .12s ease; }
+.gm-root .calendar-event.editable:hover { transform: translateY(-1px); filter: brightness(.97); box-shadow: 0 2px 6px #26385116; }
+.gm-root .calendar-event:focus-visible, .gm-root .war-count-select:focus-visible { outline: 2px solid #7188dd; outline-offset: 2px; }
+.gm-root .editable-cell { background: #fff; }
+.gm-root .overview-cell { background: #fbfcfe; }
+.gm-root .calendar-table tbody tr:hover .editable-cell, .gm-root .calendar-table tbody tr:hover .overview-cell { background: #f7f9ff; }
+.gm-root .war-calendar-table { min-width: max-content; }
+.gm-root .calendar-table .war-date-head { width: 150px; min-width: 150px; height: 34px; color: #52627a; text-align: center; font-size: 9px; }
+.gm-root .war-calendar-table thead tr:nth-child(2) .war-date-head { height: 34px; }
+.gm-root .war-date-head strong { margin-right: 4px; color: #8997a9; font-size: 8px; }
+.gm-root .calendar-table .war-subhead { width: 50px; min-width: 50px; height: 27px; color: #8b97a7; text-align: center; font-size: 8px; font-weight: 650; }
+.gm-root .calendar-table thead tr:nth-child(3) th { position: sticky; top: 68px; z-index: 4; background: #f8fafc; }
+.gm-root .calendar-table thead tr:nth-child(2) .calendar-member-head, .gm-root .calendar-table thead tr:nth-child(3) .calendar-member-head { top: 0; }
+.gm-root .calendar-war-cell { width: 50px; min-width: 50px; height: 48px; padding: 4px; background: #fff; text-align: center; }
+.gm-root .war-count-select { width: 100%; height: 31px; padding: 0 4px; color: #8190a3; border: 1px solid #e7ebf1; border-radius: 7px; background: #f6f8fb; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; cursor: pointer; }
+.gm-root .war-count-buttons { display: flex; justify-content: center; gap: 2px; min-width: max-content; }
+.gm-root .war-count-buttons button { width: 25px; height: 30px; padding: 0; border: 1px solid var(--borderColor-default); border-radius: 5px; color: var(--fgColor-muted); background: var(--bgColor-muted); font-size: 12px; }
+.gm-root .war-count-buttons.wins button[aria-pressed="true"] { color: white; background: var(--fgColor-success); }
+.gm-root .war-count-buttons.losses button[aria-pressed="true"] { color: white; background: var(--fgColor-danger); }
+.gm-root .war-count-buttons button:disabled { opacity: .3; cursor: not-allowed; }
+.gm-root .daily-checklist-table.has-war { min-width: 900px; }
+.gm-root .daily-checklist-table.has-war th:nth-child(4), .gm-root .daily-checklist-table.has-war td:nth-child(4), .gm-root .daily-checklist-table.has-war td:nth-child(5) { min-width: 150px; }
+.gm-root .war-count-select.wins.is-filled { color: #267853; border-color: #cfe8d9; background: #eaf7ef; }
+.gm-root .war-count-select.losses.is-filled { color: #a8515d; border-color: #f0d7db; background: #fff0f1; }
+.gm-root .war-count-select.defense.is-filled { color: #9b7028; border-color: #efdfbd; background: #fff7e6; }
+.gm-root .war-tier-picker { height: 35px; display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; color: #7b899a; border: 1px solid #e7ebf1; border-radius: 8px; background: #fff; font-size: 8px; white-space: nowrap; }
+.gm-root .war-tier-picker select { max-width: 135px; color: #526782; border: 0; outline: 0; background: transparent; font-size: 8px; font-weight: 700; }
+.gm-root .calendar-event:hover { filter: brightness(.97); box-shadow: 0 1px 3px #1b30400c; }
+.gm-root .inactive-row { opacity: .48; }
+.gm-root .calendar-footer { min-height: 39px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 0 14px; color: #939eac; border-top: 1px solid #edf0f4; background: #fcfdff; font-size: 9px; }
+.gm-root .calendar-footer strong { color: #657791; font-weight: 700; }
+.gm-root .heading-actions { display: flex; align-items: center; gap: 8px; }
+.gm-root .undo-roster-button { min-height: 35px; white-space: nowrap; }
+.gm-root .undo-roster-button small { max-width: 150px; overflow: hidden; color: #8996a7; font-size: 8px; font-weight: 500; text-overflow: ellipsis; }
+.gm-root .shortcut-key, .gm-root .button-shortcut { display: inline-grid; min-width: 18px; height: 18px; place-items: center; padding: 0 4px; color: #718198; border: 1px solid #dfe5ed; border-radius: 4px; background: #f8fafc; font: 700 9px/1 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.gm-root .button-shortcut { color: #fff; border-color: #ffffff62; background: #ffffff1c; }
+.gm-root .primary-button:disabled, .gm-root .outline-button:disabled { cursor: not-allowed; opacity: .48; transform: none; }
+
+@media (max-width: 1120px) {
+
+  .gm-root .sidebar { width: 218px; padding-right: 14px; padding-left: 14px; }
+  .gm-root .main-area { width: calc(100% - 218px); margin-left: 218px; }
+  .gm-root .content-wrap { padding-right: 27px; padding-left: 27px; }
+  .gm-root .topbar { padding-right: 27px; padding-left: 27px; }
+  .gm-root .app-footer { padding-right: 27px; padding-left: 27px; }
+  .gm-root .stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .gm-root .dashboard-grid { grid-template-columns: minmax(0,1.3fr) minmax(260px,.9fr); }
+  .gm-root .board-toolbar { align-items: flex-start; flex-direction: column; }
+  .gm-root .board-filter { align-self: stretch; justify-content: space-between; }
+
+}
+@media (max-width: 820px) {
+
+  .gm-root .sidebar { position: sticky; top: 0; width: 68px; height: 100vh; flex: 0 0 68px; padding: 17px 9px; }
+  .gm-root .brand-lockup { justify-content: center; padding: 0; }
+  .gm-root .brand-lockup > div:last-child, .gm-root .guild-identity, .gm-root .nav-caption, .gm-root .nav-link span:nth-child(2), .gm-root .nav-indicator, .gm-root .season-mini-card, .gm-root .profile-copy, .gm-root .profile-button > svg { display: none; }
+  .gm-root .brand-mark { width: 39px; }
+  .gm-root .main-nav { margin-top: 30px; }
+  .gm-root .nav-link { justify-content: center; padding: 0; }
+  .gm-root .profile-button { justify-content: center; padding: 13px 0 0; }
+  .gm-root .profile-avatar { width: 32px; height: 32px; }
+  .gm-root .main-area { width: calc(100% - 68px); margin-left: 0; }
+  .gm-root .content-wrap { padding: 27px 20px 24px; }
+  .gm-root .topbar { height: 58px; padding: 0 20px; }
+  .gm-root .app-footer { padding-right: 20px; padding-left: 20px; }
+  .gm-root .dashboard-grid { grid-template-columns: 1fr; }
+  .gm-root .quick-panel { order: -1; }
+  .gm-root .season-banner { padding: 24px; }
+  .gm-root .banner-medallion { margin-right: 2px; }
+  .gm-root .season-chip-large span { display: none; }
+  .gm-root .calendar-table-scroll { max-height: calc(100vh - 310px); min-height: 350px; }
+
+}
+@media (max-width: 560px) {
+
+  .gm-root .sidebar { width: 54px; flex-basis: 54px; padding-right: 6px; padding-left: 6px; }
+  .gm-root .main-area { width: calc(100% - 54px); }
+  .gm-root .topbar { padding: 0 12px; }
+  .gm-root .topbar-actions { gap: 9px; }
+  .gm-root .topbar-date { font-size: 0; gap: 0; }
+  .gm-root .topbar-date svg { width: 17px; height: 17px; }
+  .gm-root .sync-pill { display: none; }
+  .gm-root .topbar-divider { display: none; }
+  .gm-root .season-indicator { font-size: 9px; }
+  .gm-root .content-wrap { padding: 24px 12px 20px; }
+  .gm-root .app-footer { padding: 13px 12px 15px; font-size: 7px; }
+  .gm-root .page-heading h1 { font-size: 22px; }
+  .gm-root .heading-row { align-items: flex-start; flex-direction: column; gap: 15px; }
+  .gm-root .heading-actions { width: 100%; }
+  .gm-root .heading-actions > button { flex: 1; }
+  .gm-root .heading-row > .primary-button, .gm-root .heading-row > .outline-button { align-self: stretch; }
+  .gm-root .season-banner { min-height: 177px; padding: 20px 17px; }
+  .gm-root .banner-content h2 { max-width: 250px; font-size: 18px; }
+  .gm-root .banner-medallion { position: absolute; right: 9px; bottom: 14px; transform: scale(.78); transform-origin: bottom right; }
+  .gm-root .banner-meta { flex-wrap: wrap; gap: 7px; margin-top: 14px; font-size: 8px; }
+  .gm-root .banner-meta i { display: none; }
+  .gm-root .stats-grid { gap: 9px; }
+  .gm-root .stat-card { min-height: 106px; padding: 12px 11px; }
+  .gm-root .stat-value { font-size: 22px; }
+  .gm-root .stat-value-compact { font-size: 15px; }
+  .gm-root .stat-detail { font-size: 8px; }
+  .gm-root .panel-heading { align-items: flex-start; }
+  .gm-root .activity-panel, .gm-root .quick-panel, .gm-root .ranking-preview { padding: 16px 13px; }
+  .gm-root .roster-summary-grid { grid-template-columns: repeat(2,1fr); gap: 8px; }
+  .gm-root .roster-summary-card { min-height: 55px; padding: 0 10px; }
+  .gm-root .roster-heading { flex-direction: column; }
+  .gm-root .search-field { width: 100%; }
+  .gm-root .record-tabs { gap: 0; }
+  .gm-root .record-tabs button { gap: 5px; padding: 0 7px; font-size: 9px; }
+  .gm-root .record-mode-switch { overflow-x: auto; }
+  .gm-root .date-control { align-self: stretch; }
+  .gm-root .record-panel-footer { gap: 12px; flex-direction: column; }
+  .gm-root .defense-intro { align-items: flex-start; padding: 15px 12px; }
+  .gm-root .defense-progress { margin-left: auto; }
+  .gm-root .defense-member-row { gap: 7px; padding: 0 10px; }
+  .gm-root .defense-member-row .status-chip { display: none; }
+  .gm-root .defense-member-copy span { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gm-root .scoring-callout { align-items: flex-start; flex-wrap: wrap; }
+  .gm-root .scoring-callout > .text-button { margin-left: 43px; }
+  .gm-root .season-chip-large { align-self: stretch; justify-content: center; }
+  .gm-root .season-date-grid { grid-template-columns: 1fr; gap: 9px; }
+  .gm-root .date-range-arrow { display: none; }
+  .gm-root .weight-row { grid-template-columns: 31px minmax(110px,1fr) 52px 12px; gap: 8px; }
+  .gm-root .weight-row input[type="range"] { grid-column: 2 / -1; grid-row: 2; }
+  .gm-root .weight-number { grid-column: 3; grid-row: 1; }
+  .gm-root .weight-percent { grid-column: 4; grid-row: 1; }
+  .gm-root .backup-actions { flex-direction: column; }
+  .gm-root .board-heading { align-items: flex-start; }
+  .gm-root .board-heading .saved-indicator { align-self: stretch; justify-content: center; }
+  .gm-root .period-navigation { width: 100%; flex-wrap: wrap; }
+  .gm-root .period-copy { flex: 1; }
+  .gm-root .period-date-input { margin-left: auto; }
+  .gm-root .board-filter { overflow-x: auto; justify-content: flex-start; }
+  .gm-root .board-filter button { flex: 1; justify-content: center; padding: 0 7px; }
+  .gm-root .war-tier-picker { align-self: flex-end; }
+  .gm-root .board-notes { gap: 7px 10px; }
+  .gm-root .no-score-note { width: 100%; margin-left: 0; }
+  .gm-root .calendar-footer { align-items: flex-start; flex-direction: column; justify-content: center; gap: 4px; padding: 9px 10px; }
+
+}
+
+/* Primer-inspired data board */
+.gm-root .board-heading h1 { color: var(--fgColor-default); font-size: 28px; font-weight: 600; letter-spacing: -0.025em; }
+.gm-root .board-heading .heading-description { color: var(--fgColor-muted); font-size: 14px; line-height: 1.5; }
+.gm-root .period-copy strong { color: var(--fgColor-default); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gm-root .period-copy span, .gm-root .period-date-input input { color: var(--fgColor-muted); font-size: 12px; }
+.gm-root .period-arrow { color: var(--fgColor-muted); border-color: var(--borderColor-default); }
+.gm-root .period-arrow:hover { color: var(--fgColor-accent); border-color: var(--fgColor-accent); background: var(--bgColor-accent-muted); }
+.gm-root .board-filter { border-color: var(--borderColor-default); }
+.gm-root .board-filter button { min-height: 34px; color: var(--fgColor-muted); font-size: 12px; font-weight: 500; }
+.gm-root .board-filter button.selected { color: var(--fgColor-accent); background: var(--bgColor-accent-muted); font-weight: 600; }
+.gm-root .board-filter small { color: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.gm-root .board-notes { color: var(--fgColor-muted); font-size: 12px; }
+.gm-root .no-score-note { color: var(--fgColor-muted); }
+.gm-root .siege-dot { background: var(--fgColor-accent); }
+.gm-root .raid-dot { background: var(--fgColor-done); }
+.gm-root .war-dot { background: var(--fgColor-attention); }
+.gm-root .calendar-table-scroll { overscroll-behavior-x: contain; scrollbar-gutter: stable; }
+.gm-root .calendar-table-scroll:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: -2px; }
+.gm-root .calendar-table th, .gm-root .calendar-table td { border-color: var(--borderColor-muted); }
+.gm-root .calendar-table thead th { background: var(--bgColor-muted); }
+.gm-root .calendar-table .calendar-member-head { color: var(--fgColor-default); font-size: 12px; font-weight: 600; }
+.gm-root .calendar-member-head span { color: var(--fgColor-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.gm-root .calendar-table .week-group { color: var(--fgColor-default); font-size: 12px; font-weight: 600; }
+.gm-root .week-group small { color: var(--fgColor-muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.gm-root .calendar-table .date-head { color: var(--fgColor-muted); }
+.gm-root .date-head strong { font-size: 11px; font-weight: 500; }
+.gm-root .date-head > span { color: var(--fgColor-default); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gm-root .date-head small { font-size: 11px; font-weight: 500; }
+.gm-root .date-head small.battle-day-label { color: var(--fgColor-accent); background: var(--bgColor-accent-muted); }
+.gm-root .date-head small.prep-day-label { color: var(--fgColor-attention); background: var(--bgColor-attention-muted); }
+.gm-root .date-head.weekend { background: #f1f3f5; }
+.gm-root .calendar-table tbody th.calendar-member-cell { background: var(--bgColor-default); }
+.gm-root .calendar-member-cell strong { color: var(--fgColor-default); font-size: 13px; font-weight: 600; }
+.gm-root .calendar-member-cell small { color: var(--fgColor-muted); font-size: 11px; }
+.gm-root .calendar-day-cell { height: 78px; background: var(--bgColor-default); }
+.gm-root .calendar-day-cell:nth-child(odd), .gm-root .overview-cell { background: #fbfcfd; }
+.gm-root .calendar-table tbody tr:hover .calendar-day-cell { background: #f1f3f5; }
+.gm-root .calendar-event-stack { min-height: 72px; gap: 3px; }
+.gm-root .calendar-event { min-height: 22px; padding: 3px 8px; border-radius: 6px; font-size: 12px; line-height: 1.25; }
+.gm-root .calendar-event .event-short { font-weight: 600; }
+.gm-root .calendar-event.siege { color: var(--fgColor-accent); border-color: var(--borderColor-default); background: var(--bgColor-muted); }
+.gm-root .calendar-event.siege.event-attended { color: var(--fgColor-onEmphasis); border-color: var(--bgColor-accent-emphasis); background: var(--bgColor-accent-emphasis); }
+.gm-root .calendar-event.raid { color: var(--fgColor-done); border-color: #d8c8f5; background: var(--bgColor-done-muted); }
+.gm-root .calendar-event.raid.event-attended { color: var(--fgColor-onEmphasis); border-color: var(--fgColor-done); background: var(--fgColor-done); }
+.gm-root .calendar-event.siege.event-absent, .gm-root .calendar-event.raid.event-absent { color: var(--fgColor-muted); border-color: var(--borderColor-default); background: var(--bgColor-muted); }
+.gm-root .calendar-event.war-battle { color: var(--fgColor-muted); border-color: var(--borderColor-default); background: var(--bgColor-muted); font-size: 12px; }
+.gm-root .calendar-event.war-battle.event-recorded { color: var(--fgColor-onEmphasis); border-color: var(--bgColor-success-emphasis); background: var(--bgColor-success-emphasis); }
+.gm-root .calendar-event.war-battle.event-defense-only { color: var(--fgColor-onEmphasis); border-color: var(--bgColor-attention-emphasis); background: var(--bgColor-attention-emphasis); }
+.gm-root .calendar-event .event-fill { width: 12px; height: 12px; flex-basis: 12px; }
+.gm-root .calendar-event.event-attended .event-fill::after { font-size: 11px; }
+.gm-root .calendar-event.editable:hover { filter: brightness(.96); }
+.gm-root .calendar-day-cell.editable-cell { background: var(--bgColor-default); }
+.gm-root .calendar-table tbody tr:hover .editable-cell { background: #f1f3f5; }
+.gm-root .war-date-head { color: var(--fgColor-default) !important; font-size: 12px !important; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gm-root .war-date-head strong { color: var(--fgColor-muted); font-size: 11px; font-weight: 500; }
+.gm-root .calendar-table .war-subhead { color: var(--fgColor-muted); font-size: 12px; font-weight: 500; }
+.gm-root .calendar-war-cell { background: var(--bgColor-default); }
+.gm-root .war-count-select { height: 34px; color: var(--fgColor-muted); border-color: var(--borderColor-default); background: var(--bgColor-muted); font-size: 12px; }
+.gm-root .war-count-select.wins.is-filled { color: var(--fgColor-success); border-color: #aceebb; background: var(--bgColor-success-muted); }
+.gm-root .war-count-select.losses.is-filled { color: var(--fgColor-danger); border-color: #ffcecb; background: var(--bgColor-danger-muted); }
+.gm-root .war-count-select.defense.is-filled { color: var(--fgColor-attention); border-color: #d4a72c; background: var(--bgColor-attention-muted); }
+.gm-root .war-tier-picker { color: var(--fgColor-muted); border-color: var(--borderColor-default); font-size: 12px; }
+.gm-root .war-tier-picker select { color: var(--fgColor-default); font-size: 12px; font-weight: 500; }
+.gm-root .calendar-raid-period-cell { height: 78px; padding: 10px 14px; background: var(--bgColor-default); }
+.gm-root .calendar-raid-period-cell .calendar-event { min-height: 48px; padding: 10px 14px; font-size: 14px; }
+.gm-root .calendar-footer { color: var(--fgColor-muted); border-color: var(--borderColor-muted); background: var(--bgColor-default); font-size: 12px; line-height: 1.5; }
+.gm-root .calendar-footer strong { color: var(--fgColor-default); }
+
+@media (max-width: 760px) {
+
+  .gm-root .calendar-table-scroll { width: 100%; max-width: 100%; overflow: auto; }
+  .gm-root .calendar-table { min-width: 1350px; }
+  .gm-root .war-calendar-table { min-width: max-content; }
+  .gm-root .board-heading h1 { font-size: 24px; }
+  .gm-root .calendar-footer { font-size: 12px; }
+
+}
+
+.gm-root .overview-cell .overview-event-stack {
+  width: 100%;
+  height: 72px;
+  min-height: 72px;
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 2px;
+}
+.gm-root .overview-cell .calendar-event {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 1px 5px;
+  gap: 3px;
+  font-size: 11px;
+}
+.gm-root .overview-cell .calendar-event.war-battle { min-width: 0; min-height: 0; }
+.gm-root .overview-cell .calendar-event .event-fill { width: 10px; height: 10px; flex-basis: 10px; }
+.gm-root .calendar-slot-empty { min-width: 0; border: 1px dashed var(--borderColor-muted); border-radius: 6px; background: var(--bgColor-default); }
+
+.gm-root .daily-date-heading { min-width: 190px; display: flex; align-items: center; gap: 9px; color: var(--fgColor-accent); }
+.gm-root .daily-date-heading > span { display: grid; gap: 2px; }
+.gm-root .daily-date-heading strong { color: var(--fgColor-default); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gm-root .daily-date-heading small { color: var(--fgColor-muted); font-size: 11px; }
+.gm-root .daily-checklist { padding: 20px 22px 16px; }
+.gm-root .daily-checklist-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 0 17px; }
+.gm-root .daily-checklist-heading .section-kicker { margin: 0 0 5px; }
+.gm-root .daily-checklist-heading h2 { margin: 0; color: var(--fgColor-default); font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
+.gm-root .daily-checklist-heading p:last-child { margin: 4px 0 0; color: var(--fgColor-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.gm-root .checklist-progress { min-width: 72px; display: grid; justify-items: end; gap: 2px; color: var(--fgColor-muted); }
+.gm-root .checklist-progress strong { color: var(--fgColor-default); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gm-root .checklist-progress span { font-size: 11px; }
+.gm-root .daily-checklist-table-scroll { width: 100%; max-height: calc(100vh - 390px); min-height: 140px; overflow: auto; border: 1px solid var(--borderColor-muted); border-radius: 8px; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.gm-root .daily-checklist-table-scroll:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: 2px; }
+.gm-root .daily-checklist-table { width: 100%; min-width: 440px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.gm-root .daily-checklist-table.has-war { min-width: 650px; }
+.gm-root .daily-checklist-table th, .gm-root .daily-checklist-table td { height: 52px; padding: 7px 10px; border-right: 1px solid var(--borderColor-muted); border-bottom: 1px solid var(--borderColor-muted); text-align: center; }
+.gm-root .daily-checklist-table thead th { position: sticky; top: 0; z-index: 2; height: 38px; color: var(--fgColor-muted); background: var(--bgColor-muted); font-size: 12px; font-weight: 600; }
+.gm-root .daily-checklist-table thead tr:nth-child(2) th { top: 38px; height: 31px; font-size: 11px; }
+.gm-root .daily-checklist-table thead th:first-child { left: 0; z-index: 4; width: 235px; text-align: left; }
+.gm-root .daily-checklist-table.has-war thead th:first-child { width: 235px; }
+.gm-root .daily-checklist-table thead th:nth-child(2), .gm-root .daily-checklist-table thead th:nth-child(3) { width: 95px; }
+.gm-root .daily-checklist-table.has-war thead tr:first-child th:nth-child(2), .gm-root .daily-checklist-table.has-war thead tr:first-child th:nth-child(3) { width: 95px; }
+.gm-root .daily-checklist-table thead th small { margin-left: 3px; color: var(--fgColor-muted); font-size: 10px; font-weight: 400; }
+.gm-root .daily-checklist-table tbody th.daily-checklist-member { position: sticky; left: 0; z-index: 1; background: var(--bgColor-default); text-align: left; }
+.gm-root .daily-checklist-member .calendar-member-content { gap: 10px; }
+.gm-root .daily-checklist-member .calendar-member-content > span:last-child { min-width: 0; display: grid; gap: 2px; }
+.gm-root .daily-checklist-member strong { overflow: hidden; color: var(--fgColor-default); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.gm-root .daily-checklist-member small { color: var(--fgColor-muted); font-size: 11px; }
+.gm-root .daily-checklist-table tbody tr:hover th.daily-checklist-member, .gm-root .daily-checklist-table tbody tr:hover td { background-color: var(--bgColor-muted); }
+.gm-root .daily-checklist-table th:last-child, .gm-root .daily-checklist-table td:last-child { border-right: 0; }
+.gm-root .daily-checklist-table tbody tr:last-child th, .gm-root .daily-checklist-table tbody tr:last-child td { border-bottom: 0; }
+.gm-root .daily-checklist-table tbody td { background: var(--bgColor-default); }
+.gm-root .checklist-toggle { width: 38px; height: 36px; display: inline-grid; place-items: center; color: var(--fgColor-muted); border: 1px solid var(--borderColor-default); border-radius: 7px; background: var(--bgColor-muted); font-size: 17px; font-weight: 700; line-height: 1; cursor: pointer; touch-action: none; user-select: none; transition: background .12s ease,border-color .12s ease,color .12s ease,transform .12s ease; }
+.gm-root .checklist-toggle:hover { border-color: var(--fgColor-accent); transform: translateY(-1px); }
+.gm-root .checklist-toggle:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: 2px; }
+.gm-root .checklist-toggle.siege.is-checked { color: var(--fgColor-onEmphasis); border-color: var(--bgColor-accent-emphasis); background: var(--bgColor-accent-emphasis); }
+.gm-root .checklist-toggle.raid.is-checked { color: var(--fgColor-onEmphasis); border-color: var(--fgColor-done); background: var(--fgColor-done); }
+.gm-root .daily-checklist-table .war-count-select { max-width: 66px; }
+.gm-root .daily-checklist-note { margin: 12px 1px 0; color: var(--fgColor-muted); font-size: 12px; line-height: 1.5; }
+
+@media (max-width: 760px) {
+
+  .gm-root .daily-checklist { padding: 17px 14px 14px; }
+  .gm-root .daily-checklist-table-scroll { max-height: calc(100vh - 370px); }
+  .gm-root .daily-checklist-table.has-war { min-width: 650px; }
+
+}
+@media (max-width: 560px) {
+
+  .gm-root .daily-date-heading { min-width: 0; }
+  .gm-root .daily-checklist-heading { align-items: flex-start; }
+  .gm-root .daily-checklist-heading h2 { font-size: 17px; }
+  .gm-root .daily-checklist-table-scroll { max-height: calc(100vh - 330px); }
+  .gm-root .daily-checklist-note { font-size: 11px; }
+
+}
+
+.gm-root .sort-header-button { width: 100%; min-height: 34px; display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; padding: 0; color: var(--fgColor-muted); border: 0; background: transparent; font-size: inherit; font-weight: inherit; text-align: left; white-space: nowrap; }
+.gm-root .sort-header-button:hover, .gm-root .sort-header-button.is-active { color: var(--fgColor-accent); }
+.gm-root .sort-indicator { flex: 0 0 auto; color: var(--fgColor-muted); font-size: 12px; font-weight: 700; }
+.gm-root .sort-header-button.is-active .sort-indicator { color: var(--fgColor-accent); }
+.gm-root .added-at-field { min-width: 190px; display: grid; gap: 4px; }
+.gm-root .added-at-field input { width: 190px; min-height: 31px; padding: 0 6px; color: var(--fgColor-default); border: 1px solid var(--borderColor-default); border-radius: 6px; background: var(--bgColor-default); font-size: 11px; font-variant-numeric: tabular-nums; }
+.gm-root .added-at-field input:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: 1px; }
+.gm-root .added-at-field small { color: var(--fgColor-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.gm-root .member-table td { height: 68px; }
+.gm-root .member-season-score { color: var(--fgColor-accent); font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.gm-root .season-statistics { padding: 20px 22px 16px; }
+.gm-root .season-statistics-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 17px; }
+.gm-root .season-statistics-heading .section-kicker { margin: 0 0 5px; }
+.gm-root .season-statistics-heading h2 { margin: 0; color: var(--fgColor-default); font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
+.gm-root .season-statistics-heading p:last-child { margin: 5px 0 0; color: var(--fgColor-muted); font-size: 12px; line-height: 1.5; }
+.gm-root .season-statistics-scroll { width: 100%; max-height: calc(100vh - 405px); min-height: 170px; overflow: auto; border: 1px solid var(--borderColor-muted); border-radius: 8px; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.gm-root .season-statistics-scroll:focus-visible { outline: 2px solid var(--fgColor-accent); outline-offset: 2px; }
+.gm-root .season-statistics-table { width: 100%; min-width: 1000px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.gm-root .season-statistics-table th, .gm-root .season-statistics-table td { height: 58px; padding: 8px 12px; border-right: 1px solid var(--borderColor-muted); border-bottom: 1px solid var(--borderColor-muted); text-align: center; }
+.gm-root .season-statistics-table thead th { position: sticky; top: 0; z-index: 2; height: 42px; color: var(--fgColor-muted); background: var(--bgColor-muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.gm-root .season-statistics-table thead th:first-child { width: 58px; }
+.gm-root .season-statistics-table thead th:nth-child(2) { left: 0; z-index: 4; width: 190px; text-align: left; }
+.gm-root .season-statistics-table thead th:nth-child(3) { width: 90px; }
+.gm-root .season-statistics-table thead th:nth-child(4) { width: 165px; }
+.gm-root .season-statistics-table tbody td { color: var(--fgColor-default); background: var(--bgColor-default); }
+.gm-root .season-statistics-table tbody tr:hover td, .gm-root .season-statistics-table tbody tr:hover th { background: var(--bgColor-muted); }
+.gm-root .season-statistics-table tbody th.season-stat-member { position: sticky; left: 0; z-index: 1; background: var(--bgColor-default); text-align: left; }
+.gm-root .season-statistics-table .season-stat-member .member-avatar { width: 30px; height: 30px; flex-basis: 30px; }
+.gm-root .season-stat-member strong { color: var(--fgColor-default); font-size: 13px; font-weight: 600; }
+.gm-root .season-stat-member small { color: var(--fgColor-muted); font-size: 11px; }
+.gm-root .season-stat-role { color: var(--fgColor-muted) !important; font-size: 12px; white-space: nowrap; }
+.gm-root .season-stat-rank { color: var(--fgColor-muted) !important; font-size: 12px; font-variant-numeric: tabular-nums; }
+.gm-root .season-stat-added { color: var(--fgColor-muted) !important; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gm-root .season-rate-cell { display: grid; justify-items: center; gap: 3px; }
+.gm-root .season-rate-cell strong { color: var(--fgColor-default); font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gm-root .season-rate-cell small { color: var(--fgColor-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
+.gm-root .season-stat-score strong { color: var(--fgColor-accent); font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gm-root .season-stat-score small { margin-left: 3px; color: var(--fgColor-muted); font-size: 10px; }
+.gm-root .season-stat-rank, .gm-root .season-stat-added, .gm-root .season-stat-score { font-variant-numeric: tabular-nums; }
+.gm-root .season-statistics-table th:last-child, .gm-root .season-statistics-table td:last-child { border-right: 0; }
+.gm-root .season-statistics-table tbody tr:last-child th, .gm-root .season-statistics-table tbody tr:last-child td { border-bottom: 0; }
+.gm-root .season-statistics-empty { padding: 28px; color: var(--fgColor-muted); text-align: center; font-size: 13px; }
+.gm-root .season-statistics-note { margin: 12px 1px 0; color: var(--fgColor-muted); font-size: 12px; line-height: 1.55; }
+.gm-root .daily-checklist-table.has-war { min-width: 900px; }
+.gm-root .war-calendar-table .war-date-head { width: 365px; min-width: 365px; }
+.gm-root .season-statistics-table { min-width: 1150px; }
+
+@media (max-width: 560px) {
+
+  .gm-root .season-statistics { padding: 17px 14px 14px; }
+  .gm-root .season-statistics-heading { align-items: flex-start; }
+  .gm-root .season-statistics-heading h2 { font-size: 17px; }
+  .gm-root .season-statistics-scroll { max-height: calc(100vh - 380px); }
+
+}
+
+/* Keep the content tabs anchored while date controls and guild tier change. */
+.gm-root .board-toolbar { display: grid; grid-template-columns: minmax(340px,1fr) 194px max-content; grid-template-areas: "date center tabs"; align-items: center; justify-content: initial; gap: 12px; }
+.gm-root .board-toolbar-date { grid-area: date; min-width: 0; min-height: 42px; display: flex; align-items: center; }
+.gm-root .board-toolbar-center { grid-area: center; width: 194px; min-height: 42px; display: grid; place-items: center; }
+.gm-root .war-tier-picker { width: 190px; height: 35px; justify-content: space-between; gap: 6px; padding: 0 9px; font-size: 11px; }
+.gm-root .war-tier-picker select { min-width: 0; flex: 1; max-width: none; font-size: 11px; }
+.gm-root .war-tier-placeholder { width: 190px; height: 35px; visibility: hidden; }
+.gm-root .board-filter { grid-area: tabs; display: grid; grid-template-columns: 58px 82px 112px 76px 78px 78px; flex: none; justify-self: end; gap: 4px; width: max-content; max-width: 100%; padding: 3px; overflow-x: auto; scrollbar-width: thin; }
+.gm-root .board-filter button { width: 100%; min-width: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; justify-content: stretch; gap: 4px; padding: 0 7px; text-align: left; }
+.gm-root .board-filter button small { min-width: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 1499px) {
+
+  .gm-root .board-toolbar { grid-template-columns: minmax(0,1fr) 194px minmax(0,1fr); grid-template-areas: "date center empty" "tabs tabs tabs"; row-gap: 8px; }
+  .gm-root .board-toolbar-date { min-height: 76px; }
+  .gm-root .board-toolbar-center { min-height: 76px; justify-self: center; }
+  .gm-root .board-filter { justify-self: center; }
+  .gm-root .period-navigation { width: 100%; display: grid; grid-template-columns: 32px minmax(0,1fr) 32px; grid-template-rows: 34px 34px; gap: 4px 7px; }
+  .gm-root .period-navigation > .period-arrow:first-child { grid-column: 1; grid-row: 1; }
+  .gm-root .period-navigation > .period-copy { grid-column: 2; grid-row: 1; min-width: 0; }
+  .gm-root .period-navigation > .period-arrow:nth-of-type(2) { grid-column: 3; grid-row: 1; }
+  .gm-root .period-navigation > .period-date-input { grid-column: 2 / 4; grid-row: 2; justify-self: start; }
+  .gm-root .period-copy strong, .gm-root .period-copy span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+}
+@media (max-width: 900px) {
+
+  .gm-root .board-toolbar { grid-template-columns: minmax(0,1fr); grid-template-areas: "date" "center" "tabs"; row-gap: 6px; }
+  .gm-root .board-toolbar-date { min-height: 76px; }
+  .gm-root .board-toolbar-center { width: 100%; min-height: 42px; }
+  .gm-root .war-tier-picker, .gm-root .war-tier-placeholder { width: 194px; }
+  .gm-root .board-filter { justify-self: stretch; width: 100%; }
+
+}
+@media (max-width: 560px) {
+
+  .gm-root .board-filter { justify-content: start; }
+  .gm-root .board-filter button { flex: none; }
+  .gm-root .period-navigation { grid-template-columns: 32px minmax(0,1fr) 32px; }
+  .gm-root .period-copy strong { font-size: 12px; }
+  .gm-root .period-copy span { font-size: 10px; }
+
+}
+/* Portal integration overrides */
+.gm-root .app-shell { min-height: 780px; }
+.gm-root .sidebar { position: sticky; top: 76px; height: calc(100vh - 110px); min-height: 680px; flex-shrink: 0; }
+.gm-root .main-area { width: auto; flex: 1; margin-left: 0; min-height: 780px; }
+.gm-root .topbar { position: sticky; top: 0; }
+@media (max-width: 1120px) {
+  .gm-root .sidebar { position: static; height: auto; min-height: 0; width: 100%; }
+  .gm-root .main-area { width: 100%; margin-left: 0; }
+}

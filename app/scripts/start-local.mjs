@@ -1,0 +1,316 @@
+import { createHash } from "node:crypto";
+import { spawn, spawnSync, execFile } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import path from "node:path";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
+const sourceRoot = process.env.CHUEOK_PORTAL_SOURCE_ROOT || process.cwd();
+if (!existsSync(path.join(sourceRoot, "package.json"))) {
+  throw new Error("'추억 길드 포털 시작.cmd' 파일을 통해 실행해 주세요.");
+}
+
+const localRoot = path.join(
+  process.env.LOCALAPPDATA || process.env.TEMP || process.cwd(),
+  "SenariGuild",
+  "chueok-portal",
+  "app",
+);
+const dataRoot = path.join(sourceRoot, ".wrangler", "state");
+const sharedImageSource = path.resolve(sourceRoot, "..", "..", "세나리스탯계산기", "image");
+
+const excludedTopLevel = new Set([
+  ".agents",
+  ".codex",
+  ".git",
+  ".local-runtime",
+  ".next",
+  ".sites-runtime",
+  ".vinext",
+  ".wrangler",
+  "dist",
+  "node_modules",
+  "outputs",
+  "work",
+]);
+
+mkdirSync(localRoot, { recursive: true });
+
+function shouldCopy(candidate) {
+  const relative = path.relative(sourceRoot, candidate);
+  if (!relative) return true;
+  const parts = relative.split(path.sep);
+  if (parts[0] === "public" && parts[1] === "image") return false;
+  return (
+    !excludedTopLevel.has(parts[0]) &&
+    path.basename(candidate) !== "next-env.d.ts" &&
+    !candidate.endsWith(".tsbuildinfo")
+  );
+}
+
+function syncSource() {
+  cpSync(sourceRoot, localRoot, { recursive: true, filter: shouldCopy });
+}
+
+syncSource();
+
+const targetImageDir = path.join(localRoot, "public", "image");
+if (
+  existsSync(sharedImageSource) &&
+  (!existsSync(path.join(targetImageDir, "pet_clean_pet_1.png")) ||
+    !existsSync(path.join(targetImageDir, "gear", "10162100.png")))
+) {
+  console.log("영웅·펫·장비·장신구 이미지 에셋을 로컬 런타임으로 동기화합니다...");
+  mkdirSync(targetImageDir, { recursive: true });
+  cpSync(sharedImageSource, targetImageDir, { recursive: true });
+}
+
+const lockHash = createHash("sha256")
+  .update(readFileSync(path.join(sourceRoot, "package-lock.json")))
+  .digest("hex");
+const markerPath = path.join(localRoot, ".chueok-portal-dependencies");
+const installedHash = existsSync(markerPath) ? readFileSync(markerPath, "utf8").trim() : "";
+
+if (!existsSync(path.join(localRoot, "node_modules")) || installedHash !== lockHash) {
+  const siblingNodeModules = path.join(
+    process.env.LOCALAPPDATA || "",
+    "SenariGuild",
+    "guild-manager",
+    "app",
+    "node_modules",
+  );
+  if (!existsSync(path.join(localRoot, "node_modules")) && existsSync(siblingNodeModules)) {
+    console.log("기존 길드 관리 런타임 패키지를 복제하여 빠르게 준비합니다...");
+    cpSync(siblingNodeModules, path.join(localRoot, "node_modules"), { recursive: true });
+    writeFileSync(markerPath, `${lockHash}\n`, "utf8");
+  } else {
+    console.log("로컬 앱 의존성을 설치합니다 (최초 실행 시 1회)...");
+    const install = spawnSync("npm.cmd", ["ci", "--prefer-offline"], {
+      cwd: localRoot,
+      stdio: "inherit",
+      windowsHide: true,
+      shell: true,
+    });
+    if (install.error) throw install.error;
+    if (install.status !== 0) process.exit(install.status ?? 1);
+    writeFileSync(markerPath, `${lockHash}\n`, "utf8");
+  }
+}
+
+function runD1Sql(sqlFile) {
+  const fullPath = path.join(localRoot, "drizzle", sqlFile);
+  if (!existsSync(fullPath)) return;
+  const res = spawnSync(
+    process.execPath,
+    [
+      path.join(localRoot, "node_modules", "wrangler", "bin", "wrangler.js"),
+      "d1",
+      "execute",
+      "DB",
+      "--local",
+      "--config",
+      path.join(localRoot, "wrangler.local.jsonc"),
+      "--persist-to",
+      dataRoot,
+      "--file",
+      fullPath,
+    ],
+    {
+      cwd: localRoot,
+      stdio: "inherit",
+      windowsHide: true,
+    },
+  );
+  if (res.error) throw res.error;
+  if (res.status !== 0) process.exit(res.status ?? 1);
+}
+
+mkdirSync(dataRoot, { recursive: true });
+const seedMarker = path.join(dataRoot, ".seeded-v1");
+if (!existsSync(seedMarker)) {
+  console.log("로컬 D1 데이터베이스 스키마 및 초기 마스터 데이터를 적재합니다...");
+  runD1Sql("0000_init.sql");
+  runD1Sql("0001_seed.sql");
+  writeFileSync(seedMarker, new Date().toISOString(), "utf8");
+} else {
+  runD1Sql("0000_init.sql");
+}
+
+const seedMarkerV2 = path.join(dataRoot, ".seeded-v2");
+if (!existsSync(seedMarkerV2)) {
+  console.log("신규 영웅(이브·바엘·각성 파이) 및 사족 정화 업데이트(v2)를 적재합니다...");
+  runD1Sql("0002_namu_updates.sql");
+  writeFileSync(seedMarkerV2, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV3 = path.join(dataRoot, ".seeded-v3");
+if (!existsSync(seedMarkerV3)) {
+  console.log("쥬다스·리·귀멸 4인 재파싱 및 초상화/스킬 아이콘 업데이트(v3)를 적재합니다...");
+  runD1Sql("0003_heroes_and_images_update.sql");
+  writeFileSync(seedMarkerV3, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV4 = path.join(dataRoot, ".seeded-v4");
+if (!existsSync(seedMarkerV4)) {
+  console.log("전체 영웅 나무위키 표 일괄 재파싱(v4)을 적재합니다...");
+  runD1Sql("0004_full_reparse.sql");
+  writeFileSync(seedMarkerV4, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV5 = path.join(dataRoot, ".seeded-v5");
+if (!existsSync(seedMarkerV5)) {
+  console.log("효과 사전 1~3단계 자동 정리(v5)를 적재합니다...");
+  runD1Sql("0005_effects_step1.sql");
+  runD1Sql("0006_effects_step2.sql");
+  runD1Sql("0007_effects_step3.sql");
+  writeFileSync(seedMarkerV5, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV6 = path.join(dataRoot, ".seeded-v6");
+if (!existsSync(seedMarkerV6)) {
+  console.log("효과 사전 {{ }} 템플릿화 및 조건부/복합 피해 구조화(v6)를 적재합니다...");
+  runD1Sql("0008_effects_parameterize_details.sql");
+  runD1Sql("0009_skill_conditions_damage_spec.sql");
+  writeFileSync(seedMarkerV6, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV7 = path.join(dataRoot, ".seeded-v7");
+if (!existsSync(seedMarkerV7)) {
+  console.log("4대 의미 분류 규칙 기반 효과 태깅(v7)을 적재합니다...");
+  runD1Sql("0010_semantic_effect_tagging.sql");
+  writeFileSync(seedMarkerV7, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV8 = path.join(dataRoot, ".seeded-v8");
+if (!existsSync(seedMarkerV8)) {
+  console.log("밀리아 11/26 리메이크 및 신규 효과(v8)를 적재합니다...");
+  runD1Sql("0011_milia_remake_20261126.sql");
+  writeFileSync(seedMarkerV8, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV9 = path.join(dataRoot, ".seeded-v9");
+if (!existsSync(seedMarkerV9)) {
+  console.log("장비 세트·6성 장신구·6성+5 펫 마스터 데이터(v9)를 적재합니다...");
+  runD1Sql("0012_gear_and_pets.sql");
+  writeFileSync(seedMarkerV9, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV10 = path.join(dataRoot, ".seeded-v10");
+if (!existsSync(seedMarkerV10)) {
+  console.log("PvE/PvP 공략 덱 다중팀·길드전 카운터 스키마(v10)를 적용합니다...");
+  runD1Sql("0013_guide_decks.sql");
+  writeFileSync(seedMarkerV10, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV11 = path.join(dataRoot, ".seeded-v11");
+if (!existsSync(seedMarkerV11)) {
+  console.log("44종 펫 초상화 이미지 경로(v11)를 적용합니다...");
+  runD1Sql("0014_pet_images.sql");
+  writeFileSync(seedMarkerV11, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV12 = path.join(dataRoot, ".seeded-v12");
+if (!existsSync(seedMarkerV12)) {
+  console.log("장신구 아이콘 경로(v12)를 적용합니다...");
+  runD1Sql("0015_ring_images.sql");
+  writeFileSync(seedMarkerV12, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV13 = path.join(dataRoot, ".seeded-v13");
+if (!existsSync(seedMarkerV13)) {
+  console.log("정제된 펫 누끼 초상화 및 32종 장신구 아이콘 경로(v13)를 적용합니다...");
+  runD1Sql("0016_clean_pet_and_ring_assets.sql");
+  writeFileSync(seedMarkerV13, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV14 = path.join(dataRoot, ".seeded-v14");
+if (!existsSync(seedMarkerV14)) {
+  console.log("구글 드라이브 원본 4~6성 장신구 텍스처 경로(v14)를 적용합니다...");
+  runD1Sql("0017_official_drive_rings.sql");
+  writeFileSync(seedMarkerV14, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV15 = path.join(dataRoot, ".seeded-v15");
+if (!existsSync(seedMarkerV15)) {
+  console.log("각성 영웅 10종 누락 초월 스탯 데이터(v15)를 보정합니다...");
+  runD1Sql("0018_fix_awakened_transcendence.sql");
+  writeFileSync(seedMarkerV15, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV16 = path.join(dataRoot, ".seeded-v16");
+if (!existsSync(seedMarkerV16)) {
+  console.log("영웅 15개 폼 이상 기본 스탯 데이터(v16)를 보정합니다...");
+  runD1Sql("0019_fix_anomalous_base_stats.sql");
+  writeFileSync(seedMarkerV16, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV17 = path.join(dataRoot, ".seeded-v17");
+if (!existsSync(seedMarkerV17)) {
+  console.log("serab.dev 길드전 방어덱·카운터(v17)를 반영합니다...");
+  runD1Sql("0020_serab_guild_war_decks.sql");
+  writeFileSync(seedMarkerV17, new Date().toISOString(), "utf8");
+}
+
+const port = process.env.PORT || "5180";
+const url = `http://127.0.0.1:${port}/`;
+const noBrowser = process.env.NO_OPEN_BROWSER === "1";
+
+let syncTimer;
+const watcher = watch(sourceRoot, { recursive: true }, (_event, filename) => {
+  const relative = filename?.toString() ?? "";
+  const firstSegment = relative.split(/[\\/]/, 1)[0];
+  if (
+    (firstSegment && excludedTopLevel.has(firstSegment)) ||
+    relative.endsWith("next-env.d.ts") ||
+    relative.endsWith(".tsbuildinfo")
+  ) return;
+
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => {
+    try {
+      syncSource();
+      console.log("코드 변경 사항이 로컬 앱에 반영되었습니다.");
+    } catch (error) {
+      console.warn("소스 동기화 재시도 예정:", error);
+    }
+  }, 400);
+});
+
+const server = spawn(
+  "npm.cmd",
+  ["run", "dev", "--", "--port", port, "--hostname", "127.0.0.1"],
+  {
+    cwd: localRoot,
+    env: { ...process.env, CHUEOK_PORTAL_DATA_DIR: dataRoot },
+    stdio: "inherit",
+    windowsHide: true,
+    shell: true,
+  },
+);
+
+let stopped = false;
+server.on("exit", (code) => {
+  clearTimeout(syncTimer);
+  watcher.close();
+  stopped = true;
+  process.exitCode = code ?? 1;
+});
+
+for (let attempt = 0; attempt < 90 && !stopped; attempt += 1) {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(1000) });
+    if (!noBrowser) {
+      await execFileAsync(process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `start "" "${url}"`], {
+        windowsHide: true,
+      });
+    }
+    console.log(`추억 길드 포털이 실행되었습니다: ${url}`);
+    break;
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
+if (!stopped) {
+  await new Promise((resolve) => server.once("exit", resolve));
+}

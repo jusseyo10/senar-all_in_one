@@ -1,0 +1,173 @@
+{
+  "id": "match2",
+  "title": "2판 — 밸런스 vs 밸런스 (스파이크·파이·동영 미러전, 노템·노펫)",
+  "allyFormation": "balance",
+  "enemyFormation": "balance",
+  "units": [
+    {
+      "id": "ally_spike",
+      "name": "아군 스파이크",
+      "side": "ally",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1500, "baseDef": 571, "baseHp": 3326, "speed": 25, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "authorityReady": true }
+    },
+    {
+      "id": "ally_pai",
+      "name": "아군 파이",
+      "side": "ally",
+      "slot": 4,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "reviveReady": true, "reviveHpRatio": 1.0, "reviveAwakeningGauge": 180 }
+    },
+    {
+      "id": "ally_dy",
+      "name": "아군 동영",
+      "side": "ally",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "indomitableHits": 8, "indomitableHealAtkPct": 0.65 }
+    },
+    {
+      "id": "enemy_spike",
+      "name": "상대 스파이크",
+      "side": "enemy",
+      "slot": 1,
+      "row": "front",
+      "base": { "attackType": "physical", "baseAtk": 1500, "baseDef": 571, "baseHp": 3326, "speed": 25, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "authorityReady": true }
+    },
+    {
+      "id": "enemy_pai",
+      "name": "상대 파이",
+      "side": "enemy",
+      "slot": 4,
+      "row": "back",
+      "base": { "attackType": "physical", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "reviveReady": true, "reviveHpRatio": 1.0, "reviveAwakeningGauge": 180 }
+    },
+    {
+      "id": "enemy_dy",
+      "name": "상대 동영",
+      "side": "enemy",
+      "slot": 5,
+      "row": "back",
+      "base": { "attackType": "magic", "baseAtk": 1712, "baseDef": 668, "baseHp": 3836, "speed": 29, "critRate": 5, "critDamage": 150 },
+      "growth": { "trAtkPct": 36, "trHpPct": 18, "potAtkFlat": 370, "potDefFlat": 250, "potHpFlat": 1130 },
+      "survival": { "indomitableHits": 8, "indomitableHealAtkPct": 0.65 }
+    }
+  ],
+  "initialModifiers": [
+    { "targetIds": ["ally_spike", "ally_pai", "ally_dy"], "modifier": { "id": "ally_pai_ign", "label": "파이 방무 10%", "stat": "def_ignore_pct", "slotType": "permanent", "value": 10 } },
+    { "targetIds": ["enemy_spike", "enemy_pai", "enemy_dy"], "modifier": { "id": "enemy_pai_ign", "label": "상대 파이 방무 10%", "stat": "def_ignore_pct", "slotType": "permanent", "value": 10 } },
+    { "targetIds": ["enemy_spike", "enemy_pai", "enemy_dy"], "modifier": { "id": "ally_pai_pv", "label": "물리 취약 20%", "stat": "phys_vuln_pct", "slotType": "permanent", "value": 20 } },
+    { "targetIds": ["ally_spike", "ally_pai", "ally_dy"], "modifier": { "id": "enemy_pai_pv", "label": "물리 취약 20%", "stat": "phys_vuln_pct", "slotType": "permanent", "value": 20 } },
+    { "targetIds": ["ally_spike", "ally_pai", "ally_dy"], "modifier": { "id": "ally_dy_md", "label": "마법 피증 20%", "stat": "magic_dmg_up_pct", "slotType": "permanent", "value": 20 } },
+    { "targetIds": ["enemy_spike", "enemy_pai", "enemy_dy"], "modifier": { "id": "enemy_dy_md", "label": "상대 마법 피증 20%", "stat": "magic_dmg_up_pct", "slotType": "permanent", "value": 20 } },
+    { "targetIds": ["enemy_spike", "enemy_pai", "enemy_dy"], "modifier": { "id": "ally_dy_mv", "label": "마법 취약 20%", "stat": "magic_vuln_pct", "slotType": "turn", "value": 20, "turns": 2 } },
+    { "targetIds": ["ally_spike", "ally_pai", "ally_dy"], "modifier": { "id": "enemy_dy_mv", "label": "상대 마법 취약 20%", "stat": "magic_vuln_pct", "slotType": "turn", "value": 20, "turns": 2 } }
+  ],
+  "events": [
+    {
+      "step": "T0",
+      "time": "00:11",
+      "type": "attack",
+      "casterId": "ally_pai",
+      "skillName": "아그니아의 창(화상110%)",
+      "hits": [
+        { "targetId": "enemy_dy", "atkCoeff": 1.10, "isWeak": true, "expectedDamage": 1893, "tolerance": 2 },
+        { "targetId": "enemy_dy", "atkCoeff": 1.10, "isWeak": true, "expectedDamage": 1893, "tolerance": 2 }
+      ]
+    },
+    {
+      "step": "T0_DD",
+      "time": "00:11",
+      "type": "add_modifier",
+      "targetIds": ["enemy_spike", "enemy_pai", "enemy_dy"],
+      "modifier": { "id": "pai_def_down", "label": "방어력 감소 29%", "stat": "def_pct", "slotType": "turn", "value": -29, "turns": 3 }
+    },
+    {
+      "step": "T2",
+      "time": "00:17",
+      "type": "attack",
+      "casterId": "enemy_dy",
+      "skillName": "심연의 손길(155%)",
+      "hits": [
+        { "targetId": "ally_pai", "atkCoeff": 1.55, "expectedDamage": 2464, "tolerance": 2 },
+        { "targetId": "ally_dy", "atkCoeff": 1.55, "expectedDamage": 2464, "tolerance": 2 }
+      ]
+    },
+    {
+      "step": "T4",
+      "time": "00:23",
+      "type": "attack",
+      "casterId": "ally_dy",
+      "skillName": "심연의 손길(155%)",
+      "hits": [
+        { "targetId": "enemy_dy", "atkCoeff": 1.55, "expectedIndomitableTriggered": true }
+      ]
+    },
+    {
+      "step": "T4_HD",
+      "time": "00:24",
+      "type": "add_modifier",
+      "targetIds": ["enemy_dy"],
+      "modifier": { "id": "dy_heal_down", "label": "받는 회복량 감소 20%", "stat": "heal_down_pct", "slotType": "stack", "value": -20, "stacks": 1 }
+    },
+    {
+      "step": "T4_P",
+      "time": "00:24",
+      "type": "attack",
+      "casterId": "ally_dy",
+      "skillName": "패시브 추가타(50%)",
+      "hits": [
+        { "targetId": "enemy_dy", "atkCoeff": 0.50, "expectedDamage": 975, "tolerance": 2 }
+      ]
+    },
+    {
+      "step": "T4_H",
+      "time": "00:25",
+      "type": "heal",
+      "casterId": "enemy_dy",
+      "targetIds": ["enemy_dy"],
+      "label": "불굴 회복(65%, 회감20%)",
+      "basis": "caster_atk",
+      "coeff": 0.65,
+      "expectedHeal": 1589,
+      "tolerance": 2
+    },
+    {
+      "step": "T6_DOT",
+      "time": "00:27",
+      "type": "dot_tick",
+      "casterId": "enemy_dy",
+      "targetId": "ally_pai",
+      "dotName": "극독(30%)",
+      "dotType": "target_max_hp_pct",
+      "coeff": 0.30,
+      "attackType": "magic",
+      "expectedDamage": 882,
+      "tolerance": 2
+    },
+    {
+      "step": "T7_H",
+      "time": "00:36",
+      "type": "heal",
+      "casterId": "ally_dy",
+      "targetIds": ["ally_dy"],
+      "label": "불굴 회복(65%, 회감0%)",
+      "basis": "caster_atk",
+      "coeff": 0.65,
+      "expectedHeal": 1987,
+      "tolerance": 2
+    }
+  ]
+}
