@@ -2394,7 +2394,7 @@ export function runNvsNBattle(params: {
               atkSnap: casterSnap,
               defSnap,
               rng,
-              atkCoeff: skill.atkCoeffPerHit * powerScale,
+              atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff) * powerScale,
               defCoeff: skill.defCoeffPerHit * powerScale,
               casterMaxHpCoeff: skill.casterMaxHpCoeffPerHit * powerScale,
               targetMaxHpCoeff: skill.targetMaxHpCoeffPerHit * powerScale,
