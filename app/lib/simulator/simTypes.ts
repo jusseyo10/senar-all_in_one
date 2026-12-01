@@ -135,6 +135,7 @@ export interface CompiledModifierTemplate {
   dotAttackType?: SimAttackType;
   timing?: "before_damage" | "per_hit" | "after_damage";
   minTargetHpPct?: number;
+  perDispelledBuff?: boolean;
   requireAllyRole?: { role: string; minCount: number };
   crystalHits?: number;
   crystalFixedDmg?: number;
@@ -201,6 +202,13 @@ export interface CompiledSkillSpec {
   reviveMaxCount?: number;
   reviveWithAuthority?: boolean;
   reviveWithImmortalityTurns?: number;
+  reviveOnKill?: {
+    hpRatio: number;
+    count: number;
+    immortalityTurns?: number;
+    nullifyHits?: number;
+    requireAllyRoleAtStart?: { role: string; minCount: number };
+  };
   shieldBasis?: "caster_atk" | "caster_max_hp" | "caster_def";
   shieldCoeff?: number;
   shieldTurns?: number;

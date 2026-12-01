@@ -721,6 +721,36 @@ export function onSurvivalTriggeredHeroHook(
     rt.reduceCooldowns(unit, 999);
     rt.addEffectNote?.("survival", "여포 부활 시 스킬 쿨타임 초기화");
   } else if (name === "이브" && kind === "authority") {
+    // 원문 순서: 1. 모든 디버프 해제 -> 2. 시전자 물리 공격력 40%만큼 생명력 회복 -> 3. 생명력 고정 [2턴 지속]
+    rt.enqueuePostAction(() => {
+      if (!unit.alive) return;
+      let cleansed = 0;
+      for (const a of getAllies(rt, unit, true)) {
+        cleansed += rt.cleanseCC(a, 99);
+      }
+      rt.pushLog(
+        "passive_proc",
+        `${unit.spec.name} 권능 후속 [모든 디버프 해제]`,
+        `아군 전체 디버프 해제 처리 (${cleansed}건)`,
+        unit
+      );
+    }, unit.spec.unitId, `${unit.spec.name} [모든 디버프 해제]`);
+    rt.enqueuePostAction(() => {
+      if (!unit.alive) return;
+      const uSnap = computeUnitCombatSnapshot(unit);
+      for (const a of getAllies(rt, unit, true)) {
+        const aSnap = computeUnitCombatSnapshot(a);
+        const healAmt = Math.max(
+          0,
+          Math.floor(
+            uSnap.atk *
+              0.4 *
+              Math.max(0, 1 + (aSnap.incomingHealPct + aSnap.regeneration - aSnap.healDownPct) / 100)
+          )
+        );
+        rt.applyHeal(unit, a, healAmt, "생명의 기원(권능)");
+      }
+    }, unit.spec.unitId, `${unit.spec.name} [생명력 40% 회복]`);
     rt.enqueuePostAction(() => {
       if (!unit.alive) return;
       for (const a of getAllies(rt, unit, true)) {

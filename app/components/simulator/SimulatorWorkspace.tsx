@@ -654,7 +654,7 @@ export default function SimulatorWorkspace({
       } else if (log.kind === "skill") {
         if (
           last &&
-          ((last.kind === "skill_turn" && !last.items.some((x) => x.kind === "skill")) ||
+          ((last.kind === "skill_turn" && last.turn === log.turn && last.elapsedSec === log.elapsedSec) ||
             ((last.kind === "skill_turn" || last.kind === "basic_turn") &&
               log.title.includes("[패시브]")))
         ) {

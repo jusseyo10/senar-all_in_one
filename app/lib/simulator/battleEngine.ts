@@ -757,7 +757,7 @@ export function runNvsNBattle(params: {
       syncUnitImmortalityAndImmunity(target);
       if (tpl.kind === "cc" && isUnitCrowdControlled(target)) {
         const task = () => cancelReservedForUnitIfCCed(target);
-        pushInterruptOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
+        pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
       }
       return true;
     }
@@ -788,7 +788,7 @@ export function runNvsNBattle(params: {
     }
     if (tpl.kind === "cc" && isUnitCrowdControlled(target)) {
       const task = () => cancelReservedForUnitIfCCed(target);
-      pushInterruptOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
+      pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
     }
     return true;
   };
@@ -1084,7 +1084,7 @@ export function runNvsNBattle(params: {
         }
       }
     };
-    pushInterruptOp(cancelOnCdInc, target.spec.unitId, `${target.spec.name} 예약 취소 (쿨증)`);
+    pushEnqueueOp(cancelOnCdInc, target.spec.unitId, `${target.spec.name} 예약 취소 (쿨증)`);
   };
 
   const gainAwakening = (target: UnitState, amount: number, isNaturalGain = false) => {
@@ -2082,6 +2082,7 @@ export function runNvsNBattle(params: {
     const wasAliveMap = new Map<string, boolean>();
     const prevDeathCountMap = new Map<string, number>();
     const counterEligibleExtras = new Set<string>();
+    const dispelledByTarget = new Map<string, number>();
     let totalDispelled = 0;
 
     const ensureInit = () => {
@@ -2125,6 +2126,45 @@ export function runNvsNBattle(params: {
     };
 
     const finalizePostHooks = () => {
+      if (killedTargets.length > 0 && skill.reviveOnKill) {
+        const rok = skill.reviveOnKill;
+        const roleOk =
+          !rok.requireAllyRoleAtStart ||
+          (caster.customCounters[`start_role_${rok.requireAllyRoleAtStart.role}`] || 0) >=
+            rok.requireAllyRoleAtStart.minCount;
+        if (roleOk) {
+          hookRt.enqueuePostAction(() => {
+            if (!caster.alive) return;
+            const deadAllies = units.filter((u) => !u.alive && u.spec.side === caster.spec.side);
+            for (const dead of deadAllies.slice(0, rok.count)) {
+              dead.alive = true;
+              dead.fifoMods = [];
+              dead.permanentMods = dead.permanentMods.filter(
+                (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
+              );
+              const preservedDeadCounters: Record<string, number> = {};
+              for (const [ck, cv] of Object.entries(dead.customCounters)) {
+                if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
+                  preservedDeadCounters[ck] = cv;
+                }
+              }
+              dead.customCounters = preservedDeadCounters;
+              syncUnitMaxHp(dead);
+              dead.hp = rok.immortalityTurns
+                ? 1
+                : Math.max(1, Math.floor(dead.maxHp * rok.hpRatio));
+              if (rok.immortalityTurns) grantImmortalityBuff(dead, rok.immortalityTurns);
+              if (rok.nullifyHits) dead.nullifyHitsRemaining = Math.max(dead.nullifyHitsRemaining, rok.nullifyHits);
+              pushLog(
+                "survival",
+                `${caster.spec.name} 처치 시 부활 지원`,
+                `${dead.spec.name} ${rok.immortalityTurns ? `불사(${rok.immortalityTurns}턴)` : `생명력 ${Math.round(rok.hpRatio * 100)}%`}로 부활`,
+                caster
+              );
+            }
+          }, caster.spec.unitId, `${caster.spec.name} 처치 시 부활`);
+        }
+      }
       onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
       const isActiveSkillCast =
         skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
@@ -2173,6 +2213,7 @@ export function runNvsNBattle(params: {
           const dCnt = dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
           totalDispelled += dCnt;
           if (dCnt > 0) {
+            dispelledByTarget.set(target.spec.unitId, (dispelledByTarget.get(target.spec.unitId) || 0) + dCnt);
             notes.push({ kind: "dispel", text: `${target.spec.name}: 버프 ${dCnt}개 해제` });
           }
         }
@@ -2363,18 +2404,22 @@ export function runNvsNBattle(params: {
               app.mod.kind === "dot" &&
               ["burn", "flame", "crimson_flame", "nirvana_flame", "bleed", "split_bleed", "poison", "venom", "necrosis"].includes(app.mod.stat);
             const effPct = computeStatusSuccessPct(app.mod.baseChance, casterSnap, tSnap, isDotCat);
-            if (rng.chance(effPct)) {
-              if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
+            const repeatCount = app.mod.perDispelledBuff ? (dispelledByTarget.get(mt.spec.unitId) ?? 0) : 1;
+            if (repeatCount <= 0) continue;
+            for (let ri = 0; ri < repeatCount; ri++) {
+              if (rng.chance(effPct)) {
+                if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
+                  notes.push({
+                    kind: "debuff",
+                    text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.stat === "crystal" ? `피격 ${app.mod.value}회` : `${app.mod.turns}턴`}) 적용`,
+                  });
+                }
+              } else {
                 notes.push({
-                  kind: "debuff",
-                  text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.stat === "crystal" ? `피격 ${app.mod.value}회` : `${app.mod.turns}턴`}) 적용`,
+                  kind: "blocked",
+                  text: `${mt.spec.name}: ${app.mod.label} 저항/실패 (성공률 ${Math.round(effPct)}%)`,
                 });
               }
-            } else {
-              notes.push({
-                kind: "blocked",
-                text: `${mt.spec.name}: ${app.mod.label} 저항/실패 (성공률 ${Math.round(effPct)}%)`,
-              });
             }
           } else {
             if (rng.chance(app.mod.baseChance)) {

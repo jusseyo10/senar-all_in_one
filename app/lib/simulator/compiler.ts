@@ -422,6 +422,7 @@ function parseDamageAndEffectsFromText(
   let reviveMaxCount = 1;
   let reviveWithAuthority = false;
   let reviveWithImmortalityTurns = 0;
+  let reviveOnKill: CompiledSkillSpec["reviveOnKill"];
   const isActiveRevive =
     slotKey !== "passive" && /사망한\s*(?:대상|단일\s*아군|아군)/.test(activeText) && !/처치\s*시/.test(activeText);
   if (isActiveRevive || (hero.name === "클레미스" && slotKey === "awakening")) {
@@ -432,6 +433,19 @@ function parseDamageAndEffectsFromText(
     if (/권능/.test(activeText)) reviveWithAuthority = true;
     const im = activeText.match(/불사.*?(\d+)턴/);
     if (im) reviveWithImmortalityTurns = Number(im[1]);
+  } else if (slotKey !== "passive" && /처치\s*시[\s\S]*부활/.test(activeText)) {
+    const rm = activeText.match(/생명력\s*(\d+(?:\.\d+)?)%로?\s*부활/);
+    const cm = activeText.match(/사망한\s*아군\s*(\d+)명/);
+    const im = activeText.match(/불사\s*상태로\s*부활\s*\[?(\d+)턴/);
+    const nm = activeText.match(/부활\s*시\s*모든\s*피해\s*무효화\s*\[?피격\s*(\d+)회/);
+    const roleM = activeText.match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상\s*편성\s*시/);
+    reviveOnKill = {
+      hpRatio: rm ? Number(rm[1]) / 100 : im ? 0.01 : 0.4,
+      count: cm ? Number(cm[1]) : 1,
+      immortalityTurns: im ? Number(im[1]) : undefined,
+      nullifyHits: nm ? Number(nm[1]) : undefined,
+      requireAllyRoleAtStart: roleM ? { role: roleM[1], minCount: Number(roleM[2]) } : undefined,
+    };
   }
 
   // Dispel counts / turn reductions / cooldown shifts
@@ -555,6 +569,7 @@ function parseDamageAndEffectsFromText(
       : "after_damage";
     const minHpM = ln.match(/현재\s*생명력이\s*(\d+)%\s*이상일\s*경우/);
     const minTargetHpPct = minHpM ? Number(minHpM[1]) : undefined;
+    const isPerDispelledBuff = /해제한\s*버프\s*개수만큼/.test(ln);
     const roleCondM = ln.match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상\s*편성\s*시/);
     const requireAllyRole = roleCondM
       ? { role: roleCondM[1], minCount: Number(roleCondM[2]) }
@@ -708,6 +723,8 @@ function parseDamageAndEffectsFromText(
             value: pctVal,
             turns,
             baseChance: chance,
+            timing: modTiming,
+            ...(isPerDispelledBuff ? { perDispelledBuff: true } : {}),
             undispellable: isUndispellable,
             dotBasis: "atk_pct",
             dotAttackType: attackType,
@@ -899,6 +916,8 @@ function parseDamageAndEffectsFromText(
             value: signed,
             turns,
             baseChance: chance,
+            timing: modTiming,
+            ...(isPerDispelledBuff ? { perDispelledBuff: true } : {}),
           },
         });
       }
@@ -974,6 +993,7 @@ function parseDamageAndEffectsFromText(
     reviveMaxCount,
     reviveWithAuthority,
     reviveWithImmortalityTurns,
+    reviveOnKill,
     shieldBasis,
     shieldCoeff,
     shieldTurns,
