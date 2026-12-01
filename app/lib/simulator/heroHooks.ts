@@ -47,8 +47,8 @@ export interface HookRuntime {
     label: string,
     powerScale?: number
   ) => void;
-  enqueueInterrupt: (fn: () => void, ownerUnitId?: string) => void;
-  enqueuePostAction: (fn: () => void, ownerUnitId?: string) => void;
+  enqueueInterrupt: (fn: () => void, ownerUnitId?: string, label?: string) => void;
+  enqueuePostAction: (fn: () => void, ownerUnitId?: string, label?: string) => void;
   pushLog: (
     kind: BattleEventLog["kind"],
     title: string,
@@ -537,7 +537,7 @@ export function onSkillResolvedHeroHook(
         `${name} 연쇄 [${targetSkill.name}] (${pctLabel}% 위력)`,
         ch.powerScale
       );
-    }, caster.spec.unitId);
+    }, caster.spec.unitId, `${name} 연쇄 [${targetSkill.name}]`);
   }
 
   // 2. 관우 진두지휘 / 루시 신내림: 해제한 디버프 1개당 지속 회복 부여
@@ -598,7 +598,7 @@ export function onSkillResolvedHeroHook(
           rt.enqueuePostAction(() => {
             if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
             rt.triggerFreeSkill(caster, yungunBonus, "chain", "윤건 2회 행동 [신지의 관료] 3인 관통");
-          }, caster.spec.unitId);
+          }, caster.spec.unitId, "윤건 [신지의 관료] 추격");
         } else {
           caster.customCounters["yungun_act_cnt"] = actCnt;
         }
@@ -703,7 +703,7 @@ export function onSurvivalTriggeredHeroHook(
           "chain",
           `${unit.spec.name} ${kind === "revive" ? "부활" : "불사"} 시 [${s2.name}]`
         );
-      });
+      }, unit.spec.unitId, `${unit.spec.name} [${s2.name}]`);
     }
   } else if (name === "선란" && kind === "revive") {
     rt.addFifoMod(unit, unit.spec.unitId, {
@@ -740,7 +740,7 @@ export function onSurvivalTriggeredHeroHook(
         `아군 전체 생명력 고정 [2턴 지속] 부여`,
         unit
       );
-    }, unit.spec.unitId);
+    }, unit.spec.unitId, `${unit.spec.name} [생명력 고정 2턴]`);
   } else if (name === "하연" && kind === "authority") {
     const enemies = getEnemies(rt, unit, true);
     if (enemies.length > 0) {
@@ -970,7 +970,7 @@ export function onPostActionInterruptHooks(
               }
             }
           }
-        }, def.spec.unitId);
+        }, def.spec.unitId, `선란 귀면 중첩`);
       }
     }
 
@@ -1014,7 +1014,7 @@ export function onPostActionInterruptHooks(
         rt.enqueuePostAction(() => {
           if (!rad.alive || rad.fifoMods.some((m) => m.kind === "cc")) return;
           rt.triggerFreeSkill(rad, radFixedSkill, "chain", "[패시브] 라드그리드 준비된 병략 고정피해");
-        }, rad.spec.unitId);
+        }, rad.spec.unitId, "라드그리드 [준비된 병략]");
       } else {
         rad.customCounters["radgrid_ally_hit_cnt"] = teamHitCnt;
       }
@@ -1053,7 +1053,7 @@ export function onPostActionInterruptHooks(
       rt.enqueuePostAction(() => {
         if (!actor.alive || actor.fifoMods.some((m) => m.kind === "cc")) return;
         rt.triggerFreeSkill(actor, lubuAoE, "passive", "[패시브] 초인적인 힘 (전체 45%)");
-      }, actor.spec.unitId);
+      }, actor.spec.unitId, "여포 [초인적인 힘]");
     }
   }
 

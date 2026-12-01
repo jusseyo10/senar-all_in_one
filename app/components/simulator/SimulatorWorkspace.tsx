@@ -1188,12 +1188,10 @@ export default function SimulatorWorkspace({
                             const isSel = log.stepIdx === currentLog.stepIdx;
                             const srcBadge =
                               log.queueSource === "interrupt"
-                                ? { label: "끼어들기", cls: "bg-rose-50 text-rose-700 border-rose-200" }
+                                ? { label: "Interrupt", cls: "bg-rose-50 text-rose-700 border-rose-200" }
                                 : log.queueSource === "enqueue"
-                                ? { label: "enqueue", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" }
-                                : log.queueSource === "declare"
-                                ? { label: "선언", cls: "bg-sky-50 text-sky-700 border-sky-200" }
-                                : { label: "사전", cls: "bg-slate-50 text-slate-600 border-slate-200" };
+                                ? { label: "Enqueue", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" }
+                                : { label: "Pre", cls: "bg-slate-50 text-slate-600 border-slate-200" };
                             const subBadge =
                               log.kind === "survival"
                                 ? "bg-amber-100 text-amber-800"
@@ -1444,8 +1442,8 @@ export default function SimulatorWorkspace({
                             </span>
                             {currentLog.queueTrace.currentOp ? (
                               <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
-                                <span className="text-[10px] font-bold uppercase opacity-75">
-                                  처리 중:
+                                <span className="text-[10px] font-bold opacity-75">
+                                  처리 중 [{currentLog.queueTrace.currentOp.source === "interrupt" ? "Interrupt" : currentLog.queueTrace.currentOp.source === "enqueue" ? "Enqueue" : "Pre"}]:
                                 </span>
                                 {currentLog.queueTrace.currentOp.label}
                               </span>
@@ -1455,28 +1453,6 @@ export default function SimulatorWorkspace({
                               </span>
                             )}
                           </div>
-
-                          {(currentLog.queueTrace.addedInterrupts?.length ||
-                            currentLog.queueTrace.addedEnqueues?.length) && (
-                            <div className="flex flex-wrap gap-1.5 text-[10px]">
-                              {currentLog.queueTrace.addedInterrupts?.map((lbl, idx) => (
-                                <span
-                                  key={`int_${idx}`}
-                                  className="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 font-bold"
-                                >
-                                  +끼어들기(unshift): {lbl}
-                                </span>
-                              ))}
-                              {currentLog.queueTrace.addedEnqueues?.map((lbl, idx) => (
-                                <span
-                                  key={`enq_${idx}`}
-                                  className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold"
-                                >
-                                  +enqueue(push): {lbl}
-                                </span>
-                              ))}
-                            </div>
-                          )}
 
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[10px] font-bold text-slate-500 mr-0.5">
@@ -1493,17 +1469,18 @@ export default function SimulatorWorkspace({
                                     ? "bg-rose-50 text-rose-800 border-rose-200"
                                     : qop.source === "enqueue"
                                     ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                    : qop.source === "declare"
-                                    ? "bg-sky-50 text-sky-800 border-sky-200"
                                     : "bg-slate-50 text-slate-700 border-slate-200";
                                 const qSrcLabel =
                                   qop.source === "interrupt"
-                                    ? "끼어들기"
+                                    ? "Interrupt"
                                     : qop.source === "enqueue"
-                                    ? "enqueue"
-                                    : qop.source === "declare"
-                                    ? "선언"
-                                    : "사전";
+                                    ? "Enqueue"
+                                    : "Pre";
+                                const isJustAdded =
+                                  (qop.source === "interrupt" &&
+                                    currentLog.queueTrace?.addedInterrupts?.includes(qop.label)) ||
+                                  (qop.source === "enqueue" &&
+                                    currentLog.queueTrace?.addedEnqueues?.includes(qop.label));
                                 return (
                                   <span
                                     key={`rem_${qIdx}`}
@@ -1513,7 +1490,9 @@ export default function SimulatorWorkspace({
                                       <span className="text-slate-300 text-[10px] font-bold">→</span>
                                     )}
                                     <span
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${qCls}`}
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${qCls} ${
+                                        isJustAdded ? "ring-1 ring-offset-1 ring-amber-400" : ""
+                                      }`}
                                     >
                                       <span className="text-[9px] font-bold opacity-75">
                                         [{qSrcLabel}]
