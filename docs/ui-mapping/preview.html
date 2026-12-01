@@ -7,7 +7,7 @@ th{color:var(--gold)}.shot img{max-width:260px;max-height:200px;border-radius:6p
 <h1>인게임 영웅 목록 화면 ↔ 드라이브 파일 매핑</h1><p class="note">왼쪽=인게임 캡처 일부, 오른쪽=드라이브 그림(체크무늬=투명). 드라이브 그림은 인터넷에서 바로 불러오므로 인터넷 연결이 필요합니다.</p>
 <h2 style="font-size:17px;margin-top:20px">조립 결과 (목업)</h2>
 <p class="note">위: 인게임 캡처 / 아래: 드라이브 조각 + 포털 영웅 그림 + CSS로 다시 만든 화면. 전체 화면은 <a style="color:#e8c77a" href="mockup-hero.html">mockup-hero.html</a> 을 열어 보세요 (인터넷 없이도 열림).</p>
-<p class="note">적용한 결정: 칸 배경은 (구)세븐나이츠·전설 스페셜·전설 모두 Hero_L2_Grade04 / 각성 별은 S01 을 CSS로 보라색으로 바꾸고 S05(분홍)·S04(파랑) 테두리 위에 겹침 / 초상화는 포털 그림을 얼굴 쪽으로 1.55배 확대 / 스킬 강화 표시는 왼쪽 위.</p>
+<p class="note">적용한 결정: 영웅 카드는 캡처 실측값대로 다시 만듦(크기·그림 배율 0.96·반짝이 1.32배, 별·+5·LV 제외, 자세한 수치는 UI_ASSET_MAPPING.md). 칸 배경은 (구)세븐나이츠·전설 스페셜·전설 모두 Hero_L2_Grade04 / 각성 별은 S01 을 CSS로 보라색으로 바꾸고 S05(분홍)·S04(파랑) 테두리 위에 겹침 / 초상화는 포털 그림을 얼굴 쪽으로 1.55배 확대 / 스킬 강화 표시는 왼쪽 위.</p>
 <img src="compare_cards.jpg" style="max-width:100%;border-radius:8px;margin:6px 0"><img src="compare_full.jpg" style="max-width:100%;border-radius:8px;margin:6px 0">
 <h2 style="font-size:17px;margin-top:20px">요소별 매핑</h2><table><tr><th>화면 요소</th><th>인게임</th><th>드라이브 파일</th><th>확신도</th></tr>
 <tr><td><b>영웅 초상화 (칸 안 그림)</b><div class="note">파이(101216) 그림이 캡처와 똑같음. 파일명 = Tex_HeroIcon_{영웅번호}Card. 선란·하연·겔리두스·밀리아 등 최근 영웅은 드라이브에 없음 → 포털에 있는 기존 초상화로 대체</div></td><td class="shot"><img src="shot_card.png"></td><td><div class="drive"><figure><img src="https://lh3.googleusercontent.com/d/10DMFF4dxHHjAbXRPVSLACkifJlt812gH=w200" alt="Tex_HeroIcon_101216Card"><figcaption>Tex_HeroIcon_101216Card</figcaption></figure></div></td><td class="c ok">확실</td></tr>
