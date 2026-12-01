@@ -43,7 +43,7 @@ export interface HookRuntime {
   triggerFreeSkill: (
     caster: UnitState,
     skill: CompiledSkillSpec,
-    reason: "chain" | "counter",
+    reason: "chain" | "counter" | "passive",
     label: string,
     powerScale?: number
   ) => void;
@@ -728,24 +728,36 @@ export function onSurvivalTriggeredHeroHook(
         const nextEnemyHp = Math.max(1, Math.min(topEnemy.maxHp, Math.floor(topEnemy.maxHp * hayeonPct)));
         unit.hp = nextHayeonHp;
         topEnemy.hp = nextEnemyHp;
-        rt.addFifoMod(topEnemy, unit.spec.unitId, {
-          key: "hayeon_auth_heal_block",
-          label: "회복 불가",
-          kind: "debuff",
-          stat: "heal_block",
-          value: -1,
-          turns: 2,
-          baseChance: 100,
-        });
-        rt.addFifoMod(topEnemy, unit.spec.unitId, {
-          key: "hayeon_auth_buff_block",
-          label: "버프 차단",
-          kind: "debuff",
-          stat: "buff_block",
-          value: -1,
-          turns: 2,
-          baseChance: 100,
-        });
+        const canApplyDebuff = (() => {
+          const cSnap = computeUnitCombatSnapshot(unit);
+          if (cSnap.missRate > 0 && rt.rng.chance(Math.max(0, Math.min(100, cSnap.missRate)))) {
+            if (cSnap.weakRate > 0 && rt.rng.chance(Math.max(0, Math.min(100, cSnap.weakRate)))) {
+              return true;
+            }
+            return false;
+          }
+          return true;
+        })();
+        if (canApplyDebuff) {
+          rt.addFifoMod(topEnemy, unit.spec.unitId, {
+            key: "hayeon_auth_heal_block",
+            label: "회복 불가",
+            kind: "debuff",
+            stat: "heal_block",
+            value: -1,
+            turns: 2,
+            baseChance: 100,
+          });
+          rt.addFifoMod(topEnemy, unit.spec.unitId, {
+            key: "hayeon_auth_buff_block",
+            label: "버프 차단",
+            kind: "debuff",
+            stat: "buff_block",
+            value: -1,
+            turns: 2,
+            baseChance: 100,
+          });
+        }
         const msg = `하연 권능 생명력 교환! ${topEnemy.spec.name}(${Math.round(enemyPct * 100)}%→${Math.round(hayeonPct * 100)}%) ↔ 하연(${Math.round(enemyPct * 100)}%) + 회복불가/버프차단 2턴`;
         rt.addEffectNote?.("survival", msg);
         rt.pushLog("survival", "하연 권능 생명력 교환", msg, unit);
@@ -1016,7 +1028,7 @@ export function onPostActionInterruptHooks(
       };
       rt.enqueuePostAction(() => {
         if (!actor.alive || actor.fifoMods.some((m) => m.kind === "cc")) return;
-        rt.triggerFreeSkill(actor, lubuAoE, "chain", "[패시브] 초인적인 힘 (전체 45%)");
+        rt.triggerFreeSkill(actor, lubuAoE, "passive", "[패시브] 초인적인 힘 (전체 45%)");
       });
     }
   }

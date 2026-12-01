@@ -1521,13 +1521,13 @@ export function runNvsNBattle(params: {
         const shieldVal = Math.max(100, Math.floor(snap.atk * auth.shieldAtkRatio));
         applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막");
         const emit = () => {
-          onSurvivalTriggeredHeroHook(hookRt, defender, "authority");
           pushLog(
             "survival",
             `${defender.spec.name} 권능 발동!`,
             `생명력 1로 생존 + 보호막 ${shieldVal.toLocaleString()} 획득`,
             defender
           );
+          onSurvivalTriggeredHeroHook(hookRt, defender, "authority");
         };
         if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
         else emit();
@@ -1984,7 +1984,25 @@ export function runNvsNBattle(params: {
       for (const a of allyTargets) {
         if (!a.alive) continue;
         if (skill.dispelAllyDebuffCount > 0) {
-          totalDispelled += dispelAllyDebuffs(a, skill.dispelAllyDebuffCount);
+          const dCnt = dispelAllyDebuffs(a, skill.dispelAllyDebuffCount);
+          totalDispelled += dCnt;
+          if (caster.spec.name === "하연" && dCnt > 0) {
+            for (let di = 0; di < dCnt; di++) {
+              addFifoMod(a, caster.spec.unitId, {
+                key: `hayeon_dispel_hot_${di}`,
+                label: "지속 회복",
+                kind: "hot",
+                stat: "continuous_heal",
+                value: 15,
+                turns: 3,
+                baseChance: 100,
+              });
+            }
+            effectNotes.push({
+              kind: "heal",
+              text: `${a.spec.name}: 디버프 ${dCnt}개 해제 -> 지속 회복 ${dCnt}개(3턴)`,
+            });
+          }
         }
         if (skill.reduceAllyCdSec > 0) {
           reduceCooldowns(a, skill.reduceAllyCdSec);
@@ -2086,6 +2104,19 @@ export function runNvsNBattle(params: {
               continue;
             }
             const tSnap = computeUnitCombatSnapshot(mt);
+            // 타격전(before_damage) 적군 디버프도 선란 우위(빗나감) 시 미적용
+            if (
+              hasAttackPortion &&
+              app.mod.timing === "before_damage" &&
+              tSnap.hasSuperiority &&
+              casterSnap.atk < tSnap.atk
+            ) {
+              effectNotes.push({
+                kind: "blocked",
+                text: `[${mt.spec.name} 우위] ${app.mod.label} 빗나감 미적용`,
+              });
+              continue;
+            }
             const isDotCat =
               app.mod.kind === "dot" &&
               [
@@ -2562,7 +2593,11 @@ export function runNvsNBattle(params: {
     onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
 
     // Interrupt & Post-action reactions (CC해제 -> unshift, 카운터/여포패시브/반격 -> push)
-    onPostActionInterruptHooks(hookRt, caster, skill.slot !== "basic", hitTargets);
+    const isActiveSkillCast =
+      skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
+    if (reasonTag !== "passive") {
+      onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
+    }
 
     const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
     if (
@@ -2590,7 +2625,7 @@ export function runNvsNBattle(params: {
   const triggerFreeSkill = (
     caster: UnitState,
     skill: CompiledSkillSpec,
-    reason: "chain" | "counter",
+    reason: "chain" | "counter" | "passive",
     label: string,
     powerScale = 1.0
   ) => {
@@ -2983,13 +3018,13 @@ export function runNvsNBattle(params: {
           bleedCount: bleedCnt,
         });
         const tickDmg = Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
-        applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
         pushLog(
           "dot",
           `${actor.spec.name} ${mod.label} 피해`,
           `${tickDmg.toLocaleString()} 지속 피해 (${mod.stacks}중첩)`,
           actor
         );
+        applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
         // 평타턴 도트 딜이 터지면 그 횟수만큼 수정 결정 카운트 감소
         if (actor.alive && actor.fifoMods.some((m) => m.stat === "crystal")) {
           decrementCrystalCounters(actor, 1);
@@ -3005,6 +3040,27 @@ export function runNvsNBattle(params: {
         .filter((m) => m.kind === "cc")
         .map((m) => m.label)
         .join(", ");
+      // 행동불가 상태로 턴을 넘길 때 보유 중인 스킬 예약 즉시 취소
+      const ownedSkillIds = new Set<string>([
+        ...actor.spec.activeSkills.map((s) => s.skillId),
+        ...(actor.spec.awakeningSkill ? [actor.spec.awakeningSkill.skillId] : []),
+      ]);
+      const q = pendingReserved[actor.spec.side];
+      for (let qi = q.length - 1; qi >= 0; qi--) {
+        if (ownedSkillIds.has(q[qi])) {
+          const removedId = q.splice(qi, 1)[0];
+          const skName =
+            actor.spec.awakeningSkill?.skillId === removedId
+              ? actor.spec.awakeningSkill.name
+              : actor.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
+          pushLog(
+            "reserve_cancel",
+            `${actor.spec.name} 예약 취소`,
+            `[${skName}] ${ccs} 상태로 예약 해제`,
+            actor
+          );
+        }
+      }
       elapseCooldowns(tuning.dtSkipSec);
       pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
     } else {
