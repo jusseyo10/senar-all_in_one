@@ -603,15 +603,28 @@ export type MicroOpKind =
   | "passive_trigger"
   | "custom";
 
-export interface EditableMicroOp {
-  id: string;
-  queueType: "Pre" | "Interrupt" | "Enqueue";
-  opKind: MicroOpKind;
+export type MicroOpTranscendenceTag = "base" | "t2_add" | "t6_add" | "t12_add" | "t_variant";
+
+export interface MicroOpVariant {
+  minTranscendence: 0 | 2 | 6 | 12;
   name: string;
   target: string;
   chancePct: number;
   condition: string;
   coeffOrValue: string;
+}
+
+export interface EditableMicroOp {
+  id: string;
+  queueType: "Pre" | "Interrupt" | "Enqueue";
+  opKind: MicroOpKind;
+  transcendenceTag?: MicroOpTranscendenceTag;
+  name: string;
+  target: string;
+  chancePct: number;
+  condition: string;
+  coeffOrValue: string;
+  variants?: MicroOpVariant[];
 }
 
 export interface HeroSkillMicroOpsOverride {
