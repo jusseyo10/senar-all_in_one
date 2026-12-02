@@ -1540,18 +1540,26 @@ export function decodeSkillToMicroOps(params: {
           coeffOrValue: `최대 HP ${Math.round(pSurv.survival.blessingRatio * 100)}% 상한`,
         });
       }
-      for (const pm of pSurv.permanentMods) {
-        ops.push({
-          id: mkId(),
-          queueType: "Pre",
-          opKind: "stat_mod",
-          name: pm.label,
-          target: "자신",
-          chancePct: 100,
-          condition: /비례/.test(pm.label) ? "상시 (인게임 전 덱 편성 스탯 기준)" : "상시",
-          coeffOrValue: `${pm.stat} ${pm.value > 0 ? `+${pm.value}` : pm.value}`,
-        });
-      }
+      const deferredPermMods = [...pSurv.permanentMods];
+      const pushMatchingPermMod = (ln: string) => {
+        for (let pi = deferredPermMods.length - 1; pi >= 0; pi--) {
+          const pm = deferredPermMods[pi];
+          const labelCore = pm.label.replace(/\s*증가|\s*감소/g, "").trim();
+          if (labelCore && ln.includes(labelCore)) {
+            ops.push({
+              id: mkId(),
+              queueType: "Pre",
+              opKind: "stat_mod",
+              name: pm.label,
+              target: curTarget,
+              chancePct: 100,
+              condition: /비례/.test(ln) ? "상시 (인게임 전 덱 편성 스탯 기준)" : "상시",
+              coeffOrValue: `${pm.stat} ${pm.value > 0 ? `+${pm.value}` : pm.value}`,
+            });
+            deferredPermMods.splice(pi, 1);
+          }
+        }
+      };
       for (const au of pSurv.teamAuras) {
         ops.push({
           id: mkId(),
@@ -1597,6 +1605,7 @@ export function decodeSkillToMicroOps(params: {
           inAuthorityBlock = true;
           continue;
         }
+        pushMatchingPermMod(ln);
         if (/권능\s*발동\s*시/.test(ln) && !/아래\s*효과/.test(ln)) {
           ops.push({
             id: mkId(),
@@ -1652,7 +1661,9 @@ export function decodeSkillToMicroOps(params: {
         if (/생명력이\s*\d+%?\s*이하(?:가\s*되면|일\s*시)/.test(ln)) {
           const hpM = ln.match(/생명력이\s*(\d+)%?\s*이하/);
           const cntM = ln.match(/전투당\s*(\d+)회/);
-          const condStr = `생명력 ${hpM ? hpM[1] : "N"}% 이하 시${cntM ? ` (전투당 ${cntM[1]}회)` : ""}`;
+          const roleM = ln.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이\s*)?(\d+)명\s*이상/);
+          const rolePrefix = roleM ? `아군 ${roleM[1]}형 ${roleM[2]}명+ · ` : "";
+          const condStr = `${rolePrefix}생명력 ${hpM ? hpM[1] : "N"}% 이하 시${cntM ? ` (전투당 ${cntM[1]}회)` : ""}`;
           ops.push({
             id: mkId(),
             queueType: "Enqueue",
@@ -1737,6 +1748,18 @@ export function decodeSkillToMicroOps(params: {
             coeffOrValue: ln.replace(/^-\s*/, ""),
           });
         }
+      }
+      for (const pm of deferredPermMods) {
+        ops.push({
+          id: mkId(),
+          queueType: "Pre",
+          opKind: "stat_mod",
+          name: pm.label,
+          target: "자신",
+          chancePct: 100,
+          condition: /비례/.test(pm.label) ? "상시 (인게임 전 덱 편성 스탯 기준)" : "상시",
+          coeffOrValue: `${pm.stat} ${pm.value > 0 ? `+${pm.value}` : pm.value}`,
+        });
       }
       if (/우위/.test(activeText)) {
         ops.push({
