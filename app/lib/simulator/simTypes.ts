@@ -28,6 +28,8 @@ export interface SimHeroSkillData {
   icon_path: string | null;
   components_json?: string;
   raw_excerpt?: string;
+  micro_ops_json?: string;
+  micro_ops_dirty?: number;
 }
 
 export interface SimHeroData {
@@ -44,11 +46,21 @@ export interface SimHeroData {
   skills: SimHeroSkillData[];
 }
 
+export interface SimEffectEntry {
+  name: string;
+  category: string;
+  detail_template: string;
+  aliases_json: string;
+  ops_json?: string;
+  ops_dirty?: number;
+}
+
 export interface SimCatalog {
   heroes: SimHeroData[];
   gearSets: GearSetItem[];
   accessories: AccessoryItem[];
   pets: PetItem[];
+  effects?: SimEffectEntry[];
 }
 
 export interface SimTuningConfig {

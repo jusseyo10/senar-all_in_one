@@ -3968,114 +3968,128 @@ export function runNvsNBattle(params: {
       }
     }
   };
-  applyPetTurnBasedStartMods(params.allyTeam);
-  applyPetTurnBasedStartMods(params.enemyTeam);
-
-  for (const u of initUnitsSorted) {
-    for (const aura of u.spec.passiveTeamAuras) {
-      const targets = units.filter((x) => {
-        if (aura.target === "all_allies") return x.spec.side === u.spec.side;
-        if (aura.target === "allies_front") return x.spec.side === u.spec.side && x.spec.row === "front";
-        if (aura.target === "allies_back") return x.spec.side === u.spec.side && x.spec.row === "back";
-        if (aura.target === "enemies_atk_mag") {
-          return x.spec.side !== u.spec.side && (x.spec.role.includes("공격") || x.spec.role.includes("마법"));
-        }
-        if (aura.target === "enemies_def_sup_uni") {
-          return (
-            x.spec.side !== u.spec.side &&
-            (x.spec.role.includes("방어") || x.spec.role.includes("지원") || x.spec.role.includes("만능"))
-          );
-        }
-        return x.spec.side !== u.spec.side;
-      });
-      for (const t of targets) {
-        addPermMod(t, {
-          key: `${u.spec.heroId}_aura_${aura.mod.key}`,
-          groupKey: `aura_${aura.mod.stat}`,
-          label: `${u.spec.name} ${aura.mod.label}`,
-          kind: aura.mod.kind === "debuff" ? "debuff" : "buff",
-          stat: aura.mod.stat,
-          value: aura.mod.value,
-        });
-      }
-    }
-    onBattleStartHeroHook(hookRt, u);
-  }
-
-  // Record battle-start effective role counts per side (for e.g. 란드그리드 5공격형 조건)
-  for (const side of ["ally", "enemy"] as const) {
-    const sideUnits = units.filter((x) => x.spec.side === side);
-    for (const role of ["공격", "마법", "방어", "지원", "만능"]) {
-      const cnt = sideUnits.filter(
-        (x) =>
-          x.spec.role.includes(role) ||
-          x.permanentMods.some((m) => m.stat === "role_support")
-      ).length;
-      for (const u of sideUnits) {
-        u.customCounters[`start_role_${role}`] = cnt;
-      }
-    }
-  }
-
-  // 0-B. Starting turn shields / camouflage / ring blessing (1 -> 5)
-  for (const u of initUnitsSorted) {
-    const s = u.spec.survival;
-    if (s.blessingRatio && !u.permanentMods.some((m) => m.stat === "blessing_cap_pct")) {
-      const capPct = Math.round(s.blessingRatio * 100);
-      addPermMod(u, {
-        key: "survival_blessing",
-        groupKey: "passive_blessing",
-        label: `축복 (피해 상한 ${capPct}%)`,
-        kind: "buff",
-        stat: "blessing_cap_pct",
-        value: capPct,
-      });
-    }
-    if (s.startingShieldRatio) {
-      const snap = computeUnitCombatSnapshot(u);
-      const val = computeShieldValue({
-        casterSnap: snap,
-        casterMaxHp: u.maxHp,
-        basis:
-          s.startingShieldRatio.basis === "max_hp"
-            ? "caster_max_hp"
-            : s.startingShieldRatio.basis === "def"
-            ? "caster_def"
-            : "caster_atk",
-        coeff: s.startingShieldRatio.coeff,
-      });
-      applyShield(u, val, s.startingShieldRatio.turns, u.spec.unitId, "개시 보호막");
-    }
-    if (s.startingCamouflageTurns && s.startingCamouflageTurns > 0) {
-      addFifoMod(u, u.spec.unitId, {
-        key: "starting_camouflage",
-        label: "위장",
-        kind: "buff",
-        stat: "camouflage",
-        value: 1,
-        turns: s.startingCamouflageTurns,
-        baseChance: 100,
-      });
-    }
-    if (s.startingAllImmunityTurns && s.startingAllImmunityTurns > 0) {
-      addFifoMod(u, u.spec.unitId, {
-        key: "starting_all_immunity",
-        label: "모든 피해 면역",
-        kind: "buff",
-        stat: "all_immunity",
-        value: 1,
-        turns: s.startingAllImmunityTurns,
-        baseChance: 100,
-        undispellable: Boolean(s.startingAllImmunityUndispellable),
-      });
-    }
-  }
-
+  // =========================================================
+  // 개시 턴 (battle_start): [상시] 패시브 · 펫 응원 · 전투 시작 시 패시브를 단일 큐(Pre)로 실행 (턴 소모 없음)
+  // =========================================================
   pushLog(
     "init",
     "전투 개시",
     `아군 속공 ${allySpeed} vs 적군 속공 ${enemySpeed} -> 선공: ${firstSkillSide === "ally" ? "아군" : "적군"}`
   );
+
+  const initQueueOps: BattleQueueOp[] = [
+    {
+      source: "stage0",
+      label: "개시 · 펫 응원 & [상시] 팀 오라 적재",
+      run: () => {
+        applyPetTurnBasedStartMods(params.allyTeam);
+        applyPetTurnBasedStartMods(params.enemyTeam);
+        for (const u of initUnitsSorted) {
+          for (const aura of u.spec.passiveTeamAuras) {
+            const targets = units.filter((x) => {
+              if (aura.target === "all_allies") return x.spec.side === u.spec.side;
+              if (aura.target === "allies_front") return x.spec.side === u.spec.side && x.spec.row === "front";
+              if (aura.target === "allies_back") return x.spec.side === u.spec.side && x.spec.row === "back";
+              if (aura.target === "enemies_atk_mag") {
+                return x.spec.side !== u.spec.side && (x.spec.role.includes("공격") || x.spec.role.includes("마법"));
+              }
+              if (aura.target === "enemies_def_sup_uni") {
+                return (
+                  x.spec.side !== u.spec.side &&
+                  (x.spec.role.includes("방어") || x.spec.role.includes("지원") || x.spec.role.includes("만능"))
+                );
+              }
+              return x.spec.side !== u.spec.side;
+            });
+            for (const t of targets) {
+              addPermMod(t, {
+                key: `${u.spec.heroId}_aura_${aura.mod.key}`,
+                groupKey: `aura_${aura.mod.stat}`,
+                label: `${u.spec.name} ${aura.mod.label}`,
+                kind: aura.mod.kind === "debuff" ? "debuff" : "buff",
+                stat: aura.mod.stat,
+                value: aura.mod.value,
+              });
+            }
+          }
+          onBattleStartHeroHook(hookRt, u);
+        }
+        // Record battle-start effective role counts per side (for e.g. 라드그리드 5공격형 조건)
+        for (const side of ["ally", "enemy"] as const) {
+          const sideUnits = units.filter((x) => x.spec.side === side);
+          for (const role of ["공격", "마법", "방어", "지원", "만능"]) {
+            const cnt = sideUnits.filter(
+              (x) =>
+                x.spec.role.includes(role) ||
+                x.permanentMods.some((m) => m.stat === "role_support")
+            ).length;
+            for (const u of sideUnits) {
+              u.customCounters[`start_role_${role}`] = cnt;
+            }
+          }
+        }
+      },
+    },
+    {
+      source: "stage0",
+      label: "개시 · 전투 시작 생존기 (축복/보호막/위장/피해면역)",
+      run: () => {
+        for (const u of initUnitsSorted) {
+          const s = u.spec.survival;
+          if (s.blessingRatio && !u.permanentMods.some((m) => m.stat === "blessing_cap_pct")) {
+            const capPct = Math.round(s.blessingRatio * 100);
+            addPermMod(u, {
+              key: "survival_blessing",
+              groupKey: "passive_blessing",
+              label: `축복 (피해 상한 ${capPct}%)`,
+              kind: "buff",
+              stat: "blessing_cap_pct",
+              value: capPct,
+            });
+          }
+          if (s.startingShieldRatio) {
+            const snap = computeUnitCombatSnapshot(u);
+            const val = computeShieldValue({
+              casterSnap: snap,
+              casterMaxHp: u.maxHp,
+              basis:
+                s.startingShieldRatio.basis === "max_hp"
+                  ? "caster_max_hp"
+                  : s.startingShieldRatio.basis === "def"
+                  ? "caster_def"
+                  : "caster_atk",
+              coeff: s.startingShieldRatio.coeff,
+            });
+            applyShield(u, val, s.startingShieldRatio.turns, u.spec.unitId, "개시 보호막");
+          }
+          if (s.startingCamouflageTurns && s.startingCamouflageTurns > 0) {
+            addFifoMod(u, u.spec.unitId, {
+              key: "starting_camouflage",
+              label: "위장",
+              kind: "buff",
+              stat: "camouflage",
+              value: 1,
+              turns: s.startingCamouflageTurns,
+              baseChance: 100,
+            });
+          }
+          if (s.startingAllImmunityTurns && s.startingAllImmunityTurns > 0) {
+            addFifoMod(u, u.spec.unitId, {
+              key: "starting_all_immunity",
+              label: "모든 피해 면역",
+              kind: "buff",
+              stat: "all_immunity",
+              value: 1,
+              turns: s.startingAllImmunityTurns,
+              baseChance: 100,
+              undispellable: Boolean(s.startingAllImmunityUndispellable),
+            });
+          }
+        }
+      },
+    },
+  ];
+  runSingleTurnQueue(initQueueOps);
 
   // =========================================================
   // Skill picker: Reservation FIFO (auto-cancel uncastable) -> AI Fallback

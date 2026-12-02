@@ -1013,7 +1013,7 @@ function parseDamageAndEffectsFromText(
     !/변신\s*\[상시\]/.test(activeText) &&
     !activeLines.some((ln) => isDamageLine(ln) && !/막기\s*성공|적중당할\s*시|피격\s*시/.test(ln));
 
-  return {
+  const compiledSpec: CompiledSkillSpec = {
     skillId: sk.id,
     heroId: hero.id,
     slot: slotKey,
@@ -1064,6 +1064,56 @@ function parseDamageAndEffectsFromText(
     appliedModifiers,
     rawExcerpt: raw,
   };
+
+  if (sk.micro_ops_dirty === 1 && sk.micro_ops_json) {
+    try {
+      const dbOps = JSON.parse(sk.micro_ops_json) as import("./simTypes").EditableMicroOp[];
+      if (Array.isArray(dbOps) && dbOps.length > 0) {
+        for (const op of dbOps) {
+          if (op.transcendenceTag === "t2_add" && transcendence < 2) continue;
+          if (op.transcendenceTag === "t6_add" && transcendence < 6) continue;
+          if (op.transcendenceTag === "t12_add" && transcendence < 12) continue;
+          let activeOp = op;
+          if (op.variants && op.variants.length > 0) {
+            const matchedVar = [...op.variants]
+              .filter((v) => transcendence >= v.minTranscendence)
+              .sort((a, b) => b.minTranscendence - a.minTranscendence)[0];
+            if (matchedVar) activeOp = { ...op, ...matchedVar };
+          }
+          if (activeOp.opKind === "damage") {
+            const atkM = activeOp.coeffOrValue.match(/공\s*(\d+(?:\.\d+)?)%/);
+            const defM = activeOp.coeffOrValue.match(/방\s*(\d+(?:\.\d+)?)%/);
+            const hitM = activeOp.coeffOrValue.match(/(\d+)\s*타/);
+            if (atkM) compiledSpec.atkCoeffPerHit = Number(atkM[1]) / 100;
+            if (defM) compiledSpec.defCoeffPerHit = Number(defM[1]) / 100;
+            if (hitM) compiledSpec.hits = Number(hitM[1]);
+          } else if (activeOp.opKind === "revive") {
+            const hpM = activeOp.coeffOrValue.match(/HP\s*(\d+(?:\.\d+)?)%/);
+            if (hpM) compiledSpec.reviveHpRatio = Number(hpM[1]) / 100;
+            if (/전체/.test(activeOp.target)) compiledSpec.reviveMaxCount = 5;
+          } else {
+            const cleanName = activeOp.name.replace(/^-/, "").trim();
+            const matchedMod = compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName);
+            if (matchedMod) {
+              matchedMod.mod.baseChance = activeOp.chancePct;
+              const tgtN = activeOp.target.match(/(\d+)명/);
+              if (tgtN) {
+                matchedMod.targetOverride = "enemies_n";
+                matchedMod.targetCount = Number(tgtN[1]);
+              } else if (/모든\s*적군/.test(activeOp.target)) {
+                matchedMod.targetOverride = "all_enemies";
+                matchedMod.targetCount = 5;
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // fallback to text-parsed spec
+    }
+  }
+
+  return compiledSpec;
 }
 
 function compileHeroSurvivalAndPassives(params: {
