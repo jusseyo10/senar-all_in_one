@@ -534,10 +534,38 @@ function parseDamageAndEffectsFromText(
     }
     const targetOverrideLine = ln.match(/대상\s*수\s*변경\s*:\s*(.+)/);
     if (targetOverrideLine) {
-      const upd = parseTargetHeaderLine(targetOverrideLine[1].trim());
+      const ovText = targetOverrideLine[1].trim();
+      const tailM = ovText.match(/(?:효과\s*)?대상\s+(.+)$/);
+      const tgtText = tailM ? tailM[1].trim() : ovText;
+      const effectHint = tailM ? ovText.slice(0, tailM.index).replace(/효과$/, "").trim() : "";
+      const upd = parseTargetHeaderLine(tgtText);
       if (upd) {
+        let matchedExisting = false;
+        if (effectHint) {
+          for (const am of appliedModifiers) {
+            if (am.mod.label === effectHint || am.mod.label.includes(effectHint)) {
+              am.targetOverride = upd.kind;
+              am.targetCount = upd.count;
+              matchedExisting = true;
+            }
+          }
+        }
+        if (!matchedExisting && upd.side === "ally" && reviveHpRatio) {
+          reviveMaxCount = upd.count;
+        }
         curTargetSide = upd.side;
         curSectionHeader = { kind: upd.kind, count: upd.count };
+      }
+      continue;
+    }
+    const probUpLine = ln.match(/확률\s*상승\s*:\s*(.+?)\s*(?:확률\s*)?(\d+(?:\.\d+)?)%/);
+    if (probUpLine) {
+      const effHint = probUpLine[1].trim();
+      const newProb = Number(probUpLine[2]);
+      for (const am of appliedModifiers) {
+        if (am.mod.label === effHint || am.mod.label.includes(effHint)) {
+          am.mod.baseChance = newProb;
+        }
       }
       continue;
     }
@@ -1636,9 +1664,42 @@ export function decodeSkillToMicroOps(params: {
             coeffOrValue: ln.replace(/^-\s*/, ""),
           });
         }
+        if (/^-\s*감쇄\s*\[상시\]/.test(ln) && !ops.some((o) => o.name.includes("감쇄"))) {
+          const dm = detailText.match(/받는\s*피해량이\s*(\d+(?:\.\d+)?)%\s*감소/);
+          ops.push({
+            id: mkId(),
+            queueType: "Pre",
+            opKind: "custom",
+            name: "-감쇄",
+            target: curTarget,
+            chancePct: 100,
+            condition: "상시",
+            coeffOrValue: dm ? `${dm[1]}%` : "받는 피해 감소",
+          });
+        }
+        if (/^-\s*효과\s*적용\s*확률\s*(증가|감소)\s*\[상시\]/.test(ln)) {
+          const isDown = /감소/.test(ln);
+          const dm = detailText.match(/효과\s*적용\s*확률이\s*(\d+(?:\.\d+)?)%/);
+          ops.push({
+            id: mkId(),
+            queueType: "Pre",
+            opKind: isDown ? "custom" : "stat_mod",
+            name: isDown ? "-효과 적용 확률 감소" : "효과 적용 확률 증가",
+            target: curTarget,
+            chancePct: 100,
+            condition: "상시",
+            coeffOrValue: dm ? `${dm[1]}%` : "상시",
+          });
+        }
+        const effUpM = ln.match(/^-\s*효과\s*상승\s*:\s*(효과\s*적용\s*확률\s*(?:증가|감소))\s*(\d+(?:\.\d+)?)%/);
+        if (effUpM) {
+          const targetOp = ops.find((o) => o.name.includes(effUpM[1]));
+          if (targetOp) targetOp.coeffOrValue = `${effUpM[2]}%`;
+        }
         if (/(?:기본\s*공격|스킬|모든\s*공격).*?\d+회.*?(?:발동\s*시|발동마다)/.test(ln)) {
           const trigM = ln.match(/자신의\s*([^]*?(?:발동\s*시|발동마다))/);
           const trigCond = trigM ? trigM[1].trim() : "N회 발동 시";
+          const cleanBody = ln.replace(/^-\s*/, "").replace(/자신의\s*[^]*?(?:발동\s*시|발동마다)\s*/, "").trim();
           if (/피해/.test(ln)) {
             ops.push({
               id: mkId(),
@@ -1648,7 +1709,7 @@ export function decodeSkillToMicroOps(params: {
               target: curTarget,
               chancePct: 100,
               condition: trigCond,
-              coeffOrValue: ln.replace(/^-\s*/, "").replace(trigCond, "").trim(),
+              coeffOrValue: cleanBody,
             });
           } else {
             const probM = ln.match(/\[(\d+)%\s*확률\]/);
@@ -1656,11 +1717,11 @@ export function decodeSkillToMicroOps(params: {
               id: mkId(),
               queueType: "Enqueue",
               opKind: /무효화|면역/.test(ln) ? "survival" : /감전|마비|기절|빙결|빙극|석화|수면|침묵|공포|실명/.test(ln) ? "status_cc" : /화상|출혈|중독|즉사/.test(ln) ? "status_dot" : "passive_trigger",
-              name: `-${ln.replace(/^-\s*/, "").replace(trigCond, "").split(/\[/)[0].trim() || "추격 효과"}`,
+              name: `-${cleanBody.split(/\[/)[0].trim() || "추격 효과"}`,
               target: curTarget,
               chancePct: probM ? Number(probM[1]) : 100,
               condition: `${trigCond}${/피해/.test(activeText) ? " · 적중 시" : ""}`,
-              coeffOrValue: ln.replace(/^-\s*/, ""),
+              coeffOrValue: cleanBody,
             });
           }
         }
