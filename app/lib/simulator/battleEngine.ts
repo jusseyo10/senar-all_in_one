@@ -2095,6 +2095,7 @@ export function runNvsNBattle(params: {
     const killedTargets: UnitState[] = [];
     const nonMissedTargetIds = new Set<string>();
     const missedTargetIds = new Set<string>();
+    const superiorityMissIds = new Set<string>();
     const wasAliveMap = new Map<string, boolean>();
     const prevDeathCountMap = new Map<string, number>();
     const counterEligibleExtras = new Set<string>();
@@ -2138,6 +2139,12 @@ export function runNvsNBattle(params: {
         hitTargets.push(t);
         wasAliveMap.set(t.spec.unitId, t.alive);
         prevDeathCountMap.set(t.spec.unitId, t.deathCount);
+        if (hasAttackPortion) {
+          const tSnap = computeUnitCombatSnapshot(t);
+          if (tSnap.hasSuperiority && casterSnap.atk < tSnap.atk) {
+            superiorityMissIds.add(t.spec.unitId);
+          }
+        }
       }
     };
 
@@ -2216,8 +2223,9 @@ export function runNvsNBattle(params: {
         if (!target.alive) continue;
         const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
         const targetMissed =
-          (missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId)) ||
-          (!isSingleTargetSkill && targetHadCamouflage);
+          targetHadCamouflage ||
+          superiorityMissIds.has(target.spec.unitId) ||
+          (missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId));
         if (targetMissed) continue;
         if (skill.rawExcerpt.includes("보호막 해제") && target.shield > 0) {
           target.shield = 0;
@@ -2479,23 +2487,20 @@ export function runNvsNBattle(params: {
           }
           if (app.side === "enemy" && hasAttackPortion && !restrictedTargets) {
             const targetHadCamouflage = mt.fifoMods.some((m) => m.stat === "camouflage");
-            const modIsMultiTarget = app.targetOverride
-              ? (app.targetCount ?? 1) > 1 || app.targetOverride === "all_enemies"
-              : !isSingleTargetSkill;
             const mtIsDamageTarget = targets.some((t) => t.spec.unitId === mt.spec.unitId);
-            const allDamageMissed = nonMissedTargetIds.size === 0;
+            const allDamageMissed =
+              app.mod.timing !== "before_damage" &&
+              nonMissedTargetIds.size === 0 &&
+              missedTargetIds.size > 0;
             const targetDamageMissed =
               mtIsDamageTarget &&
-              missedTargetIds.has(mt.spec.unitId) &&
-              !nonMissedTargetIds.has(mt.spec.unitId);
-            const missed =
-              allDamageMissed ||
-              targetDamageMissed ||
-              (modIsMultiTarget && targetHadCamouflage);
+              (superiorityMissIds.has(mt.spec.unitId) ||
+                (missedTargetIds.has(mt.spec.unitId) && !nonMissedTargetIds.has(mt.spec.unitId)));
+            const missed = allDamageMissed || targetDamageMissed || targetHadCamouflage;
             if (missed) {
               notes.push({
                 kind: "blocked",
-                text: `[${mt.spec.name}] ${modIsMultiTarget && targetHadCamouflage ? "위장" : "빗나감"}으로 ${app.mod.label} 미적용`,
+                text: `[${mt.spec.name}] ${targetHadCamouflage ? "위장" : "빗나감"}으로 ${app.mod.label} 미적용`,
               });
               continue;
             }
@@ -2700,7 +2705,7 @@ export function runNvsNBattle(params: {
             for (const target of orderedEnemyTargets) {
               if (!target.alive) continue;
               const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
-              const hitIsMiss = !isSingleTargetSkill && targetHadCamouflage;
+              const hitIsMiss = targetHadCamouflage || superiorityMissIds.has(target.spec.unitId);
               const defSnap = computeUnitCombatSnapshot(target);
               const hookCond = getPreHitConditionalMult(caster, target, skill);
 
@@ -3116,6 +3121,7 @@ export function runNvsNBattle(params: {
     const killedTargets: UnitState[] = [];
     const nonMissedTargetIds = new Set<string>();
     const missedTargetIds = new Set<string>();
+    const superiorityMissIds = new Set<string>();
     const effectNotes: BattleEffectNote[] = [];
     const prevEffectNotes = activeEffectNotes;
     const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
