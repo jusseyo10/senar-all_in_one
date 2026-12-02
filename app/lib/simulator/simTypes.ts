@@ -146,6 +146,7 @@ export interface CompiledModifierTemplate {
   dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
   dotAttackType?: SimAttackType;
   timing?: "before_damage" | "per_hit" | "after_damage";
+  lineIndex?: number;
   minTargetHpPct?: number;
   perDispelledBuff?: boolean;
   requireAllyRole?: { role: string; minCount: number };
@@ -228,8 +229,10 @@ export interface CompiledSkillSpec {
   dispelAllyDebuffCount: number;
   reduceEnemyBuffTurns: number;
   dispelBeforeDamage?: boolean;
+  extendEnemyDebuffTurns?: number;
   reduceAllyCdSec: number;
   increaseEnemyCdSec: number;
+  opLineIndexMap?: Record<string, number>;
   castPrecondition: CastPrecondition;
   appliedModifiers: Array<{
     side: "self" | "ally" | "enemy";
