@@ -48,6 +48,8 @@ export const heroSkills = sqliteTable("hero_skills", {
   iconPath: text("icon_path"),
   componentsJson: text("components_json").notNull(),
   rawExcerpt: text("raw_excerpt").notNull().default(""),
+  microOpsJson: text("micro_ops_json").notNull().default("[]"),
+  microOpsDirty: integer("micro_ops_dirty").notNull().default(0),
   reviewStatus: text("review_status").notNull().default(""),
   updatedAt: text("updated_at").notNull(),
 });
@@ -62,6 +64,8 @@ export const effects = sqliteTable("effects", {
   applicationTemplatesJson: text("application_templates_json").notNull().default("[]"),
   aliasesJson: text("aliases_json").notNull().default("[]"),
   isMissingCore: integer("is_missing_core").notNull().default(0),
+  opsJson: text("ops_json").notNull().default("[]"),
+  opsDirty: integer("ops_dirty").notNull().default(0),
   status: text("status").notNull().default("pending"),
   notes: text("notes").notNull().default(""),
   updatedAt: text("updated_at").notNull(),

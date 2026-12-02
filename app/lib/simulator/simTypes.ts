@@ -639,3 +639,25 @@ export interface HeroSkillMicroOpsOverride {
   updatedAt: string;
   ops: EditableMicroOp[];
 }
+
+export type EffectTriggerEvent =
+  | "passive_stat"
+  | "on_apply"
+  | "on_turn_start"
+  | "on_hit_received"
+  | "on_expire_by_turn"
+  | "on_lethal_damage"
+  | "on_stack_reached"
+  | "on_action_trigger";
+
+export interface EffectMicroOp {
+  id: string;
+  triggerEvent: EffectTriggerEvent;
+  queueType: "Pre" | "Interrupt" | "Enqueue";
+  opKind: MicroOpKind;
+  name: string;
+  target: string;
+  chancePct: number;
+  condition: string;
+  coeffOrValue: string;
+}

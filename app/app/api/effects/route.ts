@@ -38,18 +38,23 @@ export async function POST(request: Request) {
       const aliasesJson = JSON.stringify(body.aliases ?? []);
       const status = String(body.status || "pending");
       const notes = String(body.notes ?? "");
+      const updatePayload: Record<string, unknown> = {
+        detailTemplate,
+        applicationTemplatesJson,
+        aliasesJson,
+        isMissingCore: detailTemplate.trim() ? 0 : 1,
+        status,
+        notes,
+        updatedAt: now,
+      };
+      if (Array.isArray(body.ops)) {
+        updatePayload.opsJson = JSON.stringify(body.ops);
+        updatePayload.opsDirty = body.opsDirty ? 1 : 0;
+      }
 
       await db
         .update(effects)
-        .set({
-          detailTemplate,
-          applicationTemplatesJson,
-          aliasesJson,
-          isMissingCore: detailTemplate.trim() ? 0 : 1,
-          status,
-          notes,
-          updatedAt: now,
-        })
+        .set(updatePayload)
         .where(eq(effects.id, id));
 
       return NextResponse.json({ ok: true });

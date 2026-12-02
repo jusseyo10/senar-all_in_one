@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import type { EffectMicroOp, EffectTriggerEvent, MicroOpKind } from "@/lib/simulator/simTypes";
 
 export interface EffectRecord {
   id: string;
@@ -23,6 +24,8 @@ export interface EffectRecord {
   application_templates_json: string;
   aliases_json: string;
   is_missing_core: number;
+  ops_json?: string;
+  ops_dirty?: number;
   status: string;
   notes: string;
   updated_at: string;
@@ -111,6 +114,7 @@ export default function EffectsWorkspace({
   const [newAlias, setNewAlias] = useState("");
   const [draftStatus, setDraftStatus] = useState("pending");
   const [draftNotes, setDraftNotes] = useState("");
+  const [draftOps, setDraftOps] = useState<EffectMicroOp[]>([]);
   const [checkedAppIds, setCheckedAppIds] = useState<Record<string, boolean>>({});
   const [mapTargetByCand, setMapTargetByCand] = useState<Record<string, string>>({});
 
@@ -146,6 +150,7 @@ export default function EffectsWorkspace({
     setDraftAliases(safeJson<string[]>(eff.aliases_json, []));
     setDraftStatus(eff.status || "pending");
     setDraftNotes(eff.notes || "");
+    setDraftOps(safeJson<EffectMicroOp[]>(eff.ops_json || "[]", []));
     setCheckedAppIds({});
   }
 
@@ -268,6 +273,8 @@ export default function EffectsWorkspace({
           aliases: draftAliases,
           status: statusToSave,
           notes: draftNotes,
+          ops: draftOps,
+          opsDirty: true,
         }),
       });
       setDraftStatus(statusToSave);
@@ -622,6 +629,173 @@ export default function EffectsWorkspace({
                       placeholder="예: 대상을 행동 불가 상태로 만들며, 피격 시 해제되고 치명타가 확정 적용됩니다."
                       className="w-full p-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
                     />
+                    {/* Effect Micro-Ops Editor */}
+                    <div className="mt-4 p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-indigo-900">
+                            효과 동작 Micro-Ops ({draftOps.length}개)
+                          </span>
+                          {selectedEffect.ops_dirty === 1 && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                              DIRTY
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftOps([
+                              ...draftOps,
+                              {
+                                id: `${selectedEffect.id}_op_${Date.now()}`,
+                                triggerEvent: "passive_stat",
+                                queueType: "Pre",
+                                opKind: "stat_mod",
+                                name: `-${selectedEffect.name}`,
+                                target: "자신",
+                                chancePct: 100,
+                                condition: "상시 / 발동 시",
+                                coeffOrValue: "",
+                              },
+                            ])
+                          }
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded bg-indigo-600 text-white text-[11px] font-semibold hover:bg-indigo-700"
+                        >
+                          <Plus className="w-3 h-3" /> Op 추가
+                        </button>
+                      </div>
+                      {draftOps.length === 0 ? (
+                        <div className="text-[11px] text-slate-500">등록된 Micro-Op이 없습니다.</div>
+                      ) : (
+                        <div className="space-y-2">
+                          {draftOps.map((op, idx) => (
+                            <div
+                              key={op.id || idx}
+                              className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono text-[10px] text-slate-400">#{idx + 1}</span>
+                                <select
+                                  value={op.triggerEvent}
+                                  onChange={(e) => {
+                                    const next = [...draftOps];
+                                    next[idx] = { ...op, triggerEvent: e.target.value as EffectTriggerEvent };
+                                    setDraftOps(next);
+                                  }}
+                                  className="px-1.5 py-1 rounded border border-slate-200 bg-slate-50 text-[11px]"
+                                >
+                                  <option value="passive_stat">상시/선언(passive_stat)</option>
+                                  <option value="on_apply">적용즉시(on_apply)</option>
+                                  <option value="on_turn_start">매턴시작(on_turn_start)</option>
+                                  <option value="on_hit_received">피격시(on_hit_received)</option>
+                                  <option value="on_expire_by_turn">턴만료시(on_expire_by_turn)</option>
+                                  <option value="on_lethal_damage">사망피해시(on_lethal_damage)</option>
+                                  <option value="on_stack_reached">중첩도달시(on_stack_reached)</option>
+                                  <option value="on_action_trigger">행동트리거(on_action_trigger)</option>
+                                </select>
+                                <select
+                                  value={op.queueType}
+                                  onChange={(e) => {
+                                    const next = [...draftOps];
+                                    next[idx] = { ...op, queueType: e.target.value as "Pre" | "Interrupt" | "Enqueue" };
+                                    setDraftOps(next);
+                                  }}
+                                  className="px-1.5 py-1 rounded border border-slate-200 bg-slate-50 text-[11px]"
+                                >
+                                  <option value="Pre">Pre (사전)</option>
+                                  <option value="Interrupt">Interrupt (끼어들기)</option>
+                                  <option value="Enqueue">Enqueue (적재)</option>
+                                </select>
+                                <select
+                                  value={op.opKind}
+                                  onChange={(e) => {
+                                    const next = [...draftOps];
+                                    next[idx] = { ...op, opKind: e.target.value as MicroOpKind };
+                                    setDraftOps(next);
+                                  }}
+                                  className="px-1.5 py-1 rounded border border-slate-200 bg-slate-50 text-[11px]"
+                                >
+                                  <option value="stat_mod">스탯/버프/디버프</option>
+                                  <option value="status_cc">행동제어(CC)</option>
+                                  <option value="status_dot">지속피해(DoT)</option>
+                                  <option value="damage">데미지</option>
+                                  <option value="survival">생존/면역</option>
+                                  <option value="heal">회복</option>
+                                  <option value="shield">보호막</option>
+                                  <option value="revive">부활</option>
+                                  <option value="buff_dispel">버프해제</option>
+                                  <option value="debuff_dispel">디버프해제</option>
+                                  <option value="passive_trigger">패시브트리거</option>
+                                  <option value="custom">사용자정의</option>
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() => setDraftOps(draftOps.filter((_, i) => i !== idx))}
+                                  className="ml-auto text-slate-400 hover:text-red-600 p-0.5"
+                                  title="삭제"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                                <input
+                                  value={op.name}
+                                  onChange={(e) => {
+                                    const next = [...draftOps];
+                                    next[idx] = { ...op, name: e.target.value };
+                                    setDraftOps(next);
+                                  }}
+                                  placeholder="Op 이름"
+                                  className="px-2 py-1 rounded border border-slate-200"
+                                />
+                                <input
+                                  value={op.target}
+                                  onChange={(e) => {
+                                    const next = [...draftOps];
+                                    next[idx] = { ...op, target: e.target.value };
+                                    setDraftOps(next);
+                                  }}
+                                  placeholder="대상"
+                                  className="px-2 py-1 rounded border border-slate-200"
+                                />
+                                <input
+                                  type="number"
+                                  value={op.chancePct}
+                                  onChange={(e) => {
+                                    const next = [...draftOps];
+                                    next[idx] = { ...op, chancePct: Number(e.target.value) || 0 };
+                                    setDraftOps(next);
+                                  }}
+                                  placeholder="확률(%)"
+                                  className="px-2 py-1 rounded border border-slate-200"
+                                />
+                                <input
+                                  value={op.condition}
+                                  onChange={(e) => {
+                                    const next = [...draftOps];
+                                    next[idx] = { ...op, condition: e.target.value };
+                                    setDraftOps(next);
+                                  }}
+                                  placeholder="조건"
+                                  className="px-2 py-1 rounded border border-slate-200"
+                                />
+                                <input
+                                  value={op.coeffOrValue}
+                                  onChange={(e) => {
+                                    const next = [...draftOps];
+                                    next[idx] = { ...op, coeffOrValue: e.target.value };
+                                    setDraftOps(next);
+                                  }}
+                                  placeholder="계수/수치"
+                                  className="px-2 py-1 rounded border border-slate-200"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     {effectDetailCands.length > 0 && (
                       <div className="mt-2 space-y-1.5">
                         <div className="text-[11px] font-bold text-slate-500">
