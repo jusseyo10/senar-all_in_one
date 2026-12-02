@@ -218,7 +218,7 @@ function parseDamageAndEffectsFromText(
     if (/^적군\s*후열/.test(ln)) {
       return { kind: "enemies_back_row", count: 5, side: "enemy" };
     }
-    if (/^모든\s*아군|^아군\s*\(/.test(ln)) {
+    if (/^모든\s*아군|^아군\s*전체|^아군\s*\(/.test(ln)) {
       return { kind: "all_allies", count: 5, side: "ally" };
     }
     if (/^사망한.*아군/.test(ln)) {
@@ -427,7 +427,8 @@ function parseDamageAndEffectsFromText(
     slotKey !== "passive" && /사망한\s*(?:대상|단일\s*아군|아군)/.test(activeText) && !/처치\s*시/.test(activeText);
   if (isActiveRevive || (hero.name === "클레미스" && slotKey === "awakening")) {
     const rm = activeText.match(/생명력\s*(\d+(?:\.\d+)?)%로?\s*부활/);
-    reviveHpRatio = rm ? Number(rm[1]) / 100 : 0.55;
+    const rmUp = activeText.match(/부활\s*시\s*생명력\s*(\d+(?:\.\d+)?)%/);
+    reviveHpRatio = rmUp ? Number(rmUp[1]) / 100 : rm ? Number(rm[1]) / 100 : 0.55;
     const cm = activeText.match(/아군\s*(\d+)명/);
     if (cm) reviveMaxCount = Number(cm[1]);
     if (/권능/.test(activeText)) reviveWithAuthority = true;
@@ -756,9 +757,10 @@ function parseDamageAndEffectsFromText(
       [/화상/, "burn", "화상", 0.8],
       [/극독/, "poison", "극독", 0.3],
       [/출혈/, "bleed", "출혈", 0.55],
+      [/즉사/, "instant_death", "즉사", 0.2],
     ];
     for (const [re, stat, label, fallbackCoeff] of dotPairs) {
-      if (re.test(ln) && !/면역|폭발/.test(ln)) {
+      if (re.test(ln) && !/면역|폭발|턴\s*감소|상승\s*:/.test(ln)) {
         // 인게임 확인: 하연 [귀결박]에는 출혈이 없음 (구 DB 텍스트 보정)
         if (stat === "bleed" && hero.name === "하연" && sk.name.includes("귀결박")) continue;
         const gPct = glossaryMap.get(label);
@@ -954,7 +956,8 @@ function parseDamageAndEffectsFromText(
         ) {
           continue;
         }
-        const gVal = glossaryMap.get(kName);
+        const inlinePctM = ln.match(new RegExp(`${kName}\\s*(\\d+(?:\\.\\d+)?)%`));
+        const gVal = inlinePctM ? Number(inlinePctM[1]) : glossaryMap.get(kName);
         const signed =
           fallbackVal < 0
             ? -(gVal ?? Math.abs(fallbackVal))
@@ -1561,6 +1564,9 @@ export function decodeSkillToMicroOps(params: {
         }
       };
       for (const au of pSurv.teamAuras) {
+        if (au.mod.stat === "effect_apply_pct" && /효과\s*적용\s*확률\s*(?:증가|감소)\s*\[상시\]/.test(activeText)) {
+          continue;
+        }
         ops.push({
           id: mkId(),
           queueType: "Pre",
@@ -1707,6 +1713,13 @@ export function decodeSkillToMicroOps(params: {
           const targetOp = ops.find((o) => o.name.includes(effUpM[1]));
           if (targetOp) targetOp.coeffOrValue = `${effUpM[2]}%`;
         }
+        const turnUpImmM = ln.match(/^-\s*턴\s*상승\s*:\s*모든\s*피해\s*면역\s*지속\s*(\d+)턴/);
+        if (turnUpImmM) {
+          const immOp = ops.find((o) => o.name === "-피해 면역");
+          if (immOp) {
+            immOp.coeffOrValue = immOp.coeffOrValue.replace(/\[\d+턴\s*지속\]/, `[${turnUpImmM[1]}턴 지속]`);
+          }
+        }
         if (/(?:기본\s*공격|스킬|모든\s*공격).*?\d+회.*?(?:발동\s*시|발동마다)/.test(ln)) {
           const trigM = ln.match(/자신의\s*([^]*?(?:발동\s*시|발동마다))/);
           const trigCond = trigM ? trigM[1].trim() : "N회 발동 시";
@@ -1837,8 +1850,21 @@ export function decodeSkillToMicroOps(params: {
         target: formatTargetLabel("dead_allies", compiled.reviveMaxCount ?? 1),
         chancePct: 100,
         condition: "사망 아군 존재 시",
-        coeffOrValue: `HP ${Math.round(compiled.reviveHpRatio * 100)}%${compiled.reviveWithAuthority ? " + 권능" : ""}${compiled.reviveWithImmortalityTurns ? ` + 불사 ${compiled.reviveWithImmortalityTurns}턴` : ""}`,
+        coeffOrValue: `HP ${Math.round(compiled.reviveHpRatio * 100)}%${compiled.reviveWithImmortalityTurns ? ` + 불사 ${compiled.reviveWithImmortalityTurns}턴` : ""}`,
       });
+      if (compiled.reviveWithAuthority) {
+        const authTurnM = activeText.match(/권능\s*\[?(\d+)턴/);
+        ops.push({
+          id: mkId(),
+          queueType: "Pre",
+          opKind: "stat_mod",
+          name: "-권능 부여",
+          target: "부활 시킨 아군들",
+          chancePct: 100,
+          condition: "없음",
+          coeffOrValue: `권능 [${authTurnM ? authTurnM[1] : 2}턴 지속]`,
+        });
+      }
     }
     if (compiled.healCoeff && compiled.healCoeff > 0) {
       ops.push({
