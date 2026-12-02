@@ -2463,13 +2463,23 @@ export function runNvsNBattle(params: {
           }
           if (app.side === "enemy" && hasAttackPortion && !restrictedTargets) {
             const targetHadCamouflage = mt.fifoMods.some((m) => m.stat === "camouflage");
+            const modIsMultiTarget = app.targetOverride
+              ? (app.targetCount ?? 1) > 1 || app.targetOverride === "all_enemies"
+              : !isSingleTargetSkill;
+            const mtIsDamageTarget = targets.some((t) => t.spec.unitId === mt.spec.unitId);
+            const allDamageMissed = nonMissedTargetIds.size === 0;
+            const targetDamageMissed =
+              mtIsDamageTarget &&
+              missedTargetIds.has(mt.spec.unitId) &&
+              !nonMissedTargetIds.has(mt.spec.unitId);
             const missed =
-              (missedTargetIds.has(mt.spec.unitId) && !nonMissedTargetIds.has(mt.spec.unitId)) ||
-              (!isSingleTargetSkill && targetHadCamouflage);
+              allDamageMissed ||
+              targetDamageMissed ||
+              (modIsMultiTarget && targetHadCamouflage);
             if (missed) {
               notes.push({
                 kind: "blocked",
-                text: `[${mt.spec.name}] 빗나감/위장으로 ${app.mod.label} 미적용`,
+                text: `[${mt.spec.name}] ${modIsMultiTarget && targetHadCamouflage ? "위장" : "빗나감"}으로 ${app.mod.label} 미적용`,
               });
               continue;
             }

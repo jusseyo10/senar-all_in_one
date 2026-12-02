@@ -606,6 +606,54 @@ export function onSkillResolvedHeroHook(
     }
   }
 
+  // 5-2. 겔리두스: 자신의 모든 공격(평타/스킬) 2회 발동 시 적군 3명 물리 60% + 방어 65% 피해 + 빙극 75% (2턴)
+  if (
+    name === "겔리두스" &&
+    !skill.skillId.includes("_chain") &&
+    !skill.skillId.includes("_gelidus_aoe") &&
+    skill.slot !== "passive"
+  ) {
+    const gCnt = (caster.customCounters["gelidus_act_cnt"] || 0) + 1;
+    if (gCnt >= 2) {
+      caster.customCounters["gelidus_act_cnt"] = 0;
+      const gelidusBonus: CompiledSkillSpec = {
+        ...caster.spec.basicSkill,
+        skillId: `${caster.spec.heroId}_gelidus_aoe`,
+        slot: "passive",
+        name: "얼음 여왕의 가호(추격)",
+        targetKind: "enemies_n",
+        targetCount: 3,
+        hits: 1,
+        atkCoeffPerHit: 0.6,
+        defCoeffPerHit: 0.65,
+        casterMaxHpCoeffPerHit: 0,
+        targetMaxHpCoeffPerHit: 0,
+        ignoreDefensePct: 0,
+        isPenetrate: false,
+        appliedModifiers: [
+          {
+            side: "enemy",
+            mod: {
+              key: "gelidus_passive_glacial",
+              label: "빙극",
+              kind: "cc",
+              stat: "glacial_freeze",
+              value: 1,
+              turns: 2,
+              baseChance: 75,
+            },
+          },
+        ],
+      };
+      rt.enqueuePostAction(() => {
+        if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
+        rt.triggerFreeSkill(caster, gelidusBonus, "chain", "겔리두스 2회 공격 [얼음 여왕의 가호] 3인 빙극");
+      }, caster.spec.unitId, "겔리두스 [얼음 여왕의 가호] 추격");
+    } else {
+      caster.customCounters["gelidus_act_cnt"] = gCnt;
+    }
+  }
+
   // 6. 동영 / 바엘 / 연희 / 스쿨드 / 프레이야: 추가 스택/게이지 보정
   if (name === "프레이야" && skill.slot !== "passive" && caster.alive) {
     const prevDiv = caster.customCounters["freya_divinity"] || 0;
