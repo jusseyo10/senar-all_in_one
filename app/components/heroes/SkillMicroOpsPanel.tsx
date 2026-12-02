@@ -61,7 +61,7 @@ export default function SkillMicroOpsPanel({
   onSaved,
   onToast,
 }: Props) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const simAttackType: SimAttackType = attackType?.includes("마법") ? "magic" : "physical";
@@ -77,6 +77,47 @@ export default function SkillMicroOpsPanel({
       }),
     [heroId, heroName, simAttackType, skill, transcendence]
   );
+
+  // Compare T0, T2, T6, T12 to surface any transcendence/enhance changes
+  const tierDiffSummary = useMemo(() => {
+    const tiers = [0, 2, 6, 12] as const;
+    const byTier = tiers.map((t) => ({
+      tier: t,
+      ops: decodeSkillToMicroOps({
+        heroId,
+        heroName,
+        attackType: simAttackType,
+        skill,
+        transcendence: t,
+      }),
+    }));
+    const sig = (ops: EditableMicroOp[]) =>
+      ops.map((o) => `${o.queueType}|${o.opKind}|${o.name}|${o.target}|${o.chancePct}|${o.condition}|${o.coeffOrValue}`).join(";;");
+    const t0 = byTier[0];
+    const changedTiers: Array<{ tier: number; notes: string[] }> = [];
+    for (let i = 1; i < byTier.length; i++) {
+      const prev = byTier[i - 1];
+      const cur = byTier[i];
+      if (sig(prev.ops) !== sig(cur.ops)) {
+        const notes: string[] = [];
+        for (const co of cur.ops) {
+          const matchPrev = prev.ops.find((po) => po.name === co.name && po.opKind === co.opKind);
+          if (!matchPrev) {
+            notes.push(`+${co.name}(${co.coeffOrValue || co.condition})`);
+          } else if (
+            matchPrev.coeffOrValue !== co.coeffOrValue ||
+            matchPrev.chancePct !== co.chancePct ||
+            matchPrev.target !== co.target ||
+            matchPrev.condition !== co.condition
+          ) {
+            notes.push(`${co.name}: ${matchPrev.coeffOrValue}→${co.coeffOrValue}`);
+          }
+        }
+        changedTiers.push({ tier: cur.tier, notes });
+      }
+    }
+    return { t0Ops: t0.ops, changedTiers };
+  }, [heroId, heroName, simAttackType, skill]);
 
   const [draftOps, setDraftOps] = useState<EditableMicroOp[]>(() =>
     override?.ops ? override.ops : autoDecodedOps
@@ -199,6 +240,23 @@ export default function SkillMicroOpsPanel({
 
       {open && (
         <div className="p-3 border-t border-slate-200 bg-white space-y-2.5">
+          {tierDiffSummary.changedTiers.length > 0 && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-purple-50 border border-purple-200 text-[11px] text-purple-900 flex flex-wrap items-center gap-1.5">
+              <span className="font-extrabold">초월/강화 변화:</span>
+              {tierDiffSummary.changedTiers.map((ct) => (
+                <span
+                  key={ct.tier}
+                  className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                    transcendence >= ct.tier
+                      ? "bg-purple-600 text-white border-purple-600"
+                      : "bg-white text-purple-700 border-purple-200"
+                  }`}
+                >
+                  {ct.tier}초월: {ct.notes.join(", ") || "변경"}
+                </span>
+              ))}
+            </div>
+          )}
           {draftOps.length === 0 ? (
             <div className="text-xs text-slate-400 py-2">등록된 Micro-Op이 없습니다.</div>
           ) : (
@@ -239,6 +297,23 @@ export default function SkillMicroOpsPanel({
                           </option>
                         ))}
                       </select>
+                      {transcendence > 0 &&
+                        (() => {
+                          const t0Match = tierDiffSummary.t0Ops.find(
+                            (o) => o.name === op.name && o.opKind === op.opKind
+                          );
+                          const isChangedFromT0 =
+                            !t0Match ||
+                            t0Match.coeffOrValue !== op.coeffOrValue ||
+                            t0Match.chancePct !== op.chancePct ||
+                            t0Match.target !== op.target ||
+                            t0Match.condition !== op.condition;
+                          return isChangedFromT0 ? (
+                            <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200 text-[10px] font-bold">
+                              {!t0Match ? `T${transcendence} 추가` : `T${transcendence} 변경`}
+                            </span>
+                          ) : null;
+                        })()}
                     </div>
                     <div className="flex items-center gap-1">
                       <button
