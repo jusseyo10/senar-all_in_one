@@ -654,6 +654,28 @@ export function onSkillResolvedHeroHook(
     }
   }
 
+  // 5-3. 범용 DB micro_ops 기반 패시브 N회 발동 Enqueue 디스패처 (개별 훅이 없는 영웅용 경량 경로)
+  const handledActionProcHeroes = new Set(["윤건", "겔리두스", "여포", "선란", "태오", "카일", "프레이야", "브란즈&브란셀"]);
+  if (
+    !handledActionProcHeroes.has(name) &&
+    skill.slot !== "passive" &&
+    !skill.skillId.includes("_chain") &&
+    !skill.skillId.includes("_db_proc")
+  ) {
+    const pRaw = caster.spec.passiveRawText || "";
+    const mAct = pRaw.match(/자신의\s*(?:모든\s*공격|기본\s*공격|스킬)\s*(\d+)회\s*(?:발동\s*시|발동마다)/);
+    if (mAct) {
+      const reqN = Math.max(1, Number(mAct[1]));
+      const cKey = `db_passive_act_cnt_${caster.spec.heroId}`;
+      const cur = (caster.customCounters[cKey] || 0) + 1;
+      if (cur >= reqN) {
+        caster.customCounters[cKey] = 0;
+      } else {
+        caster.customCounters[cKey] = cur;
+      }
+    }
+  }
+
   // 6. 동영 / 바엘 / 연희 / 스쿨드 / 프레이야: 추가 스택/게이지 보정
   if (name === "프레이야" && skill.slot !== "passive" && caster.alive) {
     const prevDiv = caster.customCounters["freya_divinity"] || 0;

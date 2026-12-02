@@ -30,6 +30,8 @@ import {
   CompiledUnitSpec,
   DamageBreakdown,
   DEFAULT_SIM_TUNING,
+  EffectMicroOp,
+  EffectTriggerEvent,
   FifoModifier,
   PermanentModifier,
   SimAttackType,
@@ -357,6 +359,16 @@ export function runNvsNBattle(params: {
   let activeTurnCounteredSides: Set<SimSide> | null = null;
   let activeCounterEligibleExtras: Set<string> | null = null;
   let activeQueuePhase: BattleEventLog["queuePhase"] = "init";
+
+  const effectOpsRegistry: Record<string, EffectMicroOp[]> = {
+    ...(params.enemyTeam.effectOpsByName || {}),
+    ...(params.allyTeam.effectOpsByName || {}),
+  };
+  const getEffectOpsForEvent = (effectName: string, event: EffectTriggerEvent): EffectMicroOp[] => {
+    const list = effectOpsRegistry[effectName];
+    if (!list || list.length === 0) return [];
+    return list.filter((op) => op.triggerEvent === event);
+  };
 
   const pushInterruptOp = (fn: () => void, ownerUnitId?: string, label?: string) => {
     if (activeInterruptTagged) activeInterruptTagged.push({ fn, ownerUnitId, label });
@@ -923,8 +935,12 @@ export function runNvsNBattle(params: {
       const dmg = Math.max(0, Math.floor(atk * 1.2 * (467 / (tSnap.def + 467))));
       if (dmg > 0) applyDirectSingleHpDamage(src, target, dmg, false, false);
     } else if (m.stat === "instant_death" && reason !== "dispel") {
+      const expireOps = getEffectOpsForEvent("즉사", "on_expire_by_turn");
+      const expireMsg = expireOps[0]?.condition
+        ? `즉사 지속시간 만료로 즉시 사망`
+        : "즉사 지속시간 만료로 즉시 사망";
       if (target.authorityAvailable) target.authorityAvailable = false;
-      killUnitFromImmortalityLoss(target, "즉사 지속시간 만료로 즉시 사망", src);
+      killUnitFromImmortalityLoss(target, expireMsg, src);
     } else if (m.stat === "bomb" && reason !== "dispel") {
       const stacks = Math.max(1, m.stacks);
       const atk = srcSnap ? srcSnap.atk : 1000;

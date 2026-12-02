@@ -2564,6 +2564,21 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     });
   }
 
+  const effectOpsByName: Record<string, import("./simTypes").EffectMicroOp[]> = {};
+  if (Array.isArray(catalog.effects)) {
+    for (const ef of catalog.effects) {
+      if (!ef.ops_json || ef.ops_json === "[]") continue;
+      try {
+        const parsed = JSON.parse(ef.ops_json) as import("./simTypes").EffectMicroOp[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          effectOpsByName[ef.name] = parsed;
+        }
+      } catch {
+        // ignore invalid ops_json
+      }
+    }
+  }
+
   return {
     side,
     formation: formationKey,
@@ -2579,5 +2594,6 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     units,
     totalSpeed: units.reduce((acc, u) => acc + u.baseSpeed, 0),
     roleCounts,
+    effectOpsByName: Object.keys(effectOpsByName).length > 0 ? effectOpsByName : undefined,
   };
 }

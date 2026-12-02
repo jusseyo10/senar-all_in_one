@@ -328,6 +328,7 @@ export interface CompiledTeamSpec {
   units: CompiledUnitSpec[];
   totalSpeed: number;
   roleCounts: Record<string, number>;
+  effectOpsByName?: Record<string, EffectMicroOp[]>;
 }
 
 /** Timed / Stackable / DoT / HoT modifier sitting inside UnitState.fifoMods */
