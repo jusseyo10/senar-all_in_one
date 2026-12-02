@@ -7,6 +7,7 @@ import {
   computeStatusSuccessPct,
   computeUnitCombatSnapshot,
   isUnitCrowdControlled,
+  rollTargetHitDecision,
 } from "./formulas";
 import {
   HookRuntime,
@@ -2093,9 +2094,33 @@ export function runNvsNBattle(params: {
     let orderedEnemyTargets: UnitState[] = [];
     const hitTargets: UnitState[] = [];
     const killedTargets: UnitState[] = [];
-    const nonMissedTargetIds = new Set<string>();
-    const missedTargetIds = new Set<string>();
-    const superiorityMissIds = new Set<string>();
+    interface TargetHitDecision {
+      unitId: string;
+      hit: boolean;
+      missReason?: "camouflage" | "superiority" | "blind" | "confusion" | "miss_rate";
+      superiorityDebuffEnqueued: boolean;
+    }
+    const hitTable = {
+      hasAttackPortion,
+      actionIsWeak: false,
+      byTarget: new Map<string, TargetHitDecision>(),
+      anyDamageHit: false,
+    };
+    const checkHitTableForOp = (target: UnitState): { hit: boolean; missLabel?: string } => {
+      if (target.fifoMods.some((m) => m.stat === "camouflage")) {
+        return { hit: false, missLabel: "위장" };
+      }
+      const dec = hitTable.byTarget.get(target.spec.unitId);
+      if (dec) {
+        return dec.hit
+          ? { hit: true }
+          : { hit: false, missLabel: dec.missReason === "superiority" ? "우위" : "빗나감" };
+      }
+      if (hitTable.hasAttackPortion && !hitTable.anyDamageHit) {
+        return { hit: false, missLabel: "빗나감" };
+      }
+      return { hit: true };
+    };
     const wasAliveMap = new Map<string, boolean>();
     const prevDeathCountMap = new Map<string, number>();
     const counterEligibleExtras = new Set<string>();
@@ -2135,16 +2160,30 @@ export function runNvsNBattle(params: {
       orderedEnemyTargets = targets
         .filter((t) => t.alive && t.spec.side !== caster.spec.side)
         .sort((a, b) => a.spec.slot - b.spec.slot);
+      hitTable.actionIsWeak = actionIsWeak;
+      const isBasicOrCounter = skill.slot === "basic" || reasonTag === "counter";
       for (const t of orderedEnemyTargets) {
         hitTargets.push(t);
         wasAliveMap.set(t.spec.unitId, t.alive);
         prevDeathCountMap.set(t.spec.unitId, t.deathCount);
-        if (hasAttackPortion) {
-          const tSnap = computeUnitCombatSnapshot(t);
-          if (tSnap.hasSuperiority && casterSnap.atk < tSnap.atk) {
-            superiorityMissIds.add(t.spec.unitId);
-          }
-        }
+        const tSnap = computeUnitCombatSnapshot(t);
+        const roll = rollTargetHitDecision({
+          attacker: caster,
+          defender: t,
+          atkSnap: casterSnap,
+          defSnap: tSnap,
+          rng,
+          hasAttackPortion,
+          isBasicOrCounter,
+          weakRolled: actionIsWeak,
+        });
+        hitTable.byTarget.set(t.spec.unitId, {
+          unitId: t.spec.unitId,
+          hit: roll.hit,
+          missReason: roll.missReason,
+          superiorityDebuffEnqueued: false,
+        });
+        if (roll.hit) hitTable.anyDamageHit = true;
       }
     };
 
@@ -2221,12 +2260,7 @@ export function runNvsNBattle(params: {
     const runDispelForEnemies = (notes: BattleEffectNote[]) => {
       for (const target of orderedEnemyTargets) {
         if (!target.alive) continue;
-        const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
-        const targetMissed =
-          targetHadCamouflage ||
-          superiorityMissIds.has(target.spec.unitId) ||
-          (missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId));
-        if (targetMissed) continue;
+        if (!checkHitTableForOp(target).hit) continue;
         if (skill.rawExcerpt.includes("보호막 해제") && target.shield > 0) {
           target.shield = 0;
           target.shieldMax = 0;
@@ -2485,22 +2519,12 @@ export function runNvsNBattle(params: {
             const hpPct = (mt.hp / Math.max(1, mt.maxHp)) * 100;
             if (hpPct < app.mod.minTargetHpPct) continue;
           }
-          if (app.side === "enemy" && hasAttackPortion && !restrictedTargets) {
-            const targetHadCamouflage = mt.fifoMods.some((m) => m.stat === "camouflage");
-            const mtIsDamageTarget = targets.some((t) => t.spec.unitId === mt.spec.unitId);
-            const allDamageMissed =
-              app.mod.timing !== "before_damage" &&
-              nonMissedTargetIds.size === 0 &&
-              missedTargetIds.size > 0;
-            const targetDamageMissed =
-              mtIsDamageTarget &&
-              (superiorityMissIds.has(mt.spec.unitId) ||
-                (missedTargetIds.has(mt.spec.unitId) && !nonMissedTargetIds.has(mt.spec.unitId)));
-            const missed = allDamageMissed || targetDamageMissed || targetHadCamouflage;
-            if (missed) {
+          if (app.side === "enemy" && !restrictedTargets) {
+            const hitCheck = checkHitTableForOp(mt);
+            if (!hitCheck.hit) {
               notes.push({
                 kind: "blocked",
-                text: `[${mt.spec.name}] ${targetHadCamouflage ? "위장" : "빗나감"}으로 ${app.mod.label} 미적용`,
+                text: `[${mt.spec.name}] ${hitCheck.missLabel ?? "빗나감"}으로 ${app.mod.label} 미적용`,
               });
               continue;
             }
@@ -2508,18 +2532,6 @@ export function runNvsNBattle(params: {
           const tSnap = computeUnitCombatSnapshot(mt);
           const pctStr = app.mod.value > 0 && app.mod.value !== 1 ? `${app.mod.value}%` : "";
           if (app.side === "enemy") {
-            if (
-              hasAttackPortion &&
-              app.mod.timing === "before_damage" &&
-              tSnap.hasSuperiority &&
-              casterSnap.atk < tSnap.atk
-            ) {
-              notes.push({
-                kind: "blocked",
-                text: `[${mt.spec.name} 우위] ${app.mod.label} 빗나감 미적용`,
-              });
-              continue;
-            }
             const isDotCat =
               app.mod.kind === "dot" &&
               ["burn", "flame", "crimson_flame", "nirvana_flame", "bleed", "split_bleed", "poison", "venom", "necrosis"].includes(app.mod.stat);
@@ -2704,8 +2716,9 @@ export function runNvsNBattle(params: {
           for (let h = 0; h < skill.hits; h++) {
             for (const target of orderedEnemyTargets) {
               if (!target.alive) continue;
+              const hitDecision = hitTable.byTarget.get(target.spec.unitId);
               const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
-              const hitIsMiss = targetHadCamouflage || superiorityMissIds.has(target.spec.unitId);
+              const hitIsMiss = targetHadCamouflage || (hitDecision ? !hitDecision.hit : false);
               const defSnap = computeUnitCombatSnapshot(target);
               const hookCond = getPreHitConditionalMult(caster, target, skill);
 
@@ -2762,6 +2775,7 @@ export function runNvsNBattle(params: {
                   weakRolled: actionIsWeak,
                   isExecution: skill.isExecution,
                   isMiss: hitIsMiss,
+                  precomputedMiss: hitIsMiss,
                   isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
                   aoeTargetCount: orderedEnemyTargets.length,
                 });
@@ -2771,8 +2785,13 @@ export function runNvsNBattle(params: {
               }
 
               if (singleMiss) {
-                missedTargetIds.add(target.spec.unitId);
-                if (!isSkillFixed && defSnap.hasSuperiority && casterSnap.atk < defSnap.atk) {
+                if (
+                  !isSkillFixed &&
+                  defSnap.hasSuperiority &&
+                  casterSnap.atk < defSnap.atk &&
+                  !hitDecision?.superiorityDebuffEnqueued
+                ) {
+                  if (hitDecision) hitDecision.superiorityDebuffEnqueued = true;
                   const targetRef = target;
                   hookRt.enqueuePostAction(() => {
                     if (caster.alive && targetRef.alive) {
@@ -2803,8 +2822,9 @@ export function runNvsNBattle(params: {
                     }
                   }, targetRef.spec.unitId, `${targetRef.spec.name} 우위 디버프 부여`);
                 }
-              } else {
-                nonMissedTargetIds.add(target.spec.unitId);
+              } else if (hitDecision) {
+                hitDecision.hit = true;
+                hitTable.anyDamageHit = true;
               }
 
               const fullBreakdown = applyDamageToTargetWithSurvival(
@@ -2851,9 +2871,7 @@ export function runNvsNBattle(params: {
           for (const target of orderedEnemyTargets) {
             target.customCounters["attack_actions_taken"] =
               (target.customCounters["attack_actions_taken"] || 0) + 1;
-            const targetMissed =
-              missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId);
-            if (skill.executionSpec && target.alive && !targetMissed) {
+            if (skill.executionSpec && target.alive && checkHitTableForOp(target).hit) {
               const ex = skill.executionSpec;
               const execTargets: UnitState[] = [target];
               if (ex.expandToTargetRow) {
@@ -2945,9 +2963,7 @@ export function runNvsNBattle(params: {
         suffix: utilLabel,
         runPart: (notes) => {
           for (const target of orderedEnemyTargets) {
-            const targetMissed =
-              missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId);
-            if (target.alive && !targetMissed) {
+            if (target.alive && checkHitTableForOp(target).hit) {
               if (skill.rawExcerpt.includes("폭탄 폭파")) {
                 const bombs = target.fifoMods.filter((m) => m.stat === "bomb");
                 if (bombs.length > 0) {
@@ -3014,9 +3030,7 @@ export function runNvsNBattle(params: {
         runPart: (notes) => {
           if (skill.hits >= 2) {
             for (const target of orderedEnemyTargets) {
-              const targetMissed =
-                missedTargetIds.has(target.spec.unitId) && !nonMissedTargetIds.has(target.spec.unitId);
-              if (target.alive && !targetMissed) {
+              if (target.alive && checkHitTableForOp(target).hit) {
                 for (const m of target.fifoMods) {
                   if (m.stat === "concussion") {
                     m.turnsRemaining = Math.min(m.initialTurns ?? m.turnsRemaining, m.turnsRemaining + 1);

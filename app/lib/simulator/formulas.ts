@@ -243,6 +243,41 @@ export function computeStatusSuccessPct(
   return Math.max(0, Math.min(100, effectiveBase * factor));
 }
 
+export interface TargetHitRollResult {
+  hit: boolean;
+  missReason?: "camouflage" | "superiority" | "blind" | "confusion" | "miss_rate";
+}
+
+/** Roll target hit/miss once per action-target pair so all micro-ops share identical hit results */
+export function rollTargetHitDecision(params: {
+  attacker: UnitState;
+  defender: UnitState;
+  atkSnap: UnitCombatSnapshot;
+  defSnap: UnitCombatSnapshot;
+  rng: SeededRng;
+  hasAttackPortion: boolean;
+  isBasicOrCounter: boolean;
+  weakRolled: boolean;
+}): TargetHitRollResult {
+  const { attacker, defender, atkSnap, defSnap, rng, hasAttackPortion, isBasicOrCounter, weakRolled } = params;
+  if (defender.fifoMods.some((m) => m.stat === "camouflage")) {
+    return { hit: false, missReason: "camouflage" };
+  }
+  if (hasAttackPortion && defSnap.hasSuperiority && atkSnap.atk < defSnap.atk) {
+    return { hit: false, missReason: "superiority" };
+  }
+  if (isBasicOrCounter && attacker.fifoMods.some((m) => m.stat === "blind")) {
+    return { hit: false, missReason: "blind" };
+  }
+  if (attacker.fifoMods.some((m) => m.stat === "confusion" && m.value > 0)) {
+    return { hit: false, missReason: "confusion" };
+  }
+  if (!weakRolled && atkSnap.missRate > 0 && rng.chance(clampPct(atkSnap.missRate))) {
+    return { hit: false, missReason: "miss_rate" };
+  }
+  return { hit: true };
+}
+
 export function computeSingleHitDamage(params: {
   attacker: UnitState;
   defender: UnitState;
@@ -262,6 +297,7 @@ export function computeSingleHitDamage(params: {
   weakRolled?: boolean;
   isExecution?: boolean;
   isMiss?: boolean;
+  precomputedMiss?: boolean;
   isBasicOrCounter?: boolean;
   aoeTargetCount?: number;
 }): {
@@ -291,6 +327,7 @@ export function computeSingleHitDamage(params: {
     weakRolled,
     isExecution = false,
     isMiss = false,
+    precomputedMiss,
     isBasicOrCounter = false,
     aoeTargetCount = 0,
   } = params;
@@ -345,14 +382,19 @@ export function computeSingleHitDamage(params: {
   );
   // 약점 공격 판정 시 일반 '빗나감 확률 증가' 디버프로는 빗나가지 않음 (우위/위장/실명/혼란은 빗나감 가능)
   const randomMiss =
-    !isMiss &&
-    !superiorityMiss &&
-    !blindMiss &&
-    !confusionMiss &&
-    !weakRolled &&
-    atkSnap.missRate > 0 &&
-    rng.chance(clampPct(atkSnap.missRate));
-  const forcedMiss = isMiss || superiorityMiss || blindMiss || confusionMiss || randomMiss;
+    precomputedMiss !== undefined
+      ? false
+      : !isMiss &&
+        !superiorityMiss &&
+        !blindMiss &&
+        !confusionMiss &&
+        !weakRolled &&
+        atkSnap.missRate > 0 &&
+        rng.chance(clampPct(atkSnap.missRate));
+  const forcedMiss =
+    precomputedMiss !== undefined
+      ? precomputedMiss
+      : isMiss || superiorityMiss || blindMiss || confusionMiss || randomMiss;
 
   const effCritPct = clampPct(atkSnap.critRate);
   const effWeakPct = clampPct(atkSnap.weakRate);
