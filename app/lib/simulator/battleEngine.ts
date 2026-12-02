@@ -2229,112 +2229,201 @@ export function runNvsNBattle(params: {
 
     const microSpecs: Array<{ suffix: string; runPart: (notes: BattleEffectNote[]) => void }> = [];
 
-    if (hasAllySupport) {
+    if (skill.reviveHpRatio && skill.reviveHpRatio > 0) {
+      const reviveRatio = skill.reviveHpRatio;
       microSpecs.push({
-        suffix: "-회복·보호막",
+        suffix: "-부활",
         runPart: (notes) => {
           const prevNotes = activeEffectNotes;
           activeEffectNotes = notes;
-          if (skill.reviveHpRatio && skill.reviveHpRatio > 0) {
-            const deadPool = targets.filter((t) => !t.alive);
-            const count = skill.reviveMaxCount ?? 1;
-            for (const dead of deadPool.slice(0, count)) {
-              dead.alive = true;
-              dead.fifoMods = [];
-              dead.permanentMods = dead.permanentMods.filter(
-                (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
-              );
-              const preservedDeadCounters: Record<string, number> = {};
-              for (const [ck, cv] of Object.entries(dead.customCounters)) {
-                if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
-                  preservedDeadCounters[ck] = cv;
-                }
+          const deadPool = targets.filter((t) => !t.alive);
+          const count = skill.reviveMaxCount ?? 1;
+          const revivedNames: string[] = [];
+          for (const dead of deadPool.slice(0, count)) {
+            dead.alive = true;
+            dead.fifoMods = [];
+            dead.permanentMods = dead.permanentMods.filter(
+              (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
+            );
+            const preservedDeadCounters: Record<string, number> = {};
+            for (const [ck, cv] of Object.entries(dead.customCounters)) {
+              if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
+                preservedDeadCounters[ck] = cv;
               }
-              dead.customCounters = preservedDeadCounters;
-              syncUnitMaxHp(dead);
-              dead.hp = Math.max(1, Math.floor(dead.maxHp * skill.reviveHpRatio));
-              if (skill.reviveWithAuthority) dead.authorityAvailable = true;
-              if (skill.reviveWithImmortalityTurns) {
-                grantImmortalityBuff(dead, skill.reviveWithImmortalityTurns);
-              }
-              pushLog(
-                "survival",
-                `${caster.spec.name} 부활 지원`,
-                `${dead.spec.name} 생명력 ${Math.round(skill.reviveHpRatio * 100)}%로 부활`,
-                caster
-              );
             }
+            dead.customCounters = preservedDeadCounters;
+            syncUnitMaxHp(dead);
+            dead.hp = Math.max(1, Math.floor(dead.maxHp * reviveRatio));
+            if (skill.reviveWithAuthority) dead.authorityAvailable = true;
+            if (skill.reviveWithImmortalityTurns) {
+              grantImmortalityBuff(dead, skill.reviveWithImmortalityTurns);
+            }
+            revivedNames.push(dead.spec.name);
+            notes.push({
+              kind: "heal",
+              text: `${dead.spec.name}: 생명력 ${Math.round(reviveRatio * 100)}%로 부활`,
+            });
           }
-          if (skill.healCoeff && skill.healCoeff > 0 && skill.healBasis) {
-            const healTargets =
-              skill.targetKind === "ally_lowest_hp" || skill.targetKind === "all_allies" || skill.targetKind === "self"
-                ? targets
-                : getAliveSide(caster.spec.side);
-            for (const ht of healTargets) {
-              if (!ht.alive) continue;
-              const htSnap = computeUnitCombatSnapshot(ht);
-              const hVal = computeHealValue({
-                casterSnap,
-                casterMaxHp: caster.maxHp,
-                targetMaxHp: ht.maxHp,
-                targetSnap: htSnap,
-                basis: skill.healBasis,
-                coeff: skill.healCoeff,
+          activeEffectNotes = prevNotes;
+          pushLog(
+            kindLog,
+            `${baseTitle} -부활`,
+            revivedNames.length > 0
+              ? `${revivedNames.join(", ")} 생명력 ${Math.round(reviveRatio * 100)}%로 부활`
+              : "부활 대상 없음",
+            caster,
+            undefined,
+            notes
+          );
+        },
+      });
+    }
+
+    if (skill.healCoeff && skill.healCoeff > 0 && skill.healBasis) {
+      const healCoeff = skill.healCoeff;
+      const healBasis = skill.healBasis;
+      microSpecs.push({
+        suffix: "-회복",
+        runPart: (notes) => {
+          const prevNotes = activeEffectNotes;
+          activeEffectNotes = notes;
+          const healTargets =
+            skill.targetKind === "ally_lowest_hp" || skill.targetKind === "all_allies" || skill.targetKind === "self"
+              ? targets
+              : getAliveSide(caster.spec.side);
+          for (const ht of healTargets) {
+            if (!ht.alive) continue;
+            const htSnap = computeUnitCombatSnapshot(ht);
+            const hVal = computeHealValue({
+              casterSnap,
+              casterMaxHp: caster.maxHp,
+              targetMaxHp: ht.maxHp,
+              targetSnap: htSnap,
+              basis: healBasis,
+              coeff: healCoeff,
+            });
+            applyHeal(caster, ht, hVal, skill.name);
+          }
+          activeEffectNotes = prevNotes;
+          pushLog(
+            kindLog,
+            `${baseTitle} -회복`,
+            notes.length > 0
+              ? notes.map((n) => n.text).join(" / ")
+              : `${healTargets.map((t) => t.spec.name).join(", ")} 대상 회복`,
+            caster,
+            undefined,
+            notes
+          );
+        },
+      });
+    }
+
+    if (skill.shieldCoeff && skill.shieldCoeff > 0 && skill.shieldBasis) {
+      const shieldCoeff = skill.shieldCoeff;
+      const shieldBasis = skill.shieldBasis;
+      microSpecs.push({
+        suffix: "-보호막",
+        runPart: (notes) => {
+          const prevNotes = activeEffectNotes;
+          activeEffectNotes = notes;
+          const shieldTargets =
+            skill.targetKind === "all_allies" || skill.targetKind === "self" ? targets : [caster];
+          for (const st of shieldTargets) {
+            const stSnap = computeUnitCombatSnapshot(st);
+            const val = computeShieldValue({
+              casterSnap,
+              targetSnap: stSnap,
+              casterMaxHp: caster.maxHp,
+              basis: shieldBasis,
+              coeff: shieldCoeff,
+            });
+            applyShield(st, val, skill.shieldTurns ?? 2, caster.spec.unitId, `${skill.name} 보호막`);
+          }
+          activeEffectNotes = prevNotes;
+          pushLog(
+            kindLog,
+            `${baseTitle} -보호막`,
+            notes.length > 0
+              ? notes.map((n) => n.text).join(" / ")
+              : `${shieldTargets.map((t) => t.spec.name).join(", ")} 대상 보호막`,
+            caster,
+            undefined,
+            notes
+          );
+        },
+      });
+    }
+
+    if (skill.dispelAllyDebuffCount > 0) {
+      microSpecs.push({
+        suffix: "-디버프 해제",
+        runPart: (notes) => {
+          const prevNotes = activeEffectNotes;
+          activeEffectNotes = notes;
+          const allyTargets =
+            skill.targetKind === "all_allies" || skill.targetKind === "self"
+              ? targets
+              : getAliveSide(caster.spec.side);
+          for (const a of allyTargets) {
+            if (!a.alive) continue;
+            const dCnt = dispelAllyDebuffs(a, skill.dispelAllyDebuffCount);
+            totalDispelled += dCnt;
+            if (dCnt > 0) {
+              notes.push({ kind: "dispel", text: `${a.spec.name}: 디버프 ${dCnt}개 해제` });
+            }
+            if (caster.spec.name === "하연" && dCnt > 0) {
+              for (let di = 0; di < dCnt; di++) {
+                addFifoMod(a, caster.spec.unitId, {
+                  key: `hayeon_dispel_hot_${di}`,
+                  label: "지속 회복",
+                  kind: "hot",
+                  stat: "continuous_heal",
+                  value: 15,
+                  turns: 3,
+                  baseChance: 100,
+                });
+              }
+              notes.push({
+                kind: "heal",
+                text: `${a.spec.name}: 디버프 ${dCnt}개 해제 -> 지속 회복 ${dCnt}개(3턴)`,
               });
-              applyHeal(caster, ht, hVal, skill.name);
-            }
-          }
-          if (skill.shieldCoeff && skill.shieldCoeff > 0 && skill.shieldBasis) {
-            const shieldTargets =
-              skill.targetKind === "all_allies" || skill.targetKind === "self" ? targets : [caster];
-            for (const st of shieldTargets) {
-              const stSnap = computeUnitCombatSnapshot(st);
-              const val = computeShieldValue({
-                casterSnap,
-                targetSnap: stSnap,
-                casterMaxHp: caster.maxHp,
-                basis: skill.shieldBasis,
-                coeff: skill.shieldCoeff,
-              });
-              applyShield(st, val, skill.shieldTurns ?? 2, caster.spec.unitId, `${skill.name} 보호막`);
-            }
-          }
-          if (skill.dispelAllyDebuffCount > 0 || skill.reduceAllyCdSec > 0) {
-            const allyTargets =
-              skill.targetKind === "all_allies" || skill.targetKind === "self"
-                ? targets
-                : getAliveSide(caster.spec.side);
-            for (const a of allyTargets) {
-              if (!a.alive) continue;
-              if (skill.dispelAllyDebuffCount > 0) {
-                const dCnt = dispelAllyDebuffs(a, skill.dispelAllyDebuffCount);
-                totalDispelled += dCnt;
-                if (caster.spec.name === "하연" && dCnt > 0) {
-                  for (let di = 0; di < dCnt; di++) {
-                    addFifoMod(a, caster.spec.unitId, {
-                      key: `hayeon_dispel_hot_${di}`,
-                      label: "지속 회복",
-                      kind: "hot",
-                      stat: "continuous_heal",
-                      value: 15,
-                      turns: 3,
-                      baseChance: 100,
-                    });
-                  }
-                  notes.push({
-                    kind: "heal",
-                    text: `${a.spec.name}: 디버프 ${dCnt}개 해제 -> 지속 회복 ${dCnt}개(3턴)`,
-                  });
-                }
-              }
-              if (skill.reduceAllyCdSec > 0) reduceCooldowns(a, skill.reduceAllyCdSec);
             }
           }
           activeEffectNotes = prevNotes;
           pushLog(
             kindLog,
-            `${baseTitle} -회복·보호막`,
-            `${targets.map((t) => t.spec.name).join(", ")} 대상 회복·보호막·정화 적용`,
+            `${baseTitle} -디버프 해제`,
+            notes.length > 0
+              ? notes.map((n) => n.text).join(" / ")
+              : `${allyTargets.map((t) => t.spec.name).join(", ")} 대상 해제 없음`,
+            caster,
+            undefined,
+            notes
+          );
+        },
+      });
+    }
+
+    if (skill.reduceAllyCdSec > 0) {
+      microSpecs.push({
+        suffix: "-쿨타임 감소",
+        runPart: (notes) => {
+          const prevNotes = activeEffectNotes;
+          activeEffectNotes = notes;
+          const allyTargets =
+            skill.targetKind === "all_allies" || skill.targetKind === "self"
+              ? targets
+              : getAliveSide(caster.spec.side);
+          for (const a of allyTargets) {
+            if (!a.alive) continue;
+            reduceCooldowns(a, skill.reduceAllyCdSec);
+          }
+          activeEffectNotes = prevNotes;
+          pushLog(
+            kindLog,
+            `${baseTitle} -쿨타임 감소`,
+            `${allyTargets.map((t) => t.spec.name).join(", ")} 쿨타임 ${skill.reduceAllyCdSec}초 감소`,
             caster,
             undefined,
             notes
@@ -2535,23 +2624,29 @@ export function runNvsNBattle(params: {
       });
     }
 
-    if (hasEnemyDispel) {
-      microSpecs.push({
-        suffix: "-버프 해제",
-        runPart: (notes) => {
-          runDispelForEnemies(notes);
-          pushLog(
-            kindLog,
-            `${baseTitle} -버프 해제`,
-            notes.length > 0
-              ? notes.map((n) => n.text).join(" / ")
-              : `${orderedEnemyTargets.map((t) => t.spec.name).join(", ")} 대상 해제 없음`,
-            caster,
-            undefined,
-            notes
-          );
-        },
-      });
+    const pushEnemyDispelOp = () => {
+      if (hasEnemyDispel) {
+        microSpecs.push({
+          suffix: "-버프 해제",
+          runPart: (notes) => {
+            runDispelForEnemies(notes);
+            pushLog(
+              kindLog,
+              `${baseTitle} -버프 해제`,
+              notes.length > 0
+                ? notes.map((n) => n.text).join(" / ")
+                : `${orderedEnemyTargets.map((t) => t.spec.name).join(", ")} 대상 해제 없음`,
+              caster,
+              undefined,
+              notes
+            );
+          },
+        });
+      }
+    };
+
+    if (skill.dispelBeforeDamage !== false) {
+      pushEnemyDispelOp();
     }
 
     if (hasAttackPortion) {
@@ -2794,6 +2889,10 @@ export function runNvsNBattle(params: {
           activeQueueSource = prevStackSource;
         },
       });
+    }
+
+    if (skill.dispelBeforeDamage === false) {
+      pushEnemyDispelOp();
     }
 
     const hasEnemyStatusUtil =

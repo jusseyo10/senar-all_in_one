@@ -215,6 +215,7 @@ export interface CompiledSkillSpec {
   dispelEnemyBuffCount: number;
   dispelAllyDebuffCount: number;
   reduceEnemyBuffTurns: number;
+  dispelBeforeDamage?: boolean;
   reduceAllyCdSec: number;
   increaseEnemyCdSec: number;
   castPrecondition: CastPrecondition;

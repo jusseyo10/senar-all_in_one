@@ -454,17 +454,35 @@ function parseDamageAndEffectsFromText(
   let reduceEnemyBuffTurns = 0;
   let reduceAllyCdSec = 0;
   let increaseEnemyCdSec = 0;
-  for (const ln of activeLines) {
+  let firstDamageLineIdx = -1;
+  let firstEnemyDispelLineIdx = -1;
+  for (let li = 0; li < activeLines.length; li++) {
+    const ln = activeLines[li];
+    if (firstDamageLineIdx === -1 && isDamageLine(ln)) {
+      firstDamageLineIdx = li;
+    }
     const bm = ln.match(/버프\s*해제\s*(\d+)개/);
-    if (bm) dispelEnemyBuffCount = Math.max(dispelEnemyBuffCount, Number(bm[1]));
-    if (/모든\s*버프\s*해제/.test(ln)) dispelEnemyBuffCount = 99;
+    if (bm) {
+      dispelEnemyBuffCount = Math.max(dispelEnemyBuffCount, Number(bm[1]));
+      if (firstEnemyDispelLineIdx === -1) firstEnemyDispelLineIdx = li;
+    }
+    if (/모든\s*버프\s*해제/.test(ln)) {
+      dispelEnemyBuffCount = 99;
+      if (firstEnemyDispelLineIdx === -1) firstEnemyDispelLineIdx = li;
+    }
+    if (/보호막\s*해제/.test(ln) && firstEnemyDispelLineIdx === -1) {
+      firstEnemyDispelLineIdx = li;
+    }
 
     const dm = ln.match(/디버프\s*해제\s*(\d+)개/);
     if (dm) dispelAllyDebuffCount = Math.max(dispelAllyDebuffCount, Number(dm[1]));
     if (/모든\s*디버프\s*해제/.test(ln)) dispelAllyDebuffCount = 99;
 
     const rbm = ln.match(/턴제\s*버프\s*감소\s*(\d+)턴/);
-    if (rbm) reduceEnemyBuffTurns = Math.max(reduceEnemyBuffTurns, Number(rbm[1]));
+    if (rbm) {
+      reduceEnemyBuffTurns = Math.max(reduceEnemyBuffTurns, Number(rbm[1]));
+      if (firstEnemyDispelLineIdx === -1) firstEnemyDispelLineIdx = li;
+    }
 
     const cdDown = ln.match(/스킬\s*쿨타임\s*감소\s*(\d+)초/);
     if (cdDown) reduceAllyCdSec = Math.max(reduceAllyCdSec, Number(cdDown[1]));
@@ -472,6 +490,10 @@ function parseDamageAndEffectsFromText(
     const cdUp = ln.match(/스킬\s*쿨타임\s*증가\s*(\d+)초/);
     if (cdUp) increaseEnemyCdSec = Math.max(increaseEnemyCdSec, Number(cdUp[1]));
   }
+  const dispelBeforeDamage =
+    firstEnemyDispelLineIdx !== -1 && firstDamageLineIdx !== -1
+      ? firstEnemyDispelLineIdx < firstDamageLineIdx
+      : true;
 
   // Parse modifiers applied (status CCs, DoTs, buffs, debuffs, immunity, nullify, etc.)
   // Also parse 생명력 전환 (HP conversion) along with section target overrides
@@ -1004,6 +1026,7 @@ function parseDamageAndEffectsFromText(
     dispelEnemyBuffCount,
     dispelAllyDebuffCount,
     reduceEnemyBuffTurns,
+    dispelBeforeDamage,
     reduceAllyCdSec,
     increaseEnemyCdSec,
     castPrecondition,
@@ -1643,20 +1666,25 @@ export function decodeSkillToMicroOps(params: {
       coeffOrValue: `HP ${compiled.hpConversion.targetPct}%로 전환`,
     });
   }
-  if (compiled.dispelEnemyBuffCount > 0 || compiled.reduceEnemyBuffTurns > 0) {
-    ops.push({
-      id: mkId(),
-      queueType: "Pre",
-      opKind: compiled.dispelEnemyBuffCount > 0 ? "buff_dispel" : "turn_reduce",
-      name: compiled.dispelEnemyBuffCount > 0 ? "-버프 해제" : "-턴제 버프 감소",
-      target: defaultTgt,
-      chancePct: 100,
-      condition: "적중 시",
-      coeffOrValue:
-        compiled.dispelEnemyBuffCount > 0
-          ? `${compiled.dispelEnemyBuffCount >= 99 ? "모든" : compiled.dispelEnemyBuffCount}개`
-          : `-${compiled.reduceEnemyBuffTurns}턴`,
-    });
+  const pushDispelOp = () => {
+    if (compiled.dispelEnemyBuffCount > 0 || compiled.reduceEnemyBuffTurns > 0) {
+      ops.push({
+        id: mkId(),
+        queueType: "Pre",
+        opKind: compiled.dispelEnemyBuffCount > 0 ? "buff_dispel" : "turn_reduce",
+        name: compiled.dispelEnemyBuffCount > 0 ? "-버프 해제" : "-턴제 버프 감소",
+        target: defaultTgt,
+        chancePct: 100,
+        condition: "적중 시",
+        coeffOrValue:
+          compiled.dispelEnemyBuffCount > 0
+            ? `${compiled.dispelEnemyBuffCount >= 99 ? "모든" : compiled.dispelEnemyBuffCount}개`
+            : `-${compiled.reduceEnemyBuffTurns}턴`,
+      });
+    }
+  };
+  if (compiled.dispelBeforeDamage !== false) {
+    pushDispelOp();
   }
   const hasDmg =
     compiled.atkCoeffPerHit > 0 ||
@@ -1683,6 +1711,9 @@ export function decodeSkillToMicroOps(params: {
       condition: compiled.isGuaranteedCrit ? "치명 확정" : compiled.isGuaranteedWeak ? "약공 확정" : "일반 판정",
       coeffOrValue: `${parts.join(" + ")} × ${compiled.hits}타`,
     });
+  }
+  if (compiled.dispelBeforeDamage === false) {
+    pushDispelOp();
   }
   if (compiled.increaseEnemyCdSec > 0) {
     ops.push({
