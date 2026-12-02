@@ -381,7 +381,7 @@ export default function HeroesWorkspace({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
       {/* Left Roster */}
-      <div className="lg:col-span-4 panel-card p-3.5 space-y-3">
+      <div className="lg:col-span-4 panel-card p-3.5 space-y-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:flex lg:flex-col">
         <div className="flex items-center justify-between gap-2">
           <span className="text-xs font-extrabold text-slate-800">영웅 DB ({heroes.length}명)</span>
           <button
@@ -517,7 +517,7 @@ export default function HeroesWorkspace({
           </span>
         </button>
 
-        <div className="max-h-[680px] overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
+        <div className="max-h-[680px] lg:max-h-none lg:flex-1 lg:min-h-0 overflow-y-auto divide-y divide-slate-100 border border-slate-100 rounded-lg">
           {filteredHeroes.map((h) => {
             const hasAwk = h.forms?.some((f) => f.form === "각성");
             const isSel = h.id === selectedId;
