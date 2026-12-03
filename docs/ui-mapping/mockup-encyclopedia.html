@@ -95,7 +95,7 @@ h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
 .sk.dim{opacity:.35}
 .sk.hit{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
 .sk.open{background:#fbfcfd}
-.skr{display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer}
+.skr{display:flex;align-items:center;gap:10px;padding:8px 10px;cursor:pointer;flex-wrap:wrap}
 .skr input{width:16px;height:16px;accent-color:var(--blue);cursor:pointer}
 .skr .ic{width:42px;height:42px;border-radius:9px;border:1px solid var(--line2);background:#f6f8fa;object-fit:cover}
 .skr .tg{font-size:11px;padding:2px 7px;border-radius:5px;background:var(--blue-soft);color:var(--blue);font-weight:600;white-space:nowrap}
@@ -105,7 +105,7 @@ h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
 .skr .mini{display:flex;gap:4px;flex-wrap:wrap;flex:1;min-width:0;justify-content:flex-end}
 .skr .mini span{font-size:11px;padding:1px 7px;border-radius:999px;background:#f1f3f5;color:#57606a;white-space:nowrap}
 .skr .mini span.on{background:var(--blue);color:#fff;font-weight:600}
-.skr .exp{width:28px;height:28px;border-radius:7px;border:1px solid var(--line);background:#fff;cursor:pointer;flex:none;transition:transform .15s;color:var(--muted)}
+.skr .exp{margin-left:auto;width:28px;height:28px;border-radius:7px;border:1px solid var(--line);background:#fff;cursor:pointer;flex:none;transition:transform .15s;color:var(--muted)}
 .sk.ex .exp{transform:rotate(180deg)}
 .ops{display:none;padding:2px 12px 12px 36px}
 .sk.ex .ops{display:block}
@@ -151,6 +151,15 @@ h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
 #tip b{color:#fff;display:block;margin-bottom:2px}
 #tip i{font-style:normal;color:#9fb0c6;font-size:11px}
 #note{position:fixed;right:12px;bottom:8px;font-size:11px;color:var(--muted);background:#ffffffd9;border:1px solid var(--line2);padding:3px 9px;border-radius:6px}
+
+/* 좁은 화면 */
+@media (max-width:1400px){#bottom{flex-direction:column;align-items:stretch}#equip{width:auto}.skr .mini{display:none}}
+@media (max-width:1100px){#sgrid{grid-template-columns:1fr}#left{width:300px}#list{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:860px){
+ body{overflow:auto}#app{flex-direction:column;height:auto;padding:10px;gap:10px}
+ #left{width:auto;height:460px}#list{grid-template-columns:repeat(auto-fill,minmax(92px,1fr))}
+ #right{overflow:visible;padding-right:0}#top{flex-direction:column}#prof{width:auto}#prof .hslot.big{max-width:220px}
+ #kwpop{left:10px;right:10px;width:auto}.ops{padding-left:10px;overflow-x:auto}#kwbar .hint{display:none}}
 </style></head><body>
 <div id="app">
   <aside id="left" class="panel">
@@ -254,6 +263,7 @@ function selectHero(id){
   document.querySelectorAll('#list .hslot').forEach(n=>n.classList.toggle('sel',n.dataset.id===id));
   renderDetail();
   document.getElementById('right').scrollTop=0;
+  if(innerWidth<=860&&S.ready)document.getElementById('right').scrollIntoView({behavior:'smooth'});
 }
 
 /* ---------------- 오른쪽 ---------------- */
@@ -438,6 +448,6 @@ function renderDetail(){renderProfile();renderStats();renderKwBar();renderSkills
 document.getElementById('search').oninput=e=>{S.q=e.target.value.trim();renderList()};
 document.addEventListener('click',e=>{if(!e.target.closest('#kwpop')&&!e.target.closest('#kwadd'))togglePop(false)});
 renderRoles();renderKwFilter();renderList();
-const first=D.heroes.find(h=>h.name==='선란')||D.heroes[0];selectHero(first.id);
+const first=D.heroes.find(h=>h.name==='선란')||D.heroes[0];selectHero(first.id);S.ready=1;
 </script>
 </body></html>
