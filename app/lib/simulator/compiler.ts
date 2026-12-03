@@ -167,7 +167,7 @@ function parseDamageAndEffectsFromText(
   const parseTargetHeaderLine = (
     ln: string
   ): { kind: TargetSelectorKind; count: number; side: "self" | "ally" | "enemy" } | null => {
-    if (/^모든\s*적군/.test(ln)) {
+    if (/^모든\s*적군|^적군\s*전체/.test(ln)) {
       return { kind: "all_enemies", count: 5, side: "enemy" };
     }
     if (/^단일\s*적군|^적군\s*1명/.test(ln)) {
@@ -220,6 +220,15 @@ function parseDamageAndEffectsFromText(
     }
     if (/^모든\s*아군|^아군\s*전체|^아군\s*\(/.test(ln)) {
       return { kind: "all_allies", count: 5, side: "ally" };
+    }
+    if (/^(?:공격력이\s*가장\s*높은|현재\s*생명력이\s*가장\s*낮은)\s*아군\s*(\d+)명/.test(ln)) {
+      const am = ln.match(/(\d+)명/);
+      return { kind: "all_allies", count: am ? Number(am[1]) : 2, side: "ally" };
+    }
+    if (/^아군\s*(\d+)명/.test(ln)) {
+      const am = ln.match(/(\d+)명/);
+      const cnt = am ? Number(am[1]) : 1;
+      return { kind: cnt === 1 ? "ally_lowest_hp" : "all_allies", count: cnt, side: "ally" };
     }
     if (/^사망한.*아군/.test(ln)) {
       const dm = ln.match(/(\d+)명/);
@@ -907,6 +916,45 @@ function parseDamageAndEffectsFromText(
     }
 
     // Special Debuffs / Buffs
+    if (/행동\s*제어\s*면역/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: "cc_immunity",
+          label: "행동 제어 면역",
+          kind: "buff",
+          stat: "cc_immunity",
+          value: 1,
+          turns,
+          baseChance: 100,
+          timing: modTiming,
+          lineIndex: li,
+        },
+      });
+    }
+    const stackPairM = ln.match(/(방어자세|독\s*축적)\s*(\d+)중첩/);
+    if (stackPairM) {
+      const maxM = ln.match(/최대\s*(\d+)중첩/);
+      const sLabel = stackPairM[1].replace(/\s+/g, " ").trim();
+      const sStat = sLabel.includes("방어자세") ? "defense_stance" : "poison_stack";
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: sStat,
+          label: sLabel,
+          kind: sStat === "defense_stance" ? "buff" : "debuff",
+          stat: sStat,
+          value: Number(stackPairM[2]),
+          turns: 99,
+          baseChance: chance,
+          maxStacks: maxM ? Number(maxM[1]) : 6,
+          timing: modTiming,
+          lineIndex: li,
+        },
+      });
+    }
     if (/영멸/.test(ln) && !/면역/.test(ln)) {
       appliedModifiers.push({
         side: curTargetSide,
@@ -1061,6 +1109,8 @@ function parseDamageAndEffectsFromText(
           fallbackVal < 0
             ? -(gVal ?? Math.abs(fallbackVal))
             : gVal ?? fallbackVal;
+        const maxStkM = ln.match(/최대\s*(\d+)중첩/);
+        const stkM = ln.match(/(\d+)중첩/);
         appliedModifiers.push({
           side: curTargetSide,
           ...modTargetOverride,
@@ -1074,6 +1124,7 @@ function parseDamageAndEffectsFromText(
             baseChance: chance,
             timing: modTiming,
             lineIndex: li,
+            ...(maxStkM ? { maxStacks: Number(maxStkM[1]) } : stkM ? { maxStacks: Number(stkM[1]) } : {}),
             ...(isPerDispelledBuff ? { perDispelledBuff: true } : {}),
           },
         });
@@ -1865,6 +1916,16 @@ export function decodeSkillToMicroOps(params: {
           const targetOp = ops.find((o) => o.name.includes(effUpM[1]));
           if (targetOp) targetOp.coeffOrValue = `${effUpM[2]}%`;
         }
+        const passTgtOvM = ln.match(/^-\s*대상\s*수\s*변경\s*:\s*(.+)/);
+        if (passTgtOvM) {
+          const newTgt = passTgtOvM[1].trim();
+          for (let oi = ops.length - 1; oi >= 0; oi--) {
+            if (["buff_dispel", "damage", "heal", "status_cc", "stat_mod"].includes(ops[oi].opKind)) {
+              ops[oi].target = newTgt;
+              break;
+            }
+          }
+        }
         const turnUpImmM = ln.match(/^-\s*턴\s*상승\s*:\s*모든\s*피해\s*면역\s*지속\s*(\d+)턴/);
         if (turnUpImmM) {
           const immOp = ops.find((o) => o.name === "-피해 면역");
@@ -2406,7 +2467,9 @@ export function decodeSkillToMicroOps(params: {
         target: amTgt,
         chancePct: am.mod.baseChance,
         condition: conds.length > 0 ? conds.join(", ") : "없음",
-        coeffOrValue: `${am.mod.value !== 1 ? `${am.mod.value}% ` : ""}(${am.mod.turns}턴)`,
+        coeffOrValue: am.mod.maxStacks
+          ? `${am.mod.value !== 1 ? `${am.mod.value}% ` : ""}중첩 [최대 ${am.mod.maxStacks}중첩]`
+          : `${am.mod.value !== 1 ? `${am.mod.value}% ` : ""}(${am.mod.turns}턴)`,
       });
     }
     orderedPreAndInt.sort((a, b) => a.lineIdx - b.lineIdx);
