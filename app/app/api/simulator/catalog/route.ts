@@ -29,13 +29,13 @@ export async function GET() {
           .all(),
         d1
           .prepare(
-            "SELECT id, form_id, hero_id, sort_order, slot, kind, name, cooldown_seconds, awakening_gauge_cost, icon_path, components_json, raw_excerpt FROM hero_skills ORDER BY sort_order"
+            "SELECT id, form_id, hero_id, sort_order, slot, kind, name, cooldown_seconds, awakening_gauge_cost, icon_path, components_json, raw_excerpt, micro_ops_json, micro_ops_dirty FROM hero_skills ORDER BY sort_order"
           )
           .all(),
         d1.prepare("SELECT * FROM gear_sets ORDER BY id").all(),
         d1.prepare("SELECT * FROM accessories ORDER BY category, base_name, grade DESC").all(),
         d1.prepare("SELECT * FROM pets ORDER BY rarity, name").all(),
-        d1.prepare("SELECT name, category, detail_template, aliases_json FROM effects").all(),
+        d1.prepare("SELECT name, category, detail_template, aliases_json, ops_json, ops_dirty FROM effects").all(),
         d1.prepare("SELECT * FROM decks ORDER BY updated_at DESC").all(),
       ]);
 

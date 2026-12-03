@@ -654,7 +654,7 @@ export default function SimulatorWorkspace({
       } else if (log.kind === "skill") {
         if (
           last &&
-          ((last.kind === "skill_turn" && !last.items.some((x) => x.kind === "skill")) ||
+          ((last.kind === "skill_turn" && last.turn === log.turn && last.elapsedSec === log.elapsedSec) ||
             ((last.kind === "skill_turn" || last.kind === "basic_turn") &&
               log.title.includes("[패시브]")))
         ) {
@@ -1182,252 +1182,183 @@ export default function SimulatorWorkspace({
                           )}
                         </button>
 
-                        {/* Sub-Steps (Turn -> Phase -> Sub-Log hierarchy in exact queue order) */}
-                        <div className="bg-white pl-4 pr-2.5 py-2 space-y-1.5">
-                          {(() => {
-                            const resolvePhase = (l: BattleEventLog): "start" | "combat" | "post" | "other" => {
-                              if (l.queuePhase === "start" || l.queuePhase === "combat" || l.queuePhase === "post") {
-                                return l.queuePhase;
-                              }
-                              if (l.kind === "dot" || l.kind === "hot") return "start";
-                              if (l.kind === "counter" || l.kind === "reserve_cancel") return "post";
-                              if (grp.kind === "init" || grp.kind === "end") return "other";
-                              return "combat";
-                            };
-                            const phaseBlocks: Array<{
-                              phase: "start" | "combat" | "post" | "other";
-                              enterLog?: BattleEventLog;
-                              logs: BattleEventLog[];
-                            }> = [];
-                            for (const item of grp.items) {
-                              const ph = resolvePhase(item);
-                              const prev = phaseBlocks[phaseBlocks.length - 1];
-                              if (item.kind === "phase_enter") {
-                                phaseBlocks.push({ phase: ph, enterLog: item, logs: [] });
-                              } else if (prev && prev.phase === ph) {
-                                prev.logs.push(item);
-                              } else {
-                                phaseBlocks.push({ phase: ph, logs: [item] });
-                              }
-                            }
-                            const phaseMeta: Record<
-                              "start" | "combat" | "post",
-                              { label: string; cls: string; activeCls: string }
-                            > = {
-                              start: {
-                                label: "1. 스탠바이 페이즈",
-                                cls: "bg-orange-50/70 text-orange-900 border-orange-100",
-                                activeCls: "bg-orange-100 text-orange-950 ring-inset ring-2 ring-orange-400",
-                              },
-                              combat: {
-                                label: "2. 전투 페이즈",
-                                cls: "bg-indigo-50/60 text-indigo-900 border-indigo-100",
-                                activeCls: "bg-indigo-100 text-indigo-950 ring-inset ring-2 ring-indigo-400",
-                              },
-                              post: {
-                                label: "3. 엔드 페이즈",
-                                cls: "bg-emerald-50/70 text-emerald-900 border-emerald-100",
-                                activeCls: "bg-emerald-100 text-emerald-950 ring-inset ring-2 ring-emerald-400",
-                              },
-                            };
-                            return phaseBlocks.map((blk, bIdx) => {
-                              const isEnterSel = blk.enterLog?.stepIdx === currentLog.stepIdx;
-                              return (
-                                <div
-                                  key={`${grp.id}_ph_${bIdx}`}
-                                  className="rounded-lg border border-slate-100 overflow-hidden divide-y divide-slate-100"
-                                >
-                                  {blk.phase !== "other" && (
-                                    <button
-                                      type="button"
-                                      data-step-idx={blk.enterLog?.stepIdx}
-                                      onClick={() => {
-                                        if (blk.enterLog) {
-                                          setIsAutoPlaying(false);
-                                          setSelectedStepIdx(blk.enterLog.stepIdx);
-                                        }
-                                      }}
-                                      className={`w-full text-left px-3 py-1.5 text-[11px] font-extrabold flex items-center justify-between transition ${
-                                        isEnterSel ? phaseMeta[blk.phase].activeCls : phaseMeta[blk.phase].cls
-                                      } ${blk.enterLog ? "hover:brightness-95 cursor-pointer" : "cursor-default"}`}
+                        {/* Sub-Steps (Single Battle Queue in exact execution order) */}
+                        <div className="bg-white pl-4 pr-2.5 py-2 space-y-1">
+                          {grp.items.map((log) => {
+                            const isSel = log.stepIdx === currentLog.stepIdx;
+                            const srcBadge =
+                              log.queueSource === "interrupt"
+                                ? { label: "Interrupt", cls: "bg-rose-50 text-rose-700 border-rose-200" }
+                                : log.queueSource === "enqueue"
+                                ? { label: "Enqueue", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" }
+                                : { label: "Pre", cls: "bg-slate-50 text-slate-600 border-slate-200" };
+                            const subBadge =
+                              log.kind === "survival"
+                                ? "bg-amber-100 text-amber-800"
+                                : log.kind === "death"
+                                ? "bg-rose-100 text-rose-800"
+                                : log.kind === "expire_proc"
+                                ? "bg-fuchsia-100 text-fuchsia-800"
+                                : log.kind === "turn_tick"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : log.kind === "reserve_cancel"
+                                ? "bg-purple-100 text-purple-800"
+                                : log.kind === "declare"
+                                ? "bg-sky-100 text-sky-800"
+                                : log.kind === "pre_passive" || log.kind === "passive_proc"
+                                ? "bg-teal-100 text-teal-800"
+                                : log.kind === "dot" || log.kind === "hot"
+                                ? "bg-orange-100 text-orange-800"
+                                : log.kind === "cc_skip"
+                                ? "bg-rose-50 text-rose-700"
+                                : log.kind === "skill" || log.kind === "basic"
+                                ? "bg-indigo-100 text-indigo-800"
+                                : log.kind === "chain"
+                                ? "bg-violet-100 text-violet-800"
+                                : log.kind === "counter"
+                                ? "bg-cyan-100 text-cyan-800"
+                                : "bg-slate-100 text-slate-700";
+                            const kindLabel =
+                              log.kind === "skill"
+                                ? "스킬"
+                                : log.kind === "basic"
+                                ? "평타"
+                                : log.kind === "declare"
+                                ? "선언"
+                                : log.kind === "pre_passive"
+                                ? "선행패시브"
+                                : log.kind === "dot"
+                                ? "도트"
+                                : log.kind === "hot"
+                                ? "회복"
+                                : log.kind === "survival"
+                                ? "생존기"
+                                : log.kind === "death"
+                                ? "사망"
+                                : log.kind === "expire_proc"
+                                ? "만료발동"
+                                : log.kind === "cc_skip"
+                                ? "행동불가"
+                                : log.kind === "chain"
+                                ? "연쇄"
+                                : log.kind === "counter"
+                                ? "반격"
+                                : log.kind === "passive_proc"
+                                ? "패시브"
+                                : log.kind === "turn_tick"
+                                ? "1턴 감소"
+                                : log.kind === "reserve_cancel"
+                                ? "예약해제"
+                                : "진행";
+                            return (
+                              <button
+                                key={log.stepIdx}
+                                type="button"
+                                data-step-idx={log.stepIdx}
+                                onClick={() => {
+                                  setIsAutoPlaying(false);
+                                  setSelectedStepIdx(log.stepIdx);
+                                }}
+                                className={`w-full text-left pl-4 pr-3 py-2 rounded-lg border-l-2 transition ${
+                                  isSel
+                                    ? "bg-indigo-50/90 border-l-indigo-500 ring-1 ring-indigo-200"
+                                    : "border-l-slate-200 hover:bg-slate-50"
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2 text-xs">
+                                  <span className="font-semibold text-slate-900">
+                                    <span
+                                      className={`inline-block px-1.5 py-0.5 rounded border text-[9px] font-bold mr-1.5 ${srcBadge.cls}`}
                                     >
-                                      <span>{phaseMeta[blk.phase].label}</span>
-                                      <span className="text-[10px] font-medium opacity-75">
-                                        {blk.logs.length > 0 ? `${blk.logs.length}건` : "실행 없음"}
-                                      </span>
-                                    </button>
-                                  )}
-                                  {blk.logs.map((log) => {
-                                    const isSel = log.stepIdx === currentLog.stepIdx;
-                                    const subBadge =
-                                      log.kind === "survival"
-                                        ? "bg-amber-100 text-amber-800"
-                                        : log.kind === "death"
-                                        ? "bg-rose-100 text-rose-800"
-                                        : log.kind === "turn_tick"
-                                        ? "bg-emerald-100 text-emerald-800"
-                                        : log.kind === "reserve_cancel"
-                                        ? "bg-purple-100 text-purple-800"
-                                        : log.kind === "dot" || log.kind === "hot"
-                                        ? "bg-orange-100 text-orange-800"
-                                        : log.kind === "cc_skip"
-                                        ? "bg-rose-50 text-rose-700"
-                                        : log.kind === "skill" || log.kind === "basic"
-                                        ? "bg-indigo-100 text-indigo-800"
-                                        : "bg-slate-100 text-slate-700";
-                                    return (
-                                      <button
-                                        key={log.stepIdx}
-                                        type="button"
-                                        data-step-idx={log.stepIdx}
-                                        onClick={() => {
-                                          setIsAutoPlaying(false);
-                                          setSelectedStepIdx(log.stepIdx);
-                                        }}
-                                        className={`w-full text-left pl-6 pr-3 py-2 border-l-2 transition ${
-                                          isSel
-                                            ? "bg-indigo-50/90 border-l-indigo-500"
-                                            : "border-l-slate-200 hover:bg-slate-50"
-                                        }`}
-                                      >
-                                        <div className="flex items-center justify-between gap-2 text-xs">
-                                          <span className="font-semibold text-slate-900">
-                                            <span
-                                              className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold mr-1.5 ${subBadge}`}
-                                            >
-                                              {log.kind === "skill"
-                                                ? "스킬"
-                                                : log.kind === "basic"
-                                                ? "평타"
-                                                : log.kind === "dot"
-                                                ? "도트"
-                                                : log.kind === "hot"
-                                                ? "회복"
-                                                : log.kind === "survival"
-                                                ? "생존기"
-                                                : log.kind === "death"
-                                                ? "사망"
-                                                : log.kind === "cc_skip"
-                                                ? "행동불가"
-                                                : log.kind === "chain"
-                                                ? "연계"
-                                                : log.kind === "counter"
-                                                ? "반격"
-                                                : log.kind === "turn_tick"
-                                                ? "1턴 감소"
-                                                : log.kind === "reserve_cancel"
-                                                ? "예약해제"
-                                                : "진행"}
-                                            </span>
-                                            {log.title}
-                                          </span>
-                                        </div>
-                                        <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">
-                                          {log.detail}
-                                        </div>
-                                      </button>
-                                    );
-                                  })}
+                                      {srcBadge.label}
+                                    </span>
+                                    <span
+                                      className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold mr-1.5 ${subBadge}`}
+                                    >
+                                      {kindLabel}
+                                    </span>
+                                    {log.title}
+                                  </span>
                                 </div>
-                              );
-                            });
-                          })()}
+                                <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">
+                                  {log.detail}
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
                     );
                   })}
                 </div>
 
-                {/* Current Turn & 3-Phase Queue Status Card (below log window) */}
+                {/* Current Turn & Single-Queue MECE Status Card (below log window) */}
                 {(() => {
                   const activeGrp = turnHierarchy.find(
                     (g) =>
                       g.headerStepIdx === currentLog.stepIdx ||
                       g.items.some((x) => x.stepIdx === currentLog.stepIdx)
                   );
-                  const activePhase: "init" | "start" | "combat" | "post" | "end" =
-                    currentLog.queuePhase ??
-                    (currentLog.kind === "init"
-                      ? "init"
-                      : currentLog.kind === "end"
-                      ? "end"
-                      : currentLog.kind === "dot" || currentLog.kind === "hot"
-                      ? "start"
-                      : currentLog.kind === "counter" || currentLog.kind === "reserve_cancel"
-                      ? "post"
-                      : "combat");
-
+                  const isInitOrEnd = currentLog.kind === "init" || currentLog.kind === "end";
                   const activeSub =
-                    activePhase === "start"
-                      ? currentLog.kind === "phase_enter"
-                        ? "start_enter"
-                        : currentLog.kind === "hot"
-                        ? "start_hot"
-                        : currentLog.kind === "survival" || currentLog.kind === "death"
-                        ? "start_interrupt"
-                        : currentLog.kind === "dot"
-                        ? "start_dot"
-                        : "start_special"
-                      : activePhase === "combat"
-                      ? currentLog.kind === "phase_enter"
-                        ? "combat_enter"
-                        : currentLog.kind === "cc_skip"
-                        ? "combat_cc"
-                        : currentLog.kind === "survival"
-                        ? "combat_survival"
-                        : currentLog.kind === "chain" || currentLog.title.includes("쿨초")
-                        ? "combat_chain"
-                        : currentLog.kind === "death" || currentLog.kind === "reserve_cancel"
-                        ? "combat_interrupt"
-                        : "combat_action"
-                      : activePhase === "post"
-                      ? currentLog.kind === "phase_enter"
-                        ? "post_enter"
-                        : currentLog.kind === "turn_tick"
-                        ? "post_tick"
-                        : currentLog.kind === "death" || currentLog.kind === "survival"
-                        ? "post_interrupt"
-                        : currentLog.kind === "reserve_cancel"
-                        ? "post_cancel"
-                        : currentLog.kind === "counter"
-                        ? "post_counter"
-                        : "post_passive"
+                    currentLog.kind === "turn_start"
+                      ? "turn_start"
+                      : currentLog.kind === "hot"
+                      ? "hot"
+                      : currentLog.kind === "dot"
+                      ? "dot"
+                      : currentLog.kind === "declare"
+                      ? "declare"
+                      : currentLog.kind === "pre_passive"
+                      ? "pre_passive"
+                      : currentLog.kind === "skill" || currentLog.kind === "basic"
+                      ? "action"
+                      : currentLog.kind === "cc_skip"
+                      ? "cc_skip"
+                      : currentLog.kind === "turn_tick"
+                      ? "turn_tick"
+                      : currentLog.kind === "survival"
+                      ? "survival"
+                      : currentLog.kind === "death"
+                      ? "death"
+                      : currentLog.kind === "expire_proc"
+                      ? "expire_proc"
+                      : currentLog.kind === "chain"
+                      ? "chain"
+                      : currentLog.kind === "counter"
+                      ? "counter"
+                      : currentLog.kind === "passive_proc"
+                      ? "passive_proc"
+                      : currentLog.kind === "reserve_cancel"
+                      ? "reserve_cancel"
                       : "";
 
-                  const phaseRows = [
+                  const queueRows = [
                     {
-                      id: "start" as const,
-                      title: "1. 스탠바이 페이즈",
+                      id: "stage0" as const,
+                      title: "1. 사전 큐 (Stage 0)",
                       subs: [
-                        { id: "start_enter", label: "진입" },
-                        { id: "start_hot", label: "회복 효과" },
-                        { id: "start_dot", label: "지속 피해" },
-                        { id: "start_special", label: "특수 상태" },
-                        { id: "start_interrupt", label: "끼어들기" },
+                        { id: "turn_start", label: "턴 진입" },
+                        { id: "hot", label: "회복 효과" },
+                        { id: "dot", label: "지속 피해" },
+                        { id: "declare", label: "공격 선언" },
+                        { id: "pre_passive", label: "시전 전 패시브" },
+                        { id: "action", label: "스킬·평타 시전" },
+                        { id: "cc_skip", label: "행동불가 스킵" },
+                        { id: "turn_tick", label: "1턴 감소·만료" },
                       ],
                     },
                     {
-                      id: "combat" as const,
-                      title: "2. 전투 페이즈",
+                      id: "dynamic" as const,
+                      title: "2. 동적 큐 (끼어들기 · Enqueue)",
                       subs: [
-                        { id: "combat_enter", label: "진입" },
-                        { id: "combat_action", label: "스킬·평타 시전" },
-                        { id: "combat_cc", label: "행동불가 스킵" },
-                        { id: "combat_survival", label: "생존기·부활" },
-                        { id: "combat_chain", label: "연쇄·추가타" },
-                        { id: "combat_interrupt", label: "끼어들기" },
-                      ],
-                    },
-                    {
-                      id: "post" as const,
-                      title: "3. 엔드 페이즈",
-                      subs: [
-                        { id: "post_enter", label: "진입" },
-                        { id: "post_tick", label: "1턴 감소·만료" },
-                        { id: "post_passive", label: "피격·조건부 패시브" },
-                        { id: "post_counter", label: "반격" },
-                        { id: "post_cancel", label: "예약·상태 정리" },
-                        { id: "post_interrupt", label: "끼어들기" },
+                        { id: "survival", label: "생존기 발동" },
+                        { id: "death", label: "사망 처리" },
+                        { id: "expire_proc", label: "만료·지연 발동" },
+                        { id: "chain", label: "연쇄·추가타" },
+                        { id: "counter", label: "반격" },
+                        { id: "passive_proc", label: "패시브 반응" },
+                        { id: "reserve_cancel", label: "예약·상태 정리" },
                       ],
                     },
                   ];
@@ -1451,43 +1382,43 @@ export default function SimulatorWorkspace({
                         </span>
                       </div>
 
-                      {(activePhase === "init" || activePhase === "end") && (
+                      {isInitOrEnd && (
                         <div className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-bold text-center">
-                          {activePhase === "init"
-                            ? "STAGE 0 · 전투 개시 (진형 · 펫 턴제/상시 · 영웅 상시/시작 턴제)"
+                          {currentLog.kind === "init"
+                            ? "전투 개시 (진형 · 펫 턴제/상시 · 영웅 상시/시작 턴제)"
                             : "전투 종료 (승패 판정 완료)"}
                         </div>
                       )}
 
                       <div className="space-y-1.5">
-                        {phaseRows.map((pc) => {
-                          const isPhaseActive = activePhase === pc.id;
+                        {queueRows.map((pc) => {
+                          const isRowActive = !isInitOrEnd && pc.subs.some((s) => s.id === activeSub);
                           return (
                             <div
                               key={pc.id}
                               className={`rounded-lg border px-2.5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 transition ${
-                                isPhaseActive
+                                isRowActive
                                   ? "bg-indigo-50/85 border-indigo-400 ring-1 ring-indigo-300"
                                   : "bg-white border-slate-200 opacity-80"
                               }`}
                             >
                               <div
-                                className={`shrink-0 w-32 text-[11px] font-extrabold ${
-                                  isPhaseActive ? "text-indigo-900" : "text-slate-600"
+                                className={`shrink-0 w-44 text-[11px] font-extrabold ${
+                                  isRowActive ? "text-indigo-900" : "text-slate-600"
                                 }`}
                               >
                                 {pc.title}
                               </div>
                               <div className="flex flex-wrap gap-1">
                                 {pc.subs.map((sub) => {
-                                  const isSubActive = isPhaseActive && activeSub === sub.id;
+                                  const isSubActive = !isInitOrEnd && activeSub === sub.id;
                                   return (
                                     <span
                                       key={sub.id}
                                       className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
                                         isSubActive
                                           ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
-                                          : isPhaseActive
+                                          : isRowActive
                                           ? "bg-white text-indigo-700 border-indigo-200"
                                           : "bg-slate-50 text-slate-400 border-slate-200"
                                       }`}
@@ -1501,6 +1432,80 @@ export default function SimulatorWorkspace({
                           );
                         })}
                       </div>
+
+                      {/* Current Turn Queue Op-Block Visualizer */}
+                      {currentLog.queueTrace && (
+                        <div className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <span className="font-extrabold text-slate-800">
+                              현재 턴 큐 상태 (Op 블록)
+                            </span>
+                            {currentLog.queueTrace.currentOp ? (
+                              <span className="inline-flex items-center gap-1.5 font-semibold text-indigo-800 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
+                                <span className="text-[10px] font-bold opacity-75">
+                                  처리 중 [{currentLog.queueTrace.currentOp.source === "interrupt" ? "Interrupt" : currentLog.queueTrace.currentOp.source === "enqueue" ? "Enqueue" : "Pre"}]:
+                                </span>
+                                {currentLog.queueTrace.currentOp.label}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">
+                                턴 진입 · 사전 적재 완료
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold text-slate-500 mr-0.5">
+                              {currentLog.queueTrace.currentOp ? "갱신된 대기 큐:" : "사전 적재 큐:"}
+                            </span>
+                            {currentLog.queueTrace.remainingOps.length === 0 ? (
+                              <span className="text-[10px] font-medium text-slate-400">
+                                대기 중인 op 없음 (턴 종료)
+                              </span>
+                            ) : (
+                              currentLog.queueTrace.remainingOps.map((qop, qIdx) => {
+                                const qCls =
+                                  qop.source === "interrupt"
+                                    ? "bg-rose-50 text-rose-800 border-rose-200"
+                                    : qop.source === "enqueue"
+                                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                    : "bg-slate-50 text-slate-700 border-slate-200";
+                                const qSrcLabel =
+                                  qop.source === "interrupt"
+                                    ? "Interrupt"
+                                    : qop.source === "enqueue"
+                                    ? "Enqueue"
+                                    : "Pre";
+                                const isJustAdded =
+                                  (qop.source === "interrupt" &&
+                                    currentLog.queueTrace?.addedInterrupts?.includes(qop.label)) ||
+                                  (qop.source === "enqueue" &&
+                                    currentLog.queueTrace?.addedEnqueues?.includes(qop.label));
+                                return (
+                                  <span
+                                    key={`rem_${qIdx}`}
+                                    className="inline-flex items-center gap-1"
+                                  >
+                                    {qIdx > 0 && (
+                                      <span className="text-slate-300 text-[10px] font-bold">→</span>
+                                    )}
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${qCls} ${
+                                        isJustAdded ? "ring-1 ring-offset-1 ring-amber-400" : ""
+                                      }`}
+                                    >
+                                      <span className="text-[9px] font-bold opacity-75">
+                                        [{qSrcLabel}]
+                                      </span>
+                                      {qop.label}
+                                    </span>
+                                  </span>
+                                );
+                              })
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

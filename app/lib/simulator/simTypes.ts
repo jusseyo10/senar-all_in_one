@@ -28,6 +28,8 @@ export interface SimHeroSkillData {
   icon_path: string | null;
   components_json?: string;
   raw_excerpt?: string;
+  micro_ops_json?: string;
+  micro_ops_dirty?: number;
 }
 
 export interface SimHeroData {
@@ -44,11 +46,21 @@ export interface SimHeroData {
   skills: SimHeroSkillData[];
 }
 
+export interface SimEffectEntry {
+  name: string;
+  category: string;
+  detail_template: string;
+  aliases_json: string;
+  ops_json?: string;
+  ops_dirty?: number;
+}
+
 export interface SimCatalog {
   heroes: SimHeroData[];
   gearSets: GearSetItem[];
   accessories: AccessoryItem[];
   pets: PetItem[];
+  effects?: SimEffectEntry[];
 }
 
 export interface SimTuningConfig {
@@ -134,7 +146,9 @@ export interface CompiledModifierTemplate {
   dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
   dotAttackType?: SimAttackType;
   timing?: "before_damage" | "per_hit" | "after_damage";
+  lineIndex?: number;
   minTargetHpPct?: number;
+  perDispelledBuff?: boolean;
   requireAllyRole?: { role: string; minCount: number };
   crystalHits?: number;
   crystalFixedDmg?: number;
@@ -201,14 +215,24 @@ export interface CompiledSkillSpec {
   reviveMaxCount?: number;
   reviveWithAuthority?: boolean;
   reviveWithImmortalityTurns?: number;
+  reviveOnKill?: {
+    hpRatio: number;
+    count: number;
+    immortalityTurns?: number;
+    nullifyHits?: number;
+    requireAllyRoleAtStart?: { role: string; minCount: number };
+  };
   shieldBasis?: "caster_atk" | "caster_max_hp" | "caster_def";
   shieldCoeff?: number;
   shieldTurns?: number;
   dispelEnemyBuffCount: number;
   dispelAllyDebuffCount: number;
   reduceEnemyBuffTurns: number;
+  dispelBeforeDamage?: boolean;
+  extendEnemyDebuffTurns?: number;
   reduceAllyCdSec: number;
   increaseEnemyCdSec: number;
+  opLineIndexMap?: Record<string, number>;
   castPrecondition: CastPrecondition;
   appliedModifiers: Array<{
     side: "self" | "ally" | "enemy";
@@ -307,6 +331,7 @@ export interface CompiledTeamSpec {
   units: CompiledUnitSpec[];
   totalSpeed: number;
   roleCounts: Record<string, number>;
+  effectOpsByName?: Record<string, EffectMicroOp[]>;
 }
 
 /** Timed / Stackable / DoT / HoT modifier sitting inside UnitState.fifoMods */
@@ -483,25 +508,41 @@ export interface BattleEffectNote {
   text: string;
 }
 
+export interface QueueOpTraceItem {
+  label: string;
+  source: "stage0" | "declare" | "interrupt" | "enqueue";
+}
+
 export interface BattleEventLog {
   stepIdx: number;
   turn: number;
   elapsedSec: number;
   queuePhase?: "init" | "start" | "combat" | "post" | "end";
+  queueSource?: "stage0" | "declare" | "interrupt" | "enqueue";
+  queueTrace?: {
+    currentOp?: QueueOpTraceItem;
+    remainingOps: QueueOpTraceItem[];
+    addedInterrupts?: string[];
+    addedEnqueues?: string[];
+  };
   kind:
     | "init"
     | "turn_start"
     | "phase_enter"
+    | "declare"
+    | "pre_passive"
     | "skill"
     | "basic"
     | "cc_skip"
     | "dot"
     | "hot"
     | "survival"
+    | "death"
+    | "expire_proc"
+    | "turn_tick"
     | "chain"
     | "counter"
-    | "death"
-    | "turn_tick"
+    | "passive_proc"
     | "reserve_cancel"
     | "end";
   actorSide?: SimSide;
@@ -560,4 +601,79 @@ export interface MonteCarloSummary {
     survivalRate: number;
     avgKills: number;
   }>;
+}
+
+export type MicroOpKind =
+  | "damage"
+  | "buff_dispel"
+  | "debuff_dispel"
+  | "turn_reduce"
+  | "cd_shift"
+  | "hp_conversion"
+  | "heal"
+  | "shield"
+  | "revive"
+  | "status_cc"
+  | "status_dot"
+  | "stat_mod"
+  | "survival"
+  | "passive_trigger"
+  | "custom";
+
+export type MicroOpTranscendenceTag = "base" | "t2_add" | "t6_add" | "t12_add" | "t_variant";
+
+export interface MicroOpVariant {
+  minTranscendence: 0 | 2 | 6 | 12;
+  name: string;
+  target: string;
+  chancePct: number;
+  condition: string;
+  coeffOrValue: string;
+}
+
+export interface EditableMicroOp {
+  id: string;
+  queueType: "Pre" | "Interrupt" | "Enqueue";
+  opKind: MicroOpKind;
+  transcendenceTag?: MicroOpTranscendenceTag;
+  name: string;
+  target: string;
+  chancePct: number;
+  condition: string;
+  coeffOrValue: string;
+  variants?: MicroOpVariant[];
+}
+
+export interface HeroSkillMicroOpsOverride {
+  skillId: string;
+  heroId: string;
+  heroName: string;
+  formId: string;
+  slot: string;
+  skillName: string;
+  dirty: boolean;
+  updatedAt: string;
+  ops: EditableMicroOp[];
+}
+
+export type EffectTriggerEvent =
+  | "passive_stat"
+  | "on_apply"
+  | "on_turn_start"
+  | "on_hit_received"
+  | "on_expire_by_turn"
+  | "on_lethal_damage"
+  | "on_stack_reached"
+  | "on_action_trigger";
+
+export interface EffectMicroOp {
+  id: string;
+  triggerEvent: EffectTriggerEvent;
+  queueType: "Pre" | "Interrupt" | "Enqueue";
+  opKind: MicroOpKind;
+  name: string;
+  target: string;
+  chancePct: number;
+  condition: string;
+  coeffOrValue: string;
 }
