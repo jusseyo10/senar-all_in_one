@@ -241,6 +241,13 @@ h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
 .o-f.w1{grid-column:span 1}.o-f.w2{grid-column:span 2}.o-f.w3{grid-column:span 3}
 .o-row .o-f:first-child:nth-last-child(5){grid-column:span 3}
 @container (max-width:620px){.o-row{grid-template-columns:1fr}.o-f.w1,.o-f.w2,.o-f.w3{grid-column:auto}}
+.sl{width:100%;padding:6px 8px 4px;background:#f6f8fa;border:1px solid var(--line2);border-radius:9px}
+.slh{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}
+.slh b{color:var(--ink);font-weight:700;font-size:13px}
+.sl input{width:100%;margin:4px 0 2px;-webkit-appearance:none;appearance:none;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--blue) var(--p),#d8dee4 var(--p));outline:none;cursor:pointer}
+.sl input::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid var(--blue);box-shadow:0 1px 3px #0003}
+.sl input::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:2px solid var(--blue)}
+.warn{margin-top:10px;font-size:12px;padding:7px 10px;border-radius:8px;background:var(--amber-soft);color:var(--amber);border:1px solid #eac54f}
 </style></head><body>
 <div id="app">
   <aside id="left" class="panel">
@@ -280,7 +287,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,pot:-1,gearOn:true,set:'set_6',pet:'',
+const S={lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,pot:-1,gearOn:true,set:'set_6',pet:'',
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
 function cardHTML(h,{img,pill,sel,big}){
@@ -359,19 +366,26 @@ function renderProfile(){
    `<div class="meta"><b>${esc(h.name)}</b><br>${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}<br>${esc(h.fac)}</div>
    <div class="ctl">
     ${h.forms.length>1?`<div class="seg" id="formseg">${h.forms.map((x,i)=>`<button data-i="${i}" class="${i===S.form?'on':''}">${esc(x.form)}</button>`).join('')}</div>`:''}
-    <div class="row"><span>초월</span><div class="step"><button data-a="tr" data-d="-1">−</button><b>${S.tr}초월</b><button data-a="tr" data-d="1">＋</button></div></div>
-    <div class="row"><span>강화 Lv</span><div class="step"><button data-a="pot" data-d="-1">−</button><b>${S.pot}/${pm}</b><button data-a="pot" data-d="1">＋</button></div></div>
+    ${slider('lv','레벨',1,30,S.lv,'Lv.'+S.lv)}
+    ${slider('enh','강화',0,5,S.enh,'+'+S.enh)}
+    ${slider('tr','초월',0,12,S.tr,S.tr+'초월')}
+    ${slider('pot','잠재력',0,pm,S.pot,S.pot+'/'+pm)}
    </div>`;
   const p=document.getElementById('prof');
-  p.onclick=e=>{
-    const fb=e.target.closest('#formseg button');if(fb){S.form=+fb.dataset.i;renderDetail();return}
-    const b=e.target.closest('.step button');if(!b)return;
-    const d=+b.dataset.d;
-    if(b.dataset.a==='tr'){const wasMax=S.pot===potMax(f);S.tr=Math.max(0,Math.min(12,S.tr+d));S.pot=wasMax?potMax(f):Math.min(S.pot,potMax(f))}
-    else S.pot=Math.max(0,Math.min(potMax(f),S.pot+d));
-    renderProfile();renderStats();renderSkills();
+  p.onclick=e=>{const fb=e.target.closest('#formseg button');if(fb){S.form=+fb.dataset.i;renderDetail()}};
+  p.oninput=e=>{
+    const r=e.target.closest('input[type=range]');if(!r)return;const k=r.dataset.k,v=+r.value;
+    if(k==='tr'){const wasMax=S.pot===potMax(f);S.tr=v;const pm=potMax(f);S.pot=wasMax?pm:Math.min(S.pot,pm);
+      const pr=p.querySelector('input[data-k=pot]');pr.max=pm;pr.value=S.pot;setSl(pr,S.pot+'/'+pm);
+      p.querySelector('.trp').textContent=S.tr+'초월';setSl(r,S.tr+'초월');renderSkills()}
+    else if(k==='pot'){S.pot=v;setSl(r,v+'/'+potMax(f))}
+    else if(k==='lv'){S.lv=v;setSl(r,'Lv.'+v)}
+    else if(k==='enh'){S.enh=v;setSl(r,'+'+v)}
+    renderStats();
   };
 }
+function slider(k,label,min,max,val,txt){return `<div class="sl"><div class="slh"><span>${label}</span><b>${txt}</b></div><input type="range" data-k="${k}" min="${min}" max="${max}" step="1" value="${val}" style="--p:${max>min?(val-min)/(max-min)*100:0}%"></div>`}
+function setSl(r,txt){r.parentElement.querySelector('b').textContent=txt;const mn=+r.min,mx=+r.max;r.style.setProperty('--p',(mx>mn?(r.value-mn)/(mx-mn)*100:0)+'%')}
 const STATS=[
   ['ATK','공격력','swords',0,1],['defense','방어력','shield',0,1],['hp','생명력','heart',0,1],['speed','속공','speed',0,1],
   ['crit_rate','치명타 확률','crit',1],['crit_damage','치명타 피해','critDamage',1],['weak_attack_rate','약점 공격 확률','target',1],['block_rate','막기 확률','block',1],
@@ -399,7 +413,8 @@ function renderStats(){
   }).join('');
   document.getElementById('stat').innerHTML=`<div class="hd"><h2>Stat</h2><label><input type="checkbox" id="gearOn" ${S.gearOn?'checked':''}> 장비·펫 포함</label></div>
    <div id="sgrid">${rows}</div>
-   <div class="foot">큰 숫자 = 최종 스탯, <span style="color:var(--green)">녹색 +N</span> = Lv.30 +5 기본값 대비 초월·강화 Lv${S.gearOn?'·장비·펫':''}로 붙은 추가분 (계산식은 포털의 growth.ts 그대로)</div>`;
+   ${S.lv<30||S.enh<5?`<div class="warn">Lv.${S.lv} +${S.enh} 스탯 공식이 아직 포털 DB에 없어서, 아래 숫자는 Lv.30 +5 기준이에요.</div>`:''}
+   <div class="foot">큰 숫자 = 최종 스탯, <span style="color:var(--green)">녹색 +N</span> = Lv.30 +5 기본값 대비 초월·잠재력${S.gearOn?'·장비·펫':''}로 붙은 추가분 (계산식은 포털의 growth.ts 그대로)</div>`;
   document.getElementById('gearOn').onchange=e=>{S.gearOn=e.target.checked;renderStats();renderEquip()};
 }
 
