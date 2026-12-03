@@ -75,7 +75,7 @@ h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
 #stat .hd label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px;cursor:pointer}
 #sgrid{display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
 .srow{display:flex;align-items:center;gap:9px;height:40px;padding:0 4px;border-bottom:1px solid var(--line2)}
-.srow img{width:20px;filter:brightness(0) saturate(100%) invert(26%) sepia(12%) saturate(900%) hue-rotate(176deg) brightness(92%)}
+.srow img{width:20px}
 .srow .l{flex:1;font-size:13px;color:#424a53}
 .srow .v{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 .srow .p{min-width:64px;text-align:right;font-size:12.5px;font-weight:600;color:var(--green);font-variant-numeric:tabular-nums}
@@ -251,6 +251,9 @@ h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
 .potgrp{width:100%;display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--line2);border-radius:10px}
 .pott{font-size:12px;font-weight:700;color:var(--ink);padding:0 2px}
 .potgrp .sl{background:#fff}
+.shd{display:flex;gap:9px;padding:0 4px 6px 33px;border-bottom:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--muted)}
+.shd .l{flex:1}.shd .v{text-align:right}.shd .p{min-width:64px;text-align:right}
+@media (max-width:1100px){.shd+.shd{display:none}}
 </style></head><body>
 <div id="app">
   <aside id="left" class="panel">
@@ -415,9 +418,9 @@ function renderStats(){
     return `<div class="srow${pct?'':' big'}"><img src="${IMG(D.statIcons[ic])}"><span class="l">${label}</span><span class="v">${fmt(v,pct)}</span><span class="p${dd>0?'':' z'}">${dd>0?'+'+(pct?dd+'%':dd.toLocaleString()):'+0'}</span></div>`;
   }).join('');
   document.getElementById('stat').innerHTML=`<div class="hd"><h2>Stat</h2><label><input type="checkbox" id="gearOn" ${S.gearOn?'checked':''}> 장비·펫 포함</label></div>
-   <div id="sgrid">${rows}</div>
+   <div id="sgrid"><div class="shd"><span class="l">스탯</span><span class="v">합산</span><span class="p">추가</span></div><div class="shd"><span class="l">스탯</span><span class="v">합산</span><span class="p">추가</span></div>${rows}</div>
    ${S.lv<30||S.enh<5?`<div class="warn">Lv.${S.lv} +${S.enh} 스탯 공식이 아직 포털 DB에 없어서, 아래 숫자는 Lv.30 +5 기준이에요.</div>`:''}
-   <div class="foot">큰 숫자 = 최종 스탯, <span style="color:var(--green)">녹색 +N</span> = Lv.30 +5 기본값 대비 초월·잠재력${S.gearOn?'·장비·펫':''}로 붙은 추가분 (계산식은 포털의 growth.ts 그대로)</div>`;
+`;
   document.getElementById('gearOn').onchange=e=>{S.gearOn=e.target.checked;renderStats();renderEquip()};
 }
 
