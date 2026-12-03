@@ -1798,7 +1798,7 @@ export function decodeSkillToMicroOps(params: {
           const tm = ln.match(/(\d+)턴/);
           ops.push({
             id: mkId(),
-            queueType: "Pre",
+            queueType: "Enqueue",
             opKind: "shield",
             name: "-전투 시작 보호막",
             target: curTarget,
@@ -1959,7 +1959,7 @@ export function decodeSkillToMicroOps(params: {
             ? "전투 시작 시"
             : "패시브 발동 시";
           const qType: EditableOp["queueType"] =
-            trigCond === "전투 시작 시" ? "Pre" : trigCond === "사망 시" ? "Interrupt" : "Enqueue";
+            trigCond === "사망 시" ? "Interrupt" : "Enqueue";
           if (/보호막/.test(ln) && !/보호막\s*(?:해제|감소)/.test(ln)) {
             const pm = ln.match(/(\d+(?:\.\d+)?)%/);
             const tm = ln.match(/(\d+)턴/);
