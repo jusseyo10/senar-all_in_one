@@ -248,6 +248,9 @@ h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
 .sl input::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid var(--blue);box-shadow:0 1px 3px #0003}
 .sl input::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:2px solid var(--blue)}
 .warn{margin-top:10px;font-size:12px;padding:7px 10px;border-radius:8px;background:var(--amber-soft);color:var(--amber);border:1px solid #eac54f}
+.potgrp{width:100%;display:flex;flex-direction:column;gap:4px;padding:6px;border:1px solid var(--line2);border-radius:10px}
+.pott{font-size:12px;font-weight:700;color:var(--ink);padding:0 2px}
+.potgrp .sl{background:#fff}
 </style></head><body>
 <div id="app">
   <aside id="left" class="panel">
@@ -287,7 +290,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,pot:-1,gearOn:true,set:'set_6',pet:'',
+const S={pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,set:'set_6',pet:'',
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
 function cardHTML(h,{img,pill,sel,big}){
@@ -341,7 +344,7 @@ function renderList(){
   el.onclick=e=>{const c=e.target.closest('.hslot');if(c)selectHero(c.dataset.id)};
 }
 function selectHero(id){
-  S.hero=id;S.form=0;S.pot=-1;S.hover=null;S.ex.clear();
+  S.hero=id;S.form=0;S.pot={attack:-1,defense:-1,hp:-1};S.hover=null;S.ex.clear();
   S.pinned=new Set(S.filter);       // 목록에서 고른 키워드를 상세에 그대로 고정
   const h=cur().h,f=cur().f;
   let first=null;
@@ -359,7 +362,7 @@ function cur(){const h=D.heroes.find(x=>x.id===S.hero);return{h,f:h.forms[Math.m
 function potMax(f){return G.maxPotentialLevel(f.pot,S.tr)}
 function renderProfile(){
   const {h,f}=cur();
-  const pm=potMax(f);if(S.pot<0||S.pot>pm)S.pot=pm;
+  const pm=potMax(f);for(const t in S.pot)if(S.pot[t]<0||S.pot[t]>pm)S.pot[t]=pm;
   const aw=f.form==='각성';
   const pill=`<span class="trp ${aw?'aw':'na'}">${S.tr}초월</span>`;
   document.getElementById('prof').innerHTML=cardHTML(h,{img:f.img,pill,big:1})+
@@ -369,16 +372,16 @@ function renderProfile(){
     ${slider('lv','레벨',1,30,S.lv,'Lv.'+S.lv)}
     ${slider('enh','강화',0,5,S.enh,'+'+S.enh)}
     ${slider('tr','초월',0,12,S.tr,S.tr+'초월')}
-    ${slider('pot','잠재력',0,pm,S.pot,S.pot+'/'+pm)}
+    <div class="potgrp"><div class="pott">잠재력</div>${[['attack','공격력'],['defense','방어력'],['hp','생명력']].map(([t,l])=>slider('pot-'+t,l,0,pm,S.pot[t],S.pot[t]+'/'+pm)).join('')}</div>
    </div>`;
   const p=document.getElementById('prof');
   p.onclick=e=>{const fb=e.target.closest('#formseg button');if(fb){S.form=+fb.dataset.i;renderDetail()}};
   p.oninput=e=>{
     const r=e.target.closest('input[type=range]');if(!r)return;const k=r.dataset.k,v=+r.value;
-    if(k==='tr'){const wasMax=S.pot===potMax(f);S.tr=v;const pm=potMax(f);S.pot=wasMax?pm:Math.min(S.pot,pm);
-      const pr=p.querySelector('input[data-k=pot]');pr.max=pm;pr.value=S.pot;setSl(pr,S.pot+'/'+pm);
+    if(k==='tr'){const om=potMax(f);S.tr=v;const pm=potMax(f);
+      for(const t in S.pot){S.pot[t]=S.pot[t]===om?pm:Math.min(S.pot[t],pm);const pr=p.querySelector('input[data-k=pot-'+t+']');pr.max=pm;pr.value=S.pot[t];setSl(pr,S.pot[t]+'/'+pm)}
       p.querySelector('.trp').textContent=S.tr+'초월';setSl(r,S.tr+'초월');renderSkills()}
-    else if(k==='pot'){S.pot=v;setSl(r,v+'/'+potMax(f))}
+    else if(k.startsWith('pot-')){S.pot[k.slice(4)]=v;setSl(r,v+'/'+potMax(f))}
     else if(k==='lv'){S.lv=v;setSl(r,'Lv.'+v)}
     else if(k==='enh'){S.enh=v;setSl(r,'+'+v)}
     renderStats();
@@ -392,7 +395,7 @@ const STATS=[
   ['effect_hit','효과 적중','stars',1],['effect_resist','효과 저항','resist',1],['damage_reduction','받는 피해 감소','reduce',1],['damage_amplification','피해 증폭','amplify',1]];
 function calc(){
   const {h,f}=cur();
-  const sel={attack:S.pot,defense:S.pot,hp:S.pot};
+  const sel={...S.pot};
   const common={weaponType:h.wt,baseStats:f.base,transcendenceStats:f.trans,potentials:f.pot,transcendence:S.tr,potentialSelections:sel};
   if(!S.gearOn){const g=G.calculateHeroStats(common);return{stats:g.stats,atkField:g.attackField,res:null}}
   const lo=G.createDefaultLoadout();
