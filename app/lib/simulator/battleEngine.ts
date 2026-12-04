@@ -4005,18 +4005,18 @@ export function runNvsNBattle(params: {
     }
   };
   // =========================================================
-  // 개시 턴 (battle_start): [상시] 패시브 · 펫 응원 · 전투 시작 시 패시브를 단일 큐(Pre)로 실행 (턴 소모 없음)
+  // 전투 시작 페이즈: [상시] 패시브(Pre) -> 전투 시작 시 패시브·펫 응원(Enqueue) (턴 소모 없음)
   // =========================================================
   pushLog(
     "init",
-    "전투 개시",
+    "전투 시작",
     `아군 속공 ${allySpeed} vs 적군 속공 ${enemySpeed} -> 선공: ${firstSkillSide === "ally" ? "아군" : "적군"}`
   );
 
   const initQueueOps: BattleQueueOp[] = [
     {
       source: "stage0",
-      label: "개시 · 펫 응원 & [상시] 팀 오라 적재",
+      label: "전투 시작 · [상시] 패시브 & 팀 오라 적재 (Pre)",
       run: () => {
         applyPetTurnBasedStartMods(params.allyTeam);
         applyPetTurnBasedStartMods(params.enemyTeam);
@@ -4067,8 +4067,8 @@ export function runNvsNBattle(params: {
       },
     },
     {
-      source: "stage0",
-      label: "개시 · 전투 시작 생존기 (축복/보호막/위장/피해면역)",
+      source: "enqueue",
+      label: "전투 시작 · 전투 시작 시 패시브 적재 (Enqueue)",
       run: () => {
         for (const u of initUnitsSorted) {
           const s = u.spec.survival;

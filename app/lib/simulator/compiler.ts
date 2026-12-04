@@ -167,7 +167,7 @@ function parseDamageAndEffectsFromText(
   const parseTargetHeaderLine = (
     ln: string
   ): { kind: TargetSelectorKind; count: number; side: "self" | "ally" | "enemy" } | null => {
-    if (/^모든\s*적군/.test(ln)) {
+    if (/^모든\s*적군|^적군\s*전체/.test(ln)) {
       return { kind: "all_enemies", count: 5, side: "enemy" };
     }
     if (/^단일\s*적군|^적군\s*1명/.test(ln)) {
@@ -221,6 +221,15 @@ function parseDamageAndEffectsFromText(
     if (/^모든\s*아군|^아군\s*전체|^아군\s*\(/.test(ln)) {
       return { kind: "all_allies", count: 5, side: "ally" };
     }
+    if (/^(?:공격력이\s*가장\s*높은|현재\s*생명력이\s*가장\s*낮은)\s*아군\s*(\d+)명/.test(ln)) {
+      const am = ln.match(/(\d+)명/);
+      return { kind: "all_allies", count: am ? Number(am[1]) : 2, side: "ally" };
+    }
+    if (/^아군\s*(\d+)명/.test(ln)) {
+      const am = ln.match(/(\d+)명/);
+      const cnt = am ? Number(am[1]) : 1;
+      return { kind: cnt === 1 ? "ally_lowest_hp" : "all_allies", count: cnt, side: "ally" };
+    }
     if (/^사망한.*아군/.test(ln)) {
       const dm = ln.match(/(\d+)명/);
       return { kind: "dead_allies", count: dm ? Number(dm[1]) : 1, side: "ally" };
@@ -247,8 +256,11 @@ function parseDamageAndEffectsFromText(
     }
     const targetOverrideLine = ln.match(/대상\s*수\s*변경\s*:\s*(.+)/);
     if (targetOverrideLine) {
-      const upd = parseTargetHeaderLine(targetOverrideLine[1].trim());
-      if (upd) {
+      const ovText = targetOverrideLine[1].trim();
+      const tailM = ovText.match(/(?:효과\s*)?대상\s+(.+)$/);
+      const tgtText = tailM ? tailM[1].trim() : ovText;
+      const upd = parseTargetHeaderLine(tgtText);
+      if (upd && !tailM) {
         if (firstHeader) firstHeader = { kind: upd.kind, count: upd.count };
         if (damageHeader) damageHeader = { kind: upd.kind, count: upd.count };
         if (scanHeader) scanHeader = { kind: upd.kind, count: upd.count };
@@ -395,6 +407,12 @@ function parseDamageAndEffectsFromText(
       } else if (mAtk) {
         healBasis = "caster_atk";
         healCoeff = Number(mAtk[1]) / 100;
+      } else {
+        const mDmgHeal = ln.match(/피해량의\s*(\d+(?:\.\d+)?)%/);
+        if (mDmgHeal) {
+          healBasis = "caster_atk";
+          healCoeff = Number(mDmgHeal[1]) / 100;
+        }
       }
     }
   }
@@ -519,7 +537,7 @@ function parseDamageAndEffectsFromText(
       markOpLine("debuff_extend", li);
     }
 
-    const cdDown = ln.match(/쿨타임\s*(?:감소\s*(\d+)초|(\d+)초\s*감소)/);
+    const cdDown = ln.match(/쿨타임\s*(?:감소(?:\s*효과)?\s*(\d+)초|(\d+)초\s*감소)/);
     if (cdDown) {
       reduceAllyCdSec = Math.max(reduceAllyCdSec, Number(cdDown[1] || cdDown[2]));
       markOpLine("cd_down", li);
@@ -754,6 +772,9 @@ function parseDamageAndEffectsFromText(
         },
       });
     }
+    if (/출혈\s*폭발/.test(ln)) {
+      markOpLine("bleed_detonate", li);
+    }
     if (/폭탄/.test(ln) && !/면역|폭파/.test(ln)) {
       appliedModifiers.push({
         side: curTargetSide,
@@ -895,6 +916,45 @@ function parseDamageAndEffectsFromText(
     }
 
     // Special Debuffs / Buffs
+    if (/행동\s*제어\s*면역/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: "cc_immunity",
+          label: "행동 제어 면역",
+          kind: "buff",
+          stat: "cc_immunity",
+          value: 1,
+          turns,
+          baseChance: 100,
+          timing: modTiming,
+          lineIndex: li,
+        },
+      });
+    }
+    const stackPairM = ln.match(/(방어자세|독\s*축적)\s*(\d+)중첩/);
+    if (stackPairM) {
+      const maxM = ln.match(/최대\s*(\d+)중첩/);
+      const sLabel = stackPairM[1].replace(/\s+/g, " ").trim();
+      const sStat = sLabel.includes("방어자세") ? "defense_stance" : "poison_stack";
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: sStat,
+          label: sLabel,
+          kind: sStat === "defense_stance" ? "buff" : "debuff",
+          stat: sStat,
+          value: Number(stackPairM[2]),
+          turns: 99,
+          baseChance: chance,
+          maxStacks: maxM ? Number(maxM[1]) : 6,
+          timing: modTiming,
+          lineIndex: li,
+        },
+      });
+    }
     if (/영멸/.test(ln) && !/면역/.test(ln)) {
       appliedModifiers.push({
         side: curTargetSide,
@@ -1049,6 +1109,8 @@ function parseDamageAndEffectsFromText(
           fallbackVal < 0
             ? -(gVal ?? Math.abs(fallbackVal))
             : gVal ?? fallbackVal;
+        const maxStkM = ln.match(/최대\s*(\d+)중첩/);
+        const stkM = ln.match(/(\d+)중첩/);
         appliedModifiers.push({
           side: curTargetSide,
           ...modTargetOverride,
@@ -1062,6 +1124,7 @@ function parseDamageAndEffectsFromText(
             baseChance: chance,
             timing: modTiming,
             lineIndex: li,
+            ...(maxStkM ? { maxStacks: Number(maxStkM[1]) } : stkM ? { maxStacks: Number(stkM[1]) } : {}),
             ...(isPerDispelledBuff ? { perDispelledBuff: true } : {}),
           },
         });
@@ -1742,7 +1805,7 @@ export function decodeSkillToMicroOps(params: {
           continue;
         }
         if (!sectionUnlocked) continue;
-        if (/^(자신|모든\s*아군|모든\s*적군|적군\s*\d+명|아군\s*\([^)]+\)|아군\s*전열|아군\s*후열)$/.test(ln)) {
+        if (/^(자신|모든\s*아군|모든\s*적군|적군\s*\d+명(?:\([^)]+\))?|아군\s*\([^)]+\)|아군\s*전열|아군\s*후열)$/.test(ln)) {
           curTarget = ln;
           inAuthorityBlock = false;
           continue;
@@ -1795,7 +1858,7 @@ export function decodeSkillToMicroOps(params: {
           const tm = ln.match(/(\d+)턴/);
           ops.push({
             id: mkId(),
-            queueType: "Pre",
+            queueType: "Enqueue",
             opKind: "shield",
             name: "-전투 시작 보호막",
             target: curTarget,
@@ -1813,8 +1876,8 @@ export function decodeSkillToMicroOps(params: {
           ops.push({
             id: mkId(),
             queueType: "Enqueue",
-            opKind: /회복/.test(ln) ? "heal" : /면역/.test(ln) ? "survival" : /보호막/.test(ln) ? "shield" : "passive_trigger",
-            name: /회복/.test(ln) ? "-생명력 회복" : /면역/.test(ln) ? "-피해 면역" : /보호막/.test(ln) ? "-보호막" : "-HP 조건 발동",
+            opKind: /해제/.test(ln) ? "debuff_dispel" : /회복/.test(ln) ? "heal" : /면역/.test(ln) ? "survival" : /보호막/.test(ln) ? "shield" : "passive_trigger",
+            name: /해제/.test(ln) ? (/버프\s*해제/.test(ln) && !/디버프/.test(ln) ? "-버프 해제" : "-디버프 해제") : /회복/.test(ln) ? "-생명력 회복" : /면역/.test(ln) ? "-피해 면역" : /보호막/.test(ln) ? "-보호막" : "-HP 조건 발동",
             target: curTarget,
             chancePct: 100,
             condition: condStr,
@@ -1853,6 +1916,16 @@ export function decodeSkillToMicroOps(params: {
           const targetOp = ops.find((o) => o.name.includes(effUpM[1]));
           if (targetOp) targetOp.coeffOrValue = `${effUpM[2]}%`;
         }
+        const passTgtOvM = ln.match(/^-\s*대상\s*수\s*변경\s*:\s*(.+)/);
+        if (passTgtOvM) {
+          const newTgt = passTgtOvM[1].trim();
+          for (let oi = ops.length - 1; oi >= 0; oi--) {
+            if (["buff_dispel", "damage", "heal", "status_cc", "stat_mod"].includes(ops[oi].opKind)) {
+              ops[oi].target = newTgt;
+              break;
+            }
+          }
+        }
         const turnUpImmM = ln.match(/^-\s*턴\s*상승\s*:\s*모든\s*피해\s*면역\s*지속\s*(\d+)턴/);
         if (turnUpImmM) {
           const immOp = ops.find((o) => o.name === "-피해 면역");
@@ -1860,10 +1933,48 @@ export function decodeSkillToMicroOps(params: {
             immOp.coeffOrValue = immOp.coeffOrValue.replace(/\[\d+턴\s*지속\]/, `[${turnUpImmM[1]}턴 지속]`);
           }
         }
+        if (/^-\s*즉사\s*효과\s*적용\s*확률\s*증가\s*\[상시\]/.test(ln)) {
+          const dm = detailText.match(/즉사\s*효과\s*적용\s*확률이\s*(\d+(?:\.\d+)?)%/);
+          ops.push({
+            id: mkId(),
+            queueType: "Pre",
+            opKind: "stat_mod",
+            name: "즉사 효과 적용 확률 증가",
+            target: curTarget,
+            chancePct: 100,
+            condition: "상시",
+            coeffOrValue: dm ? `${dm[1]}%` : "상시",
+          });
+        }
+        if (/전뢰의\s*표식/.test(ln) && !/상태일/.test(ln)) {
+          ops.push({
+            id: mkId(),
+            queueType: "Enqueue",
+            opKind: "stat_mod",
+            name: "-표식: 전뢰의 표식",
+            target: curTarget,
+            chancePct: 100,
+            condition: "패시브 발동 시 (카운터 누적)",
+            coeffOrValue: ln.replace(/^-\s*/, ""),
+          });
+        }
+        if (/적군\s*\d+명\s*사망\s*시/.test(ln)) {
+          ops.push({
+            id: mkId(),
+            queueType: "Enqueue",
+            opKind: "passive_trigger",
+            name: ln.replace(/^-\s*/, "").match(/\[([^\]]+)\]/)?.[1] ? `-추격 [${ln.match(/\[([^\]]+)\]/)![1]}]` : "-사망 카운트 추격",
+            target: curTarget,
+            chancePct: 100,
+            condition: `${ln.match(/적군\s*\d+명\s*사망\s*시/)![0]} (카운터 누적)`,
+            coeffOrValue: ln.replace(/^-\s*/, ""),
+          });
+        }
         if (/(?:기본\s*공격|스킬|모든\s*공격).*?\d+회.*?(?:발동\s*시|발동마다)/.test(ln)) {
           const trigM = ln.match(/자신의\s*([^]*?(?:발동\s*시|발동마다))/);
-          const trigCond = trigM ? trigM[1].trim() : "N회 발동 시";
+          const trigCond = trigM ? `${trigM[1].trim()} (카운터 누적)` : "N회 발동 시 (카운터 누적)";
           const cleanBody = ln.replace(/^-\s*/, "").replace(/자신의\s*[^]*?(?:발동\s*시|발동마다)\s*/, "").trim();
+          const markMatch = cleanBody.match(/\[?(표식\s*:\s*[^\]\n]+)\]?/);
           if (/피해/.test(ln)) {
             ops.push({
               id: mkId(),
@@ -1880,8 +1991,8 @@ export function decodeSkillToMicroOps(params: {
             ops.push({
               id: mkId(),
               queueType: "Enqueue",
-              opKind: /무효화|면역/.test(ln) ? "survival" : /감전|마비|기절|빙결|빙극|석화|수면|침묵|공포|실명/.test(ln) ? "status_cc" : /화상|출혈|중독|즉사/.test(ln) ? "status_dot" : "passive_trigger",
-              name: `-${cleanBody.split(/\[/)[0].trim() || "추격 효과"}`,
+              opKind: markMatch ? "stat_mod" : /무효화|면역/.test(ln) ? "survival" : /감전|마비|기절|빙결|빙극|석화|수면|침묵|공포|실명/.test(ln) ? "status_cc" : /화상|출혈|중독|즉사/.test(ln) ? "status_dot" : "passive_trigger",
+              name: markMatch ? `-${markMatch[1].trim()}` : `-${cleanBody.split(/\[/)[0].trim() || "추격 효과"}`,
               target: curTarget,
               chancePct: probM ? Number(probM[1]) : 100,
               condition: `${trigCond}${/피해/.test(activeText) ? " · 적중 시" : ""}`,
@@ -1889,15 +2000,16 @@ export function decodeSkillToMicroOps(params: {
             });
           }
         }
-        if (/부활\s*발동\s*시/.test(ln)) {
+        if (/(?:부활|불굴|불사)\s*발동\s*시/.test(ln)) {
+          const trigNm = ln.match(/(부활|불굴|불사)\s*발동\s*시/)![1];
           ops.push({
             id: mkId(),
             queueType: "Enqueue",
-            opKind: /쿨타임/.test(ln) ? "cd_shift" : "passive_trigger",
-            name: /쿨타임/.test(ln) ? "-스킬 쿨타임 초기화" : "-부활 시 효과",
+            opKind: /쿨타임/.test(ln) ? "cd_shift" : /디버프\s*해제/.test(ln) ? "debuff_dispel" : /회복/.test(ln) ? "heal" : "stat_mod",
+            name: /쿨타임/.test(ln) ? "-스킬 쿨타임 초기화" : /디버프\s*해제/.test(ln) ? "-디버프 해제" : /회복/.test(ln) ? "-생명력 회복" : `-${trigNm} 시 효과`,
             target: curTarget,
             chancePct: 100,
-            condition: "부활 발동 시",
+            condition: `${trigNm} 발동 시`,
             coeffOrValue: ln.replace(/^-\s*/, ""),
           });
         }
@@ -1917,7 +2029,7 @@ export function decodeSkillToMicroOps(params: {
             ? "전투 시작 시"
             : "패시브 발동 시";
           const qType: EditableOp["queueType"] =
-            trigCond === "전투 시작 시" ? "Pre" : trigCond === "사망 시" ? "Interrupt" : "Enqueue";
+            trigCond === "사망 시" ? "Interrupt" : "Enqueue";
           if (/보호막/.test(ln) && !/보호막\s*(?:해제|감소)/.test(ln)) {
             const pm = ln.match(/(\d+(?:\.\d+)?)%/);
             const tm = ln.match(/(\d+)턴/);
@@ -1995,6 +2107,60 @@ export function decodeSkillToMicroOps(params: {
                 coeffOrValue: cleanLn,
               });
             }
+          }
+          // Pre / Enqueue(전투 시작 시) 패시브 면역 · 무효화 · 위장 · 중첩 추출
+          const immM = ln.match(/((?:행동\s*제어|지속\s*피해|모든\s*피해|물리\s*피해|마법\s*피해|감전|화상|빙결|기절|마비|석화|수면|침묵|출혈|즉사|중독|실명|공포)\s*면역)/);
+          if (immM && !ops.some((o) => o.name.includes(immM[1]))) {
+            const isStart = /전투\s*시작\s*시/.test(ln);
+            const isConst = /상시/.test(ln);
+            ops.push({
+              id: mkId(),
+              queueType: isStart ? "Enqueue" : isConst ? "Pre" : qType,
+              opKind: "survival",
+              name: `-${immM[1]}`,
+              target: curTarget,
+              chancePct: 100,
+              condition: isStart ? "전투 시작 시" : isConst ? "상시" : trigCond,
+              coeffOrValue: cleanLn,
+            });
+          }
+          if (/모든\s*피해\s*무효화/.test(ln) && !ops.some((o) => o.name.includes("무효화"))) {
+            const isStart = /전투\s*시작\s*시/.test(ln) || !/사망|부활|보유/.test(ln);
+            ops.push({
+              id: mkId(),
+              queueType: /전투\s*시작\s*시/.test(ln) ? "Enqueue" : "Pre",
+              opKind: "survival",
+              name: "-모든 피해 무효화",
+              target: curTarget,
+              chancePct: 100,
+              condition: /전투\s*시작\s*시/.test(ln) ? "전투 시작 시" : isStart ? "상시 / 개시" : trigCond,
+              coeffOrValue: cleanLn,
+            });
+          }
+          if (/^-\s*위장\s*\[|전투\s*시작\s*시.*위장/.test(ln) && !ops.some((o) => o.name.includes("위장"))) {
+            ops.push({
+              id: mkId(),
+              queueType: "Enqueue",
+              opKind: "survival",
+              name: "-위장",
+              target: curTarget,
+              chancePct: 100,
+              condition: "전투 시작 시",
+              coeffOrValue: cleanLn,
+            });
+          }
+          if (/\d+중첩/.test(ln) && !/상태일|초과/.test(ln) && !ops.some((o) => o.coeffOrValue.includes("중첩") && o.name.includes(cleanLn.slice(0, 6)))) {
+            const isStart = /전투\s*시작\s*시/.test(ln);
+            ops.push({
+              id: mkId(),
+              queueType: isStart ? "Enqueue" : "Pre",
+              opKind: "stat_mod",
+              name: `-${cleanLn.split(/\[/)[0].trim()}`,
+              target: curTarget,
+              chancePct: 100,
+              condition: isStart ? "전투 시작 시" : trigCond,
+              coeffOrValue: cleanLn,
+            });
           }
         }
       }
@@ -2234,6 +2400,18 @@ export function decodeSkillToMicroOps(params: {
         coeffOrValue: `${parts.join(" + ")} × ${compiled.hits}타`,
       });
     }
+    if (lineMap["bleed_detonate"] !== undefined) {
+      pushOrdered(lineMap["bleed_detonate"], {
+        id: mkId(),
+        queueType: "Pre",
+        opKind: "damage",
+        name: "-출혈 폭발",
+        target: defaultTgt,
+        chancePct: 100,
+        condition: "출혈 보유 대상 적중 시",
+        coeffOrValue: "출혈 즉시 정산 피해",
+      });
+    }
     if (compiled.isExecution || compiled.executionSpec) {
       pushOrdered(lineMap["exec"], {
         id: mkId(),
@@ -2289,7 +2467,9 @@ export function decodeSkillToMicroOps(params: {
         target: amTgt,
         chancePct: am.mod.baseChance,
         condition: conds.length > 0 ? conds.join(", ") : "없음",
-        coeffOrValue: `${am.mod.value !== 1 ? `${am.mod.value}% ` : ""}(${am.mod.turns}턴)`,
+        coeffOrValue: am.mod.maxStacks
+          ? `${am.mod.value !== 1 ? `${am.mod.value}% ` : ""}중첩 [최대 ${am.mod.maxStacks}중첩]`
+          : `${am.mod.value !== 1 ? `${am.mod.value}% ` : ""}(${am.mod.turns}턴)`,
       });
     }
     orderedPreAndInt.sort((a, b) => a.lineIdx - b.lineIdx);
@@ -2306,6 +2486,19 @@ export function decodeSkillToMicroOps(params: {
         chancePct: 100,
         condition: "적군 처치 시",
         coeffOrValue: `위력 ${Math.round(compiled.chainOnKill.powerScale * 100)}% (최대 ${compiled.chainOnKill.maxChains}회)`,
+      });
+    }
+    if (/막기\s*성공\s*(\d+)회\s*시.*턴제\s*버프\s*감소\s*(\d+)턴/.test(activeText)) {
+      const mBlk = activeText.match(/막기\s*성공\s*(\d+)회\s*시.*턴제\s*버프\s*감소\s*(\d+)턴/);
+      ops.push({
+        id: mkId(),
+        queueType: "Enqueue",
+        opKind: "turn_reduce",
+        name: "-턴제 버프 감소",
+        target: "공격자",
+        chancePct: 100,
+        condition: `막기 성공 ${mBlk?.[1] ?? "1"}회 시 (카운터 누적)`,
+        coeffOrValue: `-${mBlk?.[2] ?? "2"}턴`,
       });
     }
     if (compiled.resetCdOnKill) {

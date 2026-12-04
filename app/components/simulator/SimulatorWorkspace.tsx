@@ -645,7 +645,7 @@ export default function SimulatorWorkspace({
     for (const log of filteredLogs) {
       const last = groups.length > 0 ? groups[groups.length - 1] : null;
       if (log.kind === "init") {
-        pushNewGroup("init", "전투 개시 (시작 패시브 · 진형 · 펫)", log);
+        pushNewGroup("init", "전투 시작 (상시 · 시작 패시브 · 펫)", log);
       } else if (log.kind === "end") {
         pushNewGroup("end", log.title, log);
       } else if (log.kind === "turn_start") {
