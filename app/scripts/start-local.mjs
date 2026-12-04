@@ -124,6 +124,34 @@ function runD1Sql(sqlFile) {
   if (res.status !== 0) process.exit(res.status ?? 1);
 }
 
+function runD1SqlAllowFail(sqlFile) {
+  const fullPath = path.join(localRoot, "drizzle", sqlFile);
+  if (!existsSync(fullPath)) return true;
+  const res = spawnSync(
+    process.execPath,
+    [
+      path.join(localRoot, "node_modules", "wrangler", "bin", "wrangler.js"),
+      "d1",
+      "execute",
+      "DB",
+      "--local",
+      "--config",
+      path.join(localRoot, "wrangler.local.jsonc"),
+      "--persist-to",
+      dataRoot,
+      "--file",
+      fullPath,
+    ],
+    {
+      cwd: localRoot,
+      stdio: "inherit",
+      windowsHide: true,
+    },
+  );
+  if (res.error) throw res.error;
+  return res.status === 0;
+}
+
 mkdirSync(dataRoot, { recursive: true });
 const seedMarker = path.join(dataRoot, ".seeded-v1");
 if (!existsSync(seedMarker)) {
@@ -248,6 +276,25 @@ if (!existsSync(seedMarkerV17)) {
   console.log("serab.dev 길드전 방어덱·카운터(v17)를 반영합니다...");
   runD1Sql("0020_serab_guild_war_decks.sql");
   writeFileSync(seedMarkerV17, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV18 = path.join(dataRoot, ".seeded-v18");
+if (!existsSync(seedMarkerV18)) {
+  console.log("용이무모 90% 수치 보정(v18)을 반영합니다...");
+  runD1Sql("0021_fix_yongimumo_90pct.sql");
+  writeFileSync(seedMarkerV18, new Date().toISOString(), "utf8");
+}
+
+const seedMarkerV19 = path.join(dataRoot, ".seeded-v19");
+if (!existsSync(seedMarkerV19)) {
+  console.log("Micro-Ops 단일 소스 스키마·데이터(v19)를 반영합니다...");
+  if (!runD1SqlAllowFail("0022_micro_ops_ssot_schema.sql")) {
+    console.log("micro_ops 열이 이미 있어 스키마 추가는 건너뜁니다.");
+  }
+  runD1Sql("0023_seed_effects_ops.sql");
+  runD1Sql("0024_seed_hero_micro_ops.sql");
+  runD1Sql("0025_fix_effects_ops_5.sql");
+  writeFileSync(seedMarkerV19, new Date().toISOString(), "utf8");
 }
 
 const port = process.env.PORT || "5180";
