@@ -379,14 +379,39 @@ function calc(){
 function fmt(v,pct){if(v==null||isNaN(v))return'-';return pct?(Math.round(v*10)/10)+'%':Math.round(v).toLocaleString()}
 const CAP100=new Set(['crit_rate','weak_attack_rate','effect_hit','effect_resist','block_rate']);
 const OVER_SVG='<svg viewBox="0 0 12 14" width="11" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l4-4 4 4"/><path d="M2 12l4-4 4 4"/></svg>';
+function optKeyToStatRowKey(key){
+  if(key==='attack_pct'||key==='attack_flat')return 'ATK';
+  if(key==='defense_pct'||key==='defense_flat')return 'defense';
+  if(key==='hp_pct'||key==='hp_flat')return 'hp';
+  return key||'';
+}
+function computeStatWeights(){
+  const w={};
+  if(!S.gearOn)return w;
+  const add=(rawKey,pts)=>{const rk=optKeyToStatRowKey(rawKey);if(!rk||pts<=0)return;w[rk]=(w[rk]||0)+pts};
+  const gs=gearState();
+  for(let i=0;i<4;i++){if(slotSet(i))add(gs[i].main,6)}
+  for(const sb of S.presetCompactSubs){add(sb.key,sb.count||0)}
+  if(S.excl){for(const eo of exOptsForCur()){if(!eo?.key)continue;add(eo.key,eo.tier==='전설'?4:eo.tier==='희귀'?3:2)}}
+  return w;
+}
 function renderStats(){
   const {h,f}=cur();const c=calc();const b=c.base;
+  const weights=computeStatWeights();
   const rowList=STATS.map(([k,l,ic,pct])=>{
     const key=k==='ATK'?c.atkField:k;
     const label=k==='ATK'?(c.atkField==='magic_attack'?'마법 공격력':'물리 공격력'):l;
     const raw=c.stats[key];const over=CAP100.has(key)&&raw>100;const v=over?100:raw;const base=Number((key==='shred'?(b.shred??b.penetration):b[key])||0);const d=(v||0)-base;
     const dd=pct?Math.round(d*10)/10:Math.round(d);
-    return `<div class="srow${pct?'':' big'}"><img src="${IMG(D.statIcons[ic])}"><span class="l">${label}</span><span class="v">${over?`<span class="ovr" title="실제 ${fmt(raw,pct)} (100% 초과)">${OVER_SVG}+${Math.round((raw-100)*10)/10}%</span>`:''}${fmt(v,pct)}</span><span class="b">${fmt(base,pct)}</span><span class="p${dd>0?'':' z'}">${dd>0?'+'+(pct?dd+'%':dd.toLocaleString()):'+0'}</span></div>`;
+    const pts=weights[k]||0;
+    let rowStyle='';let rowTitle='';
+    if(pts>0){
+      const t=Math.min(1,0.14+(Math.min(22,pts)/22)*0.86);
+      const aL=(0.08+t*0.34).toFixed(3),aR=(0.03+t*0.20).toFixed(3),aB=(0.22+t*0.58).toFixed(3);
+      rowStyle=` style="background-image:linear-gradient(90deg,rgba(79,70,229,${aL}) 0%,rgba(99,102,241,${aR}) 100%);border:1px solid rgba(79,70,229,${aB});border-radius:8px;padding-left:6px;padding-right:6px"`;
+      rowTitle=` title="${esc(label)} 옵션 집중도: ${pts}pt"`;
+    }
+    return `<div class="srow${pct?'':' big'}"${rowStyle}${rowTitle}><img src="${IMG(D.statIcons[ic])}"><span class="l">${label}</span><span class="v">${over?`<span class="ovr" title="실제 ${fmt(raw,pct)} (100% 초과)">${OVER_SVG}+${Math.round((raw-100)*10)/10}%</span>`:''}${fmt(v,pct)}</span><span class="b">${fmt(base,pct)}</span><span class="p${dd>0?'':' z'}">${dd>0?'+'+(pct?dd+'%':dd.toLocaleString()):'+0'}</span></div>`;
   });
   const half=Math.ceil(rowList.length/2);
   const SHD='<div class="shd"><span class="l">스탯</span><span class="v">합산</span><span class="b">기초</span><span class="p">추가</span></div>';
