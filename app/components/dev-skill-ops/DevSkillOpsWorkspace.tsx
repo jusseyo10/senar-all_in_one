@@ -13,8 +13,10 @@ import { OP_KIND_META, TRIGGER_TYPE_OPTIONS } from "@/lib/simulator/microOpsV2";
 import { decodeSkillToMicroOps } from "@/lib/simulator/compiler";
 import type { HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
 import { compareHeroes } from "@/components/encyclopedia/heroReleaseDates";
+import { HAND_MADE_OPS } from "./handMadeOps";
 import {
   analyzeSkill,
+  textFromComponents,
   GAP_KINDS,
   sectionLabel,
   SEVERITY_META,
@@ -36,6 +38,7 @@ const SLOT_LABEL: Record<string, string> = {
   passive: "패시브",
   passive_2: "패시브 2",
   awakening: "각성기",
+  other: "변신 스킬",
 };
 const FORM_ORDER = ["각성", "6성"];
 const RARS = ["구세나", "전설 스페셜", "전설", "희귀"];
@@ -91,7 +94,9 @@ function parse<T>(raw: unknown, fallback: T): T {
 interface SkillView {
   row: Row;
   ops: OpLike[];
-  opsSource: "override" | "db" | "auto";
+  opsSource: "db" | "handmade" | "auto";
+  text: string;
+  textFromComponents: boolean;
   ana: SkillAnalysis;
 }
 interface FormView {
@@ -111,12 +116,14 @@ interface HeroView {
   forms: FormView[];
   counts: Record<Severity, number>;
   gapIds: Set<string>;
+  handMade: number;
 }
 
 function buildHeroes(catalog: Row, overrides: Record<string, HeroSkillMicroOpsOverride>, portraits: Row): HeroView[] {
   const list: HeroView[] = (catalog.heroes as Row[]).map((h) => {
     const counts: Record<Severity, number> = { gap: 0, partial: 0, wrong: 0, missing: 0 };
     const gapIds = new Set<string>();
+    let handMade = 0;
     const forms: FormView[] = [...((h.forms as Row[]) || [])]
       .sort((a, b) => {
         const ia = FORM_ORDER.indexOf(a.form), ib = FORM_ORDER.indexOf(b.form);
@@ -130,15 +137,19 @@ function buildHeroes(catalog: Row, overrides: Record<string, HeroSkillMicroOpsOv
             return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || Number(a.sort_order) - Number(b.sort_order);
           })
           .map((s) => {
+            // op: DB 저장값(/api/heroes/micro-ops 또는 catalog) → 없으면 Claude 가 직접 나눈 값 → 그래도 없으면 자동 분해
             let ops: OpLike[] = [];
             let opsSource: SkillView["opsSource"] = "db";
             const ov = overrides[s.id];
             if (ov?.ops?.length) {
               ops = ov.ops as OpLike[];
-              opsSource = "override";
             } else {
               ops = parse<OpLike[]>(s.micro_ops_json, []);
-              if (!ops.length) {
+              if (!ops.length && HAND_MADE_OPS[s.id]) {
+                ops = HAND_MADE_OPS[s.id];
+                opsSource = "handmade";
+                handMade++;
+              } else if (!ops.length) {
                 opsSource = "auto";
                 try {
                   ops = decodeSkillToMicroOps({
@@ -153,10 +164,12 @@ function buildHeroes(catalog: Row, overrides: Record<string, HeroSkillMicroOpsOv
                 }
               }
             }
-            const ana = analyzeSkill(s.raw_excerpt || "", ops);
+            const rawText = String(s.raw_excerpt || "").trim();
+            const text = rawText || textFromComponents(s.name, s.components_json);
+            const ana = analyzeSkill(text, ops);
             for (const k of SEVS) counts[k] += ana.counts[k];
             ana.gapIds.forEach((g) => gapIds.add(g));
-            return { row: s, ops, opsSource, ana };
+            return { row: s, ops, opsSource, ana, text, textFromComponents: !rawText && !!text };
           });
         return { id: f.id, form: f.form, img: portraits?.form?.[f.id] || f.image_path || h.image_path || "", skills };
       });
@@ -171,6 +184,7 @@ function buildHeroes(catalog: Row, overrides: Record<string, HeroSkillMicroOpsOv
       forms,
       counts,
       gapIds,
+      handMade,
     };
   });
   return list.sort(compareHeroes as any);
@@ -204,7 +218,7 @@ export default function DevSkillOpsWorkspace() {
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [rar, setRar] = useState("all");
-  const [onlyIssue, setOnlyIssue] = useState<"all" | "gap" | "wrong">("all");
+  const [onlyIssue, setOnlyIssue] = useState<"all" | "gap" | "wrong" | "handmade">("all");
   const [gapFilter, setGapFilter] = useState<string>("");
   const [sel, setSel] = useState<string>("");
   const [formIdx, setFormIdx] = useState(0);
@@ -243,8 +257,7 @@ export default function DevSkillOpsWorkspace() {
           skills++;
           if (s.ana.counts.gap) skillsWithGap++;
           for (const k of SEVS) t[k] += s.ana.counts[k];
-          for (const l of s.ana.lines)
-            for (const fd of l.findings)
+          for (const fd of [...s.ana.lines.flatMap((l) => l.findings), ...Object.values(s.ana.opFindings).flat()])
               if (fd.gapId) {
                 const b = (byGap[fd.gapId] ||= { lines: 0, heroes: new Set() });
                 b.lines++;
@@ -260,6 +273,7 @@ export default function DevSkillOpsWorkspace() {
       if (rar !== "all" && h.rar !== rar) return false;
       if (onlyIssue === "gap" && !h.counts.gap) return false;
       if (onlyIssue === "wrong" && !h.counts.wrong) return false;
+      if (onlyIssue === "handmade" && !h.handMade) return false;
       if (gapFilter && !h.gapIds.has(gapFilter)) return false;
       if (qq && !h.name.includes(qq) && !h.fac.includes(qq)) return false;
       return true;
@@ -314,6 +328,7 @@ export default function DevSkillOpsWorkspace() {
                 ["all", "모두"],
                 ["gap", "표현 불가 있음"],
                 ["wrong", "op 오류 의심"],
+                ["handmade", "직접 작성 op"],
               ] as const
             ).map(([k, l]) => (
               <button
@@ -367,6 +382,11 @@ export default function DevSkillOpsWorkspace() {
               <div className="flex flex-col items-end gap-0.5">
                 {h.counts.gap > 0 && <SevBadge sev="gap" n={h.counts.gap} small />}
                 {h.counts.wrong > 0 && <SevBadge sev="wrong" n={h.counts.wrong} small />}
+                {h.handMade > 0 && (
+                  <span title="DB 에 op 가 없어 Claude 가 직접 나눠 본 스킬 수" className="px-1 rounded text-[10px] font-bold bg-teal-600 text-white whitespace-nowrap">
+                    직접 {h.handMade}
+                  </span>
+                )}
               </div>
             </div>
           ))}
@@ -444,6 +464,11 @@ export default function DevSkillOpsWorkspace() {
                             <span className="text-[10px] text-slate-400 mr-1">{SLOT_LABEL[s.row.slot] || s.row.slot}</span>
                             {s.row.name}
                           </a>
+                          {s.opsSource === "handmade" && (
+                            <div className="mt-0.5">
+                              <span className="px-1 rounded text-[10px] font-bold bg-teal-600 text-white">Claude 직접 작성 op</span>
+                            </div>
+                          )}
                         </td>
                         <td className="py-1.5 pr-2">
                           <div className="flex flex-wrap gap-1">
@@ -452,7 +477,11 @@ export default function DevSkillOpsWorkspace() {
                                 key={i}
                                 title={`${OP_KIND_META[op.opKind as keyof typeof OP_KIND_META]?.label || op.opKind} · ${op.target || ""} · ${opValueText(op)}`}
                                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] ${
-                                  s.ana.opFindings[i] ? "border-fuchsia-400 bg-fuchsia-50" : "border-[#e3e8ef] bg-[#f8fafc]"
+                                  s.opsSource === "handmade"
+                                    ? "border-teal-500 border-dashed bg-teal-50"
+                                    : s.ana.opFindings[i]
+                                    ? "border-fuchsia-400 bg-fuchsia-50"
+                                    : "border-[#e3e8ef] bg-[#f8fafc]"
                                 }`}
                               >
                                 <span className="text-[9.5px] text-slate-400 tabular-nums">{i + 1}</span>
@@ -572,7 +601,12 @@ function SkillDetail({ s }: { s: SkillView }) {
   const hasIssue = SEVS.some((sv) => s.ana.counts[sv]);
 
   return (
-    <section id={`sk-${sk.id}`} className="bg-white border border-[#e3e8ef] rounded-xl overflow-hidden scroll-mt-4">
+    <section
+      id={`sk-${sk.id}`}
+      className={`bg-white rounded-xl overflow-hidden scroll-mt-4 ${
+        s.opsSource === "handmade" ? "border-2 border-teal-500" : "border border-[#e3e8ef]"
+      }`}
+    >
       <header className="flex items-center gap-2.5 px-4 py-2.5 bg-[#f8fafc] border-b border-[#e3e8ef]">
         {sk.icon_path && <img src={sk.icon_path} alt="" className="w-9 h-9 rounded-lg" />}
         <div className="min-w-0">
@@ -587,11 +621,19 @@ function SkillDetail({ s }: { s: SkillView }) {
           {SEVS.map((sv) => (s.ana.counts[sv] ? <SevBadge key={sv} sev={sv} n={s.ana.counts[sv]} /> : null))}
           {!hasIssue && <span className="text-[11px] font-bold text-emerald-600">지금 op 로 표현 가능</span>}
           <span className="text-[10.5px] text-slate-400 ml-1">
-            op 출처: {s.opsSource === "override" ? "포털에서 고친 값" : s.opsSource === "db" ? "DB 시드" : "자동 분해"}
+            op 출처: {s.opsSource === "db" ? "DB 저장값" : s.opsSource === "handmade" ? "Claude 직접 작성 (DB 아님)" : "자동 분해 (DB 아님)"}
+            {s.textFromComponents && " · 원문: 스킬 구성에서 복원"}
           </span>
         </div>
       </header>
 
+      {s.opsSource === "handmade" && (
+        <div className="px-4 py-2 bg-teal-50 border-b border-teal-300 text-[12px] text-teal-900">
+          <b className="px-1.5 py-0.5 rounded bg-teal-600 text-white mr-1.5">Claude 직접 작성</b>
+          DB 에 op 가 비어 있어서 다른 스킬의 op 작성 방식을 따라 직접 나눠 본 결과예요. DB 에는 저장되지 않았어요 (handMadeOps.ts).
+          {s.textFromComponents && " 원문 글도 DB 에 비어 있어 스킬 구성(components_json) 줄로 복원했어요."}
+        </div>
+      )}
       {gaps.length > 0 && (
         <div className="px-4 py-2 bg-rose-50 border-b border-rose-200 text-[11.5px] space-y-1">
           {gaps.map((g) => (
@@ -669,12 +711,19 @@ function SkillDetail({ s }: { s: SkillView }) {
                 <li key={i}>
                   {newGroup && <div className="text-[10px] text-slate-400 font-bold border-t border-dashed border-[#d5dde8] pt-1 mb-1">다음 묶음 ({op.macroGroupId})</div>}
                   <div
-                    className={`rounded-lg border px-2.5 py-1.5 ${
-                      fs ? "border-fuchsia-400 bg-fuchsia-50/60" : "border-[#e3e8ef] bg-[#fbfcfd]"
+                    className={`rounded-lg px-2.5 py-1.5 ${
+                      s.opsSource === "handmade"
+                        ? "border-2 border-dashed border-teal-500 bg-teal-50/50"
+                        : fs
+                        ? "border border-fuchsia-400 bg-fuchsia-50/60"
+                        : "border border-[#e3e8ef] bg-[#fbfcfd]"
                     }`}
                   >
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10.5px] font-mono text-slate-400 w-5">#{i + 1}</span>
+                      {s.opsSource === "handmade" && (
+                        <span className="px-1.5 py-0 rounded text-[10px] font-bold bg-teal-600 text-white">직접 작성</span>
+                      )}
                       {q && (
                         <span title={q.desc} className={`px-1.5 py-0 rounded border text-[10px] font-bold ${q.cls}`}>
                           {q.label}

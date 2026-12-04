@@ -159,6 +159,20 @@ export const GAP_KINDS: Record<string, GapKind> = {
     why: "'(후열 우선)', '(중독 보유 우선)', '(자신 제외)', '아군(공격형, 마법형)' — targetFilter 글 칸에만 적히고 엔진이 읽지 않음",
     need: "targetSelector 에 priority / excludeSelf / roles 필드",
   },
+  G17: {
+    id: "G17",
+    severity: "gap",
+    title: "해제 제외 효과 지정",
+    why: "'버프 해제 2개 (피해 면역·피해 무효화·권능 제외)' 처럼 해제에서 빼야 할 효과를 담을 칸이 없음. 그대로 두면 제외 대상까지 해제됨",
+    need: "buff_dispel payload.excludeEffects: string[]",
+  },
+  G18: {
+    id: "G18",
+    severity: "gap",
+    title: "변신(스킬 세트 교체)",
+    why: "'변신 [상시]' 으로 기본 공격·스킬이 다른 스킬로 바뀌는 구조를 표현할 op 가 없음. 변신 중에만 쓰는 스킬과의 연결도 없음",
+    need: "transform op: { formSkills: [skillId…], 지속 } + 스킬 단위 requiresForm",
+  },
 };
 
 interface GapRule {
@@ -191,6 +205,8 @@ const GAP_RULES: GapRule[] = [
   { kind: "G13", re: /(\S+형),\s*(\S+형)\s*영웅이\s*각각/ },
   { kind: "G14", re: /있어야\s*사용\s*가능/ },
   { kind: "G15", re: /\d+%\s*위력으로/ },
+  { kind: "G17", re: /해제\s*\d*\s*개?.*\((?!자신)[^)]*제외\)/ },
+  { kind: "G18", re: /변신/ },
   {
     kind: "G16",
     header: true,
@@ -292,6 +308,38 @@ export function splitSkillText(raw: string): { meta: string[]; lines: TextLine[]
   return { meta, lines };
 }
 
+/**
+ * 원문(raw_excerpt)이 비어 있는 스킬은 스킬 구성(components_json)의 원문 줄로 같은 모양의 글을 만든다.
+ * (구역: base / upgrade → "스킬 강화 효과" / transcendence N → "N초월 효과")
+ */
+export function textFromComponents(name: string, componentsJson: unknown): string {
+  let comps: any[] = [];
+  try {
+    comps = typeof componentsJson === "string" ? JSON.parse(componentsJson || "[]") : (componentsJson as any[]) || [];
+  } catch {
+    comps = [];
+  }
+  if (!Array.isArray(comps) || !comps.length) return "";
+  const out: string[] = [name || "스킬"];
+  let lastSec = "base";
+  let lastTgt = "";
+  for (const c of comps) {
+    const sec = c.section === "upgrade" ? "upgrade" : c.section === "transcendence" ? `t${c.section_level ?? ""}` : "base";
+    if (sec !== lastSec) {
+      out.push(sec === "upgrade" ? "스킬 강화 효과" : sec.startsWith("t") ? `${sec.slice(1)}초월 효과` : "");
+      lastSec = sec;
+      lastTgt = "";
+    }
+    const tg = String(c.target_selector_text || "").trim();
+    if (tg && tg !== lastTgt) {
+      out.push(tg);
+      lastTgt = tg;
+    }
+    if (c.source_text) out.push(`- ${String(c.source_text).trim()}`);
+  }
+  return out.filter((x) => x !== "").join("\n");
+}
+
 const norm = (s: string) => (s || "").replace(/^-/, "").replace(/[\s\[\]():·]/g, "");
 
 /** 줄에서 "주는 효과 이름" 후보를 뽑는다 (예: "화상 [50% 확률]" → 화상) */
@@ -374,6 +422,20 @@ export function analyzeSkill(raw: string, ops: OpLike[]): SkillAnalysis {
       }
     }
   });
+  // 2-a) 직접 작성한 op 에 적어 둔 '표현 못 하는 부분'
+  ops.forEach((op, i) => {
+    const anyOp = op as OpLike & { gapIds?: string[]; gapNote?: string };
+    if (!anyOp.gapIds?.length && !anyOp.gapNote) return;
+    const g = anyOp.gapIds?.[0] ? GAP_KINDS[anyOp.gapIds[0]] : undefined;
+    (opFindings[i] ||= []).push({
+      severity: g ? g.severity : "partial",
+      gapId: g?.id,
+      title: g ? g.title : "엔진 미실행",
+      detail: anyOp.gapNote || g?.why || "",
+      opIdx: i,
+    });
+  });
+
   // 2-b) 트리거·횟수 제한이 글로만 적힌 op
   ops.forEach((op, i) => {
     const txt = `${op.condition || ""} ${op.coeffOrValue || ""} ${op.triggerParam || ""}`;
@@ -475,6 +537,11 @@ export function analyzeSkill(raw: string, ops: OpLike[]): SkillAnalysis {
       if (f.gapId) gapIds.add(f.gapId);
     }
   // op 쪽 판정도 합산 ('조건을 효과로 부여'는 원문 줄에 이미 같이 표시되므로 제외)
-  for (const fs of Object.values(opFindings)) for (const f of fs) if (f.title !== "조건을 효과로 부여") counts[f.severity]++;
+  for (const fs of Object.values(opFindings))
+    for (const f of fs)
+      if (f.title !== "조건을 효과로 부여") {
+        counts[f.severity]++;
+        if (f.gapId) gapIds.add(f.gapId);
+      }
   return { meta, lines, opFindings, counts, gapIds: [...gapIds].sort() };
 }
