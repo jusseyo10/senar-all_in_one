@@ -290,6 +290,7 @@ const extraMigrations = [
   { marker: ".seeded-v26", file: "0029_seed_handmade_micro_ops.sql", msg: "Micro-Ops 가 비어 있던 스킬 21개에 직접 작성한 op(v26)를 넣습니다..." },
   { marker: ".seeded-v27", file: "0030_seed_handmade_basic_passive_ops.sql", msg: "임시 op 만 있던 기본 공격·패시브 16개에 직접 작성한 op 와 콜라보 6성 쿨타임(v27)을 넣습니다..." },
   { marker: ".seeded-v28", file: "0031_namu_awakened_six_resplit_ops.sql", msg: "각성 6형태 나무위키 원문·다시 나눈 Micro-Op·스탯(v28)을 넣습니다..." },
+  { marker: ".seeded-v29", file: "0032_namu_glossary_fill.sql", msg: "나무위키 재파싱으로 비어 있던 부가효과 설명 줄을 채웁니다(v29)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
