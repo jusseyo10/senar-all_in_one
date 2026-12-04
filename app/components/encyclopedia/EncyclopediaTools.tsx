@@ -9,7 +9,7 @@
  */
 import React, { useEffect, useState } from "react";
 import { DownloadCloud, ExternalLink, Pencil, Save, Sparkles, X } from "lucide-react";
-import { ParsedSkillComponent, parseSkillBlock } from "@/lib/skillParser";
+import { ParsedSkillComponent, parseNamuHeroHtml, parseSkillBlock } from "@/lib/skillParser";
 
 type Row = Record<string, any>;
 
@@ -17,7 +17,80 @@ const inputCls =
   "w-full px-2 py-1 rounded-md border border-slate-300 bg-white text-[12px] text-slate-800 focus:outline-none focus:border-blue-500";
 const labelCls = "block text-[11px] font-semibold text-slate-500 mb-0.5";
 
+
+/* ---------------- 재파싱 결과에 기존 효과 연결 정보 이어 붙이기 ----------------
+ * DB 의 구성요소에는 처음 데이터를 만들 때 별도 스크립트(scripts/tag_semantic_effects.py 등)가 붙인
+ * applied_effect_ids · condition_effect_ids · damage_spec · execution_mode · trigger_conditions 가 있다.
+ * 포털 파서(parseSkillBlock)는 이것들을 만들지 않으므로 그냥 저장하면 효과 키워드 연결이 지워진다.
+ * - 같은 구역·같은 문장의 기존 구성요소가 있으면 그 정보를 그대로 이어 붙인다.
+ * - 새로 생긴/바뀐 문장은 효과 사전 이름(별칭 포함)을 긴 것부터 찾아 applied_effect_ids 를 채운다.
+ *   (조건 문장 '~일 경우', '~시' 앞부분에만 나오는 효과는 condition_effect_ids 로)
+ */
+type EffectName = { id: string; key: string };
+let effectNamesPromise: Promise<EffectName[]> | null = null;
+function loadEffectNames(): Promise<EffectName[]> {
+  if (!effectNamesPromise) {
+    effectNamesPromise = fetch("/api/effects")
+      .then((r) => r.json() as Promise<Row>)
+      .then((d: Row) => {
+        const out: EffectName[] = [];
+        for (const e of (d.effects || []) as Row[]) {
+          const names = [e.name];
+          try {
+            names.push(...JSON.parse(e.aliases_json || "[]"));
+          } catch {}
+          for (const n of names) if (n && String(n).trim().length >= 2) out.push({ id: e.id, key: String(n).trim() });
+        }
+        return out.sort((a, b) => b.key.length - a.key.length);
+      })
+      .catch(() => {
+        effectNamesPromise = null;
+        return [];
+      });
+  }
+  return effectNamesPromise;
+}
+const COND_SPLIT = /^(.*(?:일 경우|경우|보유 시|있을 시|걸릴 시|당할 시|해제 시|발동 시|사망 시|처치 시))[,\s]/;
+function findEffects(text: string, names: EffectName[]): string[] {
+  let rest = text;
+  const ids: string[] = [];
+  for (const n of names) {
+    const i = rest.indexOf(n.key);
+    if (i < 0) continue;
+    if (!ids.includes(n.id)) ids.push(n.id);
+    rest = rest.slice(0, i) + "\u0000".repeat(n.key.length) + rest.slice(i + n.key.length);
+  }
+  return ids;
+}
+export async function mergeParsedComponents(fresh: ParsedSkillComponent[], oldJson: unknown): Promise<Row[]> {
+  let old: Row[] = [];
+  try {
+    old = Array.isArray(oldJson) ? (oldJson as Row[]) : JSON.parse(String(oldJson || "[]"));
+  } catch {}
+  const pool = new Map<string, Row[]>();
+  for (const o of old) {
+    const k = `${o.section}|${String(o.source_text || "").trim()}`;
+    pool.set(k, [...(pool.get(k) || []), o]);
+  }
+  const names = await loadEffectNames();
+  return fresh.map((c) => {
+    const k = `${c.section}|${String(c.source_text || "").trim()}`;
+    const hit = pool.get(k)?.shift();
+    if (hit) return { ...hit, ...c, applied_effect_ids: hit.applied_effect_ids ?? [], condition_effect_ids: hit.condition_effect_ids ?? [] };
+    const text = String(c.source_text || "");
+    const m = text.match(COND_SPLIT);
+    const condIds = m ? findEffects(m[1], names) : [];
+    const actIds = findEffects(m ? text.slice(m[1].length) : text, names);
+    return { ...c, applied_effect_ids: actIds, condition_effect_ids: condIds.filter((x) => !actIds.includes(x)) };
+  });
+}
+
 /* ---------------- 나무위키 파싱 · 추가 ---------------- */
+function namuError(code: string): string {
+  if (code === "namu_http_403")
+    return "나무위키가 자동 요청을 막았습니다(403). 브라우저에서 문서를 열고 Ctrl+S 로 저장한 HTML 파일을 '문서 파일'에 넣어 주세요";
+  return code;
+}
 export function NamuImporter({
   heroes,
   onImported,
@@ -35,6 +108,7 @@ export function NamuImporter({
   const [rarity, setRarity] = useState("전설 스페셜");
   const [form, setForm] = useState("각성");
   const [busy, setBusy] = useState(false);
+  const [htmlFile, setHtmlFile] = useState<File | null>(null);
 
   // 기존 영웅의 이미 있는 형태: 스킬 행을 지우고 새로 만들지 않고, 같은 칸(slot) 스킬의 원문·파싱 결과만 고친다.
   // (예전 방식은 형태 id 를 `영웅id-각성` 으로 새로 만들어 '100596-awakened' 같은 기존 형태 옆에 중복 형태가 생기고,
@@ -43,14 +117,21 @@ export function NamuImporter({
     const detail = (await (await fetch(`/api/heroes/${hid}`)).json()) as Row;
     const formRow = (detail.forms || []).find((f: Row) => f.form === form);
     if (!formRow) return false; // 이 형태가 아직 없으면 새로 등록하는 예전 방식 그대로
-    const res = await fetch("/api/namu-import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "fetch_namu", namuUrlOrTitle: url, save: false }),
-    });
-    const data = (await res.json()) as Row;
-    if (!data.preview) throw new Error(String(data.error || "preview_failed"));
-    const pv = data.preview as Row;
+    let pv: Row;
+    if (htmlFile) {
+      // 브라우저에서 저장한 나무위키 문서 파일: 서버를 거치지 않고 여기서 바로 파싱
+      pv = parseNamuHeroHtml(await htmlFile.text());
+    } else {
+      const res = await fetch("/api/namu-import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "fetch_namu", namuUrlOrTitle: url, save: false }),
+      });
+      const data = (await res.json()) as Row;
+      if (!data.preview) throw new Error(namuError(String(data.error || "preview_failed")));
+      pv = data.preview as Row;
+    }
+    if (!(pv.skills || []).length) throw new Error("문서에서 스킬 표를 찾지 못했습니다 (나무위키 문서 파일이 맞는지 확인해 주세요)");
     const skillsBySlot = new Map<string, Row>();
     for (const sk of detail.skills || []) if (sk.form_id === formRow.id) skillsBySlot.set(sk.slot, sk);
     const patch = (body: Row) =>
@@ -71,7 +152,7 @@ export function NamuImporter({
         cooldownSeconds: sk.cooldown_seconds ?? null,
         awakeningGaugeCost: sk.awakening_gauge_cost ?? null,
         rawExcerpt: sk.clean_excerpt,
-        components: sk.components,
+        components: await mergeParsedComponents(sk.components, cur.components_json),
         reviewStatus: "나무위키 표 파싱 완료",
       });
       updated++;
@@ -92,7 +173,7 @@ export function NamuImporter({
   }
 
   async function run() {
-    if (!url.trim() || !name.trim()) return;
+    if ((!url.trim() && !htmlFile) || !name.trim()) return;
     setBusy(true);
     try {
       if (heroId && (await updateExisting(heroId))) {
@@ -100,6 +181,7 @@ export function NamuImporter({
         onImported(heroId, form);
         return;
       }
+      if (!url.trim()) throw new Error("새 영웅·새 형태 등록은 나무위키 주소가 필요합니다 (문서 파일은 이미 있는 형태 갱신에만 쓸 수 있음)");
       const res = await fetch("/api/namu-import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -120,7 +202,7 @@ export function NamuImporter({
         setOpen(false);
         onImported(String(data.heroId), form);
       } else {
-        onToast(`파싱 실패: ${data.error}`);
+        onToast(`파싱 실패: ${namuError(String(data.error))}`);
       }
     } catch (e) {
       onToast(`파싱 실패: ${e instanceof Error ? e.message : String(e)}`);
@@ -149,6 +231,15 @@ export function NamuImporter({
               onChange={(e) => setUrl(e.target.value)}
               placeholder="예: 밀리아(세븐나이츠 리버스)/각성"
               className={inputCls}
+            />
+          </div>
+          <div>
+            <label className={labelCls}>또는 브라우저에서 저장한 문서 파일 (나무위키가 자동 요청을 막을 때, 기존 형태 갱신용)</label>
+            <input
+              type="file"
+              accept=".html,.htm,text/html"
+              onChange={(e) => setHtmlFile(e.target.files?.[0] || null)}
+              className="w-full text-[11.5px] text-slate-600 file:mr-2 file:px-2 file:py-1 file:rounded-md file:border file:border-slate-300 file:bg-white file:text-[11.5px]"
             />
           </div>
           <div className="grid grid-cols-2 gap-1.5">
@@ -205,7 +296,7 @@ export function NamuImporter({
           </div>
           <button
             type="button"
-            disabled={busy || !url.trim() || !name.trim()}
+            disabled={busy || (!url.trim() && !htmlFile) || !name.trim()}
             onClick={run}
             className="w-full py-1.5 rounded-lg bg-blue-600 text-white text-[12px] font-bold disabled:opacity-40"
           >
@@ -399,7 +490,7 @@ export function SkillTextEditor({
           cooldownSeconds: draft.cooldownSeconds.trim() === "" ? null : Number(draft.cooldownSeconds),
           awakeningGaugeCost: draft.awakeningGaugeCost.trim() === "" ? null : Number(draft.awakeningGaugeCost),
           rawExcerpt: draft.rawExcerpt,
-          components: draft.parsedComponents,
+          components: draft.parsedComponents ? await mergeParsedComponents(draft.parsedComponents, skill.components_json) : undefined,
           reviewStatus: draft.reviewStatus,
         }),
       });

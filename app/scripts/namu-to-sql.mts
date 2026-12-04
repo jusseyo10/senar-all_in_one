@@ -4,14 +4,15 @@
  * - 스킬 행을 지우지 않으므로 Micro-Ops(micro_ops_json)·코멘트는 그대로 남는다.
  *   원문이 바뀐 스킬은 micro_ops_dirty=1 (검토 필요) 로 표시.
  * - 기초 스탯은 파싱된 값만 json_patch 로 덮어쓴다(다른 키는 유지).
- * 클라우드에서는 나무위키가 막혀 있어 사용자 PC 에서 실행:
+ * 나무위키는 자동 요청을 Cloudflare 봇 확인(403)으로 막는 경우가 많다 → 주소 대신 브라우저에서 저장한 HTML 파일 경로를 줘도 됨.
+ * 주의: 이 SQL 은 구성요소의 applied_effect_ids 등 효과 연결 정보를 만들지 않는다(포털의 mergeParsedComponents 참고).
  *   npx tsx scripts/namu-to-sql.mts drizzle/0030_xxx.sql 100596-6=https://namu.wiki/w/... 100596-awakened=https://...
  *
  * 전체 점검 모드 (DB 는 바꾸지 않음): 포털을 켠 상태에서
  *   npx tsx scripts/namu-to-sql.mts --check http://127.0.0.1:5180
  *   → namu-cache/report.md (누락·오류 목록), namu-cache/all.sql (전체 갱신 SQL, 적용은 따로 결정)
  */
-import { writeFileSync, mkdirSync } from "node:fs";
+import { writeFileSync, mkdirSync, readFileSync } from "node:fs";
 import { parseNamuHeroHtml } from "../lib/skillParser";
 
 const argv = process.argv.slice(2);
@@ -31,10 +32,16 @@ for (const pair of pairs) {
   const i = pair.indexOf("=");
   const formId = pair.slice(0, i);
   const url = pair.slice(i + 1);
-  const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
-  console.log(`[${formId}] HTTP ${resp.status} ${decodeURIComponent(url)}`);
-  if (!resp.ok) process.exit(2);
-  const html = await resp.text();
+  let html: string;
+  if (/^https?:/.test(url)) {
+    const resp = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" } });
+    console.log(`[${formId}] HTTP ${resp.status} ${decodeURIComponent(url)}`);
+    if (!resp.ok) process.exit(2); // 나무위키는 Cloudflare 봇 확인으로 403 을 주는 경우가 많음 → 브라우저에서 저장한 파일 경로를 넣을 것
+    html = await resp.text();
+  } else {
+    html = readFileSync(url, "utf8"); // 브라우저에서 Ctrl+S 로 저장한 나무위키 문서
+    console.log(`[${formId}] 파일 ${url}`);
+  }
   writeFileSync(`namu-cache/${formId}.html`, html);
   const p = parseNamuHeroHtml(html);
   console.log(`  역할=${p.role} 스탯키=${Object.keys(p.stats).length} 스킬=${p.skills.length}`);
