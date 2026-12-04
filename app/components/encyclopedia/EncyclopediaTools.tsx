@@ -89,6 +89,8 @@ export async function mergeParsedComponents(fresh: ParsedSkillComponent[], oldJs
 function namuError(code: string): string {
   if (code === "namu_http_403")
     return "나무위키가 자동 요청을 막았습니다(403). 브라우저에서 문서를 열고 Ctrl+S 로 저장한 HTML 파일을 '문서 파일'에 넣어 주세요";
+  if (code === "import_failed")
+    return "포털 서버가 나무위키 문서를 받아 오는 중 오류가 났습니다(나무위키 차단·연결 실패일 때 주로 이렇게 나옴). 브라우저에서 저장한 HTML 파일을 '문서 파일'에 넣어 주세요";
   return code;
 }
 export function NamuImporter({
