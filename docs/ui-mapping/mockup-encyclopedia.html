@@ -281,7 +281,8 @@ li.trli{background:rgba(243,232,255,.55);border-radius:5px;margin-left:-4px;padd
 .potgrp .sl{background:#fff}
 .shd{display:flex;gap:9px;padding:0 4px 6px 33px;border-bottom:1px solid var(--line);font-size:11.5px;font-weight:600;color:var(--muted)}
 .shd .l{flex:1}.shd .v{text-align:right}.shd .p{min-width:64px;text-align:right}
-@media (max-width:1100px){.shd+.shd{display:none}}
+@media (max-width:1100px){.scol+.scol .shd{display:none}}
+.scol{min-width:0}
 .c-tri{width:18px;height:18px;border-radius:4px;box-shadow:0 0 0 1px #ffffff55}
 .c-tri.off{filter:grayscale(1);opacity:.7}
 
@@ -512,15 +513,18 @@ const CAP100=new Set(['crit_rate','weak_attack_rate','effect_hit','effect_resist
 const OVER_SVG='<svg viewBox="0 0 12 14" width="11" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l4-4 4 4"/><path d="M2 12l4-4 4 4"/></svg>';
 function renderStats(){
   const {h,f}=cur();const c=calc();const b=f.base;
-  const rows=STATS.map(([k,l,ic,pct])=>{
+  const rowList=STATS.map(([k,l,ic,pct])=>{
     const key=k==='ATK'?c.atkField:k;
     const label=k==='ATK'?(c.atkField==='magic_attack'?'마법 공격력':'물리 공격력'):l;
     const raw=c.stats[key];const over=CAP100.has(key)&&raw>100;const v=over?100:raw;const base=Number(b[key]||0);const d=(v||0)-base;
     const dd=pct?Math.round(d*10)/10:Math.round(d);
     return `<div class="srow${pct?'':' big'}"><img src="${IMG(D.statIcons[ic])}"><span class="l">${label}</span><span class="v">${over?`<span class="ovr" title="실제 ${fmt(raw,pct)} (100% 초과)">${OVER_SVG}+${Math.round((raw-100)*10)/10}%</span>`:''}${fmt(v,pct)}</span><span class="b">${fmt(base,pct)}</span><span class="p${dd>0?'':' z'}">${dd>0?'+'+(pct?dd+'%':dd.toLocaleString()):'+0'}</span></div>`;
-  }).join('');
+  });
+  const half=Math.ceil(rowList.length/2);
+  const SHD='<div class="shd"><span class="l">스탯</span><span class="v">합산</span><span class="b">기초</span><span class="p">추가</span></div>';
+  const rows=`<div class="scol">${SHD}${rowList.slice(0,half).join('')}</div><div class="scol">${SHD}${rowList.slice(half).join('')}</div>`;
   document.getElementById('stat').innerHTML=`<div class="hd"><h2>Stat</h2><label><input type="checkbox" id="gearOn" ${S.gearOn?'checked':''}> 장비·펫 포함</label></div>
-   <div id="sgrid"><div class="shd"><span class="l">스탯</span><span class="v">합산</span><span class="b">기초</span><span class="p">추가</span></div><div class="shd"><span class="l">스탯</span><span class="v">합산</span><span class="b">기초</span><span class="p">추가</span></div>${rows}</div>
+   <div id="sgrid">${rows}</div>
    ${S.lv<30||S.enh<5?`<div class="warn">${[S.lv<30?'Lv30 미만 미구현':'',S.enh<5?'+5 미만 미구현':''].filter(Boolean).join(' · ')}</div>`:''}
 `;
   document.getElementById('gearOn').onchange=e=>{S.gearOn=e.target.checked;renderStats();renderEquip()};
