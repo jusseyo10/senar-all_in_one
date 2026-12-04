@@ -117,7 +117,13 @@ function effectEntry(e: Row) {
 }
 
 /** DB 응답을 목업이 쓰던 데이터 모양(D)으로 바꾼다 */
-function buildData(catalog: Row, effects: Row[], portraits: Portraits, gearPets: Row) {
+function buildData(
+  catalog: Row,
+  effects: Row[],
+  portraits: Portraits,
+  gearPets: Row,
+  gearPresetsByHero: Row = {}
+) {
   const known = new Set(effects.map((e) => String(e.id)));
   const skillRows: Record<string, Row> = {};
   const heroRows: Record<string, Row> = {};
@@ -157,6 +163,7 @@ function buildData(catalog: Row, effects: Row[], portraits: Portraits, gearPets:
       pets,
       accessories: (catalog.accessories as Row[]) || [],
       petPotentials: (gearPets?.petPotentials as Row[]) || [],
+      gearPresetsByHero,
       statIcons,
       roleIcons: ROLE_ICONS,
       spk: A + "sparkle-legend.png",
@@ -207,7 +214,7 @@ export default function EncyclopediaWorkspace({
   // 1) DB 데이터 읽기 (영웅 추가 뒤에도 다시 부름)
   const load = useCallback(async () => {
     try {
-      const [cat, eff, por, mo, gp] = (await Promise.all([
+      const [cat, eff, por, mo, gp, gpre] = (await Promise.all([
         fetch("/api/simulator/catalog").then((r) => r.json()),
         fetch("/api/effects").then((r) => r.json()),
         fetch("/encyclopedia/portraits.json")
@@ -219,9 +226,12 @@ export default function EncyclopediaWorkspace({
         fetch("/api/gear-pets")
           .then((r) => r.json())
           .catch(() => ({})),
+        fetch("/api/heroes/gear-presets")
+          .then((r) => r.json())
+          .catch(() => ({})),
       ])) as Row[];
       if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
-      setData(buildData(cat, (eff?.effects as Row[]) || [], por as Portraits, gp));
+      setData(buildData(cat, (eff?.effects as Row[]) || [], por as Portraits, gp, gpre?.presetsByHero || {}));
       if (mo?.overrides) setOverrides(mo.overrides);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

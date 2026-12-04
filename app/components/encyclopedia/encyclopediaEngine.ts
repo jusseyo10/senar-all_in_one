@@ -87,7 +87,46 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
 const S={rar:'all',slotSets:['','','',''],excl:false,acc:{main:'',mainG:6,ref:'',refG:6},petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
+  presetTab:0,presetsByHero:D.gearPresetsByHero||{},directDraft:null,presetLabel:'',presetStatus:'',
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
+
+function snapEquip(){
+  return{
+    slotSets:[...S.slotSets],
+    excl:!!S.excl,
+    gear:gearState().map(g=>({main:g.main,subs:g.subs.map(x=>({key:x.key,rolls:x.rolls}))})),
+    acc:{...S.acc},
+    pet:S.pet||'',
+    petLv:S.petLv??3,
+    petPot:S.petPot.map(x=>({statKey:x.statKey||'',value:Number(x.value||0)})),
+  };
+}
+function applySnap(p){
+  if(!p)return;
+  S.slotSets=Array.isArray(p.slotSets)?[...p.slotSets]:['','','',''];
+  S.excl=!!p.excl;
+  if(Array.isArray(p.gear)&&p.gear.length===4){
+    S.gear=p.gear.map(g=>({main:g.main,subs:(g.subs||[]).map(x=>({key:x.key,rolls:Number(x.rolls||0)}))}));
+  }
+  S.acc=p.acc?{...p.acc}:{main:'',mainG:6,ref:'',refG:6};
+  S.pet=p.pet||'';
+  S.petLv=p.petLv??3;
+  S.petPot=Array.isArray(p.petPot)&&p.petPot.length===4?p.petPot.map(x=>({statKey:x.statKey||'',value:Number(x.value||0)})):[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}];
+}
+function switchPresetTab(nextTab){
+  const {h}=cur();
+  if(S.presetTab===0&&nextTab!==0){S.directDraft=snapEquip()}
+  S.presetTab=nextTab;S.presetStatus='';
+  if(nextTab===0){
+    if(S.directDraft)applySnap(S.directDraft);
+    S.presetLabel='';
+  }else{
+    const saved=(S.presetsByHero[h.id]||{})[nextTab];
+    if(saved){applySnap(saved);S.presetLabel=saved.label||`프리셋 ${nextTab}`}
+    else{S.presetLabel=`추천 세팅 ${nextTab}`}
+  }
+  renderEquip();renderStats();
+}
 
 function cardHTML(h,{img,pill,sel,big}){
   const sp=h.rar==='구세나'?{img:D.spk,g:'rgba(175,120,255,.62)'}:h.rar==='전설 스페셜'?{img:D.spk1,g:'rgba(255,160,90,.55)'}:null;
@@ -633,7 +672,23 @@ function renderEquip(){
   const badges=c.res?c.res.activePassiveBadges.map(b=>`<div class="badge"><b>${esc(b.source)}</b>${esc(b.label)} — ${esc(b.detail)}</div>`).join(''):'';
   $('equip').className='panel';
   const gsum=gearState().map((x,i)=>{if(!slotSet(i))return '';const o=mainOpt(i,x.main);return `<span class="gchip" title="${i<2?'무기 '+(i+1):'방어구 '+(i-1)}: ${esc(o.label)}"><img src="${SICON(o.iconPath)}" alt="">${esc(o.label)} <b>${o.unit==='%'?o.defaultValue+'%':o.defaultValue.toLocaleString()}</b></span>`}).join('');
+  const heroPresets=S.presetsByHero[h.id]||{};
+  const presetBarHTML=`<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;padding:8px 10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0">
+    <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+      <button type="button" class="ep-tab" data-ptab="0" style="padding:4px 10px;border-radius:7px;font-size:12px;font-weight:700;border:1px solid ${S.presetTab===0?'#334155':'#cbd5e1'};background:${S.presetTab===0?'#0f172a':'#fff'};color:${S.presetTab===0?'#fff':'#334155'}">직접 세팅 (1회성)</button>
+      ${[1,2,3].map(n=>{const has=Boolean(heroPresets[n]);const on=S.presetTab===n;
+        return `<button type="button" class="ep-tab" data-ptab="${n}" style="padding:4px 10px;border-radius:7px;font-size:12px;font-weight:700;border:1px solid ${on?'#4f46e5':has?'#a5b4fc':'#cbd5e1'};background:${on?'#4f46e5':has?'#eef2ff':'#fff'};color:${on?'#fff':has?'#3730a3':'#475569'}">프리셋 ${n}${has?` · ${esc(heroPresets[n].label||'저장됨')}`:''}</button>`}).join('')}
+    </div>
+    ${S.presetTab>0?`<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
+      <input type="text" class="ep-lbl" value="${esc(S.presetLabel||'')}" placeholder="프리셋 이름 (예: PvP 속공)" style="padding:4px 8px;border-radius:6px;border:1px solid #cbd5e1;font-size:12px;width:155px;background:#fff">
+      <button type="button" class="ep-save" style="padding:4px 10px;border-radius:6px;background:#4f46e5;color:#fff;font-size:12px;font-weight:700;border:none;cursor:pointer">프리셋 ${S.presetTab} 저장</button>
+      ${heroPresets[S.presetTab]?`<button type="button" class="ep-del" style="padding:4px 8px;border-radius:6px;background:#fff1f2;color:#be123c;font-size:12px;font-weight:700;border:1px solid #fecdd3;cursor:pointer">삭제</button>`:''}
+      ${S.presetStatus?`<span style="font-size:11px;font-weight:700;color:#059669">${esc(S.presetStatus)}</span>`:''}
+    </div>`:'<span style="font-size:11px;color:#64748b">1회성 테스트용 (DB에 저장되지 않음)</span>'}
+  </div>`;
+
   $('equip').innerHTML=`<h2>Equipment &amp; Pet</h2>
+   ${presetBarHTML}
    <div class="gearhd"><span class="gt">장비</span><span class="gsetn">${setSummary(g)}</span>${S.eqOpen?'':`<span class="gsum">${gsum}</span>`}<span class="tg" title="${S.eqOpen?'접기':'펼치기'}">${S.eqOpen?'접기 ▲':'▼'}</span></div>
    ${S.eqOpen?`<div class="sub">세트 (누르면 4부위 모두 그 세트로 착용 · 부위별로 다르게 하거나 비우려면 각 카드에서 선택)</div>
    <div class="sets"><button data-s="" data-t="모두 미착용" class="${[0,1,2,3].every(i=>!slotSet(i))?'on':''} none">✕</button>${D.gear.map(x=>`<button data-s="${esc(x.id)}" data-t="${esc(x.name)}" class="${[0,1,2,3].every(i=>slotSet(i)===x.id)?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
@@ -647,6 +702,7 @@ function renderEquip(){
    `;
   const el=$('equip');
   el.onchange=e=>{const x=e.target;
+    if(x.classList.contains('ep-lbl')){S.presetLabel=x.value;return}
     if(x.classList.contains('accn')){S.acc[x.dataset.k]=x.value;renderEquip();renderStats();return}
     if(x.classList.contains('accg')){S.acc[x.dataset.k+'G']=+x.value;renderEquip();renderStats();return}
     if(x.classList.contains('petlv')){S.petLv=+x.value;renderEquip();renderStats();return}
@@ -660,7 +716,24 @@ function renderEquip(){
     else if(x.classList.contains('gsk'))gs.subs[+x.dataset.s].key=x.value;
     else if(x.classList.contains('gsr'))gs.subs[+x.dataset.s].rolls=+x.value;
     renderEquip();renderStats()};
-  el.onclick=e=>{if(e.target.closest('.gearhd')){S.eqOpen=!S.eqOpen;renderEquip();return}
+  el.onclick=e=>{
+    const tabB=e.target.closest('.ep-tab');if(tabB){switchPresetTab(Number(tabB.dataset.ptab));return}
+    if(e.target.closest('.ep-save')&&S.presetTab>0){
+      const slot=S.presetTab;const snap=snapEquip();
+      const body={action:'save',heroId:h.id,slot,preset:{label:(S.presetLabel||`프리셋 ${slot}`).trim(),...snap}};
+      S.presetStatus='저장 중...';renderEquip();
+      fetch('/api/heroes/gear-presets',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+        .then(r=>r.json()).then(res=>{if(res&&res.presets){S.presetsByHero[h.id]=res.presets;S.presetStatus='저장됨 ✓';renderEquip()}})
+        .catch(()=>{S.presetStatus='저장 실패';renderEquip()});
+      return;
+    }
+    if(e.target.closest('.ep-del')&&S.presetTab>0){
+      const slot=S.presetTab;
+      fetch('/api/heroes/gear-presets',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',heroId:h.id,slot})})
+        .then(r=>r.json()).then(res=>{if(res&&res.presets){S.presetsByHero[h.id]=res.presets;S.presetStatus='삭제됨';renderEquip()}});
+      return;
+    }
+    if(e.target.closest('.gearhd')){S.eqOpen=!S.eqOpen;renderEquip();return}
     const dd=e.target.closest('.dd');if(dd){const p=$('ddpop');if(p.style.display==='block'&&p.dataset.src===dd.dataset.g+'_'+dd.dataset.s){p.style.display='none';return}p.dataset.src=dd.dataset.g+'_'+dd.dataset.s;openDD(dd);return}
     
     if(e.target.closest('.gsetsel')||e.target.closest('.exck'))return;
@@ -670,7 +743,15 @@ function renderEquip(){
     const po=e.target.closest('.popt');if(po){S.pet=po.dataset.p;S.petOpen=false;renderEquip();renderStats();return}const b=e.target.closest('.sets button');if(b){const v=b.dataset.s;if(v)S.set=v;S.slotSets=[v,v,v,v];renderEquip();renderStats()}};
   
 }
-function renderDetail(){renderProfile();renderStats();renderKwBar();renderSkills();renderEquip()}
+function renderDetail(){
+  const {h}=cur();
+  if(S.presetTab>0){
+    const saved=(S.presetsByHero[h.id]||{})[S.presetTab];
+    if(saved){applySnap(saved);S.presetLabel=saved.label||`프리셋 ${S.presetTab}`}
+    else{S.presetLabel=`추천 세팅 ${S.presetTab}`}
+  }
+  renderProfile();renderStats();renderKwBar();renderSkills();renderEquip();
+}
 
 $('search').oninput=e=>{S.q=e.target.value.trim();renderList()};
 on(document,'click',e=>{if(!e.target.closest('#kwpop')&&!e.target.closest('#kwadd'))togglePop(false)});
