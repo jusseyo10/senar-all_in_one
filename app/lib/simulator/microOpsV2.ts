@@ -1,5 +1,6 @@
 import type {
   EditableMicroOp,
+  MacroStartCondition,
   MicroOpDamageScaling,
   MicroOpKind,
   MicroOpPayload,
@@ -580,12 +581,35 @@ export function hydrateVariantV2(
   };
 }
 
+export type { MacroStartCondition };
+
+export const ALLY_ROLE_OPTIONS: Array<"공격형" | "마법형" | "방어형" | "지원형" | "만능형"> = [
+  "공격형",
+  "마법형",
+  "방어형",
+  "지원형",
+  "만능형",
+];
+
+export function parseMacroConditionFromText(text: string): import("./simTypes").MacroStartCondition | undefined {
+  const m = (text || "").match(/(공격형|마법형|방어형|지원형|만능형)(?:\s*영웅이)?\s*(\d+)\s*명\s*이상/);
+  if (!m) return undefined;
+  return {
+    type: "ally_role_min",
+    role: m[1] as "공격형" | "마법형" | "방어형" | "지원형" | "만능형",
+    minCount: Number(m[2]) || 3,
+  };
+}
+
 export function hydrateMicroOpV2(op: EditableMicroOp): EditableMicroOp {
   const tgt = parseTargetTextToV2(op.target);
   const trg = parseConditionToTriggerV2(op.condition);
   const pay = parsePayloadFromLegacy(op.opKind, op.name, op.coeffOrValue);
+  const inferredMacroCond =
+    op.macroCondition ?? parseMacroConditionFromText(`${op.condition || ""} ${op.triggerParam || ""}`);
   return {
     ...op,
+    ...(inferredMacroCond ? { macroCondition: inferredMacroCond } : {}),
     targetSide: op.targetSide ?? tgt.targetSide,
     targetSelector: op.targetSelector ?? tgt.targetSelector,
     targetCount: op.targetCount ?? tgt.targetCount,

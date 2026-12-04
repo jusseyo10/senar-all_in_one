@@ -4390,6 +4390,24 @@ export function runNvsNBattle(params: {
               u.customCounters[`start_role_${role}`] = cnt;
             }
           }
+          // Filter out Macro-Ops whose battle-start ally role condition is not met
+          for (const u of sideUnits) {
+            const filterSkillMacroCond = (sk: CompiledSkillSpec | null | undefined) => {
+              if (!sk?.microOps || sk.microOps.length === 0) return;
+              sk.microOps = sk.microOps.filter((op) => {
+                const cond = op.macroCondition;
+                if (!cond || cond.type !== "ally_role_min" || !cond.role) return true;
+                const roleShort = cond.role.replace(/형$/, "");
+                const actual = u.customCounters[`start_role_${roleShort}`] ?? 0;
+                return actual >= (cond.minCount ?? 3);
+              });
+            };
+            filterSkillMacroCond(u.spec.basicSkill);
+            filterSkillMacroCond(u.spec.counterSkill);
+            filterSkillMacroCond(u.spec.awakeningSkill);
+            filterSkillMacroCond(u.spec.passiveSkill);
+            for (const act of u.spec.activeSkills) filterSkillMacroCond(act);
+          }
         }
       },
     },

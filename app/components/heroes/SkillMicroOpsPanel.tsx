@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, CheckCircle2, GitBranchPlus, MessageSquare, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import { decodeSkillToMicroOps } from "@/lib/simulator/compiler";
 import {
+  ALLY_ROLE_OPTIONS,
   formatPayloadSummary,
   formatTargetV2ToText,
   hydrateMicroOpV2,
@@ -18,6 +19,7 @@ import {
 import type {
   EditableMicroOp,
   HeroSkillMicroOpsOverride,
+  MacroStartCondition,
   MicroOpDamageScaling,
   MicroOpKind,
   MicroOpPayload,
@@ -450,6 +452,19 @@ export default function SkillMicroOpsPanel({
     setDraftOps((prev) => prev.filter((_, i) => i !== idx));
   };
 
+  const updateMacroCondition = (macroGroupId: string, cond: MacroStartCondition) => {
+    setDraftOps((prev) =>
+      prev.map((op, i) => {
+        const gId = op.macroGroupId || `macro_${i + 1}`;
+        if (gId !== macroGroupId) return op;
+        return {
+          ...op,
+          macroCondition: cond.type === "none" ? undefined : cond,
+        };
+      })
+    );
+  };
+
   const addMicroToMacro = (
     macroGroupId: string,
     queueType: EditableMicroOp["queueType"],
@@ -655,6 +670,8 @@ export default function SkillMicroOpsPanel({
                 });
                 return macroBuckets.map((bucket, gIdx) => {
                   const lastIdxInBucket = bucket.items[bucket.items.length - 1].idx;
+                  const bucketCond: MacroStartCondition =
+                    bucket.items[0]?.op.macroCondition ?? { type: "none" };
                   const queueBadgeCls =
                     bucket.queueType === "Interrupt"
                       ? "bg-amber-100 text-amber-800 border-amber-300"
@@ -675,8 +692,63 @@ export default function SkillMicroOpsPanel({
                             {bucket.queueType}
                           </span>
                           <span className="text-[10px] font-semibold text-slate-500">
-                            {bucket.items.length}개 Micro-Op (사이에 외부 끼어들기 불가)
+                            {bucket.items.length}개 Micro-Op
                           </span>
+                          <div className="flex items-center gap-1 ml-1 pl-2 border-l border-indigo-200 text-[10px]">
+                            <span className="font-bold text-slate-600">활성 조건:</span>
+                            <select
+                              value={bucketCond.type}
+                              onChange={(e) => {
+                                const t = e.target.value as MacroStartCondition["type"];
+                                updateMacroCondition(
+                                  bucket.macroGroupId,
+                                  t === "ally_role_min"
+                                    ? { type: "ally_role_min", role: "만능형", minCount: 3 }
+                                    : { type: "none" }
+                                );
+                              }}
+                              className="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-semibold"
+                            >
+                              <option value="none">항상 활성</option>
+                              <option value="ally_role_min">전투 시작 아군 편성</option>
+                            </select>
+                            {bucketCond.type === "ally_role_min" && (
+                              <>
+                                <select
+                                  value={bucketCond.role ?? "만능형"}
+                                  onChange={(e) =>
+                                    updateMacroCondition(bucket.macroGroupId, {
+                                      type: "ally_role_min",
+                                      role: e.target.value as MacroStartCondition["role"],
+                                      minCount: bucketCond.minCount ?? 3,
+                                    })
+                                  }
+                                  className="px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 font-bold text-amber-900"
+                                >
+                                  {ALLY_ROLE_OPTIONS.map((r) => (
+                                    <option key={r} value={r}>
+                                      {r}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={5}
+                                  value={bucketCond.minCount ?? 3}
+                                  onChange={(e) =>
+                                    updateMacroCondition(bucket.macroGroupId, {
+                                      type: "ally_role_min",
+                                      role: bucketCond.role ?? "만능형",
+                                      minCount: Math.max(1, Number(e.target.value) || 1),
+                                    })
+                                  }
+                                  className="w-10 px-1 py-0.5 rounded border border-amber-300 bg-amber-50 font-bold text-center"
+                                />
+                                <span className="font-bold text-amber-900">명+</span>
+                              </>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-1">
                           <button

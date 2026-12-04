@@ -752,9 +752,16 @@ export interface MicroOpVariant {
   payload?: MicroOpPayload;
 }
 
+export interface MacroStartCondition {
+  type: "none" | "ally_role_min";
+  role?: "공격형" | "마법형" | "방어형" | "지원형" | "만능형";
+  minCount?: number;
+}
+
 export interface EditableMicroOp {
   id: string;
   macroGroupId?: string;
+  macroCondition?: MacroStartCondition;
   queueType: "Pre" | "Interrupt" | "Enqueue";
   opKind: MicroOpKind;
   transcendenceTag?: MicroOpTranscendenceTag;
