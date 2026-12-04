@@ -545,3 +545,66 @@ export function analyzeSkill(raw: string, ops: OpLike[]): SkillAnalysis {
       }
   return { meta, lines, opFindings, counts, gapIds: [...gapIds].sort() };
 }
+
+/* ---------------- 원문 줄 ↔ op 맞춤 (화면 정렬용) ----------------
+ * 스킬 원문 한 줄은 보통 op 하나. op 에는 원문 줄 번호가 없으므로 이름·수치·구역(기본/강화/초월)으로 가장 비슷한 줄을 고른다.
+ * 결과: lineOps[줄 idx] = op 번호 목록, unmatched = 어느 줄에도 못 붙인 op 번호
+ */
+const TAG_SECTION: Record<string, string> = { upgrade: "upgrade", t2_add: "t2", t4_add: "t4", t6_add: "t6", t12_add: "t12" };
+export function alignOpsToLines(lines: TextLine[], ops: OpLike[]): { lineOps: Record<number, number[]>; unmatched: number[] } {
+  const body = lines.filter((l) => !l.isHeader && !l.isNote);
+  const lineOps: Record<number, number[]> = {};
+  const unmatched: number[] = [];
+  const used = new Map<number, number>();
+  const kindRe: Record<string, RegExp> = {
+    heal: /생명력\s*회복|지속\s*회복|회복/,
+    shield: /보호막/,
+    revive: /부활/,
+    buff_dispel: /버프\s*해제/,
+    debuff_dispel: /디버프\s*해제|해제/,
+    cd_shift: /쿨타임/,
+    turn_reduce: /턴제\s*버프\s*감소/,
+    hp_conversion: /생명력\s*전환/,
+    passive_trigger: /연속\s*발동|발동/,
+  };
+  const numsOf = (s: string) => new Set((s.match(/\d+(?:\.\d+)?/g) || []).filter((n) => n !== "1" && n !== "100"));
+  ops.forEach((op, i) => {
+    const wantSec = TAG_SECTION[op.transcendenceTag || ""] || "base";
+    const en = norm(String(op.payload?.effectName || op.name || "").replace(/^-/, ""));
+    const opNums = numsOf(`${op.coeffOrValue || ""} ${op.condition || ""} ${JSON.stringify(op.payload || {})}`);
+    let best = -1;
+    let bestScore = 0;
+    for (const l of body) {
+      const lt = norm(l.text);
+      let sc = 0;
+      if (op.opKind === "damage" || op.opKind === "conditional_bonus_damage") {
+        if (isDamageLine(l.text)) sc += 5;
+        if (op.opKind === "conditional_bonus_damage" && BONUS_DMG_RE.test(l.text)) sc += 4;
+        if (op.opKind === "damage" && BONUS_DMG_RE.test(l.text)) sc -= 3;
+        if (/연속\s*발동/.test(l.text)) sc -= 5;
+      } else {
+        if (en.length >= 2 && lt.includes(en)) sc += 6;
+        else if (en.length >= 3 && lt.includes(en.slice(0, Math.min(4, en.length)))) sc += 3;
+        const kr = kindRe[op.opKind];
+        if (kr && kr.test(l.text)) sc += 2;
+        if (op.opKind === "debuff_dispel" && /버프\s*해제/.test(l.text) && !/디버프/.test(l.text)) sc -= 3;
+        if (op.opKind === "buff_dispel" && /디버프/.test(l.text)) sc -= 3;
+      }
+      if (sc <= 0) continue;
+      for (const n of numsOf(l.text)) if (opNums.has(n)) sc += 1;
+      if (l.section === wantSec) sc += 2;
+      else if (wantSec === "base" && l.section === "upgrade") sc += 0.5;
+      sc -= (used.get(l.idx) || 0) * 0.8; // 같은 줄에 몰리지 않게
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = l.idx;
+      }
+    }
+    if (best < 0 || bestScore < 3) unmatched.push(i);
+    else {
+      (lineOps[best] ||= []).push(i);
+      used.set(best, (used.get(best) || 0) + 1);
+    }
+  });
+  return { lineOps, unmatched };
+}

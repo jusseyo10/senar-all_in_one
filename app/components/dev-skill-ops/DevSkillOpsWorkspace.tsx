@@ -8,7 +8,7 @@
  * 데이터는 기존 API 를 읽기만 한다 (/api/simulator/catalog, /api/heroes/micro-ops). 저장·수정 없음.
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, Search } from "lucide-react";
+import { AlertTriangle, Search } from "lucide-react";
 import { OP_KIND_META, TRIGGER_TYPE_OPTIONS } from "@/lib/simulator/microOpsV2";
 import { decodeSkillToMicroOps } from "@/lib/simulator/compiler";
 import type { HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
@@ -16,6 +16,7 @@ import { compareHeroes } from "@/components/encyclopedia/heroReleaseDates";
 import { HAND_MADE_OPS } from "./handMadeOps";
 import {
   analyzeSkill,
+  alignOpsToLines,
   textFromComponents,
   GAP_KINDS,
   sectionLabel,
@@ -582,33 +583,9 @@ function GapCatalog({
   );
 }
 
-function FindingList({ fs }: { fs: Finding[] }) {
-  return (
-    <div className="mt-1 space-y-1">
-      {fs.map((f, i) => (
-        <div key={i} className="flex items-start gap-1.5 text-[11px] leading-snug">
-          <SevBadge sev={f.severity} small />
-          <span className="text-slate-600">
-            {f.gapId && <span className="font-mono text-slate-400 mr-1">{f.gapId}</span>}
-            <b className="text-[#17263d]">{f.title}</b> — {f.detail}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function SkillDetail({ s }: { s: SkillView }) {
-  const [openText, setOpenText] = useState(true);
   const sk = s.row;
   const gaps = s.ana.gapIds.map((id) => GAP_KINDS[id]).filter(Boolean);
-  // 구역(기본 / 스킬 강화 / N초월)별로 묶기
-  const groups: Array<{ key: string; lines: typeof s.ana.lines }> = [];
-  for (const l of s.ana.lines) {
-    const last = groups[groups.length - 1];
-    if (last && last.key === l.section) last.lines.push(l);
-    else groups.push({ key: l.section, lines: [l] });
-  }
   const hasIssue = SEVS.some((sv) => s.ana.counts[sv]);
 
   return (
@@ -639,13 +616,9 @@ function SkillDetail({ s }: { s: SkillView }) {
       </header>
 
       {isHM(s) && (
-        <div className="px-4 py-2 bg-teal-50 border-b border-teal-300 text-[12px] text-teal-900">
-          <b className="px-1.5 py-0.5 rounded bg-teal-600 text-white mr-1.5">Claude 직접 작성</b>
-          DB 에 op 가 비어 있어서 다른 스킬의 op 작성 방식을 따라 직접 나눠 본 결과예요.{" "}
-          {s.opsSource === "handmade_db"
-            ? "DB 에 저장돼 있고(0029), '검토 필요'로 표시돼 있어요. 도감·스탯 DB 탭에서 고칠 수 있어요."
-            : "DB 에는 저장되지 않았어요 (handMadeOps.ts)."}
-          {s.textFromComponents && " 원문 글도 DB 에 비어 있어 스킬 구성(components_json) 줄로 복원했어요."}
+        <div className="px-4 py-1 bg-teal-50 border-b border-teal-200 text-[11px] text-teal-900">
+          <b className="px-1 rounded bg-teal-600 text-white mr-1">직접 작성</b>
+          Claude 가 나눈 op 예요{s.opsSource === "handmade_db" ? " (DB 저장됨, 검토 필요)" : " (DB 아님)"}.
         </div>
       )}
       {gaps.length > 0 && (
@@ -665,143 +638,179 @@ function SkillDetail({ s }: { s: SkillView }) {
         </div>
       )}
 
-      <div className="grid grid-cols-1 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] divide-y 2xl:divide-y-0 2xl:divide-x divide-[#e3e8ef]">
-        {/* 원문 */}
-        <div className="p-3">
-          <button
-            onClick={() => setOpenText((v) => !v)}
-            className="flex items-center gap-1 text-[12px] font-extrabold mb-1.5 text-slate-700"
-          >
-            {openText ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-            스킬 원문 (줄마다 판정)
-          </button>
-          {openText &&
-            groups.map((g, gi) => (
-              <div key={gi} className="mb-2">
-                <div className="text-[10.5px] font-bold text-slate-400 mb-0.5">{sectionLabel(g.key as any)}</div>
-                {g.lines.map((l) =>
-                  l.isHeader ? (
-                    <div key={l.idx} className={`text-[11.5px] font-bold mt-1 ${l.findings.length ? "" : "text-[#2f6fed]"}`}>
-                      <span className={l.findings.length ? "text-amber-700" : ""}>▸ {l.text}</span>
-                      {l.findings.length > 0 && <FindingList fs={l.findings} />}
-                    </div>
-                  ) : (
-                    <div
-                      key={l.idx}
-                      className={`text-[12px] leading-snug pl-2 py-1 my-0.5 border-l-[3px] rounded-r ${
-                        l.findings.some((f) => f.severity === "gap")
-                          ? "border-rose-500 bg-rose-50/70"
-                          : l.findings.some((f) => f.severity === "wrong")
-                          ? "border-fuchsia-500 bg-fuchsia-50/70"
-                          : l.findings.some((f) => f.severity === "partial")
-                          ? "border-amber-400 bg-amber-50/70"
-                          : l.findings.length
-                          ? "border-slate-300 bg-slate-50"
-                          : "border-transparent"
-                      } ${l.isNote ? "text-slate-500 italic" : ""}`}
-                    >
-                      {l.isNote ? l.text : `- ${l.text}`}
-                      {l.findings.length > 0 && <FindingList fs={l.findings} />}
-                    </div>
-                  )
-                )}
-              </div>
-            ))}
-        </div>
+      <AlignedTable s={s} />
+    </section>
+  );
+}
 
-        {/* Micro-Ops */}
-        <div className="p-3">
-          <div className="text-[12px] font-extrabold mb-1.5 text-slate-700">
-            나뉜 Micro-Op ({s.ops.length}개, 실행 순서대로)
-          </div>
-          <ol className="space-y-1.5">
-            {s.ops.map((op, i) => {
-              const prev = s.ops[i - 1];
-              const newGroup = i > 0 && op.macroGroupId && prev?.macroGroupId !== op.macroGroupId;
-              const fs = s.ana.opFindings[i];
-              const q = QUEUE_META[op.queueType || ""] || null;
-              const kindLabel = OP_KIND_META[op.opKind as keyof typeof OP_KIND_META]?.label || op.opKind;
+/* ---------------- 원문 줄 ↔ Micro-Op ↔ 문제점 (줄 맞춤 표) ----------------
+ * 원문 한 줄 = 보통 op 하나. 같은 대상 줄(예: '모든 적군') 아래 줄들을 macro op 하나로 보고 그 단위로만 테두리를 두름.
+ * 줄 배경색 = 그 줄과 그 줄의 op 에서 나온 문제 중 가장 심한 종류.
+ */
+const SEV_ORDER: Severity[] = ["wrong", "gap", "missing", "partial"];
+const ROW_BG: Record<Severity, string> = {
+  gap: "bg-rose-50 border-l-rose-500",
+  wrong: "bg-fuchsia-50 border-l-fuchsia-500",
+  missing: "bg-slate-100 border-l-slate-400",
+  partial: "bg-amber-50 border-l-amber-400",
+};
+const worst = (fs: Finding[]): Severity | null => SEV_ORDER.find((sv) => fs.some((f) => f.severity === sv)) || null;
+const ROW_COLS = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(0,0.9fr)]";
+
+function OpLine({ op, i, hm }: { op: OpLike; i: number; hm: boolean }) {
+  const q = QUEUE_META[op.queueType || ""] || null;
+  const kindLabel = OP_KIND_META[op.opKind as keyof typeof OP_KIND_META]?.label || op.opKind;
+  const cond = [op.condition, op.triggerParam].filter((x) => x && x !== "없음" && x !== "일반 판정").join(" · ");
+  const trig = TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "";
+  return (
+    <div className="text-[11.5px] leading-snug py-0.5">
+      <div className="flex items-center gap-1 flex-wrap">
+        <span className="text-[10px] font-mono text-slate-400">#{i + 1}</span>
+        <span className="px-1 rounded text-[10px] font-bold text-white" style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}>
+          {kindLabel}
+        </span>
+        <b className="text-[12px]">{String(op.name || "").replace(/^-/, "")}</b>
+        <span className="font-mono text-[11px] text-slate-700 break-all">{opValueText(op)}</span>
+        {op.transcendenceTag && op.transcendenceTag !== "base" && (
+          <span className="px-1 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">{TR_TAG[op.transcendenceTag] || op.transcendenceTag}</span>
+        )}
+        {hm && <span className="px-1 rounded text-[9.5px] font-bold bg-teal-600 text-white">직접</span>}
+      </div>
+      <div className="pl-5 text-[10.5px] text-slate-500">
+        {op.target || "-"}
+        {op.targetFilter && <span className="text-amber-700"> · 필터(글) {op.targetFilter}</span>}
+        {" · "}
+        {q && <span title={q.desc}>{q.label} · </span>}
+        <span title="엔진이 읽는 발동 칸">{trig}</span>
+        {op.triggerCount ? ` ${op.triggerCount}회` : ""}
+        {(op as any).maxPerBattle ? ` · 전투당 ${(op as any).maxPerBattle}회` : ""}
+        {op.chancePct != null && op.chancePct !== 100 ? ` · 확률 ${op.chancePct}%` : ""}
+        {cond && <span className="text-amber-700" title="자유 글 칸, 엔진은 읽지 않음"> · 조건(글) {cond}</span>}
+        {op.variants && op.variants.length > 1 && (
+          <span>
+            {" · "}
+            {op.variants.map((v, vi) => (
+              <span key={vi} className="mr-1.5">
+                <b>{v.minTranscendence}초+</b> {String(v.coeffOrValue || "")}
+              </span>
+            ))}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProblemList({ fs }: { fs: Finding[] }) {
+  if (!fs.length) return <span className="text-[10.5px] text-emerald-600">-</span>;
+  // 같은 문제(같은 G 번호·제목)는 한 번만, 설명은 마우스를 올리면
+  const seen = new Map<string, { f: Finding; ops: string[]; details: string[] }>();
+  for (const f of fs) {
+    const m = f.title.match(/^#(\d+)\s+(.*)$/);
+    const title = m ? m[2] : f.title;
+    const key = `${f.severity}|${f.gapId || ""}|${title}`;
+    const e = seen.get(key) || { f: { ...f, title }, ops: [], details: [] };
+    if (m) e.ops.push(`#${m[1]}`);
+    if (f.detail && !e.details.includes(f.detail)) e.details.push(f.detail);
+    seen.set(key, e);
+  }
+  return (
+    <div className="space-y-0.5">
+      {[...seen.values()].map(({ f, ops, details }, i) => (
+        <div key={i} className="flex items-center gap-1 text-[11px] leading-snug" title={details.join("\n")}>
+          <SevBadge sev={f.severity} small />
+          {f.gapId && <span className="font-mono text-slate-400">{f.gapId}</span>}
+          <b className="text-[#17263d]">{f.title}</b>
+          {ops.length > 0 && <span className="text-[10px] text-slate-400">({ops.join(" ")})</span>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AlignedTable({ s }: { s: SkillView }) {
+  const hm = isHM(s);
+  const { lineOps, unmatched } = useMemo(() => alignOpsToLines(s.ana.lines, s.ops), [s]);
+  // macro op = 같은 구역·같은 대상 줄 아래 줄들
+  const blocks: Array<{ key: string; section: string; header: string; lines: typeof s.ana.lines }> = [];
+  for (const l of s.ana.lines) {
+    if (l.isHeader) {
+      blocks.push({ key: `${l.section}|${l.idx}`, section: l.section, header: l.text, lines: [] });
+      if (l.findings.length) blocks[blocks.length - 1].lines.push(l);
+      continue;
+    }
+    const last = blocks[blocks.length - 1];
+    if (last && last.section === l.section) last.lines.push(l);
+    else blocks.push({ key: `${l.section}|${l.idx}`, section: l.section, header: "", lines: [l] });
+  }
+  const opFs = (idxs: number[]) => idxs.flatMap((oi) => (s.ana.opFindings[oi] || []).map((f) => ({ ...f, title: `#${oi + 1} ${f.title}` })));
+  return (
+    <div className="p-3">
+      <div className={`${ROW_COLS} text-[11px] font-extrabold text-slate-500 px-2 pb-1 border-b border-[#e3e8ef]`}>
+        <span>스킬 원문 (한 줄 = 보통 op 하나)</span>
+        <span className="pl-2">Micro-Op (macro op 단위로 묶음)</span>
+        <span className="pl-2">문제점</span>
+      </div>
+      {blocks.map((b) => {
+        const macroIds = [...new Set(b.lines.flatMap((l) => (lineOps[l.idx] || []).map((oi) => s.ops[oi]?.macroGroupId).filter(Boolean)))];
+        return (
+          <div key={b.key} className="mt-2 border border-[#cfd8e3] rounded-lg overflow-hidden">
+            <div className="px-2 py-1 bg-[#f1f5f9] text-[11px] font-bold text-slate-600 flex items-center gap-2">
+              <span className="text-slate-400">{sectionLabel(b.section as any)}</span>
+              <span className="text-[#2f6fed]">{b.header || "(대상 줄 없음)"}</span>
+              {macroIds.length > 0 && <span className="ml-auto font-mono text-[10px] text-slate-400">{macroIds.join(", ")}</span>}
+            </div>
+            {b.lines.map((l) => {
+              const oi = lineOps[l.idx] || [];
+              const fs = [...l.findings, ...opFs(oi)];
+              const w = worst(fs);
               return (
-                <li key={i}>
-                  {newGroup && <div className="text-[10px] text-slate-400 font-bold border-t border-dashed border-[#d5dde8] pt-1 mb-1">다음 묶음 ({op.macroGroupId})</div>}
-                  <div
-                    className={`rounded-lg px-2.5 py-1.5 ${
-                      isHM(s)
-                        ? "border-2 border-dashed border-teal-500 bg-teal-50/50"
-                        : fs
-                        ? "border border-fuchsia-400 bg-fuchsia-50/60"
-                        : "border border-[#e3e8ef] bg-[#fbfcfd]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-[10.5px] font-mono text-slate-400 w-5">#{i + 1}</span>
-                      {isHM(s) && (
-                        <span className="px-1.5 py-0 rounded text-[10px] font-bold bg-teal-600 text-white">직접 작성</span>
-                      )}
-                      {q && (
-                        <span title={q.desc} className={`px-1.5 py-0 rounded border text-[10px] font-bold ${q.cls}`}>
-                          {q.label}
-                        </span>
-                      )}
-                      <span
-                        className="px-1.5 py-0 rounded text-[10.5px] font-bold text-white"
-                        style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}
-                      >
-                        {kindLabel}
-                      </span>
-                      <b className="text-[12.5px]">{String(op.name || "").replace(/^-/, "")}</b>
-                      {op.transcendenceTag && op.transcendenceTag !== "base" && (
-                        <span className="px-1 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">
-                          {TR_TAG[op.transcendenceTag] || op.transcendenceTag}
-                        </span>
-                      )}
-                    </div>
-                    <div className="mt-0.5 pl-6 grid grid-cols-[auto_1fr] gap-x-2 text-[11.5px] leading-snug">
-                      <span className="text-slate-400">대상</span>
-                      <span>
-                        {op.target || "-"}
-                        {op.targetFilter && <span className="text-amber-700"> · 필터(글): {op.targetFilter}</span>}
-                      </span>
-                      <span className="text-slate-400" title="엔진이 읽는 칸 (triggerType · triggerCount · maxPerBattle · 확률)">발동(코드)</span>
-                      <span>
-                        <b>{TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "-"}</b>
-                        {op.triggerCount ? ` ${op.triggerCount}회` : ""}
-                        {(op as any).maxPerBattle ? ` · 전투당 ${(op as any).maxPerBattle}회` : ""}
-                        {(op as any).maxPerRound ? ` · 라운드당 ${(op as any).maxPerRound}회` : ""}
-                        {op.chancePct != null && op.chancePct !== 100 && <span> · 확률 {op.chancePct}%</span>}
-                      </span>
-                      {((op.condition && op.condition !== "없음" && op.condition !== "일반 판정") || op.triggerParam) && (
-                        <>
-                          <span className="text-amber-700" title="자유 글 칸. 화면에만 보이고 엔진은 읽지 않음">조건(글)</span>
-                          <span className="text-amber-800">
-                            {[op.condition, op.triggerParam].filter((x) => x && x !== "없음" && x !== "일반 판정").join(" · ")}
-                          </span>
-                        </>
-                      )}
-                      <span className="text-slate-400" title="coeffOrValue 는 요약 글. 엔진은 payload 숫자를 씀">값(요약 글)</span>
-                      <span className="font-mono text-[11px] break-all">{opValueText(op) || "-"}</span>
-                      {op.variants && op.variants.length > 1 && (
-                        <>
-                          <span className="text-slate-400">초월별</span>
-                          <span className="text-[11px]">
-                            {op.variants.map((v, vi) => (
-                              <span key={vi} className="inline-block mr-2">
-                                <b>{v.minTranscendence}초+</b> {String(v.coeffOrValue || "")}
-                              </span>
-                            ))}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                    {fs && <FindingList fs={fs} />}
+                <div key={l.idx} className={`${ROW_COLS} border-t border-[#eef2f6] border-l-[3px] ${w ? ROW_BG[w] : "border-l-transparent"}`}>
+                  <div className={`px-2 py-1 text-[12px] leading-snug ${l.isNote ? "italic text-slate-500" : ""} ${l.isHeader ? "font-bold text-amber-700" : ""}`}>
+                    {l.isHeader || l.isNote ? l.text : `- ${l.text}`}
                   </div>
-                </li>
+                  <div className="px-2 py-0.5 border-l border-dashed border-[#d5dde8]">
+                    {oi.length ? oi.map((i) => <OpLine key={i} op={s.ops[i]} i={i} hm={hm} />) : <span className="text-[10.5px] text-slate-300">—</span>}
+                  </div>
+                  <div className="px-2 py-1 border-l border-dashed border-[#d5dde8]">
+                    <ProblemList fs={fs} />
+                  </div>
+                </div>
               );
             })}
-            {!s.ops.length && <li className="text-[12px] text-slate-400">저장된 op 가 없습니다.</li>}
-          </ol>
+          </div>
+        );
+      })}
+      {unmatched.length > 0 && (
+        <div className="mt-2 border border-dashed border-slate-400 rounded-lg overflow-hidden">
+          <div className="px-2 py-1 bg-slate-50 text-[11px] font-bold text-slate-600">원문 줄에 맞추지 못한 op (줄과 이름·종류가 안 맞음)</div>
+          {unmatched.map((i) => {
+            const fs = opFs([i]);
+            const w = worst(fs);
+            return (
+              <div key={i} className={`${ROW_COLS} border-t border-[#eef2f6] border-l-[3px] ${w ? ROW_BG[w] : "border-l-transparent"}`}>
+                <div className="px-2 py-1 text-[11px] text-slate-400">(대응 줄 없음)</div>
+                <div className="px-2 py-0.5 border-l border-dashed border-[#d5dde8]">
+                  <OpLine op={s.ops[i]} i={i} hm={hm} />
+                </div>
+                <div className="px-2 py-1 border-l border-dashed border-[#d5dde8]">
+                  <ProblemList fs={fs} />
+                </div>
+              </div>
+            );
+          })}
         </div>
+      )}
+      {!s.ops.length && <div className="mt-2 text-[12px] text-slate-400">저장된 op 가 없습니다.</div>}
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-slate-500">
+        {SEV_ORDER.map((sv) => (
+          <span key={sv} className="flex items-center gap-1">
+            <span className={`inline-block w-3 h-3 border-l-[3px] ${ROW_BG[sv]}`} />
+            {SEVERITY_META[sv].label}
+          </span>
+        ))}
+        <span>· 문제점에 마우스를 올리면 전체 설명</span>
       </div>
-    </section>
+    </div>
   );
 }
