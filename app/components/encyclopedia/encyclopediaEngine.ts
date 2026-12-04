@@ -207,7 +207,8 @@ function calc(){
   const {h,f}=cur();
   const sel={...S.pot};
   const common={weaponType:h.wt,baseStats:f.base,transcendenceStats:f.trans,potentials:f.pot,transcendence:S.tr,potentialSelections:sel};
-  if(!S.gearOn){const g=G.calculateHeroStats(common);return{stats:g.stats,atkField:g.attackField,res:null}}
+  /* 장비·펫 제외: DB 는 파쇄를 penetration 으로 저장하므로 shred 로 옮겨 준다 (장비 포함 계산과 같은 방식) */
+  if(!S.gearOn){const g=G.calculateHeroStats(common);const st={...g.stats};if(st.shred==null)st.shred=Number(st.penetration??0);return{stats:st,atkField:g.attackField,res:null}}
   const lo=G.createDefaultLoadout();
   const gs=gearState();const slots=[...lo.weapons,...lo.armors];
   slots.forEach((s,i)=>{const sid=slotSet(i);
@@ -232,7 +233,7 @@ function renderStats(){
   const rowList=STATS.map(([k,l,ic,pct])=>{
     const key=k==='ATK'?c.atkField:k;
     const label=k==='ATK'?(c.atkField==='magic_attack'?'마법 공격력':'물리 공격력'):l;
-    const raw=c.stats[key];const over=CAP100.has(key)&&raw>100;const v=over?100:raw;const base=Number(b[key]||0);const d=(v||0)-base;
+    const raw=c.stats[key];const over=CAP100.has(key)&&raw>100;const v=over?100:raw;const base=Number((key==='shred'?(b.shred??b.penetration):b[key])||0);const d=(v||0)-base;
     const dd=pct?Math.round(d*10)/10:Math.round(d);
     return `<div class="srow${pct?'':' big'}"><img src="${IMG(D.statIcons[ic])}"><span class="l">${label}</span><span class="v">${over?`<span class="ovr" title="실제 ${fmt(raw,pct)} (100% 초과)">${OVER_SVG}+${Math.round((raw-100)*10)/10}%</span>`:''}${fmt(v,pct)}</span><span class="b">${fmt(base,pct)}</span><span class="p${dd>0?'':' z'}">${dd>0?'+'+(pct?dd+'%':dd.toLocaleString()):'+0'}</span></div>`;
   });
