@@ -7,6 +7,7 @@ import {
   Download,
   Gem,
   Layers,
+  Library,
   Shield,
   Sliders,
   Sparkles,
@@ -14,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import EffectsWorkspace from "@/components/effects/EffectsWorkspace";
+import EncyclopediaWorkspace from "@/components/encyclopedia/EncyclopediaWorkspace";
 import HeroesWorkspace, { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import DecksWorkspace from "@/components/decks/DecksWorkspace";
 import GearPetsWorkspace from "@/components/gear-pets/GearPetsWorkspace";
@@ -22,7 +24,7 @@ import PresetsWorkspace from "@/components/presets/PresetsWorkspace";
 import SimulatorWorkspace from "@/components/simulator/SimulatorWorkspace";
 import { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/growth";
 
-type TabKey = "overview" | "effects" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
+type TabKey = "overview" | "effects" | "encyclopedia" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
 
 interface OverviewStats {
   heroes: number;
@@ -169,6 +171,18 @@ export default function ChueokGuildPortalPage() {
                 {overview.approvedEffects}/{overview.effects}
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => setTab("encyclopedia")}
+            className={`nav-btn ${tab === "encyclopedia" ? "active" : ""}`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Library className="w-4 h-4" /> 영웅 백과사전
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-200 text-[10px] font-bold">
+              미리보기
+            </span>
           </button>
 
           <button
@@ -387,6 +401,8 @@ export default function ChueokGuildPortalPage() {
         {tab === "effects" && (
           <EffectsWorkspace onChanged={loadOverview} onNavigateToHero={navigateToHero} />
         )}
+
+        {tab === "encyclopedia" && <EncyclopediaWorkspace />}
 
         {tab === "heroes" && (
           <HeroesWorkspace
