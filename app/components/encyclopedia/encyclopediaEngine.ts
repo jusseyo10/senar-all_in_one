@@ -53,7 +53,7 @@ const moHosts = new Map();
 let DIRTY = new Set(D.dirtyHeroIds || []);
 const slotHosts = new Map();
 function attachSlot(container, key) {
-  const slot = container.querySelector(`.r-slot[data-key="${key}"]`);
+  const slot = container.querySelector(`.r-slot[data-key="${CSS.escape(key)}"]`);
   if (!slot) return;
   let host = slotHosts.get(key);
   if (!host) { host = document.createElement("div"); host.className = "r-host r-host-" + key; slotHosts.set(key, host); }
@@ -75,12 +75,13 @@ function attachMo() {
 
 /* 영웅 목록 순서(등급 → 각성 → 최신 출시)와 출시일 표: heroReleaseDates.ts */
 D.heroes.sort(compareHeroes);
-const IMG=v=>typeof v==='string'?v:'';
+/* 그림 주소는 사이트 안(/...) 또는 https 만 허용하고, 따옴표 등은 이스케이프 */
+const IMG=v=>typeof v==='string'&&/^(\/(?!\/)|https:\/\/)/.test(v)?esc(v):'';
 const E=D.effects;
 const ROLES=['공격형','마법형','방어형','지원형','만능형'];
 const SLOT_LABEL={basic:'기본 공격',skill1:'스킬 1',skill2:'스킬 2',skill3:'스킬 3',skill4:'스킬 4',passive:'패시브',passive_2:'패시브 2',awakening:'각성기'};
 const QLABEL={Pre:'선행',Interrupt:'끼어들기',Enqueue:'적재'};
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
@@ -90,7 +91,7 @@ const S={rar:'all',slotSets:[null,null,null,null],acc:{main:'',mainG:6,ref:'',re
 
 function cardHTML(h,{img,pill,sel,big}){
   const sp=h.rar==='구세나'?{img:D.spk,g:'rgba(175,120,255,.62)'}:h.rar==='전설 스페셜'?{img:D.spk1,g:'rgba(255,160,90,.55)'}:null;
-  return `<div class="hslot${sel?' sel':''}" data-id="${h.id}"><div class="ph${h.rc<4?' rare':''}"><img class="por" src="${IMG(img)}" alt="">
+  return `<div class="hslot${sel?' sel':''}" data-id="${esc(h.id)}"><div class="ph${h.rc<4?' rare':''}"><img class="por" src="${IMG(img)}" alt="">
   ${sp?`<div class="glow" style="--g:${sp.g}"></div><img class="spk" src="${IMG(sp.img)}">`:''}
   <img class="role" src="${IMG(D.roleIcons[h.role])}">${pill||''}</div>${big?'':`<div class="hn">${esc(h.name)}</div>`}</div>`;
 }
@@ -118,7 +119,7 @@ function matchHero(h){
 }
 function renderKwFilter(){
   const el=$('kwf');
-  el.innerHTML=`<span class="lab">키워드</span>`+[...S.filter].map(k=>`<span class="chip on" data-k="${k}">${effIcon(E[k].n,E[k].c)}${esc(E[k].n)} <span class="x">✕</span></span>`).join('')+
+  el.innerHTML=`<span class="lab">키워드</span>`+[...S.filter].map(k=>`<span class="chip on" data-k="${esc(k)}">${effIcon(E[k].n,E[k].c)}${esc(E[k].n)} <span class="x">✕</span></span>`).join('')+
    `<span class="chip add" id="kwadd">＋ 키워드로 찾기</span>`;
   el.onclick=e=>{
     if(e.target.closest('#kwadd')){togglePop();return}
@@ -136,7 +137,7 @@ function renderPop(){
   const p=$('kwpop');
   p.innerHTML=`<div style="display:flex;justify-content:space-between;margin-bottom:10px"><h2>키워드로 영웅 찾기</h2><span class="sub">여러 개 고르면 모두 가진 영웅만 · 숫자는 영웅 수</span></div>`+
    Object.entries(cats).sort((a,b)=>a[1].o-b[1].o).map(([c,v])=>`<div class="cat"><b>${esc(c)}</b><div>`+
-     v.l.sort((a,b)=>(cnt[b]||0)-(cnt[a]||0)).map(k=>`<span class="chip${S.filter.has(k)?' on':''}" data-k="${k}">${effIcon(E[k].n,E[k].c)}${esc(E[k].n)} <span class="n">${cnt[k]||0}</span></span>`).join('')+`</div></div>`).join('');
+     v.l.sort((a,b)=>(cnt[b]||0)-(cnt[a]||0)).map(k=>`<span class="chip${S.filter.has(k)?' on':''}" data-k="${esc(k)}">${effIcon(E[k].n,E[k].c)}${esc(E[k].n)} <span class="n">${cnt[k]||0}</span></span>`).join('')+`</div></div>`).join('');
   p.onclick=e=>{e.stopPropagation();const c=e.target.closest('.chip');if(!c)return;const k=c.dataset.k;S.filter.has(k)?S.filter.delete(k):S.filter.add(k);renderPop();afterFilter()};
 }
 function afterFilter(){
@@ -147,7 +148,7 @@ function renderList(){
   $('count').innerHTML=`<span>${esc(`영웅 ${hs.length}명`+(S.filter.size?` · 키워드 ${S.filter.size}개 모두 가진 영웅`:''))}</span><label class="dfil" title="Micro-Ops 를 고쳐서 검토가 필요한 영웅만"><input type="checkbox" ${S.dirtyOnly?'checked':''}> 검토 필요만 (${DIRTY.size})</label>`;
   $('count').querySelector('.dfil input').onchange=e=>{S.dirtyOnly=e.target.checked;renderList()};
   const el=$('list');
-  el.innerHTML=hs.map(h=>`<div class="hrow${h.id===S.hero?' sel':''}" data-id="${h.id}">${cardHTML(h,{img:h.img,big:1})}<div class="txt2"><div class="nm">${esc(h.name)}${h.forms.some(f=>f.form==='각성')?'<span class="aw">각성</span>':''}${DIRTY.has(h.id)?'<span class="dty" title="Micro-Ops 검토 필요">DIRTY</span>':''}</div><div class="sb">${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}</div></div></div>`).join('')||'<div class="empty">조건에 맞는 영웅이 없어요.</div>';
+  el.innerHTML=hs.map(h=>`<div class="hrow${h.id===S.hero?' sel':''}" data-id="${esc(h.id)}">${cardHTML(h,{img:h.img,big:1})}<div class="txt2"><div class="nm">${esc(h.name)}${h.forms.some(f=>f.form==='각성')?'<span class="aw">각성</span>':''}${DIRTY.has(h.id)?'<span class="dty" title="Micro-Ops 검토 필요">DIRTY</span>':''}</div><div class="sb">${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}</div></div></div>`).join('')||'<div class="empty">조건에 맞는 영웅이 없어요.</div>';
   el.onclick=e=>{const c=e.target.closest('.hrow');if(c)selectHero(c.dataset.id)};
 }
 function selectHero(id){
@@ -161,7 +162,7 @@ function selectHero(id){
   renderDetail();
   $('right').scrollTop=0;
   if(innerWidth<=860&&S.ready)$('right').scrollIntoView({behavior:'smooth'});
-  if(first&&S.ready)setTimeout(()=>{const n=root.querySelector(`.sk[data-id="${first.id}"]`);if(n)n.scrollIntoView({behavior:'smooth',block:'start'})},60);
+  if(first&&S.ready)setTimeout(()=>{const n=root.querySelector(`.sk[data-id="${CSS.escape(first.id)}"]`);if(n)n.scrollIntoView({behavior:'smooth',block:'start'})},60);
 }
 
 /* ---------------- 오른쪽 ---------------- */
@@ -195,7 +196,7 @@ function renderProfile(){
     renderStats();
   };
 }
-function slider(k,label,min,max,val,txt){return `<div class="sl"><div class="slh"><span>${label}</span><b>${txt}</b></div><input type="range" data-k="${k}" min="${min}" max="${max}" step="1" value="${val}" style="--p:${max>min?(val-min)/(max-min)*100:0}%"></div>`}
+function slider(k,label,min,max,val,txt){return `<div class="sl"><div class="slh"><span>${label}</span><b>${txt}</b></div><input type="range" data-k="${esc(k)}" min="${min}" max="${max}" step="1" value="${val}" style="--p:${max>min?(val-min)/(max-min)*100:0}%"></div>`}
 function setSl(r,txt){r.parentElement.querySelector('b').textContent=txt;const mn=+r.min,mx=+r.max;r.style.setProperty('--p',(mx>mn?(r.value-mn)/(mx-mn)*100:0)+'%')}
 const STATS=[
   ['ATK','공격력','swords',0,1],['defense','방어력','shield',0,1],['hp','생명력','heart',0,1],['speed','속공','speed',0,1],
@@ -243,7 +244,7 @@ function renderKwBar(){
   const {f}=cur();
   const ks=[...new Set(f.skills.flatMap(s=>s.kw))].sort((a,b)=>(E[a].co-E[b].co)||(E[a].eo-E[b].eo));
   const el=$('kwbar');
-  el.innerHTML=`<span class="lab">Keywords</span>`+ks.map(k=>`<span class="chip${S.pinned.has(k)?' on':''}" data-k="${k}">${effIcon(E[k].n,E[k].c)}${esc(E[k].n)}</span>`).join('')+
+  el.innerHTML=`<span class="lab">Keywords</span>`+ks.map(k=>`<span class="chip${S.pinned.has(k)?' on':''}" data-k="${esc(k)}">${effIcon(E[k].n,E[k].c)}${esc(E[k].n)}</span>`).join('')+
    (S.pinned.size?`<button class="clr">고정 해제</button>`:'')+`<span class="hint">마우스를 올리면 해당 스킬 강조 · 클릭하면 고정/해제</span>`;
   el.onmouseover=e=>{const c=e.target.closest('.chip');if(c&&S.hover!==c.dataset.k){S.hover=c.dataset.k;applyHL()}};
   el.onmouseleave=()=>{S.hover=null;applyHL()};
@@ -443,9 +444,9 @@ function skillCard(s){
   const ups=C.filter(c=>c.section==='upgrade');
   const tm=new Map();C.filter(c=>c.section==='transcendence').forEach(c=>{const lv=c.lv||2;(tm.get(lv)||tm.set(lv,[]).get(lv)).push(c)});
   const trs=[...tm.entries()].sort((a,b)=>a[0]-b[0]);
-  const body=groups.map(g=>`<div class="c-grp"><div class="c-tgt ${g.isEnemy?'enemy':'ally'}">${tgtIcon(g.target)}<span>${trcHTML(esc(g.ttext))}</span></div><ul>${g.items.map(it=>{const note=it.text.startsWith('*');return `<li class="${note?'note':''}${it.up?' upli':''}${it.trAdd?' trli':''}"${it.up?' title="스킬 강화로 추가된 효과"':it.trAdd?` title="${it.trAdd}초월로 추가된 효과"`:''}>${note?'':`<span class="dash${it.up?' up':it.trAdd?' trn':''}">-</span>`}${trcHTML(hl(it.text,K))}</li>`}).join('')}</ul></div>`).join('')+
+  const body=groups.map(g=>`<div class="c-grp"><div class="c-tgt ${g.isEnemy?'enemy':'ally'}">${tgtIcon(g.target)}<span>${trcHTML(esc(g.ttext))}</span></div><ul>${g.items.map(it=>{const note=it.text.startsWith('*');return `<li class="${note?'note':''}${it.up?' upli':''}${it.trAdd?' trli':''}"${it.up?' title="스킬 강화로 추가된 효과"':it.trAdd?` title="${esc(it.trAdd)}초월로 추가된 효과"`:''}>${note?'':`<span class="dash${it.up?' up':it.trAdd?' trn':''}">-</span>`}${trcHTML(hl(it.text,K))}</li>`}).join('')}</ul></div>`).join('')+
    (ups.length?`<div class="c-up${upOn?'':' off'}"><div class="c-uph"><span>스킬 강화 효과</span><button class="uptg${upOn?' on':''}" title="${upOn?'스킬 강화 적용 중 (끄기)':'스킬 강화 미적용 (켜기)'}"><i></i></button></div><div class="c-pad">${ups.map(u=>{const pre=groups.length>1&&u.target&&u.target!==groups[0]?.target;return `<div class="c-ln"><span class="dash up">-</span>${pre?`<span class="c-pre">[${esc(u.target)}]</span>`:''}${hl(u.text,K)}</div>`}).join('')}</div></div>`:'')+
-   trs.map(([lv,items])=>{const un=S.tr>=lv;return `<div class="c-tr ${un?'on':'off'}"><div class="c-trh"><span>${TR_ICON[lv]?`<img class="c-tri${un?'':' off'}" src="${TR_ICON[lv]}" alt="">`:ICON_SPARK(un?'#ffd43b':'#64748b')} ${lv}초월 효과</span>${un?'':`<img class="c-lock" src="${LOCK_IMG}" alt="미해금" title="미해금 (${lv}초월 필요)">`}</div><div class="c-pad">${items.map(t=>`<div class="c-ln"><span class="dash ${un?'trn':''}">-</span>${un?hl(t.text,K):esc(t.text)}</div>`).join('')}</div></div>`}).join('');
+   trs.map(([lv,items])=>{const un=S.tr>=lv;return `<div class="c-tr ${un?'on':'off'}"><div class="c-trh"><span>${TR_ICON[lv]?`<img class="c-tri${un?'':' off'}" src="${TR_ICON[lv]}" alt="">`:ICON_SPARK(un?'#ffd43b':'#64748b')} ${esc(lv)}초월 효과</span>${un?'':`<img class="c-lock" src="${LOCK_IMG}" alt="미해금" title="미해금 (${esc(lv)}초월 필요)">`}</div><div class="c-pad">${items.map(t=>`<div class="c-ln"><span class="dash ${un?'trn':''}">-</span>${un?hl(t.text,K):esc(t.text)}</div>`).join('')}</div></div>`}).join('');
   adjGloss(gc,C,upOn);
   const gloss=gc.length?`<div class="c-gl"><div class="c-glt">부가효과 상세내용 (${gc.length})</div>${gc.map(g=>`<div class="c-gc${g.lock?' off':''}" data-key="${esc(g.key)}" data-name="${esc(g.name)}"><div class="c-gn">${effIcon(g.name)}${esc(g.name)}${g.lock?`<span class="gl-lock" title="${g.lock}"><img src="${LOCK_IMG}" alt="">${g.lock}</span>`:''}</div><div class="c-gd">${g.lines.map(l=>`<p>${trcHTML(hl(l,[]))}</p>`).join('')}</div></div>`).join('')}</div>`:'';
   const ops=s.ops.map((op,idx)=>{
@@ -455,12 +456,12 @@ function skillCard(s){
     const inact=(tag==='t2_add'&&S.tr<2)||(tag==='t6_add'&&S.tr<6)||(tag==='t12_add'&&S.tr<12);
     const multi=!!(op.variants&&op.variants.length);const q=S.q2[op.id]||op.queueType||'Pre';
     return `<div class="o-blk${inact?' off':''}"><div class="o-hd"><span class="o-no">#${idx+1}</span>
-      <select data-op="${op.id}">${[['Pre','Pre (사전)'],['Interrupt','Interrupt (끼어들기)'],['Enqueue','Enqueue (후속)']].map(([k,l])=>`<option value="${k}"${k===q?' selected':''}>${l}</option>`).join('')}</select>
+      <select data-op="${esc(op.id)}">${[['Pre','Pre (사전)'],['Interrupt','Interrupt (끼어들기)'],['Enqueue','Enqueue (후속)']].map(([k,l])=>`<option value="${k}"${k===q?' selected':''}>${l}</option>`).join('')}</select>
       <span class="o-kind">${esc(OP_KIND[op.opKind]||op.opKind||'')}</span><span class="o-tag ${tg[1]}">${tg[0]}</span>${inact?`<span class="o-na">(현재 T${S.tr} 미적용)</span>`:''}</div>
       ${rows.map((r,vi)=>{const on=!inact&&(!multi||vi===av);return `<div class="o-row${multi&&on?' sel':''}">${multi?`<div class="o-f w2"><label>적용 초월 ${on?'(선택됨)':''}</label><b>${r.minTranscendence}초월+</b></div>`:''}
-        <div class="o-f w3"><label>효과명</label><b>${esc(r.name)}</b></div><div class="o-f w2"><label>대상</label><b>${esc(r.target)}</b></div><div class="o-f w1"><label>확률</label><b>${r.chancePct??''}%</b></div><div class="o-f w2"><label>조건</label><b>${esc(r.condition)}</b></div><div class="o-f w3"><label>계수/수치</label><b>${esc(r.coeffOrValue)}</b></div></div>`}).join('')}</div>`}).join('');
+        <div class="o-f w3"><label>효과명</label><b>${esc(r.name)}</b></div><div class="o-f w2"><label>대상</label><b>${esc(r.target)}</b></div><div class="o-f w1"><label>확률</label><b>${esc(r.chancePct??'')}%</b></div><div class="o-f w2"><label>조건</label><b>${esc(r.condition)}</b></div><div class="o-f w3"><label>계수/수치</label><b>${esc(r.coeffOrValue)}</b></div></div>`}).join('')}</div>`}).join('');
   const lab=s.kind;
-  return `<div class="sk" data-id="${s.id}"><div class="scard"><div class="c-grid${gc.length?' two':''}"><div class="c-main">
+  return `<div class="sk" data-id="${esc(s.id)}"><div class="scard"><div class="c-grid${gc.length?' two':''}"><div class="c-main">
     <div class="c-head"><div class="c-hl"><img class="c-ic" src="${IMG(s.icon)}" alt=""><div><div class="c-tags"><span class="c-kind">${esc(lab)}</span>${s.cd!=null?`<span class="c-cd">${ICON_CLOCK} ${s.cd}초</span>`:''}${s.cost!=null?`<span class="c-aw">${ICON_ZAP} 각성 게이지 ${s.cost}</span>`:''}</div><h4>${esc(s.name)}</h4></div></div>
     </div>
     <div class="c-body">${body}</div></div>${gloss}</div></div>
@@ -529,8 +530,8 @@ function accHTML(){
   const fams=[...accFams().values()];if(!fams.length)return '';
   const row=(k,label,hint)=>{const nm=S.acc[k],g=S.acc[k+'G'];const a=nm?(D.accessories||[]).find(x=>x.id===accId(nm,g)):null;
     return `<div class="accbox"><div class="c-glt">${label} <span class="sub">${hint}</span></div><div class="accsel">
-      <select class="accn" data-k="${k}"><option value="">-- 미착용 --</option>${fams.map(f=>`<option value="${esc(f.name)}"${f.name===nm?' selected':''}>[${esc(String(f.cat||'').replace(' 장신구',''))}] ${esc(f.name)}</option>`).join('')}</select>
-      <select class="accg" data-k="${k}"${nm?'':' disabled'}>${[6,5,4].map(x=>`<option value="${x}"${x===g?' selected':''}>${x}성</option>`).join('')}</select></div>
+      <select class="accn" data-k="${esc(k)}"><option value="">-- 미착용 --</option>${fams.map(f=>`<option value="${esc(f.name)}"${f.name===nm?' selected':''}>[${esc(String(f.cat||'').replace(' 장신구',''))}] ${esc(f.name)}</option>`).join('')}</select>
+      <select class="accg" data-k="${esc(k)}"${nm?'':' disabled'}>${[6,5,4].map(x=>`<option value="${x}"${x===g?' selected':''}>${x}성</option>`).join('')}</select></div>
       ${a?`<div class="accd">${esc(a.effect_text_6star||'')}</div>`:''}</div>`};
   return `<div class="accrow">${row('main','메인 장신구','6성 10% · 5성 7% · 4성 5%')}${row('ref','세공 장신구','부가 효과만 적용')}</div>`;
 }
@@ -559,7 +560,7 @@ function petHTML(pet,g){
     .map(([ic,l,v])=>`<div class="pst"><img src="${IMG(D.statIcons[ic])}"><span>${l}</span><b>${Number(v||0).toLocaleString()}</b></div>`).join(''):'<div class="sub">펫을 고르면 기초 스탯이 보여요</div>';
   const ch=pet?cheerParts(pet).map(c=>`<div class="c-gc"><div class="c-gn">${effIcon(c.n)}${esc(c.n)}</div><div class="c-gd"><p><span class="ptg ${tgtKind(c.t)}">${tgtIcon(c.t)}${esc(c.t)}</span> ${hl(c.d,[])}</p></div></div>`).join(''):'';
   const list=S.petOpen?`<div class="plist">${['',...D.pets.map(p=>p.id)].map(id=>{const p=D.pets.find(x=>x.id===id);
-    return `<button class="popt${(S.pet||'')===id?' on':''}" data-p="${id}">${p?`<img src="${IMG(p.img)}" alt="">`:'<span class="pnone">×</span>'}<span>${p?esc(p.name):'펫 없음'}</span>${p?`<i>${esc(p.rarity)}</i>`:''}</button>`}).join('')}</div>`:'';
+    return `<button class="popt${(S.pet||'')===id?' on':''}" data-p="${esc(id)}">${p?`<img src="${IMG(p.img)}" alt="">`:'<span class="pnone">×</span>'}<span>${p?esc(p.name):'펫 없음'}</span>${p?`<i>${esc(p.rarity)}</i>`:''}</button>`}).join('')}</div>`:'';
   return `<div class="petrow"><div class="pcol"><div class="c-glt">펫</div><button class="ppic" title="펫 고르기">${pic}</button><div class="pname">${pet?esc(pet.name):'펫 없음'}${pet?` <i>${esc(pet.rarity)}</i>`:''}</div></div>
    <div class="pstats"><div class="c-glt">기초 스탯</div>${st}</div>
    <div class="pcheer"><div class="c-glt">응원 효과</div>${ch||'<div class="sub">없음</div>'}</div>
@@ -599,7 +600,7 @@ function gearCard(i,g){
       <select data-g="${i}" data-s="${j}" class="gsr" title="강화 횟수">${[0,1,2,3,4,5].map(r=>`<option value="${r}"${r===s.rolls?' selected':''}${r-s.rolls>5-used?' disabled':''}>+${r}</option>`).join('')}</select>
       <b>${fv(sp.perRoll*(1+s.rolls),sp.unit)}</b></div>`}).join('');
   const sg=D.gear.find(x=>x.id===(S.slotSets[i]||S.set))||g;
-  return `<div class="gcard"><div class="ghd"><img src="${IMG(sg.icon)}"><b>${i<2?'무기 '+(i+1):'방어구 '+(i-1)}</b><select class="gsetsel" data-g="${i}" title="이 부위만 다른 세트로 (2+2 세트 등)">${D.gear.map(x=>`<option value="${x.id}"${x.id===sg.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select><span class="grl">강화 ${used}/5</span></div>
+  return `<div class="gcard"><div class="ghd"><img src="${IMG(sg.icon)}"><b>${i<2?'무기 '+(i+1):'방어구 '+(i-1)}</b><select class="gsetsel" data-g="${i}" title="이 부위만 다른 세트로 (2+2 세트 등)">${D.gear.map(x=>`<option value="${esc(x.id)}"${x.id===sg.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select><span class="grl">강화 ${used}/5</span></div>
     <div class="glab">기초 스탯</div><div class="gbase">${(i<2?[['swords','공격력',G.GEAR_MAX_FIXED.weaponAtk]]:[['shield','방어력',G.GEAR_MAX_FIXED.armorDef],['heart','생명력',G.GEAR_MAX_FIXED.armorHp]]).map(([ic,l,v])=>`<span title="${l}"><img src="${IMG(D.statIcons[ic])}" alt="">${l} <b>${v.toLocaleString()}</b></span>`).join('')}</div>
     <div class="glab">주옵션</div>
     <div class="gmain">${ddBtn(i,null,mo)}<b>${fv(mo.defaultValue,mo.unit)}</b></div>
@@ -622,7 +623,7 @@ function renderEquip(){
   $('equip').innerHTML=`<h2>Equipment &amp; Pet</h2>
    <div class="gearhd"><span class="gt">장비</span><span class="gsetn">${setSummary(g)}</span>${S.eqOpen?'':`<span class="gsum">${gsum}</span>`}<span class="tg" title="${S.eqOpen?'접기':'펼치기'}">${S.eqOpen?'접기 ▲':'▼'}</span></div>
    ${S.eqOpen?`<div class="sub">세트 (누르면 4부위 모두 같은 세트 · 부위별로 다르게 하려면 각 카드의 세트 선택)</div>
-   <div class="sets">${D.gear.map(x=>`<button data-s="${x.id}" data-t="${esc(x.name)}" class="${x.id===S.set?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
+   <div class="sets">${D.gear.map(x=>`<button data-s="${esc(x.id)}" data-t="${esc(x.name)}" class="${x.id===S.set?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
    <div class="eqgrid">${[0,1,2,3].map(i=>gearCard(i,g)).join('')}</div>`:''}
    ${accHTML()}
    ${petHTML(pet,g)}
@@ -684,8 +685,8 @@ return {
     if (S.role !== 'all' || S.q || S.filter.size) { S.role = 'all'; S.q = ''; S.filter.clear(); const si = $('search'); if (si) si.value = ''; renderRoles(); renderKwFilter(); renderList(); }
     selectHero(heroId);
     if (formName) { const i = cur().h.forms.findIndex((x) => x.form === formName); if (i >= 0 && i !== S.form) { S.form = i; renderDetail(); } }
-    const row = root.querySelector(`#list .hrow[data-id="${heroId}"]`); if (row) row.scrollIntoView({ block: 'center' });
-    if (skillId) setTimeout(() => { const n = root.querySelector(`.sk[data-id="${skillId}"]`); if (n) { n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.classList.add('focus'); setTimeout(() => n.classList.remove('focus'), 2600); } }, 120);
+    const row = root.querySelector(`#list .hrow[data-id="${CSS.escape(heroId)}"]`); if (row) row.scrollIntoView({ block: 'center' });
+    if (skillId) setTimeout(() => { const n = root.querySelector(`.sk[data-id="${CSS.escape(skillId)}"]`); if (n) { n.scrollIntoView({ behavior: 'smooth', block: 'center' }); n.classList.add('focus'); setTimeout(() => n.classList.remove('focus'), 2600); } }, 120);
   },
 };
 }
