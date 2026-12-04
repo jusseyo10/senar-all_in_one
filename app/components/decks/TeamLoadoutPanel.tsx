@@ -17,12 +17,16 @@ import {
   X,
 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
+import type { HeroGearPresetsByHero, HeroGearPresetSlot } from "@/app/api/heroes/gear-presets/route";
 import HeroStatTable, { formatCappedStatValue, HeroStatRowKey } from "@/components/heroes/HeroStatTable";
 import {
   AccessoryItem,
   ARMOR_MAIN_OPTIONS,
   calculateFinalHeroStats,
+  computeGearSubTotals,
   createDefaultExclusiveOptions,
+  createDefaultLoadout,
+  distributeCompactSubsTo4Gear,
   EMPTY_SUB_OPTIONS,
   EXCLUSIVE_EQUIP_OPTION_SPECS,
   ExclusiveEquipOptionSlot,
@@ -233,6 +237,67 @@ export default function TeamLoadoutPanel({
   const [activePopover, setActivePopover] = useState<ActiveSlotPopover>(null);
   const [ringCatFilter, setRingCatFilter] = useState<string>("전체");
   const [reserveSearch, setReserveSearch] = useState<string>("");
+  const [gearPresetsByHero, setGearPresetsByHero] = useState<HeroGearPresetsByHero>({});
+  const [previewPreset, setPreviewPreset] = useState<{ slotIdx: number; preset: HeroGearPresetSlot } | null>(null);
+  const subHoldRef = useRef<{ timer: number; interval: number; didRepeat: boolean }>({
+    timer: 0,
+    interval: 0,
+    didRepeat: false,
+  });
+
+  const stopSubHold = () => {
+    if (subHoldRef.current.timer) {
+      window.clearTimeout(subHoldRef.current.timer);
+      subHoldRef.current.timer = 0;
+    }
+    if (subHoldRef.current.interval) {
+      window.clearInterval(subHoldRef.current.interval);
+      subHoldRef.current.interval = 0;
+    }
+  };
+
+  const stepTeamSub = (slotIdx: number, subIdx: number, delta: number) => {
+    updateSlot(slotIdx, (s) => {
+      const subs = ensureValidSubs(s.compactSubOptions);
+      if (!subs[subIdx]) return s;
+      const test = subs.map((x) => x.count);
+      test[subIdx] += delta;
+      if (!isValidSubOptionCounts(test)) {
+        stopSubHold();
+        return s;
+      }
+      const next = [...subs];
+      next[subIdx] = { ...subs[subIdx], count: test[subIdx] };
+      return { ...s, compactSubOptions: next };
+    });
+  };
+
+  const startSubHold = (slotIdx: number, subIdx: number, delta: number) => {
+    stopSubHold();
+    subHoldRef.current.didRepeat = false;
+    subHoldRef.current.timer = window.setTimeout(() => {
+      subHoldRef.current.didRepeat = true;
+      stepTeamSub(slotIdx, subIdx, delta);
+      subHoldRef.current.interval = window.setInterval(() => {
+        stepTeamSub(slotIdx, subIdx, delta);
+      }, 65);
+    }, 320);
+  };
+
+  useEffect(() => stopSubHold, []);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/heroes/gear-presets")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: { presetsByHero?: HeroGearPresetsByHero }) => {
+        if (alive && d?.presetsByHero) setGearPresetsByHero(d.presetsByHero);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const orderedHeroes = useMemo(() => sortHeroesOfficial(heroes), [heroes]);
 
@@ -1312,6 +1377,279 @@ export default function TeamLoadoutPanel({
                    * UNIFIED SET + VISUAL RING SLOTS + 3×3 MAIN OPTIONS + SUB-OPTS
                    * ============================================================ */}
                   <div className="pt-2 border-t border-slate-100 space-y-2">
+                    {/* 추천 장비 프리셋 (영웅 DB 저장 프리셋 1~3) */}
+                    {(() => {
+                      const hPresets = gearPresetsByHero[hero.id];
+                      const presetList = ([1, 2, 3] as const)
+                        .map((n) => hPresets?.[n])
+                        .filter((p): p is HeroGearPresetSlot => Boolean(p));
+                      if (presetList.length === 0) return null;
+
+                      const activePrev =
+                        previewPreset?.slotIdx === idx ? previewPreset.preset : null;
+
+                      const computePreview = (p: HeroGearPresetSlot) => {
+                        const fd =
+                          heroFormsCache[hero.id]?.find((f) => f.form === (sl.form || "6성")) ??
+                          heroFormsCache[hero.id]?.[0];
+                        if (!fd) return null;
+                        const baseStats = safeJson<Record<string, number>>(fd.base_stats_json, {});
+                        const lo = createDefaultLoadout();
+                        const allSlots = [...lo.weapons, ...lo.armors];
+                        allSlots.forEach((s, i) => {
+                          const sid = p.slotSets[i] || "";
+                          const pg = p.gear[i];
+                          if (!sid || !pg) {
+                            s.setId = "";
+                            s.mainOptionKey = "";
+                            s.mainOptionValue = 0;
+                            s.subRolls = (s.subRolls ?? []).map((r) => ({ ...r, rolls: 0 })) as typeof s.subRolls;
+                            return;
+                          }
+                          const opts = i < 2 ? WEAPON_MAIN_OPTIONS : ARMOR_MAIN_OPTIONS;
+                          const mo = opts.find((o) => o.key === pg.main) || opts[0];
+                          s.setId = sid;
+                          s.mainOptionKey = mo.key;
+                          s.mainOptionValue = mo.defaultValue;
+                          s.subRolls = pg.subs.map((x) => ({
+                            key: x.key as keyof SubOptionTotals,
+                            rolls: x.rolls,
+                          })) as typeof s.subRolls;
+                        });
+                        lo.subOptions =
+                          p.compactSubOptions && p.compactSubOptions.length > 0
+                            ? computeGearSubTotals(
+                                distributeCompactSubsTo4Gear(
+                                  p.compactSubOptions.map((c) => ({
+                                    key: c.key as keyof SubOptionTotals,
+                                    count: c.count,
+                                  }))
+                                ).map((subRolls, si) => ({
+                                  setId: p.slotSets[si] || "",
+                                  mainOptionKey: allSlots[si]?.mainOptionKey || "",
+                                  mainOptionValue: allSlots[si]?.mainOptionValue || 0,
+                                  subRolls: subRolls as typeof allSlots[number]["subRolls"],
+                                }))
+                              )
+                            : computeGearSubTotals(allSlots);
+                        lo.exclusiveEquipped = p.exclusiveEquipped;
+                        if (Array.isArray(p.exclusiveOptions) && p.exclusiveOptions.length === 4) {
+                          lo.exclusiveOptions = p.exclusiveOptions as [
+                            ExclusiveEquipOptionSlot,
+                            ExclusiveEquipOptionSlot,
+                            ExclusiveEquipOptionSlot,
+                            ExclusiveEquipOptionSlot
+                          ];
+                        }
+                        lo.heroRole = hero.role;
+                        lo.petId = "";
+                        lo.petSkillLevel = 3;
+                        lo.petPotentials = [
+                          { statKey: "", value: 0 },
+                          { statKey: "", value: 0 },
+                          { statKey: "", value: 0 },
+                          { statKey: "", value: 0 },
+                        ];
+                        const mAcc = accessories.find(
+                          (a) => a.base_name === p.acc.main && a.grade === (p.acc.mainG || 6)
+                        );
+                        const rAcc = accessories.find(
+                          (a) => a.base_name === p.acc.ref && a.grade === (p.acc.refG || 6)
+                        );
+                        lo.mainAccessoryId = mAcc?.id || "";
+                        lo.refinedAccessoryId = rAcc?.id || "";
+                        const res = calculateFinalHeroStats({
+                          weaponType: hero.weapon_type,
+                          baseStats,
+                          transcendenceStats: safeJson<TranscendenceEntry[]>(fd.transcendence_json, []),
+                          potentials: safeJson<PotentialsData>(fd.potentials_json, {} as PotentialsData),
+                          transcendence: sl.transcendence,
+                          potentialSelections: resolvedPot,
+                          loadout: lo,
+                          gearSets,
+                          accessories,
+                          pets,
+                          applyAccessoryBaseOnly: true,
+                        });
+                        const eW = [0, 1].filter((i) => !p.slotSets[i]).length;
+                        const eA = [2, 3].filter((i) => !p.slotSets[i]).length;
+                        if (eW) res.finalStats[res.attackField] -= eW * GEAR_MAX_FIXED.weaponAtk;
+                        if (eA) {
+                          res.finalStats.defense -= eA * GEAR_MAX_FIXED.armorDef;
+                          res.finalStats.hp -= eA * GEAR_MAX_FIXED.armorHp;
+                        }
+                        return { baseStats, finalStats: res.finalStats, atkField: res.attackField };
+                      };
+
+                      const applyPresetToSlot = (p: HeroGearPresetSlot) => {
+                        const s1 = p.slotSets[0] || p.slotSets[1] || "none";
+                        const s2 = p.slotSets[2] || p.slotSets[3] || s1;
+                        const g1 = orderedGearSets.find((g) => g.id === s1);
+                        const g2 = orderedGearSets.find((g) => g.id === s2);
+                        const hasAny = p.slotSets.some(Boolean);
+                        const gearLabel = !hasAny
+                          ? "노템"
+                          : s1 === s2 && g1
+                          ? `${g1.name} 4세트`
+                          : `${g1?.name ?? ""} 2 + ${g2?.name ?? ""} 2`;
+                        const compactSubOptions: CompactSubOption[] =
+                          p.compactSubOptions && p.compactSubOptions.length > 0
+                            ? p.compactSubOptions.map((c) => ({
+                                key: c.key as keyof SubOptionTotals,
+                                count: c.count,
+                              }))
+                            : (() => {
+                                const subCounts = new Map<keyof SubOptionTotals, number>();
+                                p.gear.forEach((g, gi) => {
+                                  if (!p.slotSets[gi]) return;
+                                  for (const sb of g.subs) {
+                                    const k = sb.key as keyof SubOptionTotals;
+                                    subCounts.set(k, (subCounts.get(k) || 0) + 1 + (sb.rolls || 0));
+                                  }
+                                });
+                                return Array.from(subCounts.entries()).map(([key, count]) => ({
+                                  key,
+                                  count,
+                                }));
+                              })();
+                        updateSlot(idx, (prev) => ({
+                          ...prev,
+                          gearSet: gearLabel,
+                          set1Id: s1,
+                          set2Id: s2,
+                          weaponMain1: p.gear[0]?.main || prev.weaponMain1,
+                          weaponMain2: p.gear[1]?.main || prev.weaponMain2,
+                          armorMain1: p.gear[2]?.main || prev.armorMain1,
+                          armorMain2: p.gear[3]?.main || prev.armorMain2,
+                          compactSubOptions,
+                          exclusiveEquipped: p.exclusiveEquipped,
+                          ...(Array.isArray(p.exclusiveOptions) && p.exclusiveOptions.length === 4
+                            ? {
+                                exclusiveOptions: p.exclusiveOptions as [
+                                  ExclusiveEquipOptionSlot,
+                                  ExclusiveEquipOptionSlot,
+                                  ExclusiveEquipOptionSlot,
+                                  ExclusiveEquipOptionSlot
+                                ],
+                              }
+                            : {}),
+                          mainAccId: p.acc.main || "",
+                          mainAccGrade: (p.acc.mainG || 6) as 4 | 5 | 6,
+                          refAccId: p.acc.ref || "",
+                          refAccGrade: (p.acc.refG || 6) as 4 | 5 | 6,
+                        }));
+                        setPreviewPreset(null);
+                      };
+
+                      const prevData = activePrev ? computePreview(activePrev) : null;
+                      const statRows: Array<{ key: string; label: string; pct?: boolean }> = prevData
+                        ? [
+                            {
+                              key: prevData.atkField,
+                              label: prevData.atkField === "magic_attack" ? "마법 공격력" : "물리 공격력",
+                            },
+                            { key: "defense", label: "방어력" },
+                            { key: "hp", label: "생명력" },
+                            { key: "speed", label: "속공" },
+                            { key: "crit_rate", label: "치명타 확률", pct: true },
+                            { key: "crit_damage", label: "치명타 피해", pct: true },
+                            { key: "weak_attack_rate", label: "약점 공격 확률", pct: true },
+                            { key: "block_rate", label: "막기 확률", pct: true },
+                            { key: "effect_hit", label: "효과 적중", pct: true },
+                            { key: "effect_resist", label: "효과 저항", pct: true },
+                            { key: "damage_reduction", label: "받는 피해 감소", pct: true },
+                          ]
+                        : [];
+
+                      return (
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-1">
+                            <span className="text-[10px] font-bold text-indigo-700 mr-0.5">
+                              추천 프리셋:
+                            </span>
+                            {presetList.map((p) => {
+                              const isSel = activePrev?.slot === p.slot;
+                              return (
+                                <button
+                                  key={p.slot}
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewPreset(isSel ? null : { slotIdx: idx, preset: p })
+                                  }
+                                  className={`px-2 py-0.5 rounded-md border text-[10px] font-bold transition ${
+                                    isSel
+                                      ? "bg-indigo-600 text-white border-indigo-600"
+                                      : "bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100"
+                                  }`}
+                                >
+                                  프리셋 {p.slot} · {p.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          {activePrev && prevData && (
+                            <div className="p-2.5 rounded-xl border border-indigo-300 bg-indigo-50/40 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-extrabold text-indigo-900">
+                                  프리셋 {activePrev.slot} · {activePrev.label} (상세 스탯 미리보기)
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => applyPresetToSlot(activePrev)}
+                                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold"
+                                  >
+                                    이 프리셋 적용
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewPreset(null)}
+                                    className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-600 text-[11px] font-bold"
+                                  >
+                                    닫기
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 bg-white rounded-lg border border-indigo-100 p-2 text-[11px]">
+                                {statRows.map((sr) => {
+                                  const tot = Math.round((prevData.finalStats[sr.key] ?? 0) * 10) / 10;
+                                  const base = Math.round((prevData.baseStats[sr.key] ?? 0) * 10) / 10;
+                                  const add = Math.round((tot - base) * 10) / 10;
+                                  const u = sr.pct ? "%" : "";
+                                  return (
+                                    <div
+                                      key={sr.key}
+                                      className="flex items-center justify-between py-0.5 border-b border-slate-100 last:border-b-0"
+                                    >
+                                      <span className="text-slate-600 font-semibold">{sr.label}</span>
+                                      <span className="flex items-center gap-2 font-mono">
+                                        <b className="text-slate-900">
+                                          {sr.pct ? tot : Math.round(tot).toLocaleString()}
+                                          {u}
+                                        </b>
+                                        <span className="text-slate-400 text-[10px]">
+                                          ({sr.pct ? base : Math.round(base).toLocaleString()}
+                                          {u})
+                                        </span>
+                                        <span
+                                          className={`text-[10px] font-bold ${
+                                            add > 0 ? "text-emerald-600" : "text-slate-400"
+                                          }`}
+                                        >
+                                          +{sr.pct ? add : Math.round(add).toLocaleString()}
+                                          {u}
+                                        </span>
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                     {/* Row 1: Unified Gear Set Button (left) + 2 Square Ring Picture Tiles (right) */}
                     <div className="flex items-stretch gap-2">
                       <button
@@ -1543,9 +1881,9 @@ export default function TeamLoadoutPanel({
                           ? sl.mainAccGrade || 6
                           : sl.refAccGrade || 6;
                       return (
-                        <div className="p-2.5 rounded-xl bg-[#181c28] border border-amber-400/70 text-white space-y-2 shadow-lg">
+                        <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-slate-800 space-y-2 shadow-xl">
                           <div className="flex items-center justify-between gap-1">
-                            <span className="text-[11px] font-black text-amber-300">
+                            <span className="text-[11px] font-black text-slate-800">
                               {activePopover.target === "main" ? "메인 장신구 선택" : "세공 장신구 선택"}
                             </span>
                             <div className="flex items-center gap-1">
@@ -1562,8 +1900,8 @@ export default function TeamLoadoutPanel({
                                   }
                                   className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
                                     curG === g
-                                      ? "bg-amber-400 text-slate-950"
-                                      : "bg-white/10 text-slate-300"
+                                      ? "bg-amber-500 text-white"
+                                      : "bg-slate-100 hover:bg-slate-200 text-slate-600"
                                   }`}
                                 >
                                   {g}성
@@ -1579,14 +1917,14 @@ export default function TeamLoadoutPanel({
                                   );
                                   setActivePopover(null);
                                 }}
-                                className="px-2 py-0.5 rounded bg-red-500/25 text-red-200 text-[10px] font-bold"
+                                className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-[10px] font-bold"
                               >
                                 해제
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setActivePopover(null)}
-                                className="p-0.5 text-slate-400 hover:text-white"
+                                className="p-0.5 text-slate-400 hover:text-slate-700"
                               >
                                 <X className="w-3.5 h-3.5" />
                               </button>
@@ -1607,8 +1945,8 @@ export default function TeamLoadoutPanel({
                                 onClick={() => setRingCatFilter(cat.id)}
                                 className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                                   ringCatFilter === cat.id
-                                    ? "bg-amber-400 text-slate-950"
-                                    : "bg-white/10 text-slate-300"
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-slate-100 hover:bg-slate-200 text-slate-600"
                                 }`}
                               >
                                 {cat.label}
@@ -1650,7 +1988,7 @@ export default function TeamLoadoutPanel({
                                     title={`${curG}성 ${rf.base_name} (${st.rarityLabel}) — ${rf.byGrade[curG]?.effect_text_6star || ""}`}
                                     className={`aspect-square rounded-lg border flex items-center justify-center p-1 transition ${st.bg} ${
                                       isPicked
-                                        ? "ring-2 ring-amber-300 scale-95"
+                                        ? "ring-2 ring-amber-500 scale-95"
                                         : "hover:scale-[1.05]"
                                     }`}
                                   >
@@ -1918,11 +2256,19 @@ export default function TeamLoadoutPanel({
                                 <button
                                   type="button"
                                   disabled={!canDec}
+                                  onPointerDown={() => {
+                                    if (canDec) startSubHold(idx, sIdx, -1);
+                                  }}
+                                  onPointerUp={stopSubHold}
+                                  onPointerLeave={stopSubHold}
+                                  onPointerCancel={stopSubHold}
                                   onClick={() => {
+                                    if (subHoldRef.current.didRepeat) {
+                                      subHoldRef.current.didRepeat = false;
+                                      return;
+                                    }
                                     if (!canDec) return;
-                                    const next = [...compactSubs];
-                                    next[sIdx] = { ...sub, count: sub.count - 1 };
-                                    updateSlot(idx, (s) => ({ ...s, compactSubOptions: next }));
+                                    stepTeamSub(idx, sIdx, -1);
                                   }}
                                   className="w-4.5 h-4.5 rounded bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-30 grid place-items-center"
                                 >
@@ -1934,11 +2280,19 @@ export default function TeamLoadoutPanel({
                                 <button
                                   type="button"
                                   disabled={!canInc}
+                                  onPointerDown={() => {
+                                    if (canInc) startSubHold(idx, sIdx, 1);
+                                  }}
+                                  onPointerUp={stopSubHold}
+                                  onPointerLeave={stopSubHold}
+                                  onPointerCancel={stopSubHold}
                                   onClick={() => {
+                                    if (subHoldRef.current.didRepeat) {
+                                      subHoldRef.current.didRepeat = false;
+                                      return;
+                                    }
                                     if (!canInc) return;
-                                    const next = [...compactSubs];
-                                    next[sIdx] = { ...sub, count: sub.count + 1 };
-                                    updateSlot(idx, (s) => ({ ...s, compactSubOptions: next }));
+                                    stepTeamSub(idx, sIdx, 1);
                                   }}
                                   className="w-4.5 h-4.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-900 disabled:opacity-30 grid place-items-center"
                                 >
