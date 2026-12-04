@@ -53,15 +53,20 @@ export function scaleBaseStatsForLevelAndEnh(
   const gf = baseStats?.growth_formula as
     | Record<string, { lv1_p0: number; per_level: number; per_enh: number }>
     | undefined;
-  const maxDenom = 1 + 29 * 0.121 + 5 * 0.35; // 6.259
-  const curNum = 1 + (lv - 1) * 0.121 + eh * 0.35;
   for (const k of [atkField, "defense", "hp"] as const) {
     const v = Number(baseStats?.[k] ?? 0);
     if (!v) continue;
     if (gf && gf[k]) {
       out[k] = Math.round(gf[k].lv1_p0 + (lv - 1) * gf[k].per_level + eh * gf[k].per_enh);
     } else {
-      out[k] = Math.round((v * curNum) / maxDenom);
+      const perEnh = Math.round(v * 0.05616);
+      const lv30p0 = v - 5 * perEnh;
+      if (lv === 30) {
+        out[k] = lv30p0 + eh * perEnh;
+      } else {
+        const lv1p0 = Math.round(v / 6.259);
+        out[k] = Math.round(lv1p0 + ((lv - 1) / 29) * (lv30p0 - lv1p0) + eh * perEnh);
+      }
     }
   }
   return out;
