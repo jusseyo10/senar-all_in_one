@@ -1887,7 +1887,21 @@ export function runNvsNBattle(params: {
     const enemies = getAliveSide(caster.spec.side === "ally" ? "enemy" : "ally");
 
     if (kind === "self") return caster.alive ? [caster] : [];
-    if (kind === "all_allies") return allies;
+    const sortByStat = (
+      pool: UnitState[],
+      metric: "atk" | "def" | "hp" | "max_hp",
+      dir: "desc" | "asc"
+    ) => {
+      const val = (u: UnitState) => {
+        if (metric === "atk") return computeUnitCombatSnapshot(u).atk;
+        if (metric === "def") return computeUnitCombatSnapshot(u).def;
+        if (metric === "max_hp") return u.maxHp;
+        return u.hp / Math.max(1, u.maxHp);
+      };
+      return [...pool].sort((a, b) => (dir === "desc" ? val(b) - val(a) : val(a) - val(b)));
+    };
+
+    if (kind === "all_allies") return count < 5 && count < allies.length ? allies.slice(0, count) : allies;
     if (kind === "allies_front") {
       const f = allies.filter((a) => a.spec.row === "front");
       return f.length > 0 ? f : allies;
@@ -1896,9 +1910,14 @@ export function runNvsNBattle(params: {
       const b = allies.filter((a) => a.spec.row === "back");
       return b.length > 0 ? b : allies;
     }
-    if (kind === "ally_lowest_hp") {
-      return [...allies].sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp)).slice(0, 1);
-    }
+    if (kind === "ally_lowest_hp") return sortByStat(allies, "hp", "asc").slice(0, Math.max(1, count));
+    if (kind === "ally_highest_hp") return sortByStat(allies, "hp", "desc").slice(0, Math.max(1, count));
+    if (kind === "ally_highest_atk") return sortByStat(allies, "atk", "desc").slice(0, Math.max(1, count));
+    if (kind === "ally_lowest_atk") return sortByStat(allies, "atk", "asc").slice(0, Math.max(1, count));
+    if (kind === "ally_highest_def") return sortByStat(allies, "def", "desc").slice(0, Math.max(1, count));
+    if (kind === "ally_lowest_def") return sortByStat(allies, "def", "asc").slice(0, Math.max(1, count));
+    if (kind === "ally_highest_max_hp") return sortByStat(allies, "max_hp", "desc").slice(0, Math.max(1, count));
+    if (kind === "ally_lowest_max_hp") return sortByStat(allies, "max_hp", "asc").slice(0, Math.max(1, count));
     if (kind === "dead_allies") {
       const dead = units.filter((u) => u.spec.side === caster.spec.side && !u.alive);
       return dead.slice(0, Math.max(1, count));
@@ -1923,15 +1942,13 @@ export function runNvsNBattle(params: {
       );
       const pool = targetable.length > 0 ? targetable : enemies;
 
-      if (kind === "single_enemy_highest_atk") {
-        return [[...pool].sort((a, b) => computeUnitCombatSnapshot(b).atk - computeUnitCombatSnapshot(a).atk)[0]];
-      }
-      if (kind === "single_enemy_highest_max_hp") {
-        return [[...pool].sort((a, b) => b.maxHp - a.maxHp)[0]];
-      }
-      if (kind === "single_enemy_highest_def") {
-        return [[...pool].sort((a, b) => computeUnitCombatSnapshot(b).def - computeUnitCombatSnapshot(a).def)[0]];
-      }
+      if (kind === "single_enemy_highest_atk") return [sortByStat(pool, "atk", "desc")[0]];
+      if (kind === "single_enemy_lowest_atk") return [sortByStat(pool, "atk", "asc")[0]];
+      if (kind === "single_enemy_highest_max_hp") return [sortByStat(pool, "max_hp", "desc")[0]];
+      if (kind === "single_enemy_lowest_max_hp") return [sortByStat(pool, "max_hp", "asc")[0]];
+      if (kind === "single_enemy_highest_def") return [sortByStat(pool, "def", "desc")[0]];
+      if (kind === "single_enemy_lowest_def") return [sortByStat(pool, "def", "asc")[0]];
+      if (kind === "single_enemy_highest_hp") return [sortByStat(pool, "hp", "desc")[0]];
       if (kind === "single_enemy_lowest_hp") {
         // 약점 공격 타겟팅 시 불사 및 공격 타입(물리/마법/모든) 피해 면역 대상은 우선 제외 (관통 여부 무관)
         const isImmuneToCaster = (e: UnitState) =>
@@ -1988,11 +2005,14 @@ export function runNvsNBattle(params: {
         )
         .slice(0, Math.min(enemies.length, count));
     }
-    if (kind === "enemies_n_highest_def") {
-      return [...enemies]
-        .sort((a, b) => computeUnitCombatSnapshot(b).def - computeUnitCombatSnapshot(a).def)
-        .slice(0, Math.min(enemies.length, count));
-    }
+    if (kind === "enemies_n_highest_atk") return sortByStat(enemies, "atk", "desc").slice(0, Math.min(enemies.length, count));
+    if (kind === "enemies_n_lowest_atk") return sortByStat(enemies, "atk", "asc").slice(0, Math.min(enemies.length, count));
+    if (kind === "enemies_n_highest_def") return sortByStat(enemies, "def", "desc").slice(0, Math.min(enemies.length, count));
+    if (kind === "enemies_n_lowest_def") return sortByStat(enemies, "def", "asc").slice(0, Math.min(enemies.length, count));
+    if (kind === "enemies_n_highest_hp") return sortByStat(enemies, "hp", "desc").slice(0, Math.min(enemies.length, count));
+    if (kind === "enemies_n_lowest_hp") return sortByStat(enemies, "hp", "asc").slice(0, Math.min(enemies.length, count));
+    if (kind === "enemies_n_highest_max_hp") return sortByStat(enemies, "max_hp", "desc").slice(0, Math.min(enemies.length, count));
+    if (kind === "enemies_n_lowest_max_hp") return sortByStat(enemies, "max_hp", "asc").slice(0, Math.min(enemies.length, count));
     if (kind === "enemies_n_back_priority") {
       const back = enemies.filter((e) => e.spec.row === "back").sort(() => rng.next() - 0.5);
       const front = enemies.filter((e) => e.spec.row === "front").sort(() => rng.next() - 0.5);
@@ -2053,6 +2073,7 @@ export function runNvsNBattle(params: {
       skill.hits > 0 &&
       (skill.atkCoeffPerHit > 0 ||
         skill.defCoeffPerHit > 0 ||
+        (skill.targetDefCoeffPerHit ?? 0) > 0 ||
         skill.casterMaxHpCoeffPerHit > 0 ||
         skill.targetMaxHpCoeffPerHit > 0 ||
         (skill.fixedDamagePerHit ?? 0) > 0);
@@ -2233,6 +2254,92 @@ export function runNvsNBattle(params: {
       if (reasonTag !== "passive") {
         onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
       }
+
+      // Generic DB Enqueue Counter Dispatcher (covers custom & newly added Enqueue Micro-Ops)
+      const tryTriggerEnqueueOp = (
+        owner: UnitState,
+        op: NonNullable<CompiledSkillSpec["microOps"]>[number],
+        increment = 1
+      ) => {
+        if (!owner.alive || op.queueType !== "Enqueue") return;
+        const battleKey = `enq_b_${op.id}`;
+        if (op.maxPerBattle && (owner.customCounters[battleKey] || 0) >= op.maxPerBattle) return;
+        const cntKey = `enq_c_${op.id}`;
+        const need = Math.max(1, op.triggerCount ?? 1);
+        const nextVal = (owner.customCounters[cntKey] || 0) + increment;
+        if (nextVal < need) {
+          owner.customCounters[cntKey] = nextVal;
+          return;
+        }
+        owner.customCounters[cntKey] = nextVal % need;
+        owner.customCounters[battleKey] = (owner.customCounters[battleKey] || 0) + 1;
+
+        if (op.opKind === "heal" && op.payload?.value) {
+          const ratio = op.payload.value / 100;
+          const basis = op.payload.basis ?? "atk";
+          hookRt.enqueuePostAction(() => {
+            if (!owner.alive) return;
+            const oSnap = computeUnitCombatSnapshot(owner);
+            const hTargets =
+              op.targetSide === "self"
+                ? [owner]
+                : selectTargets(
+                    owner,
+                    op.targetSelector === "lowest_hp" ? "ally_lowest_hp" : "all_allies",
+                    op.targetCount ?? 5
+                  );
+            for (const ht of hTargets) {
+              if (!ht.alive) continue;
+              const val = Math.round(
+                basis === "def"
+                  ? oSnap.def * ratio
+                  : basis === "caster_max_hp"
+                  ? owner.maxHp * ratio
+                  : oSnap.atk * ratio
+              );
+              applyHeal(owner, ht, val, op.name.replace(/^-/, "").trim());
+            }
+          }, owner.spec.unitId, `${owner.spec.name} ${op.name}`);
+        } else if (op.opKind === "shield" && op.payload?.value) {
+          const ratio = op.payload.value / 100;
+          const basis = op.payload.basis ?? "atk";
+          const turns = op.payload.durationValue ?? 2;
+          hookRt.enqueuePostAction(() => {
+            if (!owner.alive) return;
+            const oSnap = computeUnitCombatSnapshot(owner);
+            const sTargets =
+              op.targetSide === "self" ? [owner] : getAliveSide(owner.spec.side);
+            for (const st of sTargets) {
+              if (!st.alive) continue;
+              const val = Math.round(
+                basis === "def"
+                  ? oSnap.def * ratio
+                  : basis === "caster_max_hp"
+                  ? owner.maxHp * ratio
+                  : oSnap.atk * ratio
+              );
+              hookRt.applyShield(st, val, turns, owner.spec.unitId, op.name.replace(/^-/, "").trim());
+            }
+          }, owner.spec.unitId, `${owner.spec.name} ${op.name}`);
+        }
+      };
+
+      if (reasonTag !== "passive") {
+        for (const op of caster.spec.passiveSkill?.microOps ?? []) {
+          if (op.queueType !== "Enqueue") continue;
+          if (op.triggerType === "on_attack_count") tryTriggerEnqueueOp(caster, op, 1);
+          else if (op.triggerType === "on_basic_count" && skill.slot === "basic") tryTriggerEnqueueOp(caster, op, 1);
+          else if (op.triggerType === "on_skill_count" && isActiveSkillCast) tryTriggerEnqueueOp(caster, op, 1);
+        }
+        for (const ht of hitTargets) {
+          if (!ht.alive) continue;
+          for (const op of ht.spec.passiveSkill?.microOps ?? []) {
+            if (op.queueType === "Enqueue" && op.triggerType === "on_hit_received_count") {
+              tryTriggerEnqueueOp(ht, op, 1);
+            }
+          }
+        }
+      }
       const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
       if (
         reasonTag !== "counter" &&
@@ -2285,12 +2392,19 @@ export function runNvsNBattle(params: {
       }
     };
 
-    const microSpecs: Array<{ suffix: string; runPart: (notes: BattleEffectNote[]) => void }> = [];
+    const microSpecs: Array<{
+      suffix: string;
+      tag?: string;
+      modLabel?: string;
+      perDispelledBuff?: boolean;
+      runPart: (notes: BattleEffectNote[]) => void;
+    }> = [];
 
     if (skill.reviveHpRatio && skill.reviveHpRatio > 0) {
       const reviveRatio = skill.reviveHpRatio;
       microSpecs.push({
         suffix: "-부활",
+        tag: "revive",
         runPart: (notes) => {
           const prevNotes = activeEffectNotes;
           activeEffectNotes = notes;
@@ -2346,7 +2460,7 @@ export function runNvsNBattle(params: {
           const prevNotes = activeEffectNotes;
           activeEffectNotes = notes;
           const healTargets =
-            skill.targetKind === "ally_lowest_hp" || skill.targetKind === "all_allies" || skill.targetKind === "self"
+            skill.targetKind.startsWith("ally_") || skill.targetKind === "all_allies" || skill.targetKind === "self"
               ? targets
               : getAliveSide(caster.spec.side);
           for (const ht of healTargets) {
@@ -2567,18 +2681,62 @@ export function runNvsNBattle(params: {
       }
     };
 
-    if (hasBeforeMods) {
-      const beforeLabel = beforeMods.map((b) => b.mod.label).join("·");
+    for (const app of beforeMods) {
+      const modSuffix = `-${app.mod.label}`;
       microSpecs.push({
-        suffix: `-${beforeLabel}`,
+        suffix: modSuffix,
+        tag: "mod",
+        modLabel: app.mod.label,
+        perDispelledBuff: Boolean(app.mod.perDispelledBuff),
         runPart: (notes) => {
-          applyModifiersHelper(beforeMods, notes);
+          applyModifiersHelper([app], notes);
           pushLog(
             kindLog,
-            `${baseTitle} -${beforeLabel}`,
+            `${baseTitle} ${modSuffix}`,
             notes.length > 0
               ? notes.map((n) => n.text).join(" / ")
-              : `${targets.map((t) => t.spec.name).join(", ")} 대상 ${beforeLabel} 처리`,
+              : `${targets.map((t) => t.spec.name).join(", ")} 대상 ${app.mod.label} 처리`,
+            caster,
+            undefined,
+            notes
+          );
+        },
+      });
+    }
+
+    if (skill.extendEnemyDebuffTurns && skill.extendEnemyDebuffTurns > 0) {
+      const extTurns = skill.extendEnemyDebuffTurns;
+      microSpecs.push({
+        suffix: "-턴제 디버프 증가",
+        tag: "turn_extend",
+        runPart: (notes) => {
+          for (const target of orderedEnemyTargets) {
+            if (!target.alive) continue;
+            if (!checkHitTableForOp(target).hit) continue;
+            let extendedCnt = 0;
+            for (const m of target.fifoMods) {
+              if (
+                (m.kind === "debuff" || m.kind === "cc" || m.kind === "dot") &&
+                m.turnsRemaining > 0 &&
+                m.turnsRemaining < 99
+              ) {
+                m.turnsRemaining += extTurns;
+                extendedCnt += 1;
+              }
+            }
+            if (extendedCnt > 0) {
+              notes.push({
+                kind: "debuff",
+                text: `${target.spec.name}: 턴제 디버프 +${extTurns}턴 (${extendedCnt}개)`,
+              });
+            }
+          }
+          pushLog(
+            kindLog,
+            `${baseTitle} -턴제 디버프 증가`,
+            notes.length > 0
+              ? notes.map((n) => n.text).join(" / ")
+              : `${orderedEnemyTargets.map((t) => t.spec.name).join(", ")} 연장할 턴제 디버프 없음`,
             caster,
             undefined,
             notes
@@ -2764,6 +2922,7 @@ export function runNvsNBattle(params: {
                   rng,
                   atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff) * powerScale,
                   defCoeff: skill.defCoeffPerHit * powerScale,
+                  targetDefCoeff: (skill.targetDefCoeffPerHit ?? 0) * powerScale,
                   casterMaxHpCoeff: skill.casterMaxHpCoeffPerHit * powerScale,
                   targetMaxHpCoeff: skill.targetMaxHpCoeffPerHit * powerScale,
                   targetMaxHpAtkCap: skill.targetMaxHpAtkCap,
@@ -2850,6 +3009,26 @@ export function runNvsNBattle(params: {
                     kind: "survival",
                     text: `${target.spec.name}: ${fullBreakdown.survivalTriggered} 발동`,
                   });
+                }
+                if (target.alive && !singleMiss && skill.microOps) {
+                  const dmgPerHitSubs = skill.microOps
+                    .filter((mo) => mo.opKind === "damage" && mo.payload?.perHitOps?.length)
+                    .flatMap((mo) => mo.payload?.perHitOps ?? []);
+                  for (const sub of dmgPerHitSubs) {
+                    const cleanSubName = (sub.payload?.effectName || sub.name).replace(/^-/, "").trim();
+                    const matchedApp = skill.appliedModifiers.find((a) => a.mod.label === cleanSubName);
+                    if (matchedApp) {
+                      const subApp = {
+                        ...matchedApp,
+                        mod: {
+                          ...matchedApp.mod,
+                          baseChance: sub.chancePct ?? matchedApp.mod.baseChance,
+                          turns: sub.payload?.durationValue ?? matchedApp.mod.turns,
+                        },
+                      };
+                      applyModifiersHelper([subApp], notes, [target]);
+                    }
+                  }
                 }
               }
 
@@ -3027,6 +3206,9 @@ export function runNvsNBattle(params: {
       const modSuffix = `-${app.mod.label}`;
       microSpecs.push({
         suffix: modSuffix,
+        tag: "mod",
+        modLabel: app.mod.label,
+        perDispelledBuff: Boolean(app.mod.perDispelledBuff),
         runPart: (notes) => {
           if (skill.hits >= 2) {
             for (const target of orderedEnemyTargets) {
@@ -3063,20 +3245,164 @@ export function runNvsNBattle(params: {
       });
     }
 
+    // DB Micro-Ops SSOT 2계층(Macro-Op / Micro-Op) 직렬 인터프리터:
+    // 1) 같은 macroGroupId를 가진 연속 Pre Micro-Ops는 하나의 Macro-Op(BattleQueueOp)로 원자 실행
+    //    (사이에 외부 Interrupt / Enqueue가 절대 끼어들지 못함)
+    // 2) queueType === "Interrupt" 경계에서만 별도 Macro-Op로 분리하여 pushInterruptOp로 동적 끼어들기 실행
+    type SpecItem = (typeof microSpecs)[number];
+    interface MacroGroupRun {
+      label: string;
+      items: Array<{
+        spec: SpecItem;
+        interrupts: Array<{ spec: SpecItem; op: NonNullable<CompiledSkillSpec["microOps"]>[number] }>;
+      }>;
+    }
+
+    let macroGroups: MacroGroupRun[] = [];
+    if (skill.microOps && skill.microOps.length > 0) {
+      const usedIdx = new Set<number>();
+      const claimSpec = (op: NonNullable<CompiledSkillSpec["microOps"]>[number]) => {
+        const cleanName = op.name.replace(/^-/, "").trim();
+        for (let i = 0; i < microSpecs.length; i++) {
+          if (usedIdx.has(i)) continue;
+          const ms = microSpecs[i];
+          if (op.opKind === "damage" && ms.suffix === "-데미지") {
+            usedIdx.add(i);
+            return ms;
+          }
+          if ((op.opKind === "buff_dispel" || op.opKind === "turn_reduce") && ms.suffix === "-버프 해제") {
+            usedIdx.add(i);
+            return ms;
+          }
+          if (op.opKind === "turn_extend" && ms.tag === "turn_extend") {
+            usedIdx.add(i);
+            return ms;
+          }
+          if (op.opKind === "revive" && ms.suffix === "-부활") {
+            usedIdx.add(i);
+            return ms;
+          }
+          if (op.opKind === "heal" && ms.suffix === "-회복") {
+            usedIdx.add(i);
+            return ms;
+          }
+          if (op.opKind === "shield" && ms.suffix === "-보호막") {
+            usedIdx.add(i);
+            return ms;
+          }
+          if (op.opKind === "debuff_dispel" && ms.suffix === "-디버프 해제") {
+            usedIdx.add(i);
+            return ms;
+          }
+          if (op.opKind === "hp_conversion" && ms.suffix === "-생명력 전환") {
+            usedIdx.add(i);
+            return ms;
+          }
+          if (op.opKind === "cd_shift" && (ms.suffix === "-쿨타임 감소" || ms.suffix === "-쿨타임 증가")) {
+            usedIdx.add(i);
+            return ms;
+          }
+          if (
+            ms.modLabel &&
+            (ms.modLabel === cleanName || ms.suffix === op.name || ms.suffix === `-${cleanName}`)
+          ) {
+            usedIdx.add(i);
+            return ms;
+          }
+        }
+        return null;
+      };
+
+      const orderedEntries: Array<{
+        macroGroupId: string;
+        spec: SpecItem;
+        interrupts: Array<{ spec: SpecItem; op: NonNullable<CompiledSkillSpec["microOps"]>[number] }>;
+      }> = [];
+
+      for (const dbOp of skill.microOps) {
+        if (dbOp.queueType === "Enqueue") continue;
+        const matched = claimSpec(dbOp);
+        if (!matched) continue;
+        if (dbOp.queueType === "Interrupt" && orderedEntries.length > 0) {
+          orderedEntries[orderedEntries.length - 1].interrupts.push({ spec: matched, op: dbOp });
+        } else {
+          orderedEntries.push({
+            macroGroupId: dbOp.macroGroupId || "macro_1",
+            spec: matched,
+            interrupts: [],
+          });
+        }
+      }
+
+      // Append any remaining unmatched runtime specs into the last macro group
+      const tailGroupId = orderedEntries.length > 0 ? orderedEntries[orderedEntries.length - 1].macroGroupId : "macro_1";
+      for (let i = 0; i < microSpecs.length; i++) {
+        if (!usedIdx.has(i)) {
+          orderedEntries.push({ macroGroupId: tailGroupId, spec: microSpecs[i], interrupts: [] });
+        }
+      }
+
+      for (const entry of orderedEntries) {
+        const lastGrp = macroGroups[macroGroups.length - 1];
+        const canMerge =
+          lastGrp &&
+          lastGrp.items.length > 0 &&
+          lastGrp.items[lastGrp.items.length - 1].interrupts.length === 0 &&
+          entry.macroGroupId === (orderedEntries.find((e) => e.spec === lastGrp.items[0].spec)?.macroGroupId ?? "macro_1");
+        if (canMerge) {
+          lastGrp.items.push({ spec: entry.spec, interrupts: entry.interrupts });
+          lastGrp.label = `${baseTitle} (${lastGrp.items.length}개 Micro-Op)`;
+        } else {
+          macroGroups.push({
+            label: `${baseTitle} ${entry.spec.suffix}`,
+            items: [{ spec: entry.spec, interrupts: entry.interrupts }],
+          });
+        }
+      }
+    }
+
+    if (macroGroups.length === 0) {
+      // Legacy fallback: bundle all microSpecs into 1 atomic Macro-Op
+      macroGroups = [
+        {
+          label:
+            microSpecs.length === 1
+              ? `${baseTitle} ${microSpecs[0].suffix}`
+              : `${baseTitle} (${microSpecs.length}개 Micro-Op)`,
+          items: microSpecs.map((ms) => ({ spec: ms, interrupts: [] })),
+        },
+      ];
+    }
+
     const sourceType: BattleQueueOp["source"] =
       reasonTag === "chain" || reasonTag === "counter" || reasonTag === "passive"
         ? "enqueue"
         : "stage0";
 
-    return microSpecs.map((ms, idx) => ({
+    return macroGroups.map((grp, idx) => ({
       source: sourceType,
-      label: `${baseTitle} ${ms.suffix}`,
+      label: grp.label,
       ownerUnitId: caster.spec.unitId,
       run: () => {
         if (!caster.alive || opts?.shouldSkip?.()) return;
         ensureInit();
-        ms.runPart([]);
-        if (idx === microSpecs.length - 1) {
+        for (const item of grp.items) {
+          item.spec.runPart([]);
+          for (const intr of item.interrupts) {
+            const needDispel =
+              intr.spec.perDispelledBuff || intr.op.condition.includes("해제한 버프");
+            if (needDispel && totalDispelled <= 0) continue;
+            pushInterruptOp(
+              () => {
+                if (!caster.alive) return;
+                intr.spec.runPart([]);
+              },
+              caster.spec.unitId,
+              `${baseTitle} ${intr.spec.suffix}`
+            );
+          }
+        }
+        if (idx === macroGroups.length - 1) {
           finalizePostHooks();
         }
       },
@@ -3111,6 +3437,7 @@ export function runNvsNBattle(params: {
       skill.hits > 0 &&
       (skill.atkCoeffPerHit > 0 ||
         skill.defCoeffPerHit > 0 ||
+        (skill.targetDefCoeffPerHit ?? 0) > 0 ||
         skill.casterMaxHpCoeffPerHit > 0 ||
         skill.targetMaxHpCoeffPerHit > 0 ||
         (skill.fixedDamagePerHit ?? 0) > 0);

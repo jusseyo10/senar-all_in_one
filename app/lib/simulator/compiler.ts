@@ -14,6 +14,7 @@ import {
 } from "../growth";
 import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
+import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
 import type {
   CastPrecondition,
   CompiledModifierTemplate,
@@ -221,9 +222,10 @@ function parseDamageAndEffectsFromText(
     if (/^모든\s*아군|^아군\s*전체|^아군\s*\(/.test(ln)) {
       return { kind: "all_allies", count: 5, side: "ally" };
     }
-    if (/^(?:공격력이\s*가장\s*높은|현재\s*생명력이\s*가장\s*낮은)\s*아군\s*(\d+)명/.test(ln)) {
+    if (/^(?:공격력이|방어력이|(?:현재\s*|최대\s*)?생명력이)\s*가장\s*(?:높은|낮은)\s*아군(?:\s*\d+명)?/.test(ln)) {
       const am = ln.match(/(\d+)명/);
-      return { kind: "all_allies", count: am ? Number(am[1]) : 2, side: "ally" };
+      const cnt = am ? Number(am[1]) : 1;
+      return { kind: ln.includes("낮은") ? "ally_lowest_hp" : "all_allies", count: cnt, side: "ally" };
     }
     if (/^아군\s*(\d+)명/.test(ln)) {
       const am = ln.match(/(\d+)명/);
@@ -337,7 +339,7 @@ function parseDamageAndEffectsFromText(
       ln
     ) &&
       !(
-        /추가\s*피해|피해량\s*(?:상승|증가)/.test(ln) &&
+        /추가\s*(?:관통\s*|방어\s*무시\s*)?피해|피해량\s*(?:상승|증가)/.test(ln) &&
         /경우|상태일|중첩|스택|마다|당/.test(ln)
       ));
 
@@ -869,7 +871,7 @@ function parseDamageAndEffectsFromText(
       [/즉사/, "instant_death", "즉사", 0.2],
     ];
     for (const [re, stat, label, fallbackCoeff] of dotPairs) {
-      if (re.test(ln) && !/면역|폭발|턴\s*감소|상승\s*:/.test(ln)) {
+      if (re.test(ln) && !/면역|폭발|턴\s*감소|상승\s*:|상태일\s*경우|상태인\s*대상|보유\s*시|보유한\s*적/.test(ln)) {
         const gPct = glossaryMap.get(label);
         const pctVal = gPct ? gPct : fallbackCoeff * 100;
         const isUndispellable =
@@ -1072,6 +1074,7 @@ function parseDamageAndEffectsFromText(
       ["물리 공격력 증가", "phys_atk_pct", 25],
       ["마법 공격력 증가", "magic_atk_pct", 25],
       ["방어력 증가", "def_pct", 22],
+      ["보스 대상 피해량 증가", "boss_dmg_up_pct", 33],
       ["피해량 증가", "dmg_up_pct", 20],
       ["치명타 확률 증가", "crit_rate_pct", 20],
       ["치명타 피해 증가", "crit_dmg_pct", 35],
@@ -1098,7 +1101,8 @@ function parseDamageAndEffectsFromText(
       if (ln.includes(kName)) {
         if (
           kName === "피해량 증가" &&
-          (curTargetSide === "enemy" ||
+          (ln.includes("보스 대상 피해량 증가") ||
+            curTargetSide === "enemy" ||
             /비례해|일\s*경우|추가\s*피해|감소할\s*때마다|감소하는\s*만큼/.test(ln))
         ) {
           continue;
@@ -1111,23 +1115,31 @@ function parseDamageAndEffectsFromText(
             : gVal ?? fallbackVal;
         const maxStkM = ln.match(/최대\s*(\d+)중첩/);
         const stkM = ln.match(/(\d+)중첩/);
-        appliedModifiers.push({
-          side: curTargetSide,
-          ...modTargetOverride,
-          mod: {
-            key: stat,
-            label: kName,
-            kind: signed < 0 || stat.includes("vuln") ? "debuff" : "buff",
-            stat,
-            value: signed,
-            turns,
-            baseChance: chance,
-            timing: modTiming,
-            lineIndex: li,
-            ...(maxStkM ? { maxStacks: Number(maxStkM[1]) } : stkM ? { maxStacks: Number(stkM[1]) } : {}),
-            ...(isPerDispelledBuff ? { perDispelledBuff: true } : {}),
-          },
-        });
+        const existingStatMod =
+          !/\d+\s*턴/.test(ln) && inlinePctM
+            ? appliedModifiers.find((a) => a.mod.label === kName && a.side === curTargetSide)
+            : undefined;
+        if (existingStatMod) {
+          existingStatMod.mod.value = signed;
+        } else {
+          appliedModifiers.push({
+            side: curTargetSide,
+            ...modTargetOverride,
+            mod: {
+              key: stat,
+              label: kName,
+              kind: signed < 0 || stat.includes("vuln") ? "debuff" : "buff",
+              stat,
+              value: signed,
+              turns,
+              baseChance: chance,
+              timing: modTiming,
+              lineIndex: li,
+              ...(maxStkM ? { maxStacks: Number(maxStkM[1]) } : stkM ? { maxStacks: Number(stkM[1]) } : {}),
+              ...(isPerDispelledBuff ? { perDispelledBuff: true } : {}),
+            },
+          });
+        }
       }
     }
   }
@@ -1218,48 +1230,119 @@ function parseDamageAndEffectsFromText(
     rawExcerpt: raw,
   };
 
-  if (sk.micro_ops_dirty === 1 && sk.micro_ops_json) {
+  if (sk.micro_ops_json) {
     try {
-      const dbOps = JSON.parse(sk.micro_ops_json) as import("./simTypes").EditableMicroOp[];
-      if (Array.isArray(dbOps) && dbOps.length > 0) {
-        for (const op of dbOps) {
-          if (op.transcendenceTag === "t2_add" && transcendence < 2) continue;
-          if (op.transcendenceTag === "t6_add" && transcendence < 6) continue;
-          if (op.transcendenceTag === "t12_add" && transcendence < 12) continue;
-          let activeOp = op;
-          if (op.variants && op.variants.length > 0) {
-            const matchedVar = [...op.variants]
+      const rawOps = JSON.parse(sk.micro_ops_json) as import("./simTypes").EditableMicroOp[];
+      if (Array.isArray(rawOps) && rawOps.length > 0) {
+        const activeOps: import("./simTypes").EditableMicroOp[] = [];
+        let seenDamage = false;
+        for (const rawOp of rawOps) {
+          if (rawOp.transcendenceTag === "t2_add" && transcendence < 2) continue;
+          if (rawOp.transcendenceTag === "t6_add" && transcendence < 6) continue;
+          if (rawOp.transcendenceTag === "t12_add" && transcendence < 12) continue;
+          let activeOp = hydrateMicroOpV2(rawOp);
+          if (activeOp.variants && activeOp.variants.length > 0) {
+            const matchedVar = [...activeOp.variants]
               .filter((v) => transcendence >= v.minTranscendence)
               .sort((a, b) => b.minTranscendence - a.minTranscendence)[0];
-            if (matchedVar) activeOp = { ...op, ...matchedVar };
+            if (matchedVar) {
+              activeOp = hydrateMicroOpV2({ ...activeOp, ...matchedVar });
+            }
           }
+          activeOps.push(activeOp);
+
+          const mappedTarget = v2TargetToSelectorKind(
+            activeOp.targetSide,
+            activeOp.targetSelector,
+            activeOp.targetCount
+          );
+
           if (activeOp.opKind === "damage") {
-            const atkM = activeOp.coeffOrValue.match(/공\s*(\d+(?:\.\d+)?)%/);
-            const defM = activeOp.coeffOrValue.match(/방\s*(\d+(?:\.\d+)?)%/);
-            const hitM = activeOp.coeffOrValue.match(/(\d+)\s*타/);
-            if (atkM) compiledSpec.atkCoeffPerHit = Number(atkM[1]) / 100;
-            if (defM) compiledSpec.defCoeffPerHit = Number(defM[1]) / 100;
-            if (hitM) compiledSpec.hits = Number(hitM[1]);
+            seenDamage = true;
+            if (activeOp.targetSide === "enemy") {
+              compiledSpec.targetKind = mappedTarget.kind;
+              compiledSpec.targetCount = mappedTarget.count;
+            }
+            const pay = activeOp.payload;
+            if (pay?.hits && pay.hits > 0) compiledSpec.hits = pay.hits;
+            if (pay?.ignoreDefensePct !== undefined) compiledSpec.ignoreDefensePct = pay.ignoreDefensePct;
+            if (pay?.piercing !== undefined) compiledSpec.isPenetrate = pay.piercing;
+            if (pay?.scalings && pay.scalings.length > 0) {
+              for (const sc of pay.scalings) {
+                if (sc.basis === "atk" || sc.basis === "phys_atk" || sc.basis === "magic_atk") {
+                  compiledSpec.atkCoeffPerHit = sc.coeffPct / 100;
+                } else if (sc.basis === "def") {
+                  compiledSpec.defCoeffPerHit = sc.coeffPct / 100;
+                } else if (sc.basis === "target_def") {
+                  compiledSpec.targetDefCoeffPerHit = sc.coeffPct / 100;
+                } else if (sc.basis === "caster_max_hp") {
+                  compiledSpec.casterMaxHpCoeffPerHit = sc.coeffPct / 100;
+                } else if (sc.basis === "target_max_hp") {
+                  compiledSpec.targetMaxHpCoeffPerHit = sc.coeffPct / 100;
+                } else if (sc.basis === "fixed") {
+                  compiledSpec.fixedDamagePerHit = sc.coeffPct;
+                }
+              }
+            } else {
+              const atkM = activeOp.coeffOrValue.match(/공\s*(\d+(?:\.\d+)?)%/);
+              const defM = activeOp.coeffOrValue.match(/방\s*(\d+(?:\.\d+)?)%/);
+              const hitM = activeOp.coeffOrValue.match(/(\d+)\s*타/);
+              if (atkM) compiledSpec.atkCoeffPerHit = Number(atkM[1]) / 100;
+              if (defM) compiledSpec.defCoeffPerHit = Number(defM[1]) / 100;
+              if (hitM) compiledSpec.hits = Number(hitM[1]);
+            }
           } else if (activeOp.opKind === "revive") {
             const hpM = activeOp.coeffOrValue.match(/HP\s*(\d+(?:\.\d+)?)%/);
             if (hpM) compiledSpec.reviveHpRatio = Number(hpM[1]) / 100;
-            if (/전체/.test(activeOp.target)) compiledSpec.reviveMaxCount = 5;
+            else if (activeOp.payload?.value) compiledSpec.reviveHpRatio = activeOp.payload.value / 100;
+            compiledSpec.reviveMaxCount = mappedTarget.count;
+          } else if (activeOp.opKind === "heal") {
+            if (activeOp.payload?.value) compiledSpec.healCoeff = activeOp.payload.value / 100;
+          } else if (activeOp.opKind === "shield") {
+            if (activeOp.payload?.value) compiledSpec.shieldCoeff = activeOp.payload.value / 100;
+            if (activeOp.payload?.durationValue) compiledSpec.shieldTurns = activeOp.payload.durationValue;
+          } else if (activeOp.opKind === "buff_dispel") {
+            if (activeOp.payload?.amount !== undefined) compiledSpec.dispelEnemyBuffCount = activeOp.payload.amount;
+          } else if (activeOp.opKind === "debuff_dispel") {
+            if (activeOp.payload?.amount !== undefined) compiledSpec.dispelAllyDebuffCount = activeOp.payload.amount;
+          } else if (activeOp.opKind === "turn_reduce") {
+            if (activeOp.payload?.amount !== undefined) compiledSpec.reduceEnemyBuffTurns = activeOp.payload.amount;
+          } else if (activeOp.opKind === "turn_extend") {
+            if (activeOp.payload?.amount !== undefined) compiledSpec.extendEnemyDebuffTurns = activeOp.payload.amount;
+          } else if (activeOp.opKind === "cd_shift") {
+            if (activeOp.payload?.amount !== undefined) {
+              const isAllyOrSelf = activeOp.targetSide === "self" || activeOp.targetSide === "ally";
+              const isResetOrReduce =
+                activeOp.payload.amount < 0 ||
+                activeOp.name.includes("초기화") ||
+                activeOp.name.includes("감소");
+              if (isAllyOrSelf || isResetOrReduce) {
+                if (activeOp.triggerType === "on_kill") {
+                  compiledSpec.resetCdOnKill = true;
+                } else {
+                  compiledSpec.reduceAllyCdSec = Math.abs(activeOp.payload.amount);
+                }
+              } else {
+                compiledSpec.increaseEnemyCdSec = activeOp.payload.amount;
+              }
+            }
           } else {
             const cleanName = activeOp.name.replace(/^-/, "").trim();
             const matchedMod = compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName);
             if (matchedMod) {
               matchedMod.mod.baseChance = activeOp.chancePct;
-              const tgtN = activeOp.target.match(/(\d+)명/);
-              if (tgtN) {
-                matchedMod.targetOverride = "enemies_n";
-                matchedMod.targetCount = Number(tgtN[1]);
-              } else if (/모든\s*적군/.test(activeOp.target)) {
-                matchedMod.targetOverride = "all_enemies";
-                matchedMod.targetCount = 5;
+              if (activeOp.payload?.value !== undefined) matchedMod.mod.value = activeOp.payload.value;
+              if (activeOp.payload?.durationValue !== undefined) matchedMod.mod.turns = activeOp.payload.durationValue;
+              if (activeOp.targetSide) matchedMod.side = activeOp.targetSide;
+              matchedMod.targetOverride = mappedTarget.kind;
+              matchedMod.targetCount = mappedTarget.count;
+              if (matchedMod.mod.timing !== "per_hit") {
+                matchedMod.mod.timing = seenDamage ? "after_damage" : "before_damage";
               }
             }
           }
         }
+        compiledSpec.microOps = activeOps;
       }
     } catch {
       // fallback to text-parsed spec
@@ -1657,6 +1740,8 @@ export function decodeSkillToMicroOps(params: {
     if (kind === "enemies_n" && count) return `적군 ${count}명`;
     if (kind === "enemies_n_most_buffs" && count) return `버프 많은 적군 ${count}명`;
     if (kind === "dead_allies" && count) return count >= 5 ? "사망한 아군 전체" : `사망 아군 최대 ${count}명`;
+    if (kind === "ally_lowest_hp" && count && count > 1 && count < 5) return `생명력 낮은 아군 ${count}명`;
+    if (kind === "all_allies" && count && count < 5) return `아군 ${count}명`;
     return targetLabelMap[kind] || "적군";
   };
 
@@ -2372,7 +2457,7 @@ export function decodeSkillToMicroOps(params: {
       pushOrdered(lineMap["debuff_extend"], {
         id: mkId(),
         queueType: "Pre",
-        opKind: "stat_mod",
+        opKind: "turn_extend",
         name: "-턴제 디버프 증가",
         target: defaultTgt,
         chancePct: 100,
@@ -2446,7 +2531,7 @@ export function decodeSkillToMicroOps(params: {
         : am.side === "self"
         ? "자신"
         : am.side === "ally"
-        ? "아군"
+        ? (defaultTgt.includes("아군") ? defaultTgt : "아군")
         : defaultTgt;
       const diffScope = am.side === "enemy" && hasAttack && am.targetOverride && amTgt !== defaultTgt;
       if (am.side === "enemy" && conds.length === 0) {
@@ -2533,7 +2618,9 @@ export function decodeSkillToMicroOps(params: {
   const hasT2 = /2초월\s*효과/.test(activeText);
   const hasT6 = /6초월\s*효과/.test(activeText);
   if (!hasT2 && !hasT6) {
-    return decodeAtTranscendence(6).map((op) => ({ ...op, transcendenceTag: "base" }));
+    return assignDefaultMacroGroups(
+      decodeAtTranscendence(6).map((op) => hydrateMicroOpV2({ ...op, transcendenceTag: "base" }))
+    );
   }
 
   const t0Ops = decodeAtTranscendence(0);
@@ -2610,7 +2697,7 @@ export function decodeSkillToMicroOps(params: {
     }
   }
 
-  return merged;
+  return assignDefaultMacroGroups(merged.map(hydrateMicroOpV2));
 }
 
 export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): CompiledTeamSpec {
@@ -2694,8 +2781,9 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       hp: growth.percentages.hp + petPotHpPct,
     };
 
+    const noGear = sl.gearSet === "노템" || sl.set1Id === "none";
     const isSupportOrTank = hero.role === "방어형" || hero.role === "지원형";
-    const exEquipped = sl.exclusiveEquipped !== false;
+    const exEquipped = !noGear && sl.exclusiveEquipped !== false;
     const exOptions =
       sl.exclusiveOptions && sl.exclusiveOptions.length === 4
         ? sl.exclusiveOptions
@@ -2704,17 +2792,17 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     const flat = {
       attack:
         growth.selectedBonuses.attack +
-        GEAR_MAX_FIXED.weaponAtk * 2 +
+        (noGear ? 0 : GEAR_MAX_FIXED.weaponAtk * 2) +
         (exEquipped && !isSupportOrTank ? GEAR_MAX_FIXED.exclusiveAtk : 0) +
         petCompiled.petFixedAtk,
       defense:
         growth.selectedBonuses.defense +
-        GEAR_MAX_FIXED.armorDef * 2 +
+        (noGear ? 0 : GEAR_MAX_FIXED.armorDef * 2) +
         (exEquipped && isSupportOrTank ? GEAR_MAX_FIXED.exclusiveDef : 0) +
         petCompiled.petFixedDef,
       hp:
         growth.selectedBonuses.hp +
-        GEAR_MAX_FIXED.armorHp * 2 +
+        (noGear ? 0 : GEAR_MAX_FIXED.armorHp * 2) +
         (exEquipped && isSupportOrTank ? GEAR_MAX_FIXED.exclusiveHp : 0) +
         petCompiled.petFixedHp,
     };
@@ -2752,34 +2840,36 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       }
     };
 
-    // Gear Mains (search both weapon & armor option tables so support/tank weapons like defense_pct match accurately)
-    const ALL_MAIN_OPTIONS = [...WEAPON_MAIN_OPTIONS, ...ARMOR_MAIN_OPTIONS];
-    const w1 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.weaponMain1) || WEAPON_MAIN_OPTIONS[0];
-    const w2 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.weaponMain2) || WEAPON_MAIN_OPTIONS[0];
-    const a1 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.armorMain1) || ARMOR_MAIN_OPTIONS[0];
-    const a2 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.armorMain2) || ARMOR_MAIN_OPTIONS[1];
-    applyMap({ [w1.key]: w1.defaultValue });
-    applyMap({ [w2.key]: w2.defaultValue });
-    applyMap({ [a1.key]: a1.defaultValue });
-    applyMap({ [a2.key]: a2.defaultValue });
+    if (!noGear) {
+      // Gear Mains (search both weapon & armor option tables so support/tank weapons like defense_pct match accurately)
+      const ALL_MAIN_OPTIONS = [...WEAPON_MAIN_OPTIONS, ...ARMOR_MAIN_OPTIONS];
+      const w1 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.weaponMain1) || WEAPON_MAIN_OPTIONS[0];
+      const w2 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.weaponMain2) || WEAPON_MAIN_OPTIONS[0];
+      const a1 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.armorMain1) || ARMOR_MAIN_OPTIONS[0];
+      const a2 = ALL_MAIN_OPTIONS.find((o) => o.key === sl.armorMain2) || ARMOR_MAIN_OPTIONS[1];
+      applyMap({ [w1.key]: w1.defaultValue });
+      applyMap({ [w2.key]: w2.defaultValue });
+      applyMap({ [a1.key]: a1.defaultValue });
+      applyMap({ [a2.key]: a2.defaultValue });
 
-    // Gear Sub-Options (from compactSubOptions)
-    const subTotals: SubOptionTotals = { ...EMPTY_SUB_OPTIONS };
-    for (const o of sl.compactSubOptions || []) {
-      const sp = GEAR_SUB_OPTION_SPECS.find((x) => x.key === o.key);
-      if (sp) subTotals[o.key] += sp.perRoll * (o.count || 0);
-    }
-    applyMap(subTotals as unknown as Record<string, number>);
+      // Gear Sub-Options (from compactSubOptions)
+      const subTotals: SubOptionTotals = { ...EMPTY_SUB_OPTIONS };
+      for (const o of sl.compactSubOptions || []) {
+        const sp = GEAR_SUB_OPTION_SPECS.find((x) => x.key === o.key);
+        if (sp) subTotals[o.key] += sp.perRoll * (o.count || 0);
+      }
+      applyMap(subTotals as unknown as Record<string, number>);
 
-    // Gear Sets
-    const s1 = sl.set1Id || "set_2";
-    const s2 = sl.set2Id || s1;
-    const g1 = catalog.gearSets.find((g) => g.id === s1);
-    const g2 = catalog.gearSets.find((g) => g.id === s2);
-    if (s1 === s2 && g1) applyMap(g1.four_set_stats);
-    else {
-      if (g1) applyMap(g1.two_set_stats);
-      if (g2) applyMap(g2.two_set_stats);
+      // Gear Sets
+      const s1 = sl.set1Id || "set_2";
+      const s2 = sl.set2Id || s1;
+      const g1 = catalog.gearSets.find((g) => g.id === s1);
+      const g2 = catalog.gearSets.find((g) => g.id === s2);
+      if (s1 === s2 && g1) applyMap(g1.four_set_stats);
+      else {
+        if (g1) applyMap(g1.two_set_stats);
+        if (g2) applyMap(g2.two_set_stats);
+      }
     }
 
     // Exclusive tuning options
@@ -2849,7 +2939,8 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
 
     const activeSkills = compiledSkills.filter((s) => s.slot === "skill1" || s.slot === "skill2");
     const awakeningSkill = compiledSkills.find((s) => s.slot === "awakening") || null;
-    const passiveRawText = compiledSkills.find((s) => s.slot === "passive")?.rawExcerpt || "";
+    const passiveSkill = compiledSkills.find((s) => s.slot === "passive") || null;
+    const passiveRawText = passiveSkill?.rawExcerpt || "";
 
     // Build passive counterattack skill if passive contains "반격 발동 시" (리, 루디, 제이브, 밀리아)
     let counterSkill: CompiledSkillSpec | undefined;
@@ -2956,6 +3047,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       counterSkill,
       activeSkills,
       awakeningSkill,
+      passiveSkill,
       passiveRawText,
       passivePermanentMods: passiveInfo.permanentMods,
       passiveTeamAuras: passiveInfo.teamAuras,

@@ -30,6 +30,7 @@ export interface SimHeroSkillData {
   raw_excerpt?: string;
   micro_ops_json?: string;
   micro_ops_dirty?: number;
+  micro_ops_comment?: string;
 }
 
 export interface SimHeroData {
@@ -116,18 +117,36 @@ export type TargetSelectorKind =
   | "single_enemy_back_priority"
   | "single_enemy_front_priority"
   | "single_enemy_highest_atk"
+  | "single_enemy_lowest_atk"
   | "single_enemy_highest_max_hp"
+  | "single_enemy_lowest_max_hp"
   | "single_enemy_highest_def"
+  | "single_enemy_lowest_def"
+  | "single_enemy_highest_hp"
   | "single_enemy_lowest_hp"
   | "enemies_n"
   | "enemies_n_back_priority"
   | "enemies_n_most_buffs"
+  | "enemies_n_highest_atk"
+  | "enemies_n_lowest_atk"
   | "enemies_n_highest_def"
+  | "enemies_n_lowest_def"
+  | "enemies_n_highest_hp"
+  | "enemies_n_lowest_hp"
+  | "enemies_n_highest_max_hp"
+  | "enemies_n_lowest_max_hp"
   | "enemies_front_row"
   | "enemies_back_row"
   | "all_enemies"
   | "all_allies"
   | "ally_lowest_hp"
+  | "ally_highest_hp"
+  | "ally_highest_atk"
+  | "ally_lowest_atk"
+  | "ally_highest_def"
+  | "ally_lowest_def"
+  | "ally_highest_max_hp"
+  | "ally_lowest_max_hp"
   | "allies_front"
   | "allies_back"
   | "dead_allies";
@@ -171,6 +190,7 @@ export interface CompiledSkillSpec {
   hits: number;
   atkCoeffPerHit: number; // e.g. 1.55 / 3
   defCoeffPerHit: number;
+  targetDefCoeffPerHit?: number;
   casterMaxHpCoeffPerHit: number;
   targetMaxHpCoeffPerHit: number;
   targetMaxHpAtkCap: number;
@@ -241,6 +261,7 @@ export interface CompiledSkillSpec {
     mod: CompiledModifierTemplate;
   }>;
   rawExcerpt: string;
+  microOps?: EditableMicroOp[];
 }
 
 export interface CompiledSurvivalSpec {
@@ -296,6 +317,7 @@ export interface CompiledUnitSpec {
   counterSkill?: CompiledSkillSpec;
   activeSkills: CompiledSkillSpec[];
   awakeningSkill: CompiledSkillSpec | null;
+  passiveSkill?: CompiledSkillSpec | null;
   passiveRawText: string;
   passivePermanentMods: CompiledModifierTemplate[];
   passiveTeamAuras: Array<{
@@ -605,11 +627,15 @@ export interface MonteCarloSummary {
 
 export type MicroOpKind =
   | "damage"
+  | "conditional_bonus_damage"
+  | "execute"
   | "buff_dispel"
   | "debuff_dispel"
   | "turn_reduce"
+  | "turn_extend"
   | "cd_shift"
   | "hp_conversion"
+  | "hp_swap"
   | "heal"
   | "shield"
   | "revive"
@@ -617,10 +643,96 @@ export type MicroOpKind =
   | "status_dot"
   | "stat_mod"
   | "survival"
+  | "resource_stack"
   | "passive_trigger"
   | "custom";
 
-export type MicroOpTranscendenceTag = "base" | "t2_add" | "t6_add" | "t12_add" | "t_variant";
+export type MicroOpTargetSide = "enemy" | "ally" | "self";
+
+export type MicroOpTargetSelector =
+  | "all"
+  | "single"
+  | "n_random"
+  | "front_row"
+  | "back_row"
+  | "highest_atk"
+  | "lowest_atk"
+  | "highest_def"
+  | "lowest_def"
+  | "highest_hp"
+  | "lowest_hp"
+  | "highest_max_hp"
+  | "lowest_max_hp"
+  | "most_buffs"
+  | "most_debuffs"
+  | "dead_ally"
+  | "attacker"
+  | "self";
+
+export type MicroOpTriggerType =
+  | "immediate"
+  | "always"
+  | "on_battle_start"
+  | "on_hit"
+  | "on_crit"
+  | "on_kill"
+  | "on_attack_count"
+  | "on_basic_count"
+  | "on_skill_count"
+  | "on_hit_received_count"
+  | "on_hp_below"
+  | "on_stack_reached"
+  | "on_death"
+  | "condition";
+
+export type MicroOpTranscendenceTag = "base" | "upgrade" | "t2_add" | "t6_add" | "t12_add" | "t_variant";
+
+export type MicroOpScalingBasis =
+  | "phys_atk"
+  | "magic_atk"
+  | "atk"
+  | "def"
+  | "target_def"
+  | "caster_max_hp"
+  | "target_max_hp"
+  | "target_cur_hp"
+  | "damage_ratio"
+  | "fixed";
+
+export interface MicroOpDamageScaling {
+  basis: MicroOpScalingBasis;
+  coeffPct: number;
+  atkCapPct?: number;
+}
+
+export interface MicroOpPayload {
+  // damage payload
+  damageKind?: "physical" | "magic" | "fixed";
+  scalings?: MicroOpDamageScaling[];
+  hits?: number;
+  ignoreDefensePct?: number;
+  piercing?: boolean;
+  critRateBonusPct?: number;
+  critDmgBonusPct?: number;
+  weakRateBonusPct?: number;
+  ignoreMiss?: boolean;
+  execute?: boolean;
+  perHitOps?: EditableMicroOp[];
+  // effect / stat / cc / dot / survival / resource_stack payload
+  effectName?: string;
+  value?: number;
+  valueUnit?: "%" | "flat" | "stack" | "turn" | "sec" | "count";
+  durationType?: "turn" | "count" | "always" | "instant";
+  durationValue?: number;
+  unremovable?: boolean;
+  maxStacks?: number;
+  stacksPerApply?: number;
+  stackRefreshMode?: "refresh_all" | "per_instance";
+  requireTargetStatus?: string;
+  // heal / shield / revive / dispel / shift payload
+  basis?: MicroOpScalingBasis;
+  amount?: number;
+}
 
 export interface MicroOpVariant {
   minTranscendence: 0 | 2 | 6 | 12;
@@ -629,10 +741,20 @@ export interface MicroOpVariant {
   chancePct: number;
   condition: string;
   coeffOrValue: string;
+  targetSide?: MicroOpTargetSide;
+  targetSelector?: MicroOpTargetSelector;
+  targetCount?: number;
+  targetFilter?: string;
+  triggerType?: MicroOpTriggerType;
+  triggerCount?: number;
+  triggerParam?: string;
+  maxPerBattle?: number;
+  payload?: MicroOpPayload;
 }
 
 export interface EditableMicroOp {
   id: string;
+  macroGroupId?: string;
   queueType: "Pre" | "Interrupt" | "Enqueue";
   opKind: MicroOpKind;
   transcendenceTag?: MicroOpTranscendenceTag;
@@ -641,6 +763,16 @@ export interface EditableMicroOp {
   chancePct: number;
   condition: string;
   coeffOrValue: string;
+  targetSide?: MicroOpTargetSide;
+  targetSelector?: MicroOpTargetSelector;
+  targetCount?: number;
+  targetFilter?: string;
+  triggerType?: MicroOpTriggerType;
+  triggerCount?: number;
+  triggerParam?: string;
+  maxPerBattle?: number;
+  maxPerRound?: number;
+  payload?: MicroOpPayload;
   variants?: MicroOpVariant[];
 }
 
@@ -652,6 +784,7 @@ export interface HeroSkillMicroOpsOverride {
   slot: string;
   skillName: string;
   dirty: boolean;
+  comment?: string;
   updatedAt: string;
   ops: EditableMicroOp[];
 }

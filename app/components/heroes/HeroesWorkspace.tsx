@@ -1476,6 +1476,7 @@ export default function HeroesWorkspace({
                         transcendence={transcendence}
                         skill={sk}
                         override={microOpsOverrides[sk.id]}
+                        effectNames={effectGlossary.map((e) => e.name)}
                         onSaved={(ov) => setMicroOpsOverrides(ov)}
                         onToast={showToast}
                       />

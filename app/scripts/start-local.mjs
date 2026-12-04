@@ -278,23 +278,27 @@ if (!existsSync(seedMarkerV17)) {
   writeFileSync(seedMarkerV17, new Date().toISOString(), "utf8");
 }
 
-const seedMarkerV18 = path.join(dataRoot, ".seeded-v18");
-if (!existsSync(seedMarkerV18)) {
-  console.log("용이무모 90% 수치 보정(v18)을 반영합니다...");
-  runD1Sql("0021_fix_yongimumo_90pct.sql");
-  writeFileSync(seedMarkerV18, new Date().toISOString(), "utf8");
-}
-
-const seedMarkerV19 = path.join(dataRoot, ".seeded-v19");
-if (!existsSync(seedMarkerV19)) {
-  console.log("Micro-Ops 단일 소스 스키마·데이터(v19)를 반영합니다...");
-  if (!runD1SqlAllowFail("0022_micro_ops_ssot_schema.sql")) {
-    console.log("micro_ops 열이 이미 있어 스키마 추가는 건너뜁니다.");
+const extraMigrations = [
+  { marker: ".seeded-v18", file: "0021_fix_yongimumo_90pct.sql", msg: "용이무모 90% 보정(v18)을 반영합니다..." },
+  { marker: ".seeded-v19", file: "0022_micro_ops_ssot_schema.sql", allowFail: true, msg: "Micro-Ops SSOT 스키마(v19)를 적용합니다..." },
+  { marker: ".seeded-v20", file: "0023_seed_effects_ops.sql", msg: "효과 사전 Ops 시드(v20)를 적재합니다..." },
+  { marker: ".seeded-v21", file: "0024_seed_hero_micro_ops.sql", msg: "영웅 Micro-Ops 시드(v21)를 적재합니다..." },
+  { marker: ".seeded-v22", file: "0025_fix_effects_ops_5.sql", msg: "효과 사전 Ops 보정(v22)을 반영합니다..." },
+  { marker: ".seeded-v23", file: "0026_micro_ops_v2_comment.sql", allowFail: true, msg: "Micro-Ops 코멘트 컬럼(v23)을 적용합니다..." },
+  { marker: ".seeded-v24", file: "0027_seed_hero_micro_ops_v2.sql", msg: "Micro-Ops v2 시드(v24)를 적재합니다..." },
+];
+for (const m of extraMigrations) {
+  const mPath = path.join(dataRoot, m.marker);
+  if (!existsSync(mPath)) {
+    console.log(m.msg);
+    if (m.allowFail) {
+      // 열 추가 SQL: 이미 열이 있는 DB(이전 swjin/dev 방식으로 적용됨)에서는 실패해도 넘어간다.
+      if (!runD1SqlAllowFail(m.file)) console.log("이미 적용된 스키마라 건너뜁니다.");
+    } else {
+      runD1Sql(m.file);
+    }
+    writeFileSync(mPath, new Date().toISOString(), "utf8");
   }
-  runD1Sql("0023_seed_effects_ops.sql");
-  runD1Sql("0024_seed_hero_micro_ops.sql");
-  runD1Sql("0025_fix_effects_ops_5.sql");
-  writeFileSync(seedMarkerV19, new Date().toISOString(), "utf8");
 }
 
 const port = process.env.PORT || "5180";

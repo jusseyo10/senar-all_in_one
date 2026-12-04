@@ -286,6 +286,7 @@ export function computeSingleHitDamage(params: {
   rng: SeededRng;
   atkCoeff: number;
   defCoeff?: number;
+  targetDefCoeff?: number;
   casterMaxHpCoeff?: number;
   targetMaxHpCoeff?: number;
   targetMaxHpAtkCap?: number;
@@ -316,6 +317,7 @@ export function computeSingleHitDamage(params: {
     rng,
     atkCoeff,
     defCoeff = 0,
+    targetDefCoeff = 0,
     casterMaxHpCoeff = 0,
     targetMaxHpCoeff = 0,
     targetMaxHpAtkCap = 1.0,
@@ -339,6 +341,7 @@ export function computeSingleHitDamage(params: {
   const baseDamage =
     atkSnap.atk * atkCoeff +
     atkSnap.def * defCoeff +
+    defSnap.def * targetDefCoeff +
     attacker.maxHp * casterMaxHpCoeff +
     hpPortion;
 
