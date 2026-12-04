@@ -286,6 +286,7 @@ const extraMigrations = [
   { marker: ".seeded-v22", file: "0025_fix_effects_ops_5.sql", msg: "효과 사전 Ops 보정(v22)을 반영합니다..." },
   { marker: ".seeded-v23", file: "0026_micro_ops_v2_comment.sql", allowFail: true, msg: "Micro-Ops 코멘트 컬럼(v23)을 적용합니다..." },
   { marker: ".seeded-v24", file: "0027_seed_hero_micro_ops_v2.sql", msg: "Micro-Ops v2 시드(v24)를 적재합니다..." },
+  { marker: ".seeded-v25", file: "0028_fix_missing_hero_growth.sql", msg: "전설 스페셜 5명 초월·잠재 데이터 보정(v25)을 반영합니다..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
