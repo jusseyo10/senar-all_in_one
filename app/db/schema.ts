@@ -50,6 +50,7 @@ export const heroSkills = sqliteTable("hero_skills", {
   rawExcerpt: text("raw_excerpt").notNull().default(""),
   microOpsJson: text("micro_ops_json").notNull().default("[]"),
   microOpsDirty: integer("micro_ops_dirty").notNull().default(0),
+  microOpsComment: text("micro_ops_comment").notNull().default(""),
   reviewStatus: text("review_status").notNull().default(""),
   updatedAt: text("updated_at").notNull(),
 });

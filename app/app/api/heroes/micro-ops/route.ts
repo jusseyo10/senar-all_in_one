@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb, getRawD1 } from "@/db";
 import { heroSkills, portalMeta } from "@/db/schema";
+import { hydrateMicroOpV2 } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
 
 export const dynamic = "force-dynamic";
@@ -38,13 +39,26 @@ export async function GET(request: Request) {
     const dirtyOnly = url.searchParams.get("dirtyOnly") === "1";
     const map = await loadOverridesMap();
     const d1 = getRawD1();
+
+    const whereClauses: string[] = [];
+    const binds: string[] = [];
+    if (heroId) {
+      whereClauses.push("s.hero_id = ?");
+      binds.push(heroId);
+    }
+    if (dirtyOnly) {
+      whereClauses.push("s.micro_ops_dirty = 1");
+    }
+    const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
     const rows = await d1
       .prepare(
-        heroId
-          ? "SELECT id, hero_id, form_id, slot, name, micro_ops_json, micro_ops_dirty, updated_at FROM hero_skills WHERE hero_id = ? AND micro_ops_dirty = 1"
-          : "SELECT id, hero_id, form_id, slot, name, micro_ops_json, micro_ops_dirty, updated_at FROM hero_skills WHERE micro_ops_dirty = 1"
+        `SELECT s.id, s.hero_id, h.name AS hero_name, s.form_id, s.slot, s.name, s.micro_ops_json, s.micro_ops_dirty, s.micro_ops_comment, s.updated_at
+         FROM hero_skills s
+         LEFT JOIN heroes h ON h.id = s.hero_id
+         ${whereSql}`
       )
-      .bind(...(heroId ? [heroId] : []))
+      .bind(...binds)
       .all();
 
     const filtered: Record<string, HeroSkillMicroOpsOverride> = {};
@@ -52,18 +66,20 @@ export async function GET(request: Request) {
       const sid = String(r.id);
       let ops: EditableMicroOp[] = [];
       try {
-        ops = JSON.parse(String(r.micro_ops_json || "[]")) as EditableMicroOp[];
+        const parsed = JSON.parse(String(r.micro_ops_json || "[]")) as EditableMicroOp[];
+        ops = Array.isArray(parsed) ? parsed.map(hydrateMicroOpV2) : [];
       } catch {
         ops = [];
       }
       filtered[sid] = {
         skillId: sid,
         heroId: String(r.hero_id || ""),
-        heroName: map[sid]?.heroName || "",
+        heroName: String(r.hero_name || map[sid]?.heroName || ""),
         formId: String(r.form_id || ""),
         slot: String(r.slot || ""),
         skillName: String(r.name || ""),
-        dirty: true,
+        dirty: Number(r.micro_ops_dirty ?? 0) === 1,
+        comment: String(r.micro_ops_comment || ""),
         updatedAt: String(r.updated_at || ""),
         ops,
       };
@@ -83,13 +99,14 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   try {
     const body = (await request.json()) as {
-      action?: "save" | "reset";
+      action?: "save" | "reset" | "clear_dirty";
       skillId: string;
       heroId?: string;
       heroName?: string;
       formId?: string;
       slot?: string;
       skillName?: string;
+      comment?: string;
       ops?: HeroSkillMicroOpsOverride["ops"];
     };
     if (!body.skillId) {
@@ -98,24 +115,52 @@ export async function PUT(request: Request) {
     const db = getDb();
     const now = new Date().toISOString();
     const map = await loadOverridesMap();
+
     if (body.action === "reset") {
       delete map[body.skillId];
       await saveOverridesMap(map);
       await db
         .update(heroSkills)
-        .set({ microOpsDirty: 0, updatedAt: now })
+        .set({ microOpsDirty: 0, microOpsComment: "", updatedAt: now })
         .where(eq(heroSkills.id, body.skillId));
       return NextResponse.json({ ok: true, overrides: map });
     }
-    const opsArr = Array.isArray(body.ops) ? body.ops : [];
+
+    if (body.action === "clear_dirty") {
+      if (map[body.skillId]) {
+        map[body.skillId] = {
+          ...map[body.skillId],
+          dirty: false,
+          comment: body.comment ?? "",
+          ...(Array.isArray(body.ops) ? { ops: body.ops } : {}),
+          updatedAt: now,
+        };
+        await saveOverridesMap(map);
+      }
+      await db
+        .update(heroSkills)
+        .set({
+          microOpsDirty: 0,
+          microOpsComment: body.comment ?? "",
+          ...(Array.isArray(body.ops) ? { microOpsJson: JSON.stringify(body.ops) } : {}),
+          updatedAt: now,
+        })
+        .where(eq(heroSkills.id, body.skillId));
+      return NextResponse.json({ ok: true, overrides: map });
+    }
+
+    const opsArr = Array.isArray(body.ops) ? body.ops.map(hydrateMicroOpV2) : [];
+    const commentText = typeof body.comment === "string" ? body.comment.trim() : "";
     await db
       .update(heroSkills)
       .set({
         microOpsJson: JSON.stringify(opsArr),
         microOpsDirty: 1,
+        microOpsComment: commentText,
         updatedAt: now,
       })
       .where(eq(heroSkills.id, body.skillId));
+
     map[body.skillId] = {
       skillId: body.skillId,
       heroId: body.heroId || "",
@@ -124,6 +169,7 @@ export async function PUT(request: Request) {
       slot: body.slot || "",
       skillName: body.skillName || "",
       dirty: true,
+      comment: commentText,
       updatedAt: now,
       ops: opsArr,
     };

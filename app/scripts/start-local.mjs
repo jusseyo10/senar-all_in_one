@@ -250,6 +250,24 @@ if (!existsSync(seedMarkerV17)) {
   writeFileSync(seedMarkerV17, new Date().toISOString(), "utf8");
 }
 
+const extraMigrations = [
+  { marker: ".seeded-v18", file: "0021_fix_yongimumo_90pct.sql", msg: "용이무모 90% 보정(v18)을 반영합니다..." },
+  { marker: ".seeded-v19", file: "0022_micro_ops_ssot_schema.sql", msg: "Micro-Ops SSOT 스키마(v19)를 적용합니다..." },
+  { marker: ".seeded-v20", file: "0023_seed_effects_ops.sql", msg: "효과 사전 Ops 시드(v20)를 적재합니다..." },
+  { marker: ".seeded-v21", file: "0024_seed_hero_micro_ops.sql", msg: "영웅 Micro-Ops 시드(v21)를 적재합니다..." },
+  { marker: ".seeded-v22", file: "0025_fix_effects_ops_5.sql", msg: "효과 사전 Ops 보정(v22)을 반영합니다..." },
+  { marker: ".seeded-v23", file: "0026_micro_ops_v2_comment.sql", msg: "Micro-Ops 코멘트 컬럼(v23)을 적용합니다..." },
+  { marker: ".seeded-v24", file: "0027_seed_hero_micro_ops_v2.sql", msg: "Micro-Ops v2 시드(v24)를 적재합니다..." },
+];
+for (const m of extraMigrations) {
+  const mPath = path.join(dataRoot, m.marker);
+  if (!existsSync(mPath)) {
+    console.log(m.msg);
+    runD1Sql(m.file);
+    writeFileSync(mPath, new Date().toISOString(), "utf8");
+  }
+}
+
 const port = process.env.PORT || "5180";
 const url = `http://127.0.0.1:${port}/`;
 const noBrowser = process.env.NO_OPEN_BROWSER === "1";

@@ -39,6 +39,7 @@ import {
   swapTeamPetWithReserve,
 } from "@/lib/guideCatalog";
 import { compileTeamSetup } from "@/lib/simulator/compiler";
+import { buildDebugTeamConfig, DEBUG_PRESETS_3V3, DebugPreset3v3 } from "@/lib/simulator/debugPresets";
 import { runNvsNBattle } from "@/lib/simulator/battleEngine";
 import { runMonteCarloBatch } from "@/lib/simulator/monteCarlo";
 import {
@@ -179,6 +180,20 @@ export default function SimulatorWorkspace({
   const mcAbortRef = useRef<AbortController | null>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
 
+  // Temporary 3v3 Debug Arena (5 presets x 4 opponents = 20 matchups)
+  const [showDebugArena, setShowDebugArena] = useState<boolean>(true);
+  const [debugBatchResults, setDebugBatchResults] = useState<
+    Array<{
+      allyPreset: DebugPreset3v3;
+      enemyPreset: DebugPreset3v3;
+      winner: string;
+      turns: number;
+      durationSec: number;
+      logCount: number;
+      error?: string;
+    }>
+  >([]);
+
   useEffect(() => {
     if (resultView !== "replay") return;
     const container = timelineScrollRef.current;
@@ -221,7 +236,7 @@ export default function SimulatorWorkspace({
   useEffect(() => {
     let alive = true;
     setLoadingCatalog(true);
-    fetch("/api/simulator/catalog")
+    fetch("/api/simulator/catalog", { cache: "no-store" })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<{
@@ -476,6 +491,93 @@ export default function SimulatorWorkspace({
     setBattleResult(res);
     setSelectedStepIdx(0);
     setResultView("replay");
+  };
+
+  const applyDebugPreset = (preset: DebugPreset3v3, side: "ally" | "enemy") => {
+    setModePreset("gw_3v3");
+    setAllyMaxSize(3);
+    setEnemyMaxSize(3);
+    const cfg = buildDebugTeamConfig(preset, simCatalog, side === "ally" ? "아군" : "적군");
+    if (side === "ally") setAllyTeam(cfg);
+    else setEnemyTeam(cfg);
+  };
+
+  const loadDebugMatchupAndRun = (allyPreset: DebugPreset3v3, enemyPreset: DebugPreset3v3) => {
+    if (!simCatalog) return;
+    setModePreset("gw_3v3");
+    setAllyMaxSize(3);
+    setEnemyMaxSize(3);
+    const aCfg = buildDebugTeamConfig(allyPreset, simCatalog, "아군");
+    const eCfg = buildDebugTeamConfig(enemyPreset, simCatalog, "적군");
+    setAllyTeam(aCfg);
+    setEnemyTeam(eCfg);
+    const compiledAlly = compileTeamSetup(
+      { side: "ally", teamConfig: aCfg, maxTeamSize: 3, controlMode },
+      simCatalog
+    );
+    const compiledEnemy = compileTeamSetup(
+      { side: "enemy", teamConfig: eCfg, maxTeamSize: 3, controlMode },
+      simCatalog
+    );
+    const res = runNvsNBattle({
+      allyTeam: compiledAlly,
+      enemyTeam: compiledEnemy,
+      seed,
+      tuning: DEFAULT_SIM_TUNING,
+      captureSnapshots: true,
+    });
+    setBattleResult(res);
+    setSelectedStepIdx(0);
+    setResultView("replay");
+  };
+
+  const runDebug5x4Batch = () => {
+    if (!simCatalog) return;
+    const rows: typeof debugBatchResults = [];
+    for (let i = 0; i < DEBUG_PRESETS_3V3.length; i++) {
+      for (let j = i + 1; j < DEBUG_PRESETS_3V3.length; j++) {
+        const aPreset = DEBUG_PRESETS_3V3[i];
+        const ePreset = DEBUG_PRESETS_3V3[j];
+        try {
+          const aCfg = buildDebugTeamConfig(aPreset, simCatalog, "아군");
+          const eCfg = buildDebugTeamConfig(ePreset, simCatalog, "적군");
+          const compiledAlly = compileTeamSetup(
+            { side: "ally", teamConfig: aCfg, maxTeamSize: 3, controlMode },
+            simCatalog
+          );
+          const compiledEnemy = compileTeamSetup(
+            { side: "enemy", teamConfig: eCfg, maxTeamSize: 3, controlMode },
+            simCatalog
+          );
+          const res = runNvsNBattle({
+            allyTeam: compiledAlly,
+            enemyTeam: compiledEnemy,
+            seed,
+            tuning: DEFAULT_SIM_TUNING,
+            captureSnapshots: false,
+          });
+          rows.push({
+            allyPreset: aPreset,
+            enemyPreset: ePreset,
+            winner: res.winner,
+            turns: res.totalTurns,
+            durationSec: res.elapsedSec,
+            logCount: res.logs.length,
+          });
+        } catch (err) {
+          rows.push({
+            allyPreset: aPreset,
+            enemyPreset: ePreset,
+            winner: "error",
+            turns: 0,
+            durationSec: 0,
+            logCount: 0,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+    setDebugBatchResults(rows);
   };
 
   const handleRunMonteCarlo = async (runs: 100 | 500 | 1000) => {
@@ -845,6 +947,20 @@ export default function SimulatorWorkspace({
 
         {/* Quick Browser Toggle & Side Swap */}
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowDebugArena((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                showDebugArena
+                  ? "bg-rose-600 text-white border-rose-600"
+                  : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100"
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              임시 3v3 디버그 란 (5개 조합 · 10매치업)
+              {showDebugArena ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </button>
           <button
             type="button"
             onClick={() => setShowDeckBrowser((v) => !v)}
@@ -853,6 +969,7 @@ export default function SimulatorWorkspace({
             {showDeckBrowser ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             저장된 덱 · 길드전 방어덱 & 카운터 목록 ({savedDecks.length}개)
           </button>
+          </div>
 
           <button
             type="button"
@@ -862,6 +979,146 @@ export default function SimulatorWorkspace({
             <ArrowLeftRight className="w-3.5 h-3.5" /> 아군(좌) ↔ 적군(우) 맞바꾸기
           </button>
         </div>
+
+        {showDebugArena && (
+          <div className="mt-3 p-4 rounded-xl border border-rose-200 bg-rose-50/40 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-extrabold text-rose-900">
+                  임시 3v3 디버그 란 (전설+·구세나 전용 / 노템 / 6성 전설 반지·세공 반지 · 패시브 생존기 비겹침)
+                </h4>
+                <p className="text-[11px] text-rose-700 mt-0.5">
+                  5개 덱을 아군(좌)/적군(우)에 자유롭게 넣거나 5C2=10가지 조합 매치업을 일괄 테스트할 수 있습니다. (스순 전부 미예약)
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={!simCatalog}
+                onClick={runDebug5x4Batch}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-40 text-white text-xs font-bold shadow-xs"
+              >
+                <Zap className="w-3.5 h-3.5" /> 10조합 일괄 디버그 실행
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-2.5">
+              {DEBUG_PRESETS_3V3.map((preset) => (
+                <div
+                  key={preset.id}
+                  className="p-2.5 rounded-lg border border-rose-200 bg-white flex flex-col justify-between gap-2"
+                >
+                  <div className="space-y-1.5">
+                    <div className="text-xs font-extrabold text-slate-900">{preset.title}</div>
+                    <div className="flex flex-wrap gap-1">
+                      {preset.tags.map((tg) => (
+                        <span
+                          key={tg}
+                          className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold"
+                        >
+                          {tg}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="space-y-1 pt-1 border-t border-slate-100">
+                      {preset.members.map((m) => (
+                        <div key={m.heroId} className="text-[11px] leading-tight">
+                          <span className="font-bold text-slate-800">
+                            {m.heroName}({m.form})
+                          </span>{" "}
+                          <span className="text-[10px] text-slate-500">· {m.note}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={!simCatalog}
+                      onClick={() => applyDebugPreset(preset, "ally")}
+                      className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-bold"
+                    >
+                      아군(좌) 적용
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!simCatalog}
+                      onClick={() => applyDebugPreset(preset, "enemy")}
+                      className="px-2 py-1 rounded bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 text-[11px] font-bold"
+                    >
+                      적군(우) 적용
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {debugBatchResults.length > 0 && (
+              <div className="pt-2 border-t border-rose-200 space-y-2">
+                <div className="flex items-center justify-between text-xs font-bold text-slate-800">
+                  <span>
+                    5×4 일괄 결과 ({debugBatchResults.filter((r) => !r.error).length}/{debugBatchResults.length} 정상 완료, 오류{" "}
+                    {debugBatchResults.filter((r) => r.error).length}건)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDebugBatchResults([])}
+                    className="text-[11px] text-slate-500 hover:text-slate-800"
+                  >
+                    결과 닫기
+                  </button>
+                </div>
+                <div className="max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                  <table className="w-full text-[11px] text-left">
+                    <thead className="bg-slate-50 text-slate-600 sticky top-0">
+                      <tr>
+                        <th className="px-2.5 py-1.5">아군(좌)</th>
+                        <th className="px-2.5 py-1.5">적군(우)</th>
+                        <th className="px-2.5 py-1.5">결과</th>
+                        <th className="px-2.5 py-1.5">턴 / 시간</th>
+                        <th className="px-2.5 py-1.5">로그</th>
+                        <th className="px-2.5 py-1.5 text-right">상세</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {debugBatchResults.map((row) => (
+                        <tr key={`${row.allyPreset.id}__${row.enemyPreset.id}`} className="hover:bg-slate-50">
+                          <td className="px-2.5 py-1.5 font-semibold text-slate-800">{row.allyPreset.title}</td>
+                          <td className="px-2.5 py-1.5 font-semibold text-slate-800">{row.enemyPreset.title}</td>
+                          <td className="px-2.5 py-1.5">
+                            {row.error ? (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold">
+                                오류: {row.error}
+                              </span>
+                            ) : row.winner === "ally" ? (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">아군 승</span>
+                            ) : row.winner === "enemy" ? (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 font-bold">적군 승</span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">무승부</span>
+                            )}
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono text-slate-600">
+                            {row.turns}턴 · {row.durationSec.toFixed(1)}s
+                          </td>
+                          <td className="px-2.5 py-1.5 font-mono text-slate-500">{row.logCount}건</td>
+                          <td className="px-2.5 py-1.5 text-right">
+                            <button
+                              type="button"
+                              onClick={() => loadDebugMatchupAndRun(row.allyPreset, row.enemyPreset)}
+                              className="px-2 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold border border-indigo-200"
+                            >
+                              로그 보기
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {catalogError && (
           <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
