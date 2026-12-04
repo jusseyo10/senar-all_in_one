@@ -393,7 +393,7 @@ function renderStats(){
   const rows=`<div class="scol">${SHD}${rowList.slice(0,half).join('')}</div><div class="scol">${SHD}${rowList.slice(half).join('')}</div>`;
   $('stat').innerHTML=`<div class="hd"><h2>Stat</h2><label><input type="checkbox" id="gearOn" ${S.gearOn?'checked':''}> 장비·펫 포함</label></div>
    <div id="sgrid">${rows}</div>
-   ${(S.lv<30||S.enh<5)&&!f.base.growth_formula?`<div class="warn" style="color:#64748b">Lv.${S.lv} +${S.enh} 표준 성장 비례 적용 중</div>`:''}
+   ${S.lv<30&&!f.base.growth_formula?`<div class="warn" style="color:#64748b">Lv.${S.lv} 표준 레벨 비례 적용 중</div>`:''}
 `;
   $('gearOn').onchange=e=>{S.gearOn=e.target.checked;renderStats();renderEquip()};
 }
