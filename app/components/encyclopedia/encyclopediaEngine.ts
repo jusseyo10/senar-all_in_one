@@ -52,6 +52,14 @@ const listeners = [];
 const on = (t, type, fn, opt) => { t.addEventListener(type, fn, opt); listeners.push(() => t.removeEventListener(type, fn, opt)); };
 const moHosts = new Map();
 let DIRTY = new Set(D.dirtyHeroIds || []);
+const PRIORITY_OPT_HERO_IDS = new Set([
+  "101196", "101226", "101206", "101256", "101216",
+  "100586", "101896", "101696", "100566", "kr-bael",
+  "101876", "101476", "101686", "kr-zenitsu", "101826",
+  "100596", "101486", "100536", "101776", "101906",
+  "kr-eve", "kr-judas", "kr-tanjiro", "101786", "kr-shinobu",
+  "101796", "kr-giyu", "101886",
+]);
 const slotHosts = new Map();
 function attachSlot(container, key) {
   const slot = container.querySelector(`.r-slot[data-key="${CSS.escape(key)}"]`);
@@ -254,6 +262,7 @@ function matchHero(h){
   if(S.q&&!h.name.includes(S.q)&&!(h.fac||'').includes(S.q))return false;
   for(const k of S.filter)if(!h.kws.has(k))return false;
   if(S.dirtyOnly&&!DIRTY.has(h.id))return false;
+  if(S.prioOnly&&!PRIORITY_OPT_HERO_IDS.has(h.id))return false;
   return true;
 }
 function renderKwFilter(){
@@ -284,10 +293,11 @@ function afterFilter(){
 }
 function renderList(){
   const hs=D.heroes.filter(matchHero);
-  $('count').innerHTML=`<span>${esc(`영웅 ${hs.length}명`+(S.filter.size?` · 키워드 ${S.filter.size}개 모두 가진 영웅`:''))}</span><label class="dfil" title="Micro-Ops 를 고쳐서 검토가 필요한 영웅만"><input type="checkbox" ${S.dirtyOnly?'checked':''}> 검토 필요만 (${DIRTY.size})</label>`;
-  $('count').querySelector('.dfil input').onchange=e=>{S.dirtyOnly=e.target.checked;renderList()};
+  $('count').innerHTML=`<span>${esc(`영웅 ${hs.length}명`+(S.filter.size?` · 키워드 ${S.filter.size}개 모두 가진 영웅`:''))}</span><span style="display:flex;align-items:center;gap:8px"><label class="dfil" title="우선 최적화 대상 영웅 28인만 보기"><input type="checkbox" class="pfil-ck" ${S.prioOnly?'checked':''}> 최적화 (${PRIORITY_OPT_HERO_IDS.size})</label><label class="dfil" title="Micro-Ops 를 고쳐서 검토가 필요한 영웅만"><input type="checkbox" class="dfil-ck" ${S.dirtyOnly?'checked':''}> 검토 (${DIRTY.size})</label></span>`;
+  $('count').querySelector('.pfil-ck').onchange=e=>{S.prioOnly=e.target.checked;renderList()};
+  $('count').querySelector('.dfil-ck').onchange=e=>{S.dirtyOnly=e.target.checked;renderList()};
   const el=$('list');
-  el.innerHTML=hs.map(h=>`<div class="hrow${h.id===S.hero?' sel':''}" data-id="${esc(h.id)}">${cardHTML(h,{img:h.img,big:1})}<div class="txt2"><div class="nm">${esc(h.name)}${h.forms.some(f=>f.form==='각성')?'<span class="aw">각성</span>':''}${DIRTY.has(h.id)?'<span class="dty" title="Micro-Ops 검토 필요">DIRTY</span>':''}</div><div class="sb">${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}</div></div></div>`).join('')||'<div class="empty">조건에 맞는 영웅이 없어요.</div>';
+  el.innerHTML=hs.map(h=>`<div class="hrow${h.id===S.hero?' sel':''}" data-id="${esc(h.id)}">${cardHTML(h,{img:h.img,big:1})}<div class="txt2"><div class="nm">${esc(h.name)}${h.forms.some(f=>f.form==='각성')?'<span class="aw">각성</span>':''}${PRIORITY_OPT_HERO_IDS.has(h.id)?'<span title="우선 최적화 대상 영웅 28인" style="margin-left:4px;padding:1px 5px;border-radius:999px;background:#eef2ff;border:1px solid #c7d2fe;color:#4338ca;font-size:10px;font-weight:800;vertical-align:middle">최적화</span>':''}${DIRTY.has(h.id)?'<span class="dty" title="Micro-Ops 검토 필요">DIRTY</span>':''}</div><div class="sb">${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}</div></div></div>`).join('')||'<div class="empty">조건에 맞는 영웅이 없어요.</div>';
   el.onclick=e=>{const c=e.target.closest('.hrow');if(c)selectHero(c.dataset.id)};
 }
 function selectHero(id){
@@ -313,7 +323,7 @@ function renderProfile(){
   const aw=f.form==='각성';
   const pill=`<div class="tr ${aw?'aw':'na'}">${S.tr}초</div>`;
   $('prof').innerHTML=cardHTML(h,{img:f.img,pill,big:1})+
-   `<div class="meta"><b>${esc(h.name)}</b><br>${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}<br>${esc(h.fac)}</div>
+   `<div class="meta"><b>${esc(h.name)}</b>${PRIORITY_OPT_HERO_IDS.has(h.id)?' <span title="우선 최적화 대상 영웅 28인" style="padding:1px 6px;border-radius:999px;background:#eef2ff;border:1px solid #c7d2fe;color:#4338ca;font-size:10px;font-weight:800;vertical-align:middle">최적화 대상</span>':''}<br>${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}<br>${esc(h.fac)}</div>
    <div class="ctl">
     ${h.forms.length>1?`<div class="seg" id="formseg">${h.forms.map((x,i)=>`<button data-i="${i}" class="${i===S.form?'on':''}">${esc(x.form)}</button>`).join('')}</div>`:''}
     ${slider('lv','레벨',1,30,S.lv,'Lv.'+S.lv)}
