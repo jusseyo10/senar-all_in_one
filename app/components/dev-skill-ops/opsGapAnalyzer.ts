@@ -303,6 +303,9 @@ function effectNameOf(text: string): string {
   return m ? m[1].trim() : "";
 }
 
+/** 조건부 추가 피해 줄 (스킬 강화의 '피해량 상승 :' 줄은 수치 변경이라 제외) */
+const BONUS_DMG_RE = /^(?!피해량\s*상승).*(추가\s*(관통\s*|고정\s*|방어\s*무시\s*)*피해|방어\s*무시\s*추가\s*피해)/;
+
 const isDamageLine = (t: string) =>
   /(공격력의|생명력의|방어력의|^\d[\d,]*만큼).*피해/.test(t) && !/생명력\s*회복|보호막/.test(t);
 
@@ -386,10 +389,25 @@ export function analyzeSkill(raw: string, ops: OpLike[]): SkillAnalysis {
   // 3) op 누락 의심 (기본·초월의 '효과 추가' 줄만; 스킬 강화·수치 상승 줄은 variant 로 표현되므로 제외)
   const allOpText = ops.map(opText).join("|");
   const hasDamageOp = ops.some((o) => o.opKind === "damage");
+  const hasBonusOp = ops.some(
+    (o) => o.opKind === "conditional_bonus_damage" || (o.opKind === "damage" && /추가|추격/.test(String(o.name || "")))
+  );
   for (const l of lines) {
     if (l.isHeader || l.isNote) continue;
     if (l.section === "upgrade") continue;
     if (l.section !== "base" && !/^효과\s*추가|^회복\s*추가/.test(l.text)) continue;
+    // 조건이 붙은 추가 피해 ("대상이 [화상] 상태일 경우 … 추가 피해", "치명타 발생 시 … 추가 피해")
+    // → 별도 op(conditional_bonus_damage 등)가 있어야 함. 기본 피해 op 에 섞이면 안 됨
+    if (BONUS_DMG_RE.test(l.text)) {
+      if (!l.findings.length && !hasBonusOp)
+        l.findings.push({
+          severity: "missing",
+          title: "추가 피해 op 없음",
+          detail:
+            "조건부 추가 피해 줄인데 이를 담은 op(조건부 추가 피해 등)가 목록에 없음. 참고: 조건부 추가 피해 op 종류는 있지만 지금 엔진은 이 종류를 실행하지 않음",
+        });
+      continue;
+    }
     if (isDamageLine(l.text)) {
       if (!hasDamageOp && !/추가\s*(관통\s*)?(고정\s*)?피해|방어\s*무시\s*추가\s*피해/.test(l.text))
         l.findings.push({ severity: "missing", title: "피해 op 없음", detail: "피해 줄이 있는데 damage op 가 없음" });
