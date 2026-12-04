@@ -86,7 +86,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={rar:'all',slotSets:['','','',''],excl:false,exOpts:null as any,acc:{main:'',mainG:6,ref:'',refG:6},petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
+const S={rar:'all',slotSets:['','','',''],excl:false,exOpts:null as any,acc:{main:'',mainG:6,ref:'',refG:6},ringPop:'' as ''|'main'|'ref',ringCat:'전체',petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
   presetTab:0,presetsByHero:D.gearPresetsByHero||{},directDraft:null,presetLabel:'',presetStatus:'',presetCompactSubs:[] as Array<{key:string;count:number}>,
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
@@ -788,6 +788,57 @@ function renderEquip(){
     </div>`:'<span style="font-size:11px;color:#64748b">1회성 테스트용 (DB에 저장되지 않음)</span>'}
   </div>`;
 
+  const ringBgCss=(cat:string)=>{
+    if(cat.includes('전설 생존'))return 'linear-gradient(180deg,#fcd34d 0%,#fbbf24 50%,#f97316 100%)';
+    if(cat.includes('특수 패시브'))return 'linear-gradient(180deg,#c084fc 0%,#9333ea 50%,#3730a3 100%)';
+    if(cat.includes('기본 공격'))return 'linear-gradient(180deg,#34d399 0%,#10b981 50%,#065f46 100%)';
+    return 'linear-gradient(180deg,#e2e8f0 0%,#cbd5e1 100%)';
+  };
+  const famsMap=accFams();
+  const sortedRings=G.sortRingFamiliesOfficial(Array.from(famsMap.values()).map((f:any)=>({base_name:f.name,category:f.cat,byGrade:f.by})));
+  const ringBtn=(target:'main'|'ref',badge:string)=>{
+    const nm=S.acc[target];const gr=S.acc[target+'G']||6;
+    const fam=nm?famsMap.get(nm):null;
+    const item=fam?(fam.by[gr]||fam.by[6]||Object.values(fam.by)[0]):null;
+    const active=S.ringPop===target;
+    const bg=fam?ringBgCss(fam.cat):'#fff';
+    return `<button type="button" class="ring-btn" data-rt="${target}" title="${target==='main'?'메인 장신구':'세공 장신구'}${nm?` (${gr}성 ${nm})`:' (미착용)'}" style="position:relative;width:42px;height:42px;border-radius:10px;border:2px solid ${active?'#4f46e5':fam?'#fbbf24':'#cbd5e1'};background:${bg};display:flex;align-items:center;justify-content:center;padding:3px;cursor:pointer;flex-shrink:0">
+      <span style="position:absolute;top:-5px;left:-5px;background:${target==='main'?'#1e293b':'#475569'};color:#fff;font-size:9px;font-weight:900;padding:1px 4px;border-radius:4px;line-height:1.1">${badge}</span>
+      ${item&&item.image_path?`<img src="${esc(item.image_path)}" alt="${esc(nm)}" style="width:100%;height:100%;object-fit:contain">`:`<span style="font-size:15px;font-weight:800;color:#94a3b8">+</span>`}
+      ${fam?`<span style="position:absolute;bottom:-4px;right:-4px;background:#0f172a;color:#fbbf24;font-size:9px;font-weight:900;padding:1px 4px;border-radius:4px;line-height:1.1">${gr}★</span>`:''}
+    </button>`;
+  };
+  const ringPickerHTML=()=>{
+    if(!S.ringPop)return '';
+    const target=S.ringPop;
+    const curG=S.acc[target+'G']||6;
+    const curNm=S.acc[target];
+    const cats=[{id:'전체',label:'전체'},{id:'전설 생존 장신구',label:'전설'},{id:'특수 패시브 장신구',label:'희귀'},{id:'기본 공격 효과 장신구',label:'고급'},{id:'능력치·유틸 장신구',label:'일반'}];
+    return `<div style="background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;margin-bottom:10px;box-shadow:0 10px 25px rgba(15,23,42,0.08)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px">
+        <span style="font-size:12px;font-weight:800;color:#1e293b">${target==='main'?'메인 장신구 선택':'세공 장신구 선택'}</span>
+        <div style="display:flex;align-items:center;gap:4px">
+          ${[6,5,4].map(g=>`<button type="button" class="ring-grade" data-rg="${g}" style="padding:2px 8px;border-radius:5px;border:none;font-size:11px;font-weight:800;cursor:pointer;background:${curG===g?'#f59e0b':'#f1f5f9'};color:${curG===g?'#fff':'#475569'}">${g}성</button>`).join('')}
+          <button type="button" class="ring-clear" style="padding:2px 8px;border-radius:5px;border:1px solid #fecdd3;background:#fff1f2;color:#be123c;font-size:11px;font-weight:700;cursor:pointer">해제</button>
+          <button type="button" class="ring-close" style="padding:2px 6px;border:none;background:transparent;color:#64748b;font-size:13px;font-weight:800;cursor:pointer">✕</button>
+        </div>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">
+        ${cats.map(c=>`<button type="button" class="ring-cat" data-rc="${esc(c.id)}" style="padding:2px 8px;border-radius:5px;border:none;font-size:11px;font-weight:700;cursor:pointer;background:${S.ringCat===c.id?'#4f46e5':'#f1f5f9'};color:${S.ringCat===c.id?'#fff':'#475569'}">${c.label}</button>`).join('')}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;max-height:210px;overflow-y:auto;padding-right:2px">
+        ${sortedRings.filter((rf:any)=>S.ringCat==='전체'||rf.category===S.ringCat).map((rf:any)=>{
+          const isPicked=curNm===rf.base_name;
+          const item=rf.byGrade[curG]||rf.byGrade[6]||Object.values(rf.byGrade)[0];
+          const desc=item?.effect_text_6star||'';
+          return `<button type="button" class="ring-pick" data-rn="${esc(rf.base_name)}" title="${curG}성 ${esc(rf.base_name)}${desc?' — '+esc(desc):''}" style="aspect-ratio:1/1;border-radius:8px;border:${isPicked?'2px solid #f59e0b':'1px solid rgba(255,255,255,0.45)'};box-shadow:${isPicked?'0 0 0 2px rgba(245,158,11,0.35)':'none'};background:${ringBgCss(rf.category)};display:flex;align-items:center;justify-content:center;padding:4px;cursor:pointer">
+            ${item?.image_path?`<img src="${esc(item.image_path)}" alt="${esc(rf.base_name)}" style="width:100%;height:100%;object-fit:contain">`:`<span style="font-size:11px;font-weight:800;color:#fff">${esc(rf.base_name.slice(0,2))}</span>`}
+          </button>`;
+        }).join('')}
+      </div>
+    </div>`;
+  };
+
   const presetGearBuilderHTML=()=>{
     const gs=gearState();
     const hasAnyGear=[0,1,2,3].some(i=>!!slotSet(i));
@@ -801,8 +852,12 @@ function renderEquip(){
     const atkLabel=h.wt===102?'마법 공격력':'물리 공격력';
     const tierStyle=(t)=>t==='전설'?'background:#fefce8;border-color:#fde047;color:#a16207':t==='희귀'?'background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8':'background:#f0fdf4;border-color:#bbf7d0;color:#15803d';
     return `<div style="border:1px solid #c7d2fe;border-radius:10px;padding:10px;background:#f8fafc;margin-bottom:10px">
-      <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:6px">세트 (클릭 시 4부위 일괄 적용 · 2+2 세트는 아래 무기/방어구 세트에서 개별 선택 가능)</div>
-      <div class="sets" style="margin-bottom:8px"><button data-s="" data-t="모두 미착용" class="${!hasAnyGear?'on':''} none">✕</button>${D.gear.map(x=>`<button data-s="${esc(x.id)}" data-t="${esc(x.name)}" class="${[0,1,2,3].every(i=>slotSet(i)===x.id)?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
+      <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:6px">세트 &amp; 장신구 (세트 클릭 시 4부위 일괄 적용 · 오른쪽 주/세 클릭 시 반지 선택)</div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+        <div class="sets" style="margin-bottom:0"><button data-s="" data-t="모두 미착용" class="${!hasAnyGear?'on':''} none">✕</button>${D.gear.map(x=>`<button data-s="${esc(x.id)}" data-t="${esc(x.name)}" class="${[0,1,2,3].every(i=>slotSet(i)===x.id)?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
+        <div style="display:flex;align-items:center;gap:8px">${ringBtn('main','주')}${ringBtn('ref','세')}</div>
+      </div>
+      ${ringPickerHTML()}
       <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px">
         ${[0,1,2,3].map(i=>{const nm=i<2?'무기 '+(i+1):'방어구 '+(i-1);const sid=slotSet(i);
           return `<div style="background:${sid?'#fff':'#f1f5f9'};border:1px solid #e2e8f0;border-radius:8px;padding:6px;opacity:${sid?1:0.75}">
@@ -867,7 +922,6 @@ function renderEquip(){
   $('equip').innerHTML=`<h2>Equipment &amp; Pet</h2>
    ${presetBarHTML}
    ${presetGearBuilderHTML()}
-   ${accHTML()}
    ${petHTML(pet,g)}
    ${petExtraHTML(pet)}
    ${badgesHTML(c)}
@@ -910,6 +964,12 @@ function renderEquip(){
         .then(r=>r.json()).then(res=>{if(res&&res.presets){S.presetsByHero[h.id]=res.presets;S.presetStatus='삭제됨';renderEquip()}});
       return;
     }
+    const rb=e.target.closest('.ring-btn');if(rb){const t=rb.dataset.rt as 'main'|'ref';S.ringPop=S.ringPop===t?'':t;renderEquip();return}
+    const rg=e.target.closest('.ring-grade');if(rg&&S.ringPop){S.acc[S.ringPop+'G']=+rg.dataset.rg;renderEquip();renderStats();return}
+    if(e.target.closest('.ring-clear')&&S.ringPop){S.acc[S.ringPop]='';S.ringPop='';renderEquip();renderStats();return}
+    if(e.target.closest('.ring-close')){S.ringPop='';renderEquip();return}
+    const rc=e.target.closest('.ring-cat');if(rc){S.ringCat=rc.dataset.rc;renderEquip();return}
+    const rp=e.target.closest('.ring-pick');if(rp&&S.ringPop){S.acc[S.ringPop]=rp.dataset.rn;if(!S.acc[S.ringPop+'G'])S.acc[S.ringPop+'G']=6;S.ringPop='';renderEquip();renderStats();return}
     if(e.target.closest('.ex-toggle')){
       S.excl=!S.excl;renderEquip();renderStats();return;
     }
