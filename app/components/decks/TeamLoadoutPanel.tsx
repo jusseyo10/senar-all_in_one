@@ -26,6 +26,7 @@ import {
   computeGearSubTotals,
   createDefaultExclusiveOptions,
   createDefaultLoadout,
+  distributeCompactSubsTo4Gear,
   EMPTY_SUB_OPTIONS,
   EXCLUSIVE_EQUIP_OPTION_SPECS,
   ExclusiveEquipOptionSlot,
@@ -1369,19 +1370,40 @@ export default function TeamLoadoutPanel({
                             rolls: x.rolls,
                           })) as typeof s.subRolls;
                         });
-                        lo.subOptions = computeGearSubTotals(allSlots);
+                        lo.subOptions =
+                          p.compactSubOptions && p.compactSubOptions.length > 0
+                            ? computeGearSubTotals(
+                                distributeCompactSubsTo4Gear(
+                                  p.compactSubOptions.map((c) => ({
+                                    key: c.key as keyof SubOptionTotals,
+                                    count: c.count,
+                                  }))
+                                ).map((subRolls, si) => ({
+                                  setId: p.slotSets[si] || "",
+                                  mainOptionKey: allSlots[si]?.mainOptionKey || "",
+                                  mainOptionValue: allSlots[si]?.mainOptionValue || 0,
+                                  subRolls: subRolls as typeof allSlots[number]["subRolls"],
+                                }))
+                              )
+                            : computeGearSubTotals(allSlots);
                         lo.exclusiveEquipped = p.exclusiveEquipped;
+                        if (Array.isArray(p.exclusiveOptions) && p.exclusiveOptions.length === 4) {
+                          lo.exclusiveOptions = p.exclusiveOptions as [
+                            ExclusiveEquipOptionSlot,
+                            ExclusiveEquipOptionSlot,
+                            ExclusiveEquipOptionSlot,
+                            ExclusiveEquipOptionSlot
+                          ];
+                        }
                         lo.heroRole = hero.role;
-                        lo.petId = p.pet || "";
-                        lo.petSkillLevel = (p.petLv ?? 3) as 0 | 1 | 2 | 3;
-                        lo.petPotentials = (p.petPot?.length === 4
-                          ? p.petPot
-                          : [
-                              { statKey: "", value: 0 },
-                              { statKey: "", value: 0 },
-                              { statKey: "", value: 0 },
-                              { statKey: "", value: 0 },
-                            ]) as [PetPotentialSlot, PetPotentialSlot, PetPotentialSlot, PetPotentialSlot];
+                        lo.petId = "";
+                        lo.petSkillLevel = 3;
+                        lo.petPotentials = [
+                          { statKey: "", value: 0 },
+                          { statKey: "", value: 0 },
+                          { statKey: "", value: 0 },
+                          { statKey: "", value: 0 },
+                        ];
                         const mAcc = accessories.find(
                           (a) => a.base_name === p.acc.main && a.grade === (p.acc.mainG || 6)
                         );
@@ -1424,17 +1446,26 @@ export default function TeamLoadoutPanel({
                           : s1 === s2 && g1
                           ? `${g1.name} 4세트`
                           : `${g1?.name ?? ""} 2 + ${g2?.name ?? ""} 2`;
-                        const subCounts = new Map<keyof SubOptionTotals, number>();
-                        p.gear.forEach((g, gi) => {
-                          if (!p.slotSets[gi]) return;
-                          for (const sb of g.subs) {
-                            const k = sb.key as keyof SubOptionTotals;
-                            subCounts.set(k, (subCounts.get(k) || 0) + 1 + (sb.rolls || 0));
-                          }
-                        });
-                        const compactSubOptions: CompactSubOption[] = Array.from(
-                          subCounts.entries()
-                        ).map(([key, count]) => ({ key, count }));
+                        const compactSubOptions: CompactSubOption[] =
+                          p.compactSubOptions && p.compactSubOptions.length > 0
+                            ? p.compactSubOptions.map((c) => ({
+                                key: c.key as keyof SubOptionTotals,
+                                count: c.count,
+                              }))
+                            : (() => {
+                                const subCounts = new Map<keyof SubOptionTotals, number>();
+                                p.gear.forEach((g, gi) => {
+                                  if (!p.slotSets[gi]) return;
+                                  for (const sb of g.subs) {
+                                    const k = sb.key as keyof SubOptionTotals;
+                                    subCounts.set(k, (subCounts.get(k) || 0) + 1 + (sb.rolls || 0));
+                                  }
+                                });
+                                return Array.from(subCounts.entries()).map(([key, count]) => ({
+                                  key,
+                                  count,
+                                }));
+                              })();
                         updateSlot(idx, (prev) => ({
                           ...prev,
                           gearSet: gearLabel,
@@ -1446,6 +1477,16 @@ export default function TeamLoadoutPanel({
                           armorMain2: p.gear[3]?.main || prev.armorMain2,
                           compactSubOptions,
                           exclusiveEquipped: p.exclusiveEquipped,
+                          ...(Array.isArray(p.exclusiveOptions) && p.exclusiveOptions.length === 4
+                            ? {
+                                exclusiveOptions: p.exclusiveOptions as [
+                                  ExclusiveEquipOptionSlot,
+                                  ExclusiveEquipOptionSlot,
+                                  ExclusiveEquipOptionSlot,
+                                  ExclusiveEquipOptionSlot
+                                ],
+                              }
+                            : {}),
                           mainAccId: p.acc.main || "",
                           mainAccGrade: (p.acc.mainG || 6) as 4 | 5 | 6,
                           refAccId: p.acc.ref || "",

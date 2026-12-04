@@ -12,19 +12,18 @@ export interface HeroGearPresetSlot {
   label: string;
   slotSets: [string, string, string, string];
   exclusiveEquipped: boolean;
+  exclusiveOptions?: Array<{ tier: string; key: string }>;
   gear: Array<{
     main: string;
     subs: Array<{ key: string; rolls: number }>;
   }>;
+  compactSubOptions?: Array<{ key: string; count: number }>;
   acc: {
     main: string;
     mainG: number;
     ref: string;
     refG: number;
   };
-  pet: string;
-  petLv: number;
-  petPot: Array<{ statKey: string; value: number }>;
   updatedAt: string;
 }
 

@@ -86,32 +86,57 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={rar:'all',slotSets:['','','',''],excl:false,acc:{main:'',mainG:6,ref:'',refG:6},petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
-  presetTab:0,presetsByHero:D.gearPresetsByHero||{},directDraft:null,presetLabel:'',presetStatus:'',
+const S={rar:'all',slotSets:['','','',''],excl:false,exOpts:null as any,acc:{main:'',mainG:6,ref:'',refG:6},petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
+  presetTab:0,presetsByHero:D.gearPresetsByHero||{},directDraft:null,presetLabel:'',presetStatus:'',presetCompactSubs:[{key:'speed',count:12},{key:'crit_rate',count:10},{key:'crit_damage',count:14}] as Array<{key:string;count:number}>,
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
+function exOptsForCur(){
+  const {h}=cur();
+  if(!S.exOpts||S.exOpts.length!==4)S.exOpts=G.createDefaultExclusiveOptions(h.role);
+  return S.exOpts;
+}
+function syncCompactSubsToGear(){
+  const gs=gearState();
+  const dist=G.distributeCompactSubsTo4Gear(S.presetCompactSubs as any);
+  for(let i=0;i<4;i++){
+    gs[i].subs=dist[i].map(x=>({key:x.key,rolls:x.rolls}));
+  }
+}
+function gearToCompactSubs(){
+  const gs=gearState();const m=new Map<string,number>();
+  for(let i=0;i<4;i++){
+    if(!slotSet(i))continue;
+    for(const sb of gs[i].subs){m.set(sb.key,(m.get(sb.key)||0)+1+(sb.rolls||0))}
+  }
+  return Array.from(m.entries()).map(([key,count])=>({key,count}));
+}
 function snapEquip(){
   return{
     slotSets:[...S.slotSets],
     excl:!!S.excl,
+    exclusiveOptions:exOptsForCur().map(x=>({...x})),
     gear:gearState().map(g=>({main:g.main,subs:g.subs.map(x=>({key:x.key,rolls:x.rolls}))})),
+    compactSubOptions:S.presetTab>0?S.presetCompactSubs.map(x=>({...x})):gearToCompactSubs(),
     acc:{...S.acc},
-    pet:S.pet||'',
-    petLv:S.petLv??3,
-    petPot:S.petPot.map(x=>({statKey:x.statKey||'',value:Number(x.value||0)})),
   };
 }
 function applySnap(p){
   if(!p)return;
   S.slotSets=Array.isArray(p.slotSets)?[...p.slotSets]:['','','',''];
   S.excl=!!p.excl;
+  if(Array.isArray(p.exclusiveOptions)&&p.exclusiveOptions.length===4){
+    S.exOpts=p.exclusiveOptions.map(x=>({...x}));
+  }else{S.exOpts=null}
   if(Array.isArray(p.gear)&&p.gear.length===4){
     S.gear=p.gear.map(g=>({main:g.main,subs:(g.subs||[]).map(x=>({key:x.key,rolls:Number(x.rolls||0)}))}));
   }
+  if(Array.isArray(p.compactSubOptions)&&p.compactSubOptions.length>0){
+    S.presetCompactSubs=p.compactSubOptions.map(x=>({key:x.key,count:Number(x.count||0)}));
+    syncCompactSubsToGear();
+  }else{
+    S.presetCompactSubs=gearToCompactSubs();
+  }
   S.acc=p.acc?{...p.acc}:{main:'',mainG:6,ref:'',refG:6};
-  S.pet=p.pet||'';
-  S.petLv=p.petLv??3;
-  S.petPot=Array.isArray(p.petPot)&&p.petPot.length===4?p.petPot.map(x=>({statKey:x.statKey||'',value:Number(x.value||0)})):[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}];
 }
 function switchPresetTab(nextTab){
   const {h}=cur();
@@ -123,7 +148,11 @@ function switchPresetTab(nextTab){
   }else{
     const saved=(S.presetsByHero[h.id]||{})[nextTab];
     if(saved){applySnap(saved);S.presetLabel=saved.label||`프리셋 ${nextTab}`}
-    else{S.presetLabel=`추천 세팅 ${nextTab}`}
+    else{
+      S.presetLabel=`추천 세팅 ${nextTab}`;
+      if(!S.presetCompactSubs.length)S.presetCompactSubs=[{key:'speed',count:12},{key:'crit_rate',count:10},{key:'crit_damage',count:14}];
+      syncCompactSubsToGear();
+    }
   }
   renderEquip();renderStats();
 }
@@ -255,6 +284,7 @@ function calc(){
     s.setId=sid;s.mainOptionKey=gs[i].main;s.mainOptionValue=mainOpt(i,gs[i].main).defaultValue;s.subRolls=gs[i].subs.map(x=>({key:x.key,rolls:x.rolls}))});
   lo.subOptions=G.computeGearSubTotals(slots);
   lo.exclusiveEquipped=S.excl;
+  lo.exclusiveOptions=exOptsForCur();
   lo.heroRole=h.role;lo.petId=S.pet;lo.petSkillLevel=S.petLv;lo.petPotentials=S.petPot.map(x=>({...x}));
   lo.mainAccessoryId=accId(S.acc.main,S.acc.mainG);lo.refinedAccessoryId=accId(S.acc.ref,S.acc.refG);
   const r=G.calculateFinalHeroStats({...common,loadout:lo,gearSets:D.gear,accessories:D.accessories||[],pets:D.pets});
@@ -687,13 +717,61 @@ function renderEquip(){
     </div>`:'<span style="font-size:11px;color:#64748b">1회성 테스트용 (DB에 저장되지 않음)</span>'}
   </div>`;
 
+  const presetGearBuilderHTML=()=>{
+    const gs=gearState();
+    const totalRolls=S.presetCompactSubs.reduce((a,b)=>a+(b.count||0),0);
+    const usedKeys=new Set(S.presetCompactSubs.map(x=>x.key));
+    const exList=exOptsForCur();
+    const exTiers=['전설','희귀','고급','일반'];
+    return `<div style="border:1px solid #c7d2fe;border-radius:10px;padding:10px;background:#f8fafc;margin-bottom:10px">
+      <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:6px">세트 (클릭 시 4부위 일괄 적용 · 2+2 세트는 아래 무기/방어구 세트에서 개별 선택 가능)</div>
+      <div class="sets" style="margin-bottom:8px"><button data-s="" data-t="모두 미착용" class="${[0,1,2,3].every(i=>!slotSet(i))?'on':''} none">✕</button>${D.gear.map(x=>`<button data-s="${esc(x.id)}" data-t="${esc(x.name)}" class="${[0,1,2,3].every(i=>slotSet(i)===x.id)?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px">
+        ${[0,1,2,3].map(i=>{const nm=i<2?'무기 '+(i+1):'방어구 '+(i-1);const sid=slotSet(i);
+          return `<div style="background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:6px">
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700;color:#64748b;margin-bottom:4px"><span>${nm}</span>
+              <select class="gsetsel" data-g="${i}" style="font-size:10px;border:1px solid #cbd5e1;border-radius:4px;padding:1px 3px"><option value=""${sid?'':' selected'}>미착용</option>${D.gear.map(x=>`<option value="${esc(x.id)}"${x.id===sid?' selected':''}>${esc(x.name)}</option>`).join('')}</select>
+            </div>
+            <select class="pmain" data-g="${i}" style="width:100%;font-size:11px;font-weight:700;border:1px solid #cbd5e1;border-radius:5px;padding:3px 4px;background:#fff">
+              ${mainList(i).map(o=>`<option value="${esc(o.key)}"${o.key===gs[i].main?' selected':''}>${esc(o.label)} +${o.defaultValue}${o.unit==='%'?'%':''}</option>`).join('')}
+            </select>
+          </div>`}).join('')}
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:11px;font-weight:800;color:#15803d">부옵션 ${S.presetCompactSubs.length}종 · 합계 ${totalRolls}/36 (장비 4개에 자동 분배)</span>
+        ${S.presetCompactSubs.length<6?`<button type="button" class="psub-add" style="padding:3px 8px;border-radius:6px;border:1px solid #a5b4fc;background:#eef2ff;color:#3730a3;font-size:11px;font-weight:700;cursor:pointer">+ 부옵션 추가</button>`:''}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;margin-bottom:10px">
+        ${S.presetCompactSubs.map((sb,si)=>{const sp=subSpec(sb.key)||G.GEAR_SUB_OPTION_SPECS[0];const val=sp.perRoll*sb.count;
+          return `<div style="display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #e2e8f0;border-radius:7px;padding:4px 8px">
+            <select class="psub-k" data-si="${si}" style="flex:1;font-size:11px;font-weight:700;border:none;background:transparent">
+              ${G.GEAR_SUB_OPTION_SPECS.filter(o=>o.key===sb.key||!usedKeys.has(o.key)).map(o=>`<option value="${esc(o.key)}"${o.key===sb.key?' selected':''}>${esc(o.label)}</option>`).join('')}
+            </select>
+            <button type="button" class="psub-dec" data-si="${si}" style="width:22px;height:22px;border-radius:5px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:800;cursor:pointer">-</button>
+            <span style="width:24px;text-align:center;font-size:12px;font-weight:800;color:#4f46e5">${sb.count}</span>
+            <button type="button" class="psub-inc" data-si="${si}" style="width:22px;height:22px;border-radius:5px;border:1px solid #cbd5e1;background:#f8fafc;font-weight:800;cursor:pointer">+</button>
+            <b style="width:52px;text-align:right;font-size:11px;color:#0f172a">+${sp.unit==='%'?val+'%':val.toLocaleString()}</b>
+            <button type="button" class="psub-del" data-si="${si}" style="border:none;background:transparent;color:#94a3b8;font-weight:800;cursor:pointer">✕</button>
+          </div>`}).join('')}
+      </div>
+      <div style="border-top:1px solid #e2e8f0;padding-top:8px">
+        <label class="exck" style="margin-bottom:6px;display:flex;align-items:center;gap:6px"><input type="checkbox" class="exclck"${S.excl?' checked':''}> <b>전용장비 (+15강) 장착</b></label>
+        ${S.excl?`<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">${exList.map((eo,ei)=>`<div style="display:flex;gap:4px;align-items:center;background:#fefce8;border:1px solid #fde047;border-radius:6px;padding:3px 6px">
+          <select class="ex-tier" data-ei="${ei}" style="font-size:11px;font-weight:700;border:1px solid #eab308;border-radius:4px;background:#fff">${exTiers.map(t=>`<option value="${t}"${t===eo.tier?' selected':''}>${t}</option>`).join('')}</select>
+          <select class="ex-key" data-ei="${ei}" style="flex:1;font-size:11px;font-weight:700;border:none;background:transparent">${G.EXCLUSIVE_EQUIP_OPTION_SPECS.map(sp=>`<option value="${esc(sp.key)}"${sp.key===eo.key?' selected':''}>${esc(sp.label)} +${sp.values[eo.tier]||0}${sp.unit}</option>`).join('')}</select>
+        </div>`).join('')}</div>`:''}
+      </div>
+    </div>`;
+  };
+
   $('equip').innerHTML=`<h2>Equipment &amp; Pet</h2>
    ${presetBarHTML}
+   ${S.presetTab>0?presetGearBuilderHTML():`
    <div class="gearhd"><span class="gt">장비</span><span class="gsetn">${setSummary(g)}</span>${S.eqOpen?'':`<span class="gsum">${gsum}</span>`}<span class="tg" title="${S.eqOpen?'접기':'펼치기'}">${S.eqOpen?'접기 ▲':'▼'}</span></div>
    ${S.eqOpen?`<div class="sub">세트 (누르면 4부위 모두 그 세트로 착용 · 부위별로 다르게 하거나 비우려면 각 카드에서 선택)</div>
    <div class="sets"><button data-s="" data-t="모두 미착용" class="${[0,1,2,3].every(i=>!slotSet(i))?'on':''} none">✕</button>${D.gear.map(x=>`<button data-s="${esc(x.id)}" data-t="${esc(x.name)}" class="${[0,1,2,3].every(i=>slotSet(i)===x.id)?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
    <label class="exck"><input type="checkbox" class="exclck"${S.excl?' checked':''}> 전용 장비 착용 <span class="sub">(기초 스탯만 · 공격형 등 공격력 ${G.GEAR_MAX_FIXED.exclusiveAtk} / 방어·지원형 방어력 ${G.GEAR_MAX_FIXED.exclusiveDef}·생명력 ${G.GEAR_MAX_FIXED.exclusiveHp})</span></label>
-   <div class="eqgrid">${[0,1,2,3].map(i=>gearCard(i,g)).join('')}</div>`:''}
+   <div class="eqgrid">${[0,1,2,3].map(i=>gearCard(i,g)).join('')}</div>`:''}`}
    ${accHTML()}
    ${petHTML(pet,g)}
    ${petExtraHTML(pet)}
@@ -703,6 +781,10 @@ function renderEquip(){
   const el=$('equip');
   el.onchange=e=>{const x=e.target;
     if(x.classList.contains('ep-lbl')){S.presetLabel=x.value;return}
+    if(x.classList.contains('pmain')){gearState()[+x.dataset.g].main=x.value;renderEquip();renderStats();return}
+    if(x.classList.contains('psub-k')){S.presetCompactSubs[+x.dataset.si].key=x.value;syncCompactSubsToGear();renderEquip();renderStats();return}
+    if(x.classList.contains('ex-tier')){exOptsForCur()[+x.dataset.ei].tier=x.value;renderEquip();renderStats();return}
+    if(x.classList.contains('ex-key')){exOptsForCur()[+x.dataset.ei].key=x.value;renderEquip();renderStats();return}
     if(x.classList.contains('accn')){S.acc[x.dataset.k]=x.value;renderEquip();renderStats();return}
     if(x.classList.contains('accg')){S.acc[x.dataset.k+'G']=+x.value;renderEquip();renderStats();return}
     if(x.classList.contains('petlv')){S.petLv=+x.value;renderEquip();renderStats();return}
@@ -732,6 +814,32 @@ function renderEquip(){
       fetch('/api/heroes/gear-presets',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',heroId:h.id,slot})})
         .then(r=>r.json()).then(res=>{if(res&&res.presets){S.presetsByHero[h.id]=res.presets;S.presetStatus='삭제됨';renderEquip()}});
       return;
+    }
+    if(e.target.closest('.psub-add')){
+      const used=new Set(S.presetCompactSubs.map(x=>x.key));
+      const avail=G.GEAR_SUB_OPTION_SPECS.find(o=>!used.has(o.key));
+      const total=S.presetCompactSubs.reduce((a,b)=>a+(b.count||0),0);
+      if(avail&&S.presetCompactSubs.length<6&&total<36){
+        S.presetCompactSubs.push({key:avail.key,count:1});
+        syncCompactSubsToGear();renderEquip();renderStats();
+      }
+      return;
+    }
+    const pInc=e.target.closest('.psub-inc');
+    if(pInc){
+      const si=+pInc.dataset.si;const total=S.presetCompactSubs.reduce((a,b)=>a+(b.count||0),0);
+      if(total<36&&S.presetCompactSubs[si].count<24){S.presetCompactSubs[si].count+=1;syncCompactSubsToGear();renderEquip();renderStats()}
+      return;
+    }
+    const pDec=e.target.closest('.psub-dec');
+    if(pDec){
+      const si=+pDec.dataset.si;
+      if(S.presetCompactSubs[si].count>1){S.presetCompactSubs[si].count-=1;syncCompactSubsToGear();renderEquip();renderStats()}
+      return;
+    }
+    const pDel=e.target.closest('.psub-del');
+    if(pDel){
+      S.presetCompactSubs.splice(+pDel.dataset.si,1);syncCompactSubsToGear();renderEquip();renderStats();return;
     }
     if(e.target.closest('.gearhd')){S.eqOpen=!S.eqOpen;renderEquip();return}
     const dd=e.target.closest('.dd');if(dd){const p=$('ddpop');if(p.style.display==='block'&&p.dataset.src===dd.dataset.g+'_'+dd.dataset.s){p.style.display='none';return}p.dataset.src=dd.dataset.g+'_'+dd.dataset.s;openDD(dd);return}

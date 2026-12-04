@@ -523,6 +523,81 @@ export function computeGearSubTotals(slots: GearSlotConfig[]): SubOptionTotals {
   return totals;
 }
 
+/**
+ * Distribute aggregated sub-option counts (each unit = 1 base or 1 upgrade roll, max 36 total)
+ * across 4 gear pieces (4 distinct sub-option slots & max 5 upgrade rolls per piece).
+ */
+export function distributeCompactSubsTo4Gear(
+  compactSubs: Array<{ key: keyof SubOptionTotals; count: number }>
+): Array<Array<{ key: keyof SubOptionTotals; rolls: number }>> {
+  const pieces: Array<Array<{ key: keyof SubOptionTotals; rolls: number }>> = [[], [], [], []];
+  const valid = compactSubs
+    .filter((s) => s.count > 0)
+    .map((s) => ({ key: s.key, count: Math.min(24, Math.max(0, Math.round(s.count))) }));
+  if (valid.length === 0) return pieces;
+
+  const totalCount = valid.reduce((a, b) => a + b.count, 0);
+  const targetTotalBases = Math.min(16, totalCount);
+  const bases = new Map<keyof SubOptionTotals, number>();
+  for (const s of valid) {
+    bases.set(s.key, Math.min(4, Math.max(1, Math.ceil(s.count / 6))));
+  }
+  let curBases = Array.from(bases.values()).reduce((a, b) => a + b, 0);
+  while (curBases < targetTotalBases) {
+    let bestKey: keyof SubOptionTotals | null = null;
+    let bestSlack = -1;
+    for (const s of valid) {
+      const b = bases.get(s.key) || 0;
+      if (b < Math.min(4, s.count) && s.count - b > bestSlack) {
+        bestSlack = s.count - b;
+        bestKey = s.key;
+      }
+    }
+    if (!bestKey) break;
+    bases.set(bestKey, (bases.get(bestKey) || 0) + 1);
+    curBases++;
+  }
+
+  // Assign base slots & distribute upgrades across those pieces
+  let cursor = 0;
+  for (const s of valid) {
+    const bCount = bases.get(s.key) || 1;
+    const totalUpg = Math.max(0, s.count - bCount);
+    const chosenPieces: number[] = [];
+    for (let k = 0; k < bCount; k++) {
+      // pick piece with fewest sub slots (< 4)
+      let picked = -1;
+      for (let off = 0; off < 4; off++) {
+        const pIdx = (cursor + off) % 4;
+        if (pieces[pIdx].length < 4 && !chosenPieces.includes(pIdx)) {
+          picked = pIdx;
+          break;
+        }
+      }
+      if (picked < 0) {
+        for (let pIdx = 0; pIdx < 4; pIdx++) {
+          if (!chosenPieces.includes(pIdx)) {
+            picked = pIdx;
+            break;
+          }
+        }
+      }
+      if (picked >= 0) {
+        chosenPieces.push(picked);
+        cursor = (picked + 1) % 4;
+      }
+    }
+    const baseEach = Math.floor(totalUpg / Math.max(1, chosenPieces.length));
+    let rem = totalUpg % Math.max(1, chosenPieces.length);
+    for (const pIdx of chosenPieces) {
+      const add = Math.min(5, baseEach + (rem > 0 ? 1 : 0));
+      if (rem > 0) rem--;
+      pieces[pIdx].push({ key: s.key, rolls: add });
+    }
+  }
+  return pieces;
+}
+
 export interface SubOptionTotals {
   speed: number;
   attack_pct: number;
