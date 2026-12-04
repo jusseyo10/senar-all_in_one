@@ -665,7 +665,7 @@ const SEV_DOT: Record<Severity, string> = {
   partial: "bg-amber-400",
 };
 const worst = (fs: Finding[]): Severity | null => SEV_ORDER.find((sv) => fs.some((f) => f.severity === sv)) || null;
-const COLS = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.8fr)] gap-x-3";
+const COLS = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,0.7fr)] gap-x-3";
 
 function TargetIcon({ t }: { t: string }) {
   const enemy = /적/.test(t);
@@ -693,48 +693,130 @@ function TargetIcon({ t }: { t: string }) {
   );
 }
 
+/** op 의 발동 문구 (엔진이 읽는 칸 기준) */
+function trigText(op: OpLike): string {
+  const t = TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "";
+  return `${t}${op.triggerCount ? ` ${op.triggerCount}회` : ""}${(op as any).maxPerBattle ? ` · 전투당 ${(op as any).maxPerBattle}회` : ""}`;
+}
+const isEnemyT = (t?: string) => /적/.test(t || "");
+
+/** 분해 칸 안 고정 열: # | 종류 | 효과 | 수치 | 대상 | 발동·순서 | 확률  (전부 엔진이 읽는 칸) */
+const OP_COLS = "grid grid-cols-[20px_74px_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_36px] gap-x-1.5 items-baseline";
+function OpHead() {
+  return (
+    <div className={`${OP_COLS} text-[10px] font-bold text-slate-400`}>
+      <span>#</span>
+      <span>종류</span>
+      <span>효과</span>
+      <span>수치</span>
+      <span>대상</span>
+      <span>발동 · 순서</span>
+      <span className="text-right">확률</span>
+    </div>
+  );
+}
+
+/** op 한 줄: 엔진이 읽는 칸은 고정 열로, 엔진이 안 읽는 글(조건·필터)과 초월 구분은 아래 줄로 따로 */
 function OpLine({ op, i, hm, sev }: { op: OpLike; i: number; hm: boolean; sev: Severity | null }) {
   const q = QUEUE_META[op.queueType || ""] || null;
   const kindLabel = OP_KIND_META[op.opKind as keyof typeof OP_KIND_META]?.label || op.opKind;
-  const cond = [op.condition, op.triggerParam].filter((x) => x && x !== "없음" && x !== "일반 판정").join(" · ");
-  const trig = TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "";
+  const trig = trigText(op);
+  const ns = (x: string) => x.replace(/\s+/g, "");
+  // 엔진이 안 읽는 글 중 발동 칸과 같은 말·중복은 빼고 보여줌
+  const cond = [...new Set([op.condition, op.triggerParam].map((x) => String(x || "").trim()))]
+    .filter((x) => x && x !== "없음" && x !== "일반 판정" && ns(x) !== ns(trig) && !["상시", "즉시 실행"].includes(x))
+    .join(" · ");
+  const e = isEnemyT(op.target);
+  const tr = op.transcendenceTag && op.transcendenceTag !== "base";
+  const multi = op.variants && op.variants.length > 1;
   return (
-    <div className="text-[12px] leading-snug py-0.5">
-      <div className="flex items-center gap-1 flex-wrap">
-        <span className={`text-[10px] font-mono ${sev ? "font-bold text-[#17263d]" : "text-slate-400"}`}>#{i + 1}</span>
-        <span className="px-1 rounded text-[10px] font-bold text-white" style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}>
-          {kindLabel}
-        </span>
-        <b className="text-[12px]">{String(op.name || "").replace(/^-/, "")}</b>
-        <span className="font-mono text-[11px] text-slate-700 break-all">{opValueText(op)}</span>
-        {op.transcendenceTag && op.transcendenceTag !== "base" && (
-          <span className="px-1 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">{TR_TAG[op.transcendenceTag] || op.transcendenceTag}</span>
-        )}
-        {hm && <span className="px-1 rounded text-[9.5px] font-bold bg-teal-600 text-white">직접</span>}
-      </div>
-      <div className="pl-5 text-[10.5px] text-slate-500">
-        {op.target || "-"}
-        {op.targetFilter && <span className="text-amber-700"> · 필터(글) {op.targetFilter}</span>}
-        {" · "}
-        {q && <span title={q.desc}>{q.label} · </span>}
-        <span title="엔진이 읽는 발동 칸">{trig}</span>
-        {op.triggerCount ? ` ${op.triggerCount}회` : ""}
-        {(op as any).maxPerBattle ? ` · 전투당 ${(op as any).maxPerBattle}회` : ""}
-        {op.chancePct != null && op.chancePct !== 100 ? ` · 확률 ${op.chancePct}%` : ""}
-        {cond && <span className="text-amber-700" title="자유 글 칸, 엔진은 읽지 않음"> · 조건(글) {cond}</span>}
-        {op.variants && op.variants.length > 1 && (
-          <span>
-            {" · "}
-            {op.variants.map((v, vi) => (
-              <span key={vi} className="mr-1.5">
-                <b>{v.minTranscendence}초+</b> {String(v.coeffOrValue || "")}
-              </span>
-            ))}
+    <div className="py-1 [&+&]:border-t [&+&]:border-dashed [&+&]:border-[#e2e8f0]">
+      <div className={`${OP_COLS} text-[11.5px] leading-snug`}>
+        <span className={`text-[10px] font-mono ${sev ? "font-bold text-rose-600" : "text-slate-400"}`}>{i + 1}</span>
+        <span>
+          <span className="px-1 rounded text-[10px] font-bold text-white whitespace-nowrap" style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}>
+            {kindLabel}
           </span>
-        )}
+        </span>
+        <b className="text-[#0f172a] break-keep">
+          {String(op.name || "").replace(/^-/, "")}
+          {hm && <span className="ml-1 px-1 rounded text-[9px] font-bold bg-teal-600 text-white align-middle">직접</span>}
+        </b>
+        <span className="font-mono text-[11px] text-[#1d4ed8] break-all">{opValueText(op)}</span>
+        <span className={`font-semibold ${e ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{op.target || "-"}</span>
+        <span className="text-[#334155]">
+          {trig || "-"}
+          {q && (
+            <span className="block text-[10px] text-slate-400" title={q.desc}>
+              {q.label}
+            </span>
+          )}
+        </span>
+        <span className="text-right tabular-nums text-slate-600">{op.chancePct != null ? `${op.chancePct}%` : "-"}</span>
       </div>
+      {(cond || op.targetFilter || tr || multi) && (
+        <div className="mt-0.5 ml-[26px] flex flex-wrap items-center gap-1 text-[10.5px]">
+          {tr && <span className="px-1.5 rounded bg-purple-100 text-purple-800 font-bold">{TR_TAG[op.transcendenceTag!] || op.transcendenceTag}</span>}
+          {multi && (
+            <span className="text-slate-600" title="초월 단계별 수치 (엔진이 읽음)">
+              {op.variants!.map((v, vi) => (
+                <span key={vi} className="mr-1.5">
+                  <b>{v.minTranscendence}초+</b> {String(v.coeffOrValue || "")}
+                </span>
+              ))}
+            </span>
+          )}
+          {(cond || op.targetFilter) && (
+            <span className="px-1.5 rounded border border-dashed border-amber-400 bg-amber-50 text-amber-800" title="자유 글 칸 — 엔진은 읽지 않음">
+              엔진 안 읽음: {op.targetFilter ? `필터 ${op.targetFilter}` : ""}
+              {op.targetFilter && cond ? " · " : ""}
+              {cond ? `조건 ${cond}` : ""}
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
+}
+
+/** 도감·스탯 DB 스킬 글씨 양식: 숫자 주황 굵게, [효과] 보라 굵게, [확률·지속 등] 묶음은 회색 + 안 숫자 주황 */
+const HL_NUM = "(?<![\\w가-힣.])[-+]?\\d[\\d,]*(?:\\.\\d+)?\\s*(?:%|회|턴|중첩|명|개|초|단계|배)?";
+function SkillText({ text, numOnly }: { text: string; numOnly?: boolean }) {
+  const re = numOnly ? new RegExp(`()(${HL_NUM})`, "g") : new RegExp(`(\\[[^\\]]+\\])|(${HL_NUM})`, "g");
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let k = 0;
+  while ((m = re.exec(text)) !== null) {
+    if (m[0] === "") {
+      re.lastIndex++;
+      continue;
+    }
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const t = m[0];
+    if (m[1]) {
+      if (/(확률|지속|상시|피격|최대|쿨타임)/.test(t))
+        out.push(
+          <span key={k++} className="text-[#334155]">
+            <SkillText text={t} numOnly />
+          </span>
+        );
+      else
+        out.push(
+          <span key={k++} className="font-bold text-[#5856d6]">
+            {t}
+          </span>
+        );
+    } else
+      out.push(
+        <span key={k++} className="font-bold text-[#d97706]">
+          {t}
+        </span>
+      );
+    last = m.index + t.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return <>{out}</>;
 }
 
 function ProblemList({ fs }: { fs: Finding[] }) {
@@ -820,7 +902,7 @@ function AlignedTable({ s }: { s: SkillView }) {
       <div className={COLS}>
         <div className={colHead}>스킬</div>
         <div className={colHead}>
-          분해 <span className="font-semibold text-slate-400 text-[11px]">Micro-Op · 같은 대상 줄 = macro op 하나</span>
+          분해 <span className="font-semibold text-slate-400 text-[11px]">위 줄 = 엔진이 읽는 칸 · 점선 노란 칸 = 엔진이 안 읽는 글</span>
         </div>
         <div className={colHead}>문제점</div>
       </div>
@@ -828,7 +910,8 @@ function AlignedTable({ s }: { s: SkillView }) {
       <div className="space-y-2.5">
         {blocks.map((b) => {
           const macroIds = [...new Set(b.lines.flatMap((l) => (lineOps[l.idx] || []).map((oi) => s.ops[oi]?.macroGroupId).filter(Boolean)))];
-          const hasBar = b.section !== "base" || !!b.header;
+          const blockOps = b.lines.flatMap((l) => (lineOps[l.idx] || []).map((oi) => s.ops[oi])).filter(Boolean);
+          const hasBar = b.section !== "base" || !!b.header || blockOps.length > 0;
           const rows = b.lines.filter((l) => !l.isHeader);
           const n = rows.length;
           return (
@@ -839,8 +922,9 @@ function AlignedTable({ s }: { s: SkillView }) {
                   <div className={cellCls(0, true, n === 0)}>
                     <SectionBar section={b.section} header={b.header} />
                   </div>
-                  <div className={`${cellCls(1, true, n === 0)} px-3 py-1.5 text-[10.5px] font-mono text-slate-400 flex items-end`}>
-                    {macroIds.length ? `macro ${macroIds.join(", ")}` : ""}
+                  <div className={`${cellCls(1, true, n === 0)} px-3 pt-1.5 pb-1 flex flex-col justify-end`}>
+                    {macroIds.length > 0 && <div className="text-[10px] font-mono text-slate-400 mb-0.5">macro: {macroIds.join(", ")}</div>}
+                    <OpHead />
                   </div>
                   <div className={`${cellCls(2, true, n === 0)} px-3 py-1.5`}>
                     <ProblemList fs={b.lines.filter((l) => l.isHeader).flatMap((l) => l.findings)} />
@@ -857,7 +941,7 @@ function AlignedTable({ s }: { s: SkillView }) {
                   <React.Fragment key={l.idx}>
                     <div className={`${cellCls(0, first, last)} px-3 py-1.5 text-[13px] leading-[1.6] text-[#1e293b] flex items-start`}>
                       {l.isNote ? (
-                        <span className="text-[12px] text-[#64748b] pl-2">{l.text}</span>
+                        <span className="text-[12px] text-[#64748b] pl-2"><SkillText text={l.text} /></span>
                       ) : (
                         <>
                           {w ? (
@@ -865,7 +949,7 @@ function AlignedTable({ s }: { s: SkillView }) {
                           ) : (
                             <span className="mr-1.5 flex-none text-[#94a3b8]">-</span>
                           )}
-                          <span>{l.text}</span>
+                          <span><SkillText text={l.text} /></span>
                         </>
                       )}
                     </div>
