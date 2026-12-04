@@ -7,6 +7,7 @@
  * 스킬 카드 아래 "발동 옵션" 자리는 React 쪽 SkillMicroOpsPanel 이 들어갈 빈 칸(mo-slot)으로 바뀜.
  */
 import * as G from "@/lib/growth";
+import { sortRingFamiliesOfficial } from "@/lib/guideCatalog";
 import { compareHeroes } from "./heroReleaseDates";
 
 export interface EncyclopediaHooks {
@@ -795,7 +796,7 @@ function renderEquip(){
     return 'linear-gradient(180deg,#e2e8f0 0%,#cbd5e1 100%)';
   };
   const famsMap=accFams();
-  const sortedRings=G.sortRingFamiliesOfficial(Array.from(famsMap.values()).map((f:any)=>({base_name:f.name,category:f.cat,byGrade:f.by})));
+  const sortedRings=sortRingFamiliesOfficial(Array.from(famsMap.values()).map((f:any)=>({base_name:f.name,category:f.cat,byGrade:f.by})));
   const ringBtn=(target:'main'|'ref',badge:string)=>{
     const nm=S.acc[target];const gr=S.acc[target+'G']||6;
     const fam=nm?famsMap.get(nm):null;
