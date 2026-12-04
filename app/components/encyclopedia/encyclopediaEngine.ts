@@ -406,9 +406,9 @@ function renderStats(){
     const pts=weights[k]||0;
     let rowStyle='';let rowTitle='';
     if(pts>0){
-      const t=Math.min(1,0.14+(Math.min(22,pts)/22)*0.86);
-      const aL=(0.08+t*0.34).toFixed(3),aR=(0.03+t*0.20).toFixed(3),aB=(0.22+t*0.58).toFixed(3);
-      rowStyle=` style="background-image:linear-gradient(90deg,rgba(79,70,229,${aL}) 0%,rgba(99,102,241,${aR}) 100%);border:1px solid rgba(79,70,229,${aB});border-radius:8px;padding-left:6px;padding-right:6px"`;
+      const t=Math.min(1,Math.pow(Math.min(36,pts)/36,0.82));
+      const aL=(0.04+t*0.46).toFixed(3),aM=(0.02+t*0.32).toFixed(3),aR=(0.01+t*0.16).toFixed(3),aB=(0.16+t*0.72).toFixed(3);
+      rowStyle=` style="background-image:linear-gradient(90deg,rgba(79,70,229,${aL}) 0%,rgba(99,102,241,${aM}) 55%,rgba(129,140,248,${aR}) 100%);border:1px solid rgba(79,70,229,${aB});border-radius:8px;padding-left:6px;padding-right:6px"`;
       rowTitle=` title="${esc(label)} 옵션 집중도: ${pts}pt"`;
     }
     return `<div class="srow${pct?'':' big'}"${rowStyle}${rowTitle}><img src="${IMG(D.statIcons[ic])}"><span class="l">${label}</span><span class="v">${over?`<span class="ovr" title="실제 ${fmt(raw,pct)} (100% 초과)">${OVER_SVG}+${Math.round((raw-100)*10)/10}%</span>`:''}${fmt(v,pct)}</span><span class="b">${fmt(base,pct)}</span><span class="p${dd>0?'':' z'}">${dd>0?'+'+(pct?dd+'%':dd.toLocaleString()):'+0'}</span></div>`;
