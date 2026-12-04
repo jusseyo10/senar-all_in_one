@@ -36,10 +36,70 @@ export function NamuImporter({
   const [form, setForm] = useState("각성");
   const [busy, setBusy] = useState(false);
 
+  // 기존 영웅의 이미 있는 형태: 스킬 행을 지우고 새로 만들지 않고, 같은 칸(slot) 스킬의 원문·파싱 결과만 고친다.
+  // (예전 방식은 형태 id 를 `영웅id-각성` 으로 새로 만들어 '100596-awakened' 같은 기존 형태 옆에 중복 형태가 생기고,
+  //  스킬을 지웠다 다시 넣어 Micro-Ops·검토 표시가 사라졌음)
+  async function updateExisting(hid: string): Promise<boolean> {
+    const detail = (await (await fetch(`/api/heroes/${hid}`)).json()) as Row;
+    const formRow = (detail.forms || []).find((f: Row) => f.form === form);
+    if (!formRow) return false; // 이 형태가 아직 없으면 새로 등록하는 예전 방식 그대로
+    const res = await fetch("/api/namu-import", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "fetch_namu", namuUrlOrTitle: url, save: false }),
+    });
+    const data = (await res.json()) as Row;
+    if (!data.preview) throw new Error(String(data.error || "preview_failed"));
+    const pv = data.preview as Row;
+    const skillsBySlot = new Map<string, Row>();
+    for (const sk of detail.skills || []) if (sk.form_id === formRow.id) skillsBySlot.set(sk.slot, sk);
+    const patch = (body: Row) =>
+      fetch(`/api/heroes/${hid}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+    let updated = 0;
+    const missing: string[] = [];
+    for (const sk of (pv.skills || []) as Row[]) {
+      const cur = skillsBySlot.get(sk.slot);
+      if (!cur) {
+        missing.push(sk.name || sk.slot);
+        continue;
+      }
+      await patch({
+        target: "skill",
+        skillId: cur.id,
+        name: sk.name,
+        cooldownSeconds: sk.cooldown_seconds ?? null,
+        awakeningGaugeCost: sk.awakening_gauge_cost ?? null,
+        rawExcerpt: sk.clean_excerpt,
+        components: sk.components,
+        reviewStatus: "나무위키 표 파싱 완료",
+      });
+      updated++;
+    }
+    const stats = (pv.stats || {}) as Record<string, number>;
+    if (Number(stats.hp) > 0 && Number(stats.defense) > 0) {
+      let base: Row = {};
+      try {
+        base = JSON.parse(formRow.base_stats_json || "{}");
+      } catch {}
+      await patch({ target: "form", formId: formRow.id, baseStats: { ...base, ...stats }, reviewStatus: "나무위키 표 파싱 완료" });
+    }
+    onToast(
+      `'${name} (${form})' 스킬 ${updated}개의 원문·파싱 결과를 갱신했습니다. Micro-Ops 는 그대로 둡니다.` +
+        (missing.length ? ` DB 에 없는 칸이라 건너뜀: ${missing.join(", ")}` : "")
+    );
+    return true;
+  }
+
   async function run() {
     if (!url.trim() || !name.trim()) return;
     setBusy(true);
     try {
+      if (heroId && (await updateExisting(heroId))) {
+        setOpen(false);
+        onImported(heroId, form);
+        return;
+      }
       const res = await fetch("/api/namu-import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
