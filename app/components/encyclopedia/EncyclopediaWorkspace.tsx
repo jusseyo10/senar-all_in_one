@@ -22,7 +22,7 @@ interface Portraits {
   stat: Record<string, string>;
 }
 
-const SLOT_ORDER = ["passive", "passive_2", "basic", "skill1", "skill2", "skill3", "skill4", "awakening"];
+const SLOT_ORDER = ["basic", "skill1", "skill2", "skill3", "skill4", "passive", "passive_2", "awakening"];
 const FORM_ORDER = ["각성", "6성"];
 const A = "/encyclopedia/assets/";
 const ROLE_ICONS: Record<string, string> = {
