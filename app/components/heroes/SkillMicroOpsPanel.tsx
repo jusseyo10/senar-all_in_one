@@ -67,6 +67,8 @@ interface Props {
   effectNames?: string[];
   onSaved: (overrides: Record<string, HeroSkillMicroOpsOverride>) => void;
   onToast: (msg: string) => void;
+  /** 처음에 펼쳐 둘지 (기본 true). 도감·스탯 DB 화면에서는 접어 둔 채로 시작 */
+  defaultOpen?: boolean;
 }
 
 export default function SkillMicroOpsPanel({
@@ -80,8 +82,9 @@ export default function SkillMicroOpsPanel({
   effectNames = [],
   onSaved,
   onToast,
+  defaultOpen = true,
 }: Props) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(defaultOpen);
   const [saving, setSaving] = useState(false);
 
   const simAttackType: SimAttackType = attackType?.includes("마법") ? "magic" : "physical";

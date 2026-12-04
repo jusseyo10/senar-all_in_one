@@ -24,6 +24,9 @@ import PresetsWorkspace from "@/components/presets/PresetsWorkspace";
 import SimulatorWorkspace from "@/components/simulator/SimulatorWorkspace";
 import { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/growth";
 
+// 예전 영웅 DB 탭(다른 개발자 작업)을 메뉴에 다시 보이게 하려면 true
+const SHOW_LEGACY_HERO_TAB = false;
+
 type TabKey = "overview" | "effects" | "encyclopedia" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
 
 interface OverviewStats {
@@ -60,7 +63,7 @@ export default function ChueokGuildPortalPage() {
 
   const navigateToHero = useCallback((heroId: string, formName?: string, skillId?: string) => {
     setHeroFocus({ heroId, formName, skillId, nonce: Date.now() });
-    setTab("heroes");
+    setTab("encyclopedia");
   }, []);
 
   const loadOverview = useCallback(async () => {
@@ -178,19 +181,7 @@ export default function ChueokGuildPortalPage() {
             className={`nav-btn ${tab === "encyclopedia" ? "active" : ""}`}
           >
             <span className="flex items-center gap-2.5">
-              <Library className="w-4 h-4" /> 영웅 백과사전
-            </span>
-            <span className="px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-200 text-[10px] font-bold">
-              미리보기
-            </span>
-          </button>
-
-          <button
-            onClick={() => setTab("heroes")}
-            className={`nav-btn ${tab === "heroes" ? "active" : ""}`}
-          >
-            <span className="flex items-center gap-2.5">
-              <BookOpen className="w-4 h-4" /> 영웅 도감 · 스탯 DB
+              <Library className="w-4 h-4" /> 도감·스탯 DB
             </span>
             {overview && (
               <span className="px-1.5 py-0.5 rounded bg-white/10 text-slate-200 text-[10px] font-bold">
@@ -198,6 +189,23 @@ export default function ChueokGuildPortalPage() {
               </span>
             )}
           </button>
+
+          {/* 예전 "영웅 도감 · 스탯 DB" 탭: 도감·스탯 DB 로 통합하면서 메뉴에서만 숨김 (코드는 그대로, 되돌리려면 SHOW_LEGACY_HERO_TAB 을 true 로) */}
+          {SHOW_LEGACY_HERO_TAB && (
+            <button
+              onClick={() => setTab("heroes")}
+              className={`nav-btn ${tab === "heroes" ? "active" : ""}`}
+            >
+              <span className="flex items-center gap-2.5">
+                <BookOpen className="w-4 h-4" /> 영웅 도감 · 스탯 DB
+              </span>
+              {overview && (
+                <span className="px-1.5 py-0.5 rounded bg-white/10 text-slate-200 text-[10px] font-bold">
+                  {overview.heroes}명
+                </span>
+              )}
+            </button>
+          )}
 
           <button
             onClick={() => setTab("gearpets")}
@@ -368,10 +376,10 @@ export default function ChueokGuildPortalPage() {
                   </p>
                 </div>
                 <button
-                  onClick={() => setTab("heroes")}
+                  onClick={() => setTab("encyclopedia")}
                   className="w-full py-2 rounded-lg bg-blue-600 text-white text-xs font-bold"
                 >
-                  영웅 도감 · 스탯 DB 열기 →
+                  도감·스탯 DB 열기 →
                 </button>
               </div>
 
@@ -402,7 +410,7 @@ export default function ChueokGuildPortalPage() {
           <EffectsWorkspace onChanged={loadOverview} onNavigateToHero={navigateToHero} />
         )}
 
-        {tab === "encyclopedia" && <EncyclopediaWorkspace />}
+        {tab === "encyclopedia" && <EncyclopediaWorkspace focus={heroFocus} />}
 
         {tab === "heroes" && (
           <HeroesWorkspace
