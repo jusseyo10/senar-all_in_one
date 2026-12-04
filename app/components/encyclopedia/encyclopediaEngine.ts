@@ -393,6 +393,19 @@ function computeStatWeights(){
   for(let i=0;i<4;i++){if(slotSet(i))add(gs[i].main,6)}
   for(const sb of S.presetCompactSubs){add(sb.key,sb.count||0)}
   if(S.excl){for(const eo of exOptsForCur()){if(!eo?.key)continue;add(eo.key,eo.tier==='전설'?4:eo.tier==='희귀'?3:2)}}
+  const setCounts=new Map();
+  for(let i=0;i<4;i++){const sid=slotSet(i);if(sid)setCounts.set(sid,(setCounts.get(sid)||0)+1)}
+  for(const [sid,cnt] of setCounts.entries()){
+    const gset=(D.gear||[]).find(g=>g.id===sid);
+    if(!gset)continue;
+    const statsMap=cnt>=4?gset.four_set_stats:cnt>=2?gset.two_set_stats:null;
+    if(!statsMap)continue;
+    for(const [sk,sv] of Object.entries(statsMap)){
+      if(!sv)continue;
+      const sp=G.GEAR_SUB_OPTION_SPECS.find(x=>x.key===sk);
+      add(sk,Math.max(2,Math.round(Number(sv)/(sp?.perRoll||4))));
+    }
+  }
   return w;
 }
 function renderStats(){

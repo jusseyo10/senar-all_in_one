@@ -443,6 +443,26 @@ export default function TeamLoadoutPanel({
           statWeights[rk] = (statWeights[rk] || 0) + tPts;
         }
       }
+      // Gear set bonuses (converted to sub-roll equivalents)
+      if (set1 || set2) {
+        const setCounts = new Map<string, number>();
+        if (set1) setCounts.set(set1, (setCounts.get(set1) || 0) + 2);
+        if (set2) setCounts.set(set2, (setCounts.get(set2) || 0) + 2);
+        for (const [sid, cnt] of setCounts.entries()) {
+          const gs = orderedGearSets.find((g) => g.id === sid);
+          if (!gs) continue;
+          const statsMap = cnt >= 4 ? gs.four_set_stats : cnt >= 2 ? gs.two_set_stats : null;
+          if (!statsMap) continue;
+          for (const [sk, sv] of Object.entries(statsMap)) {
+            if (!sv) continue;
+            const rk = optionKeyToStatRowKey(sk);
+            if (!rk) continue;
+            const subSpec = GEAR_SUB_OPTION_SPECS.find((sp) => sp.key === sk);
+            const pts = Math.max(2, Math.round(sv / (subSpec?.perRoll || 4)));
+            statWeights[rk] = (statWeights[rk] || 0) + pts;
+          }
+        }
+      }
 
       const formsList = heroFormsCache[hero.id];
       const formDetail = formsList?.find((f) => f.form === sl.form) || formsList?.[0] || null;
