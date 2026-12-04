@@ -292,6 +292,7 @@ const extraMigrations = [
   { marker: ".seeded-v28", file: "0031_namu_awakened_six_resplit_ops.sql", msg: "각성 6형태 나무위키 원문·다시 나눈 Micro-Op·스탯(v28)을 넣습니다..." },
   { marker: ".seeded-v29", file: "0032_namu_glossary_fill.sql", msg: "나무위키 재파싱으로 비어 있던 부가효과 설명 줄을 채웁니다(v29)..." },
   { marker: ".seeded-v30", file: "0033_fix_base_stats_double_transcendence.sql", msg: "기본 스탯에 미리 더해져 있던 4초월 옵션을 빼서 두 번 더해지지 않게 고칩니다(v30)..." },
+  { marker: ".seeded-v31", file: "0034_revert_awakened_base_stats.sql", msg: "실베스타·델론즈 각성 기본 스탯을 표준값으로 되돌립니다(v31)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
