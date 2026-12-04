@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   BookOpen,
   Compass,
+  FlaskConical,
   Download,
   Gem,
   Layers,
@@ -16,6 +17,7 @@ import {
 } from "lucide-react";
 import EffectsWorkspace from "@/components/effects/EffectsWorkspace";
 import EncyclopediaWorkspace from "@/components/encyclopedia/EncyclopediaWorkspace";
+import DevSkillOpsWorkspace from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 import HeroesWorkspace, { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import DecksWorkspace from "@/components/decks/DecksWorkspace";
 import GearPetsWorkspace from "@/components/gear-pets/GearPetsWorkspace";
@@ -27,7 +29,7 @@ import { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/gro
 // 예전 영웅 DB 탭(다른 개발자 작업)을 메뉴에 다시 보이게 하려면 true
 const SHOW_LEGACY_HERO_TAB = false;
 
-type TabKey = "overview" | "effects" | "encyclopedia" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
+type TabKey = "overview" | "effects" | "encyclopedia" | "devops" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
 
 interface OverviewStats {
   heroes: number;
@@ -188,6 +190,15 @@ export default function ChueokGuildPortalPage() {
                 {overview.heroes}명
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => setTab("devops")}
+            className={`nav-btn ${tab === "devops" ? "active" : ""}`}
+          >
+            <span className="flex items-center gap-2.5">
+              <FlaskConical className="w-4 h-4" /> Dev-스킬 ops 분리
+            </span>
           </button>
 
           {/* 예전 "영웅 도감 · 스탯 DB" 탭: 도감·스탯 DB 로 통합하면서 메뉴에서만 숨김 (코드는 그대로, 되돌리려면 SHOW_LEGACY_HERO_TAB 을 true 로) */}
@@ -419,6 +430,8 @@ export default function ChueokGuildPortalPage() {
             }}
           />
         )}
+
+        {tab === "devops" && <DevSkillOpsWorkspace />}
 
         {tab === "heroes" && (
           <HeroesWorkspace
