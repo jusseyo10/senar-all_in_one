@@ -699,16 +699,23 @@ function SkillDetail({ s }: { s: SkillView }) {
                         {op.target || "-"}
                         {op.targetFilter && <span className="text-amber-700"> · 필터(글): {op.targetFilter}</span>}
                       </span>
-                      <span className="text-slate-400">발동</span>
+                      <span className="text-slate-400" title="엔진이 읽는 칸 (triggerType · triggerCount · maxPerBattle · 확률)">발동(코드)</span>
                       <span>
-                        {TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "-"}
-                        {op.triggerCount ? ` ${op.triggerCount}` : ""}
-                        {op.condition && op.condition !== "없음" && op.condition !== "일반 판정" && (
-                          <span className="text-slate-500"> · {op.condition}</span>
-                        )}
+                        <b>{TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "-"}</b>
+                        {op.triggerCount ? ` ${op.triggerCount}회` : ""}
+                        {(op as any).maxPerBattle ? ` · 전투당 ${(op as any).maxPerBattle}회` : ""}
+                        {(op as any).maxPerRound ? ` · 라운드당 ${(op as any).maxPerRound}회` : ""}
                         {op.chancePct != null && op.chancePct !== 100 && <span> · 확률 {op.chancePct}%</span>}
                       </span>
-                      <span className="text-slate-400">값</span>
+                      {((op.condition && op.condition !== "없음" && op.condition !== "일반 판정") || op.triggerParam) && (
+                        <>
+                          <span className="text-amber-700" title="자유 글 칸. 화면에만 보이고 엔진은 읽지 않음">조건(글)</span>
+                          <span className="text-amber-800">
+                            {[op.condition, op.triggerParam].filter((x) => x && x !== "없음" && x !== "일반 판정").join(" · ")}
+                          </span>
+                        </>
+                      )}
+                      <span className="text-slate-400" title="coeffOrValue 는 요약 글. 엔진은 payload 숫자를 씀">값(요약 글)</span>
                       <span className="font-mono text-[11px] break-all">{opValueText(op) || "-"}</span>
                       {op.variants && op.variants.length > 1 && (
                         <>

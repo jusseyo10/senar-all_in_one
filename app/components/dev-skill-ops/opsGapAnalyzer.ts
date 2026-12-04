@@ -374,10 +374,37 @@ export function analyzeSkill(raw: string, ops: OpLike[]): SkillAnalysis {
       }
     }
   });
+  // 2-b) 트리거·횟수 제한이 글로만 적힌 op
+  ops.forEach((op, i) => {
+    const txt = `${op.condition || ""} ${op.coeffOrValue || ""} ${op.triggerParam || ""}`;
+    const push = (f: Omit<Finding, "opIdx">) => (opFindings[i] ||= []).push({ ...f, opIdx: i });
+    if (op.triggerType === "on_death" && /(적군|아군|적)\s*(\d+명\s*)?사망/.test(txt) && !/자신\s*사망/.test(txt))
+      push({
+        severity: "wrong",
+        title: "트리거가 '자신 사망 시'로 들어감",
+        detail: `글에는 '${(txt.match(/(적군|아군|적)\s*(\d+명\s*)?사망[^,·)]*/) || [""])[0].trim()}' 인데 코드 칸(triggerType)은 on_death(자신 사망). 적군/아군 사망 누적 트리거는 종류에 없음(G07)`,
+      });
+    else if (op.triggerType === "condition" && op.condition && !/^(없음|일반 판정)$/.test(op.condition))
+      push({ severity: "partial", title: "발동 조건이 글로만 있음", detail: `triggerType=condition(기타). '${op.condition}' 는 글이라 엔진이 읽지 않음` });
+    const rm = txt.match(/라운드당\s*(?:발동\s*최대\s*횟수\s*)?(\d+)회/);
+    if (rm && !(op as any).maxPerRound)
+      push({ severity: "partial", title: "라운드당 횟수 제한이 글로만 있음", detail: `글에 '라운드당 ${rm[1]}회' 가 있지만 maxPerRound 칸이 비어 있음 (엔진은 maxPerRound 도 읽지 않음)` });
+    const bm = txt.match(/전투당\s*(\d+)회/);
+    if (bm && !(op as any).maxPerBattle)
+      push({ severity: "partial", title: "전투당 횟수 제한이 글로만 있음", detail: `글에 '전투당 ${bm[1]}회' 가 있지만 maxPerBattle 칸이 비어 있음` });
+    if (/^효과\s*상승|^턴\s*상승|^확률\s*상승|^횟수\s*상승/.test(String(op.coeffOrValue || "").trim()) && op.transcendenceTag && /_add$/.test(op.transcendenceTag))
+      push({
+        severity: "wrong",
+        title: "수치 상승이 별도 op 로 추가됨",
+        detail: "원래 효과의 값을 바꾸는 줄('효과 상승: …')인데 초월 '추가' op 로 들어가 있어, 원래 op 와 둘 다 실행될 수 있음. 원래 op 의 초월별 값(variant)으로 넣어야 맞음",
+      });
+  });
+
   // 원문 줄 쪽에도 표시
   for (const l of lines) {
     for (const [oi, fs] of Object.entries(opFindings)) {
       for (const f of fs) {
+        if (f.title !== "조건을 효과로 부여") continue;
         const c = norm(f.detail.match(/\[([^\]]+)\]/)?.[1] ?? "");
         if (c && norm(l.text).includes(c) && /(보유|상태)/.test(l.text) && !l.findings.some((x) => x.severity === "wrong")) {
           l.findings.push({ ...f, detail: `op #${Number(oi) + 1}: ${f.detail}` });
@@ -447,5 +474,7 @@ export function analyzeSkill(raw: string, ops: OpLike[]): SkillAnalysis {
       counts[f.severity]++;
       if (f.gapId) gapIds.add(f.gapId);
     }
+  // op 쪽 판정도 합산 ('조건을 효과로 부여'는 원문 줄에 이미 같이 표시되므로 제외)
+  for (const fs of Object.values(opFindings)) for (const f of fs) if (f.title !== "조건을 효과로 부여") counts[f.severity]++;
   return { meta, lines, opFindings, counts, gapIds: [...gapIds].sort() };
 }
