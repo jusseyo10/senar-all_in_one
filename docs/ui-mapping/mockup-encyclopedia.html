@@ -176,14 +176,26 @@ h2{margin:0;font-size:14px;font-weight:700;color:var(--ink)}
  #right{overflow:visible;padding-right:0}#top{flex-direction:column}#prof{width:auto}
  #kwpop{left:10px;right:10px;width:auto}.ops{padding-left:10px;overflow-x:auto}#kwbar .hint{display:none}}
 /* 포털 스킬 카드 양식 (SkillCardDisplay) */
-#skills{container-type:inline-size}
-.sklist{display:flex;flex-direction:column;gap:12px;margin-top:10px}
+#skills{container:enc-skills / inline-size}
+.sklist{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:10px;align-items:start}
+@container enc-skills (min-width:1100px){.sklist{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container enc-skills (min-width:2200px){.sklist{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.sklist>.sk{margin-top:0;min-width:0}
 .sk{transition:opacity .15s}
 .sk.dim{opacity:.35}
 .scard{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 3px rgba(23,38,61,.04);padding:16px;transition:box-shadow .15s,border-color .15s}
 .sk.hit .scard{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
-.c-grid{display:grid;grid-template-columns:1fr;gap:16px;align-items:start}
-@container (min-width:600px){.c-grid.two{grid-template-columns:7fr 5fr}}
+.scard{container:enc-skcard / inline-size}
+.c-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+.gl-bar{width:100%;display:flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;cursor:pointer;text-align:left;font:inherit}
+.gl-bar:hover{background:#f1f5f9}
+.gl-bar .c-glt{flex:none;padding:0}
+.gl-names{flex:1;min-width:0;font-size:11.5px;color:#5856d6;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gl-tg{flex:none;font-size:11px;color:#64748b;font-weight:500}
+.gl-body{display:none;flex-direction:column;gap:8px}
+.c-gl.open .gl-body{display:flex}
+.c-gl.open .gl-names{visibility:hidden}
+@container enc-skcard (min-width:700px){.c-grid{gap:16px}.c-grid.two{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}.gl-bar{padding:0 2px;border:0;background:none;cursor:default;pointer-events:none}.gl-names,.gl-tg{display:none}.c-gl .gl-body{display:flex}}
 .c-main{display:flex;flex-direction:column;gap:12px;min-width:0}
 .c-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .c-hl{display:flex;align-items:center;gap:12px}
@@ -393,7 +405,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:window.innerWidth>1100,set:'set_6',pet:'',
+const S={glOpen:new Set(),chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:window.innerWidth>1100,set:'set_6',pet:'',
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
 function cardHTML(h,{img,pill,sel,big}){
@@ -744,7 +756,8 @@ function skillCard(s){
    (ups.length?`<div class="c-up${upOn?'':' off'}"><div class="c-uph"><span>스킬 강화 효과</span><button class="uptg${upOn?' on':''}" title="${upOn?'스킬 강화 적용 중 (끄기)':'스킬 강화 미적용 (켜기)'}"><i></i></button></div><div class="c-pad">${ups.map(u=>{const pre=groups.length>1&&u.target&&u.target!==groups[0]?.target;return `<div class="c-ln"><span class="dash up">-</span>${pre?`<span class="c-pre">[${esc(u.target)}]</span>`:''}${hl(u.text,K)}</div>`}).join('')}</div></div>`:'')+
    trs.map(([lv,items])=>{const un=S.tr>=lv;return `<div class="c-tr ${un?'on':'off'}"><div class="c-trh"><span>${TR_ICON[lv]?`<img class="c-tri${un?'':' off'}" src="${TR_ICON[lv]}" alt="">`:ICON_SPARK(un?'#ffd43b':'#64748b')} ${lv}초월 효과</span>${un?'':`<img class="c-lock" src="${LOCK_IMG}" alt="미해금" title="미해금 (${lv}초월 필요)">`}</div><div class="c-pad">${items.map(t=>`<div class="c-ln"><span class="dash ${un?'trn':''}">-</span>${un?hl(t.text,K):esc(t.text)}</div>`).join('')}</div></div>`}).join('');
   adjGloss(gc,C,upOn);
-  const gloss=gc.length?`<div class="c-gl"><div class="c-glt">부가효과 상세내용 (${gc.length})</div>${gc.map(g=>`<div class="c-gc${g.lock?' off':''}" data-key="${esc(g.key)}" data-name="${esc(g.name)}"><div class="c-gn">${effIcon(g.name)}${esc(g.name)}${g.lock?`<span class="gl-lock" title="${g.lock}"><img src="${LOCK_IMG}" alt="">${g.lock}</span>`:''}</div><div class="c-gd">${g.lines.map(l=>`<p>${trcHTML(hl(l,[]))}</p>`).join('')}</div></div>`).join('')}</div>`:'';
+  const glOpen=S.glOpen.has(s.id);
+  const gloss=gc.length?`<div class="c-gl${glOpen?' open':''}"><button type="button" class="gl-bar"><span class="c-glt">부가효과 상세내용 (${gc.length})</span><span class="gl-names">${gc.map(g=>esc(g.name)).join(' · ')}</span><span class="gl-tg">${glOpen?'접기 ▲':'펼치기 ▼'}</span></button><div class="gl-body">${gc.map(g=>`<div class="c-gc${g.lock?' off':''}" data-key="${esc(g.key)}" data-name="${esc(g.name)}"><div class="c-gn">${effIcon(g.name)}${esc(g.name)}${g.lock?`<span class="gl-lock" title="${g.lock}"><img src="${LOCK_IMG}" alt="">${g.lock}</span>`:''}</div><div class="c-gd">${g.lines.map(l=>`<p>${trcHTML(hl(l,[]))}</p>`).join('')}</div></div>`).join('')}</div></div>`:'';
   const ops=s.ops.map((op,idx)=>{
     const tag=op.transcendenceTag||'base';const tg=TR_TAG[tag]||TR_TAG.base;
     const rows=op.variants&&op.variants.length?op.variants:[{minTranscendence:0,name:op.name,target:op.target,chancePct:op.chancePct,condition:op.condition,coeffOrValue:op.coeffOrValue}];
@@ -788,10 +801,13 @@ function renderSkills(){
     const sk=e.target.closest('.sk');if(!sk)return;const id=sk.dataset.id;
     if(e.target.closest('.uptg')){S.upOff.has(id)?S.upOff.delete(id):S.upOff.add(id);renderSkills();return}
     if(e.target.matches('.c-use input')){e.target.checked?S.off.delete(id):S.off.add(id);return}
+    const gb=e.target.closest('.gl-bar');
+    if(gb){const w=gb.parentElement;const on=!w.classList.contains('open');w.classList.toggle('open',on);on?S.glOpen.add(id):S.glOpen.delete(id);gb.querySelector('.gl-tg').textContent=on?'접기 ▲':'펼치기 ▼';return}
     const bar=e.target.closest('.o-bar');
     if(bar){const w=bar.parentElement;const on=!w.classList.contains('ex');w.classList.toggle('ex',on);on?S.ex.add(id):S.ex.delete(id);bar.querySelector('.o-tg').textContent=on?'접기 ▲':'펼치기 ▼';return}
     const ef=e.target.closest('.c-eff');
-    if(ef){const card=sk;const k=ef.dataset.key;card._sticky=card._sticky===k?null:k;setActiveGloss(card,card._sticky)}
+    if(ef){const card=sk;const k=ef.dataset.key;card._sticky=card._sticky===k?null:k;setActiveGloss(card,card._sticky);
+      const w=card.querySelector('.c-gl');if(card._sticky&&w&&!w.classList.contains('open')){w.classList.add('open');S.glOpen.add(id);const t=w.querySelector('.gl-tg');if(t)t.textContent='접기 ▲'}}
   };
   el.onmouseover=e=>{const sk=e.target.closest('.sk');if(!sk)return;const ef=e.target.closest('.c-eff'),gc=e.target.closest('.c-gc');
     if(ef)setActiveGloss(sk,ef.dataset.key);else if(gc)setActiveGloss(sk,gc.dataset.key);else setActiveGloss(sk,sk._sticky||null)};

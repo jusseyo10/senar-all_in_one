@@ -87,7 +87,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={rar:'all',slotSets:['','','',''],excl:false,exOpts:null as any,acc:{main:'',mainG:6,ref:'',refG:6},ringPop:'' as ''|'main'|'ref',ringCat:'전체',petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
+const S={glOpen:new Set(),rar:'all',slotSets:['','','',''],excl:false,exOpts:null as any,acc:{main:'',mainG:6,ref:'',refG:6},ringPop:'' as ''|'main'|'ref',ringCat:'전체',petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
   presetTab:0,presetsByHero:D.gearPresetsByHero||{},directDraft:null,presetLabel:'',presetStatus:'',presetCompactSubs:[] as Array<{key:string;count:number}>,
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
@@ -597,7 +597,9 @@ function skillCard(s){
    (ups.length?`<div class="c-up${upOn?'':' off'}"><div class="c-uph"><span>스킬 강화 효과</span><button class="uptg${upOn?' on':''}" title="${upOn?'스킬 강화 적용 중 (끄기)':'스킬 강화 미적용 (켜기)'}"><i></i></button></div><div class="c-pad">${ups.map(u=>{const pre=groups.length>1&&u.target&&u.target!==groups[0]?.target;return `<div class="c-ln"><span class="dash up">-</span>${pre?`<span class="c-pre">[${esc(u.target)}]</span>`:''}${hl(u.text,K)}</div>`}).join('')}</div></div>`:'')+
    trs.map(([lv,items])=>{const un=S.tr>=lv;return `<div class="c-tr ${un?'on':'off'}"><div class="c-trh"><span>${TR_ICON[lv]?`<img class="c-tri${un?'':' off'}" src="${TR_ICON[lv]}" alt="">`:ICON_SPARK(un?'#ffd43b':'#64748b')} ${esc(lv)}초월 효과</span>${un?'':`<img class="c-lock" src="${LOCK_IMG}" alt="미해금" title="미해금 (${esc(lv)}초월 필요)">`}</div><div class="c-pad">${items.map(t=>`<div class="c-ln"><span class="dash ${un?'trn':''}">-</span>${un?hl(t.text,K):esc(t.text)}</div>`).join('')}</div></div>`}).join('');
   adjGloss(gc,C,upOn);
-  const gloss=gc.length?`<div class="c-gl"><div class="c-glt">부가효과 상세내용 (${gc.length})</div>${gc.map(g=>`<div class="c-gc${g.lock?' off':''}" data-key="${esc(g.key)}" data-name="${esc(g.name)}"><div class="c-gn">${effIcon(g.name)}${esc(g.name)}${g.lock?`<span class="gl-lock" title="${g.lock}"><img src="${LOCK_IMG}" alt="">${g.lock}</span>`:''}</div><div class="c-gd">${g.lines.map(l=>`<p>${trcHTML(hl(l,[]))}</p>`).join('')}</div></div>`).join('')}</div>`:'';
+  /* 부가효과: 좁으면 설명 아래에 접힌 막대(눌러서 펼침), 카드가 충분히 넓으면 CSS 가 옆에 펼쳐 놓음 (encyclopedia.css .gl-*) */
+  const glOpen=S.glOpen.has(s.id);
+  const gloss=gc.length?`<div class="c-gl${glOpen?' open':''}"><button type="button" class="gl-bar" title="부가효과 상세내용 펼치기/접기"><span class="c-glt">부가효과 상세내용 (${gc.length})</span><span class="gl-names">${gc.map(g=>esc(g.name)).join(' · ')}</span><span class="gl-tg">${glOpen?'접기 ▲':'펼치기 ▼'}</span></button><div class="gl-body">${gc.map(g=>`<div class="c-gc${g.lock?' off':''}" data-key="${esc(g.key)}" data-name="${esc(g.name)}"><div class="c-gn">${effIcon(g.name)}${esc(g.name)}${g.lock?`<span class="gl-lock" title="${g.lock}"><img src="${LOCK_IMG}" alt="">${g.lock}</span>`:''}</div><div class="c-gd">${g.lines.map(l=>`<p>${trcHTML(hl(l,[]))}</p>`).join('')}</div></div>`).join('')}</div></div>`:'';
   const ops=s.ops.map((op,idx)=>{
     const tag=op.transcendenceTag||'base';const tg=TR_TAG[tag]||TR_TAG.base;
     const rows=op.variants&&op.variants.length?op.variants:[{minTranscendence:0,name:op.name,target:op.target,chancePct:op.chancePct,condition:op.condition,coeffOrValue:op.coeffOrValue}];
@@ -640,10 +642,14 @@ function renderSkills(){
     const sk=e.target.closest('.sk');if(!sk)return;const id=sk.dataset.id;
     if(e.target.closest('.uptg')){S.upOff.has(id)?S.upOff.delete(id):S.upOff.add(id);renderSkills();return}
     if(e.target.matches('.c-use input')){e.target.checked?S.off.delete(id):S.off.add(id);return}
+    const gb=e.target.closest('.gl-bar');
+    if(gb){const w=gb.parentElement;const on=!w.classList.contains('open');w.classList.toggle('open',on);on?S.glOpen.add(id):S.glOpen.delete(id);gb.querySelector('.gl-tg').textContent=on?'접기 ▲':'펼치기 ▼';return}
     const bar=e.target.closest('.o-bar');
     if(bar){const w=bar.parentElement;const on=!w.classList.contains('ex');w.classList.toggle('ex',on);on?S.ex.add(id):S.ex.delete(id);bar.querySelector('.o-tg').textContent=on?'접기 ▲':'펼치기 ▼';return}
     const ef=e.target.closest('.c-eff');
-    if(ef){const card=sk;const k=ef.dataset.key;card._sticky=card._sticky===k?null:k;setActiveGloss(card,card._sticky)}
+    if(ef){const card=sk;const k=ef.dataset.key;card._sticky=card._sticky===k?null:k;setActiveGloss(card,card._sticky);
+      /* 접혀 있던 부가효과는 효과 이름을 누르면 같이 펼친다 */
+      const w=card.querySelector('.c-gl');if(card._sticky&&w&&!w.classList.contains('open')){w.classList.add('open');S.glOpen.add(id);const t=w.querySelector('.gl-tg');if(t)t.textContent='접기 ▲'}}
   };
   el.onmouseover=e=>{const sk=e.target.closest('.sk');if(!sk)return;const ef=e.target.closest('.c-eff'),gc=e.target.closest('.c-gc');
     if(ef)setActiveGloss(sk,ef.dataset.key);else if(gc)setActiveGloss(sk,gc.dataset.key);else setActiveGloss(sk,sk._sticky||null)};

@@ -178,14 +178,36 @@
 .enc-root .ops{padding-left:10px;overflow-x:auto}
 .enc-root #kwbar .hint{display:none}
 }
-.enc-root #skills{container-type:inline-size}
-.enc-root .sklist{display:flex;flex-direction:column;gap:12px;margin-top:10px}
+/* 스킬 목록 반응형: #skills 폭이 넓으면 스킬 카드를 한 줄에 2~3개 놓는다.
+   스킬 원문 편집·Micro-Ops 편집을 연 카드는 넓게 쓰도록 한 줄 전체를 차지한다. */
+.enc-root #skills{container:enc-skills / inline-size}
+.enc-root .sklist{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:10px;align-items:start}
+@container enc-skills (min-width:1100px){.enc-root .sklist{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container enc-skills (min-width:2200px){.enc-root .sklist{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+.enc-root .sklist>.sk{margin-top:0;min-width:0}
+.enc-root .sk:has(.mo-host .overflow-hidden>button+div),.enc-root .sk:has(.mo-host textarea){grid-column:1/-1}
 .enc-root .sk{transition:opacity .15s}
 .enc-root .sk.dim{opacity:.35}
 .enc-root .scard{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 3px rgba(23,38,61,.04);padding:16px;transition:box-shadow .15s,border-color .15s}
 .enc-root .sk.hit .scard{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
-.enc-root .c-grid{display:grid;grid-template-columns:1fr;gap:16px;align-items:start}
-@container (min-width:600px){.enc-root .c-grid.two{grid-template-columns:7fr 5fr}
+.enc-root .scard{container:enc-skcard / inline-size}
+.enc-root .c-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+/* 부가효과: 기본은 스킬 설명 아래 접힌 막대. 카드 안쪽 폭이 스킬+부가효과를 나란히 놓을 만큼(700px) 되면 옆에 펼쳐 둔다 */
+.enc-root .gl-bar{width:100%;display:flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;cursor:pointer;text-align:left;font:inherit}
+.enc-root .gl-bar:hover{background:#f1f5f9}
+.enc-root .gl-bar .c-glt{flex:none;padding:0}
+.enc-root .gl-names{flex:1;min-width:0;font-size:11.5px;color:#5856d6;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.enc-root .gl-tg{flex:none;font-size:11px;color:#64748b;font-weight:500}
+.enc-root .gl-body{display:none;flex-direction:column;gap:8px}
+.enc-root .c-gl.open .gl-body{display:flex}
+.enc-root .c-gl.open .gl-names{visibility:hidden}
+@container enc-skcard (min-width:700px){.enc-root .c-grid{gap:16px}
+.enc-root .c-grid.two{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.enc-root .gl-bar{padding:0 2px;border:0;background:none;cursor:default;pointer-events:none}
+.enc-root .gl-names,.enc-root .gl-tg{display:none}
+.enc-root .c-gl .gl-body{display:flex}
 }
 .enc-root .c-main{display:flex;flex-direction:column;gap:12px;min-width:0}
 .enc-root .c-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
