@@ -95,12 +95,35 @@ function exOptsForCur(){
   if(!S.exOpts||S.exOpts.length!==4)S.exOpts=G.createDefaultExclusiveOptions(h.role);
   return S.exOpts;
 }
+const SET_DEFAULTS: Record<string,{mains:string[];subs:string[]}>={
+  set_1:{mains:['crit_rate','crit_rate','attack_pct','attack_pct'],subs:['speed','attack_flat','attack_pct','crit_rate']}, // 선봉장
+  set_2:{mains:['weak_attack_rate','crit_rate','attack_pct','attack_pct'],subs:['speed','weak_attack_rate','crit_rate','crit_damage']}, // 추적자
+  set_3:{mains:['defense_pct','defense_pct','damage_reduction','damage_reduction'],subs:['defense_pct','hp_pct','block_rate','effect_resist']}, // 성기사
+  set_4:{mains:['defense_pct','defense_pct','damage_reduction','damage_reduction'],subs:['defense_pct','hp_pct','block_rate','effect_resist']}, // 수문장
+  set_5:{mains:['defense_pct','defense_pct','damage_reduction','damage_reduction'],subs:['defense_pct','hp_pct','block_rate','effect_resist']}, // 수호자
+  set_6:{mains:['weak_attack_rate','crit_rate','attack_pct','attack_pct'],subs:['speed','weak_attack_rate','crit_rate','crit_damage']}, // 암살자
+  set_7:{mains:['crit_rate','crit_damage','attack_pct','attack_pct'],subs:['attack_pct','weak_attack_rate','crit_rate','crit_damage']}, // 복수자
+  set_8:{mains:['crit_rate','crit_rate','effect_resist','effect_resist'],subs:['speed','crit_rate','effect_hit','effect_resist']}, // 주술사
+  set_9:{mains:['defense_pct','defense_pct','damage_reduction','damage_reduction'],subs:['defense_pct','hp_pct','block_rate','effect_resist']}, // 조율자
+};
+function applySetDefaults(setId:string, overwriteAll:boolean){
+  const def=SET_DEFAULTS[setId];
+  if(!def)return;
+  const gs=gearState();
+  if(overwriteAll){
+    for(let i=0;i<4;i++)gs[i].main=def.mains[i];
+    S.presetCompactSubs=def.subs.map(k=>({key:k,count:4}));
+  }else if(!S.presetCompactSubs.length){
+    for(let i=0;i<4;i++)gs[i].main=def.mains[i];
+    S.presetCompactSubs=def.subs.map(k=>({key:k,count:4}));
+  }
+}
 function defaultCompactSubs4(){
   return [
-    {key:'speed',count:10},
-    {key:'crit_rate',count:10},
-    {key:'crit_damage',count:10},
-    {key:'attack_pct',count:6},
+    {key:'speed',count:4},
+    {key:'crit_rate',count:4},
+    {key:'crit_damage',count:4},
+    {key:'attack_pct',count:4},
   ];
 }
 function syncCompactSubsToGear(){
@@ -863,7 +886,7 @@ function renderEquip(){
     if(x.classList.contains('ppk')){const i=+x.dataset.i,sl=S.petPot[i];const ch=(x.parentElement.querySelector('.ppv').dataset.ch||'').split(',').map(Number);
       S.petPot[i]={statKey:x.value,value:x.value?(sl.value&&ch.includes(sl.value)?sl.value:ch[ch.length-1]):0};renderEquip();renderStats();return}
     if(x.classList.contains('ppv')){S.petPot[+x.dataset.i].value=+x.value;renderEquip();renderStats();return}
-    if(x.classList.contains('gsetsel')){const i=+x.dataset.g;S.slotSets[i]=x.value;if(x.value)S.set=x.value;ensureGearSubsConsistency();renderEquip();renderStats();return}
+    if(x.classList.contains('gsetsel')){const i=+x.dataset.g;const wasEmpty=[0,1,2,3].every(idx=>!slotSet(idx));S.slotSets[i]=x.value;if(x.value){S.set=x.value;if(wasEmpty)applySetDefaults(x.value,false)}ensureGearSubsConsistency();renderEquip();renderStats();return}
     if(x.classList.contains('exclck')){S.excl=x.checked;renderEquip();renderStats();return}
     if(!x.dataset.g)return;const gs=gearState()[+x.dataset.g];
     if(x.classList.contains('gm'))gs.main=x.value;
@@ -903,18 +926,14 @@ function renderEquip(){
     }
     const pInc=e.target.closest('.psub-inc');
     if(pInc){
-      const si=+pInc.dataset.si;
-      const countsArr=S.presetCompactSubs.map(x=>x.count||1);
-      const test=[...countsArr];test[si]+=1;
-      if(G.isValidSubOptionCounts(test)){S.presetCompactSubs[si].count=test[si];syncCompactSubsToGear();renderEquip();renderStats()}
+      if(holdDidRepeat){holdDidRepeat=false;return}
+      stepPresetSub(+pInc.dataset.si,1);
       return;
     }
     const pDec=e.target.closest('.psub-dec');
     if(pDec){
-      const si=+pDec.dataset.si;
-      const countsArr=S.presetCompactSubs.map(x=>x.count||1);
-      const test=[...countsArr];test[si]-=1;
-      if(G.isValidSubOptionCounts(test)){S.presetCompactSubs[si].count=test[si];syncCompactSubsToGear();renderEquip();renderStats()}
+      if(holdDidRepeat){holdDidRepeat=false;return}
+      stepPresetSub(+pDec.dataset.si,-1);
       return;
     }
     const pDel=e.target.closest('.psub-del');
@@ -932,8 +951,37 @@ function renderEquip(){
     const pm=e.target.closest('.ppmax');if(pm){const v=+pm.dataset.v;S.petPot=[0,1,2,3].map(()=>({statKey:'attack_pct',value:v}));renderEquip();renderStats();return}
     if(e.target.closest('.ppclr')){S.petPot=[0,1,2,3].map(()=>({statKey:'',value:0}));renderEquip();renderStats();return}
     if(e.target.closest('.ppic')){S.petOpen=!S.petOpen;renderEquip();return}
-    const po=e.target.closest('.popt');if(po){S.pet=po.dataset.p;S.petOpen=false;renderEquip();renderStats();return}const b=e.target.closest('.sets button');if(b){const v=b.dataset.s;if(v)S.set=v;S.slotSets=[v,v,v,v];ensureGearSubsConsistency();renderEquip();renderStats()}};
+    const po=e.target.closest('.popt');if(po){S.pet=po.dataset.p;S.petOpen=false;renderEquip();renderStats();return}const b=e.target.closest('.sets button');if(b){const v=b.dataset.s;S.slotSets=[v,v,v,v];if(v){S.set=v;applySetDefaults(v,true)}ensureGearSubsConsistency();renderEquip();renderStats()}};
+  el.onpointerdown=e=>{
+    const btn=e.target.closest('.psub-inc,.psub-dec');
+    if(!btn||btn.disabled)return;
+    stopHold();
+    const si=+btn.dataset.si;
+    const dir=btn.classList.contains('psub-inc')?1:-1;
+    holdDidRepeat=false;
+    holdTimer=window.setTimeout(()=>{
+      holdDidRepeat=true;
+      if(!stepPresetSub(si,dir)){stopHold();return}
+      holdInt=window.setInterval(()=>{
+        if(!stepPresetSub(si,dir))stopHold();
+      },65);
+    },320);
+  };
   
+}
+let holdTimer=0,holdInt=0,holdDidRepeat=false;
+function stopHold(){
+  if(holdTimer){clearTimeout(holdTimer);holdTimer=0}
+  if(holdInt){clearInterval(holdInt);holdInt=0}
+}
+function stepPresetSub(si:number,delta:number){
+  if(!S.presetCompactSubs[si])return false;
+  const countsArr=S.presetCompactSubs.map(x=>x.count||1);
+  const test=[...countsArr];test[si]+=delta;
+  if(!G.isValidSubOptionCounts(test))return false;
+  S.presetCompactSubs[si].count=test[si];
+  syncCompactSubsToGear();renderEquip();renderStats();
+  return true;
 }
 function renderDetail(){
   const {h}=cur();
@@ -947,6 +995,8 @@ function renderDetail(){
 
 $('search').oninput=e=>{S.q=e.target.value.trim();renderList()};
 on(document,'click',e=>{if(!e.target.closest('#kwpop')&&!e.target.closest('#kwadd'))togglePop(false)});
+on(document,'pointerup',stopHold);
+on(document,'pointercancel',stopHold);
 renderRoles();renderRar();renderKwFilter();renderList();
 hooks.onHosts&&hooks.onHosts({tools:$('lefttools')});
 

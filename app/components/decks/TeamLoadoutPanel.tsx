@@ -239,6 +239,52 @@ export default function TeamLoadoutPanel({
   const [reserveSearch, setReserveSearch] = useState<string>("");
   const [gearPresetsByHero, setGearPresetsByHero] = useState<HeroGearPresetsByHero>({});
   const [previewPreset, setPreviewPreset] = useState<{ slotIdx: number; preset: HeroGearPresetSlot } | null>(null);
+  const subHoldRef = useRef<{ timer: number; interval: number; didRepeat: boolean }>({
+    timer: 0,
+    interval: 0,
+    didRepeat: false,
+  });
+
+  const stopSubHold = () => {
+    if (subHoldRef.current.timer) {
+      window.clearTimeout(subHoldRef.current.timer);
+      subHoldRef.current.timer = 0;
+    }
+    if (subHoldRef.current.interval) {
+      window.clearInterval(subHoldRef.current.interval);
+      subHoldRef.current.interval = 0;
+    }
+  };
+
+  const stepTeamSub = (slotIdx: number, subIdx: number, delta: number) => {
+    updateSlot(slotIdx, (s) => {
+      const subs = ensureValidSubs(s.compactSubOptions);
+      if (!subs[subIdx]) return s;
+      const test = subs.map((x) => x.count);
+      test[subIdx] += delta;
+      if (!isValidSubOptionCounts(test)) {
+        stopSubHold();
+        return s;
+      }
+      const next = [...subs];
+      next[subIdx] = { ...subs[subIdx], count: test[subIdx] };
+      return { ...s, compactSubOptions: next };
+    });
+  };
+
+  const startSubHold = (slotIdx: number, subIdx: number, delta: number) => {
+    stopSubHold();
+    subHoldRef.current.didRepeat = false;
+    subHoldRef.current.timer = window.setTimeout(() => {
+      subHoldRef.current.didRepeat = true;
+      stepTeamSub(slotIdx, subIdx, delta);
+      subHoldRef.current.interval = window.setInterval(() => {
+        stepTeamSub(slotIdx, subIdx, delta);
+      }, 65);
+    }, 320);
+  };
+
+  useEffect(() => stopSubHold, []);
 
   useEffect(() => {
     let alive = true;
@@ -2210,11 +2256,19 @@ export default function TeamLoadoutPanel({
                                 <button
                                   type="button"
                                   disabled={!canDec}
+                                  onPointerDown={() => {
+                                    if (canDec) startSubHold(idx, sIdx, -1);
+                                  }}
+                                  onPointerUp={stopSubHold}
+                                  onPointerLeave={stopSubHold}
+                                  onPointerCancel={stopSubHold}
                                   onClick={() => {
+                                    if (subHoldRef.current.didRepeat) {
+                                      subHoldRef.current.didRepeat = false;
+                                      return;
+                                    }
                                     if (!canDec) return;
-                                    const next = [...compactSubs];
-                                    next[sIdx] = { ...sub, count: sub.count - 1 };
-                                    updateSlot(idx, (s) => ({ ...s, compactSubOptions: next }));
+                                    stepTeamSub(idx, sIdx, -1);
                                   }}
                                   className="w-4.5 h-4.5 rounded bg-white border border-slate-300 hover:bg-slate-100 disabled:opacity-30 grid place-items-center"
                                 >
@@ -2226,11 +2280,19 @@ export default function TeamLoadoutPanel({
                                 <button
                                   type="button"
                                   disabled={!canInc}
+                                  onPointerDown={() => {
+                                    if (canInc) startSubHold(idx, sIdx, 1);
+                                  }}
+                                  onPointerUp={stopSubHold}
+                                  onPointerLeave={stopSubHold}
+                                  onPointerCancel={stopSubHold}
                                   onClick={() => {
+                                    if (subHoldRef.current.didRepeat) {
+                                      subHoldRef.current.didRepeat = false;
+                                      return;
+                                    }
                                     if (!canInc) return;
-                                    const next = [...compactSubs];
-                                    next[sIdx] = { ...sub, count: sub.count + 1 };
-                                    updateSlot(idx, (s) => ({ ...s, compactSubOptions: next }));
+                                    stepTeamSub(idx, sIdx, 1);
                                   }}
                                   className="w-4.5 h-4.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-900 disabled:opacity-30 grid place-items-center"
                                 >
