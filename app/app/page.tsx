@@ -410,7 +410,15 @@ export default function ChueokGuildPortalPage() {
           <EffectsWorkspace onChanged={loadOverview} onNavigateToHero={navigateToHero} />
         )}
 
-        {tab === "encyclopedia" && <EncyclopediaWorkspace focus={heroFocus} />}
+        {tab === "encyclopedia" && (
+          <EncyclopediaWorkspace
+            focus={heroFocus}
+            onChanged={() => {
+              loadHeroes();
+              loadOverview();
+            }}
+          />
+        )}
 
         {tab === "heroes" && (
           <HeroesWorkspace

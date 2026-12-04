@@ -11,13 +11,17 @@ import * as G from "@/lib/growth";
 export interface EncyclopediaHooks {
   /** 스킬 목록을 다시 그릴 때마다 호출. host 에 Micro-Ops 패널을 붙인다. */
   onSkills: (info: { heroId: string; formId: string; tr: number; slots: Array<{ skillId: string; host: HTMLElement }> }) => void;
+  /** 왼쪽 위 도구 칸(tools)·프로필 아래 칸(prof) 자리. React 화면을 여기에 붙인다 */
+  onHosts?: (hosts: Record<string, HTMLElement>) => void;
 }
 
 const A = "/encyclopedia/assets/";
 
 export const ENCYCLOPEDIA_SKELETON = `<div id="app">
   <aside id="left" class="panel">
+    <div id="lefttools"></div>
     <div id="roles"></div>
+    <div id="rarf"></div>
     <input id="search" placeholder="영웅 이름 검색">
     <div id="kwf"></div>
     <div id="count"></div>
@@ -46,6 +50,15 @@ const listeners = [];
 const on = (t, type, fn, opt) => { t.addEventListener(type, fn, opt); listeners.push(() => t.removeEventListener(type, fn, opt)); };
 const moHosts = new Map();
 let DIRTY = new Set(D.dirtyHeroIds || []);
+const slotHosts = new Map();
+function attachSlot(container, key) {
+  const slot = container.querySelector(`.r-slot[data-key="${key}"]`);
+  if (!slot) return;
+  let host = slotHosts.get(key);
+  if (!host) { host = document.createElement("div"); host.className = "r-host r-host-" + key; slotHosts.set(key, host); }
+  slot.replaceWith(host);
+  hooks.onHosts && hooks.onHosts({ [key]: host });
+}
 function attachMo() {
   const { h, f } = cur();
   const slots = [];
@@ -75,7 +88,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:window.innerWidth>1100,set:'set_6',pet:'',
+const S={rar:'all',slotSets:[null,null,null,null],acc:{main:'',mainG:6,ref:'',refG:6},petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:window.innerWidth>1100,set:'set_6',pet:'',
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
 function cardHTML(h,{img,pill,sel,big}){
@@ -86,6 +99,12 @@ function cardHTML(h,{img,pill,sel,big}){
 }
 
 /* ---------------- 왼쪽 ---------------- */
+const RARS=['구세나','전설 스페셜','전설','희귀'];
+function renderRar(){
+  const el=$('rarf');
+  el.innerHTML=`<span class="lab">등급</span>`+['all',...RARS].map(r=>`<button class="rchip${S.rar===r?' on':''}" data-r="${r}">${r==='all'?'전체':esc(r)}</button>`).join('');
+  el.onclick=e=>{const b=e.target.closest('.rchip');if(!b)return;S.rar=b.dataset.r;renderRar();renderList()};
+}
 function renderRoles(){
   const el=$('roles');
   el.innerHTML=`<button class="rbtn all${S.role==='all'?' on':''}" data-r="all" data-t="전체">전체</button>`+
@@ -94,7 +113,8 @@ function renderRoles(){
 }
 function matchHero(h){
   if(S.role!=='all'&&h.role!==S.role)return false;
-  if(S.q&&!h.name.includes(S.q))return false;
+  if(S.rar!=='all'&&h.rar!==S.rar)return false;
+  if(S.q&&!h.name.includes(S.q)&&!(h.fac||'').includes(S.q))return false;
   for(const k of S.filter)if(!h.kws.has(k))return false;
   if(S.dirtyOnly&&!DIRTY.has(h.id))return false;
   return true;
@@ -163,7 +183,8 @@ function renderProfile(){
     ${slider('enh','강화',0,5,S.enh,'+'+S.enh)}
     ${slider('tr','초월',0,12,S.tr,S.tr+'초월')}
     <div class="potgrp"><div class="pott">잠재력</div>${[['attack','공격력'],['defense','방어력'],['hp','생명력']].map(([t,l])=>slider('pot-'+t,l,0,pm,S.pot[t],S.pot[t]+'/'+pm)).join('')}</div>
-   </div>`;
+   </div><div class="r-slot" data-key="prof"></div>`;
+  attachSlot($('prof'),'prof');
   const p=$('prof');
   p.onclick=e=>{const fb=e.target.closest('#formseg button');if(fb){S.form=+fb.dataset.i;renderDetail()}};
   p.oninput=e=>{
@@ -191,10 +212,11 @@ function calc(){
   if(!S.gearOn){const g=G.calculateHeroStats(common);return{stats:g.stats,atkField:g.attackField,res:null}}
   const lo=G.createDefaultLoadout();
   const gs=gearState();const slots=[...lo.weapons,...lo.armors];
-  slots.forEach((s,i)=>{s.setId=S.set;s.mainOptionKey=gs[i].main;s.mainOptionValue=mainOpt(i,gs[i].main).defaultValue;s.subRolls=gs[i].subs.map(x=>({key:x.key,rolls:x.rolls}))});
+  slots.forEach((s,i)=>{s.setId=S.slotSets[i]||S.set;s.mainOptionKey=gs[i].main;s.mainOptionValue=mainOpt(i,gs[i].main).defaultValue;s.subRolls=gs[i].subs.map(x=>({key:x.key,rolls:x.rolls}))});
   lo.subOptions=G.computeGearSubTotals(slots);
-  lo.heroRole=h.role;lo.petId=S.pet;
-  const r=G.calculateFinalHeroStats({...common,loadout:lo,gearSets:D.gear,accessories:[],pets:D.pets});
+  lo.heroRole=h.role;lo.petId=S.pet;lo.petSkillLevel=S.petLv;lo.petPotentials=S.petPot.map(x=>({...x}));
+  lo.mainAccessoryId=accId(S.acc.main,S.acc.mainG);lo.refinedAccessoryId=accId(S.acc.ref,S.acc.refG);
+  const r=G.calculateFinalHeroStats({...common,loadout:lo,gearSets:D.gear,accessories:D.accessories||[],pets:D.pets});
   return{stats:r.finalStats,atkField:r.attackField,res:r,lo};
 }
 function fmt(v,pct){if(v==null||isNaN(v))return'-';return pct?(Math.round(v*10)/10)+'%':Math.round(v).toLocaleString()}
@@ -503,6 +525,37 @@ function cheerParts(p){
     if(m){n=m[1].trim();d=m[2].trim()}else{n=s.replace(/\s*[\d.]+%?.*$/,'').trim()||s;d=s}
     return {n,d,t:tg.length>1?(tg[i]||tg[tg.length-1]):tg[0]}});
 }
+/* 장신구: 이름(계열) + 등급(4~6성) 으로 고름 — 예전 영웅 DB 탭과 같은 방식 */
+function accFams(){const m=new Map();for(const a of (D.accessories||[])){let f=m.get(a.base_name);if(!f){f={name:a.base_name,cat:a.category,by:{}};m.set(a.base_name,f)}f.by[a.grade]=a}return m}
+function accId(name,g){if(!name)return '';const f=accFams().get(name);if(!f)return '';const a=f.by[g]||f.by[6]||Object.values(f.by)[0];return a?a.id:''}
+function accHTML(){
+  const fams=[...accFams().values()];if(!fams.length)return '';
+  const row=(k,label,hint)=>{const nm=S.acc[k],g=S.acc[k+'G'];const a=nm?(D.accessories||[]).find(x=>x.id===accId(nm,g)):null;
+    return `<div class="accbox"><div class="c-glt">${label} <span class="sub">${hint}</span></div><div class="accsel">
+      <select class="accn" data-k="${k}"><option value="">-- 미착용 --</option>${fams.map(f=>`<option value="${esc(f.name)}"${f.name===nm?' selected':''}>[${esc(String(f.cat||'').replace(' 장신구',''))}] ${esc(f.name)}</option>`).join('')}</select>
+      <select class="accg" data-k="${k}"${nm?'':' disabled'}>${[6,5,4].map(x=>`<option value="${x}"${x===g?' selected':''}>${x}성</option>`).join('')}</select></div>
+      ${a?`<div class="accd">${esc(a.effect_text_6star||'')}</div>`:''}</div>`};
+  return `<div class="accrow">${row('main','메인 장신구','6성 10% · 5성 7% · 4성 5%')}${row('ref','세공 장신구','부가 효과만 적용')}</div>`;
+}
+function petExtraHTML(pet){
+  if(!pet)return '';
+  const vals=(D.petPotentials||[]).filter(pp=>pp.pet_rarity===pet.rarity&&pp.stat_key==='attack_pct').map(pp=>Number(pp.value)).sort((a,b)=>a-b);
+  const ch=vals.length?vals:pet.rarity==='전설'?[7,9,11,13,15,18]:[3,4,5,6,8,10];const mx=ch[ch.length-1];
+  const lvs=Object.keys(pet.skill_levels||{}).map(Number).filter(n=>!isNaN(n)).sort((a,b)=>b-a);
+  return `<div class="petx"><div class="petxh"><span class="c-glt">펫 스킬 강화</span>
+    <select class="petlv">${(lvs.length?lvs:[3,2,1,0]).map(l=>`<option value="${l}"${l===S.petLv?' selected':''}>${l}강</option>`).join('')}</select>
+    <span class="c-glt" style="margin-left:10px">펫 잠재능력 4슬롯 <span class="sub">(${esc(pet.rarity)} · ${pet.rarity==='전설'?'별의 결정':'별의 조각'} ${ch[0]}~${mx}%)</span></span>
+    <button class="ppmax" data-v="${mx}">올공 ${mx}%×4</button><button class="ppclr">초기화</button></div>
+    <div class="ppgrid">${S.petPot.map((sl,i)=>`<div class="ppslot"><select class="ppk" data-i="${i}"><option value="">슬롯 ${i+1}</option>${[['attack_pct','모공%'],['defense_pct','방어%'],['hp_pct','생명%']].map(([k,l])=>`<option value="${k}"${k===sl.statKey?' selected':''}>${l}</option>`).join('')}</select>
+      <select class="ppv" data-i="${i}" data-ch="${ch.join(',')}"${sl.statKey?'':' disabled'}>${ch.map(v=>`<option value="${v}"${v===(sl.value||ch[0])?' selected':''}>+${v}%</option>`).join('')}</select></div>`).join('')}</div></div>`;
+}
+function badgesHTML(c){
+  if(!c.res)return '';
+  const sets=c.res.activeSets.map(x=>`<span class="bset">${esc(x.set.name)} ${x.pieces}세트: ${esc(String(x.text||'').replace(/\n/g,' · '))}</span>`);
+  const bs=c.res.activePassiveBadges.map(b=>`<span class="bpas">[${esc(b.source)}] ${esc(b.label)} — ${esc(String(b.detail||'').replace(/\n/g,' '))}</span>`);
+  if(!sets.length&&!bs.length)return '';
+  return `<div class="badges"><div class="c-glt">적용 중인 세트·장신구·펫 효과</div><div class="bwrap">${sets.join('')}${bs.join('')}</div></div>`;
+}
 function petHTML(pet,g){
   const pic=pet?`<img src="${IMG(pet.img)}" alt="">`:'<span class="pnone">+</span>';
   const st=pet?[['swords','공격력',pet.attack_bonus],['shield','방어력',pet.defense_bonus],['heart','생명력',pet.hp_bonus]]
@@ -548,11 +601,16 @@ function gearCard(i,g){
     return `<div class="gsub">${ddBtn(i,j,sp,SUBSHORT[s.key])}
       <select data-g="${i}" data-s="${j}" class="gsr" title="강화 횟수">${[0,1,2,3,4,5].map(r=>`<option value="${r}"${r===s.rolls?' selected':''}${r-s.rolls>5-used?' disabled':''}>+${r}</option>`).join('')}</select>
       <b>${fv(sp.perRoll*(1+s.rolls),sp.unit)}</b></div>`}).join('');
-  return `<div class="gcard"><div class="ghd"><img src="${IMG(g.icon)}"><b>${i<2?'무기 '+(i+1):'방어구 '+(i-1)}</b><span class="grl">강화 ${used}/5</span></div>
+  const sg=D.gear.find(x=>x.id===(S.slotSets[i]||S.set))||g;
+  return `<div class="gcard"><div class="ghd"><img src="${IMG(sg.icon)}"><b>${i<2?'무기 '+(i+1):'방어구 '+(i-1)}</b><select class="gsetsel" data-g="${i}" title="이 부위만 다른 세트로 (2+2 세트 등)">${D.gear.map(x=>`<option value="${x.id}"${x.id===sg.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select><span class="grl">강화 ${used}/5</span></div>
     <div class="glab">기초 스탯</div><div class="gbase">${(i<2?[['swords','공격력',G.GEAR_MAX_FIXED.weaponAtk]]:[['shield','방어력',G.GEAR_MAX_FIXED.armorDef],['heart','생명력',G.GEAR_MAX_FIXED.armorHp]]).map(([ic,l,v])=>`<span title="${l}"><img src="${IMG(D.statIcons[ic])}" alt="">${l} <b>${v.toLocaleString()}</b></span>`).join('')}</div>
     <div class="glab">주옵션</div>
     <div class="gmain">${ddBtn(i,null,mo)}<b>${fv(mo.defaultValue,mo.unit)}</b></div>
     <div class="glab">부옵션</div>${subs}</div>`;
+}
+function setSummary(g){
+  const ids=[0,1,2,3].map(i=>S.slotSets[i]||S.set);const cnt={};ids.forEach(id=>cnt[id]=(cnt[id]||0)+1);
+  return Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([id,n])=>{const x=D.gear.find(y=>y.id===id)||g;return `<img src="${IMG(x.icon)}" alt="">${esc(x.name)} ${n}세트`}).join(' + ');
 }
 function renderEquip(){
   const {h}=cur();const c=calc();
@@ -565,15 +623,26 @@ function renderEquip(){
   $('equip').className='panel';
   const gsum=gearState().map((x,i)=>{const o=mainOpt(i,x.main);return `<span class="gchip" title="${i<2?'무기 '+(i+1):'방어구 '+(i-1)}: ${esc(o.label)}"><img src="${SICON(o.iconPath)}" alt="">${esc(o.label)} <b>${o.unit==='%'?o.defaultValue+'%':o.defaultValue.toLocaleString()}</b></span>`}).join('');
   $('equip').innerHTML=`<h2>Equipment &amp; Pet</h2>
-   <div class="gearhd"><span class="gt">장비</span><span class="gsetn"><img src="${IMG(g.icon)}" alt="">${esc(g.name)} 4세트</span>${S.eqOpen?'':`<span class="gsum">${gsum}</span>`}<span class="tg" title="${S.eqOpen?'접기':'펼치기'}">${S.eqOpen?'접기 ▲':'▼'}</span></div>
-   ${S.eqOpen?`<div class="sub">세트 (4개 모두 같은 세트로 착용)</div>
+   <div class="gearhd"><span class="gt">장비</span><span class="gsetn">${setSummary(g)}</span>${S.eqOpen?'':`<span class="gsum">${gsum}</span>`}<span class="tg" title="${S.eqOpen?'접기':'펼치기'}">${S.eqOpen?'접기 ▲':'▼'}</span></div>
+   ${S.eqOpen?`<div class="sub">세트 (누르면 4부위 모두 같은 세트 · 부위별로 다르게 하려면 각 카드의 세트 선택)</div>
    <div class="sets">${D.gear.map(x=>`<button data-s="${x.id}" data-t="${esc(x.name)}" class="${x.id===S.set?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
    <div class="eqgrid">${[0,1,2,3].map(i=>gearCard(i,g)).join('')}</div>`:''}
+   ${accHTML()}
    ${petHTML(pet,g)}
+   ${petExtraHTML(pet)}
+   ${badgesHTML(c)}
    ${S.gearOn?'':'<div class="sub">※ 지금은 스탯에 장비·펫을 빼고 보는 중</div>'}
    `;
   const el=$('equip');
-  el.onchange=e=>{const x=e.target;if(!x.dataset.g)return;const gs=gearState()[+x.dataset.g];
+  el.onchange=e=>{const x=e.target;
+    if(x.classList.contains('accn')){S.acc[x.dataset.k]=x.value;renderEquip();renderStats();return}
+    if(x.classList.contains('accg')){S.acc[x.dataset.k+'G']=+x.value;renderEquip();renderStats();return}
+    if(x.classList.contains('petlv')){S.petLv=+x.value;renderEquip();renderStats();return}
+    if(x.classList.contains('ppk')){const i=+x.dataset.i,sl=S.petPot[i];const ch=(x.parentElement.querySelector('.ppv').dataset.ch||'').split(',').map(Number);
+      S.petPot[i]={statKey:x.value,value:x.value?(sl.value&&ch.includes(sl.value)?sl.value:ch[ch.length-1]):0};renderEquip();renderStats();return}
+    if(x.classList.contains('ppv')){S.petPot[+x.dataset.i].value=+x.value;renderEquip();renderStats();return}
+    if(x.classList.contains('gsetsel')){const i=+x.dataset.g;S.slotSets[i]=x.value===S.set?null:x.value;renderEquip();renderStats();return}
+    if(!x.dataset.g)return;const gs=gearState()[+x.dataset.g];
     if(x.classList.contains('gm'))gs.main=x.value;
     else if(x.classList.contains('gsk'))gs.subs[+x.dataset.s].key=x.value;
     else if(x.classList.contains('gsr'))gs.subs[+x.dataset.s].rolls=+x.value;
@@ -581,15 +650,19 @@ function renderEquip(){
   el.onclick=e=>{if(e.target.closest('.gearhd')){S.eqOpen=!S.eqOpen;renderEquip();return}
     const dd=e.target.closest('.dd');if(dd){const p=$('ddpop');if(p.style.display==='block'&&p.dataset.src===dd.dataset.g+'_'+dd.dataset.s){p.style.display='none';return}p.dataset.src=dd.dataset.g+'_'+dd.dataset.s;openDD(dd);return}
     
+    if(e.target.closest('.gsetsel'))return;
+    const pm=e.target.closest('.ppmax');if(pm){const v=+pm.dataset.v;S.petPot=[0,1,2,3].map(()=>({statKey:'attack_pct',value:v}));renderEquip();renderStats();return}
+    if(e.target.closest('.ppclr')){S.petPot=[0,1,2,3].map(()=>({statKey:'',value:0}));renderEquip();renderStats();return}
     if(e.target.closest('.ppic')){S.petOpen=!S.petOpen;renderEquip();return}
-    const po=e.target.closest('.popt');if(po){S.pet=po.dataset.p;S.petOpen=false;renderEquip();renderStats();return}const b=e.target.closest('.sets button');if(b){S.set=b.dataset.s;renderEquip();renderStats()}};
+    const po=e.target.closest('.popt');if(po){S.pet=po.dataset.p;S.petOpen=false;renderEquip();renderStats();return}const b=e.target.closest('.sets button');if(b){S.set=b.dataset.s;S.slotSets=[null,null,null,null];renderEquip();renderStats()}};
   
 }
 function renderDetail(){renderProfile();renderStats();renderKwBar();renderSkills();renderEquip()}
 
 $('search').oninput=e=>{S.q=e.target.value.trim();renderList()};
 on(document,'click',e=>{if(!e.target.closest('#kwpop')&&!e.target.closest('#kwadd'))togglePop(false)});
-renderRoles();renderKwFilter();renderList();
+renderRoles();renderRar();renderKwFilter();renderList();
+hooks.onHosts&&hooks.onHosts({tools:$('lefttools')});
 
 
 const startHero = D.heroes.find(h=>h.name==='선란')||D.heroes[0];
@@ -597,6 +670,14 @@ if (startHero) selectHero(startHero.id);
 S.ready=1;
 
 return {
+  /** 영웅 정보·스킬을 고친 뒤 화면 데이터 바꾸기 (선택 상태는 유지) */
+  replaceHero(hero) {
+    const i = D.heroes.findIndex((x) => x.id === hero.id); if (i < 0) return;
+    hero.forms.forEach((f) => f.skills.forEach((sk) => sk.cc.forEach((c) => { const k = hero.name + '|' + c[3]; if (CC_FIX[k]) c[3] = CC_FIX[k]; })));
+    hero.kws = new Set(); hero.forms.forEach((f) => f.skills.forEach((sk) => sk.kw.forEach((k) => hero.kws.add(k))));
+    D.heroes[i] = hero; renderList(); if (S.hero === hero.id) { const keepEx = new Set(S.ex); renderDetail(); S.ex = keepEx; }
+  },
+  current() { const { h, f } = cur(); return { heroId: h.id, formId: f.id, formName: f.form }; },
   /** Micro-Ops 저장 등으로 '검토 필요' 영웅이 바뀌었을 때 */
   setDirty(ids) { DIRTY = new Set(ids); renderList(); },
   destroy() { listeners.forEach((off) => off()); listeners.length = 0; root.innerHTML = ""; moHosts.clear(); },

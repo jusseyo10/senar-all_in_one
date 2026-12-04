@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import SkillMicroOpsPanel from "@/components/heroes/SkillMicroOpsPanel";
 import type { HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
 import { mountEncyclopedia } from "@/components/encyclopedia/encyclopediaEngine";
+import { HeroMetaEditor, NamuImporter, SkillTextEditor } from "@/components/encyclopedia/EncyclopediaTools";
 import "./encyclopedia.css";
 
 type Row = Record<string, any>;
@@ -43,85 +44,94 @@ function parse<T>(raw: unknown, fallback: T): T {
   }
 }
 
+/** 영웅 1명(DB 행 + forms + skills)을 목업 데이터 모양으로 바꾼다 */
+function buildHero(h: Row, known: Set<string>, portraits: Portraits, skillRows: Record<string, Row>) {
+  const forms = [...((h.forms as Row[]) || [])]
+    .sort((a, b) => {
+      const ia = FORM_ORDER.indexOf(a.form), ib = FORM_ORDER.indexOf(b.form);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    })
+    .map((f) => {
+      const skills = ((h.skills as Row[]) || [])
+        .filter((s) => s.form_id === f.id)
+        .sort((a, b) => {
+          const ia = SLOT_ORDER.indexOf(a.slot), ib = SLOT_ORDER.indexOf(b.slot);
+          return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || Number(a.sort_order) - Number(b.sort_order);
+        })
+        .map((s) => {
+          skillRows[s.id] = s;
+          const comps = parse<Row[]>(s.components_json, []);
+          const kw: string[] = [];
+          for (const c of comps) {
+            for (const id of [...(c.applied_effect_ids || []), ...(c.condition_effect_ids || [])]) {
+              if (known.has(id) && !kw.includes(id)) kw.push(id);
+            }
+          }
+          return {
+            id: s.id,
+            slot: s.slot,
+            kind: s.kind,
+            name: s.name,
+            cd: s.cooldown_seconds ?? null,
+            cost: s.awakening_gauge_cost ?? null,
+            icon: s.icon_path || "",
+            raw: s.raw_excerpt || "",
+            kw,
+            cc: comps.map((c) => [c.section, c.section_level ?? null, c.target_selector_text || "", c.source_text || ""]),
+            ops: parse<Row[]>(s.micro_ops_json, []),
+          };
+        });
+      return {
+        id: f.id,
+        form: f.form,
+        img: portraits.form[f.id] || f.image_path || h.image_path || "",
+        base: parse<Row>(f.base_stats_json, {}),
+        trans: parse<Row[]>(f.transcendence_json, []),
+        pot: parse<Row>(f.potentials_json, { stage_rules: [], levels: [] }),
+        skills,
+      };
+    });
+  return {
+    id: h.id,
+    name: h.name,
+    role: h.role,
+    rar: h.rarity_label,
+    rc: Number(h.rarity_code),
+    fac: h.faction || "",
+    atk: h.attack_type || "",
+    wt: h.weapon_type,
+    img: portraits.hero[h.id] || h.image_path || "",
+    forms,
+  };
+}
+
+function effectEntry(e: Row) {
+  return {
+    n: e.name,
+    c: e.category,
+    co: Number(e.category_order),
+    eo: Number(e.effect_order),
+    d: e.detail_template || "",
+    a: parse<string[]>(e.aliases_json, []),
+  };
+}
+
 /** DB 응답을 목업이 쓰던 데이터 모양(D)으로 바꾼다 */
-function buildData(catalog: Row, effects: Row[], portraits: Portraits) {
+function buildData(catalog: Row, effects: Row[], portraits: Portraits, gearPets: Row) {
   const known = new Set(effects.map((e) => String(e.id)));
-  const used = new Set<string>();
   const skillRows: Record<string, Row> = {};
+  const heroRows: Record<string, Row> = {};
 
   const heroes = (catalog.heroes as Row[]).map((h) => {
-    const forms = [...(h.forms as Row[])]
-      .sort((a, b) => {
-        const ia = FORM_ORDER.indexOf(a.form), ib = FORM_ORDER.indexOf(b.form);
-        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-      })
-      .map((f) => {
-        const skills = (h.skills as Row[])
-          .filter((s) => s.form_id === f.id)
-          .sort((a, b) => {
-            const ia = SLOT_ORDER.indexOf(a.slot), ib = SLOT_ORDER.indexOf(b.slot);
-            return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || Number(a.sort_order) - Number(b.sort_order);
-          })
-          .map((s) => {
-            skillRows[s.id] = s;
-            const comps = parse<Row[]>(s.components_json, []);
-            const kw: string[] = [];
-            for (const c of comps) {
-              for (const id of [...(c.applied_effect_ids || []), ...(c.condition_effect_ids || [])]) {
-                if (known.has(id) && !kw.includes(id)) kw.push(id);
-              }
-            }
-            kw.forEach((k) => used.add(k));
-            return {
-              id: s.id,
-              slot: s.slot,
-              kind: s.kind,
-              name: s.name,
-              cd: s.cooldown_seconds ?? null,
-              cost: s.awakening_gauge_cost ?? null,
-              icon: s.icon_path || "",
-              raw: s.raw_excerpt || "",
-              kw,
-              cc: comps.map((c) => [c.section, c.section_level ?? null, c.target_selector_text || "", c.source_text || ""]),
-              ops: parse<Row[]>(s.micro_ops_json, []),
-            };
-          });
-        return {
-          id: f.id,
-          form: f.form,
-          img: portraits.form[f.id] || f.image_path || h.image_path || "",
-          base: parse<Row>(f.base_stats_json, {}),
-          trans: parse<Row[]>(f.transcendence_json, []),
-          pot: parse<Row>(f.potentials_json, { stage_rules: [], levels: [] }),
-          skills,
-        };
-      });
-    return {
-      id: h.id,
-      name: h.name,
-      role: h.role,
-      rar: h.rarity_label,
-      rc: Number(h.rarity_code),
-      fac: h.faction || "",
-      atk: h.attack_type || "",
-      wt: h.weapon_type,
-      img: portraits.hero[h.id] || h.image_path || "",
-      forms,
-    };
+    const { forms: _f, skills: _s, ...row } = h;
+    heroRows[h.id] = row;
+    return buildHero(h, known, portraits, skillRows);
   });
 
+  const used = new Set<string>();
+  heroes.forEach((h) => h.forms.forEach((f) => f.skills.forEach((s) => s.kw.forEach((k) => used.add(k)))));
   const E: Record<string, Row> = {};
-  for (const e of effects) {
-    if (!used.has(e.id)) continue;
-    E[e.id] = {
-      n: e.name,
-      c: e.category,
-      co: Number(e.category_order),
-      eo: Number(e.effect_order),
-      d: e.detail_template || "",
-      a: parse<string[]>(e.aliases_json, []),
-    };
-  }
+  for (const e of effects) if (used.has(e.id)) E[e.id] = effectEntry(e);
   const glossary = effects.map((e) => [e.name, e.detail_template || "", parse<string[]>(e.aliases_json, []), e.category]);
 
   const gear = (catalog.gearSets as Row[]).map((g) => {
@@ -145,12 +155,18 @@ function buildData(catalog: Row, effects: Row[], portraits: Portraits) {
       effects: E,
       gear,
       pets,
+      accessories: (catalog.accessories as Row[]) || [],
+      petPotentials: (gearPets?.petPotentials as Row[]) || [],
       statIcons,
       roleIcons: ROLE_ICONS,
       spk: A + "sparkle-legend.png",
       spk1: A + "sparkle-special.webp",
     },
     skillRows,
+    heroRows,
+    known,
+    effectsById: Object.fromEntries(effects.map((e) => [String(e.id), e])) as Record<string, Row>,
+    portraits,
   };
 }
 
@@ -166,60 +182,72 @@ interface SkillsInfo {
 
 export default function EncyclopediaWorkspace({
   focus,
+  onChanged,
 }: {
   focus?: { heroId: string; formName?: string; skillId?: string; nonce: number } | null;
+  /** 영웅 추가·수정 뒤 포털의 다른 화면(대시보드 숫자, 덱 편성 등)도 새로 읽게 함 */
+  onChanged?: () => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<ReturnType<typeof mountEncyclopedia> | null>(null);
   const [data, setData] = useState<ReturnType<typeof buildData> | null>(null);
   const [error, setError] = useState("");
   const [skillsInfo, setSkillsInfo] = useState<SkillsInfo | null>(null);
+  const [hosts, setHosts] = useState<Record<string, HTMLElement>>({});
   const [overrides, setOverrides] = useState<Record<string, HeroSkillMicroOpsOverride>>({});
+  const [heroRowsVer, setHeroRowsVer] = useState(0);
   const [toast, setToast] = useState("");
+  const pendingFocus = useRef<{ heroId: string; formName?: string } | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(""), 2500);
   }, []);
 
-  // 1) DB 데이터 읽기
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        const [cat, eff, por, mo] = (await Promise.all([
-          fetch("/api/simulator/catalog").then((r) => r.json()),
-          fetch("/api/effects").then((r) => r.json()),
-          fetch("/encyclopedia/portraits.json")
-            .then((r) => (r.ok ? r.json() : { hero: {}, form: {}, stat: {} }))
-            .catch(() => ({ hero: {}, form: {}, stat: {} })),
-          fetch("/api/heroes/micro-ops")
-            .then((r) => r.json())
-            .catch(() => ({})),
-        ])) as Row[];
-        if (!alive) return;
-        if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
-        setData(buildData(cat, (eff?.effects as Row[]) || [], por as Portraits));
-        if (mo?.overrides) setOverrides(mo.overrides);
-      } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : String(e));
-      }
-    })();
-    return () => {
-      alive = false;
-    };
+  // 1) DB 데이터 읽기 (영웅 추가 뒤에도 다시 부름)
+  const load = useCallback(async () => {
+    try {
+      const [cat, eff, por, mo, gp] = (await Promise.all([
+        fetch("/api/simulator/catalog").then((r) => r.json()),
+        fetch("/api/effects").then((r) => r.json()),
+        fetch("/encyclopedia/portraits.json")
+          .then((r) => (r.ok ? r.json() : { hero: {}, form: {}, stat: {} }))
+          .catch(() => ({ hero: {}, form: {}, stat: {} })),
+        fetch("/api/heroes/micro-ops")
+          .then((r) => r.json())
+          .catch(() => ({})),
+        fetch("/api/gear-pets")
+          .then((r) => r.json())
+          .catch(() => ({})),
+      ])) as Row[];
+      if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
+      setData(buildData(cat, (eff?.effects as Row[]) || [], por as Portraits, gp));
+      if (mo?.overrides) setOverrides(mo.overrides);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }, []);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   // 2) 목업 화면 엔진 붙이기
   useEffect(() => {
     if (!data || !rootRef.current) return;
     const engine = mountEncyclopedia(rootRef.current, data.D, {
       onSkills: (info) => setSkillsInfo({ ...info, slots: [...info.slots] }),
+      onHosts: (h) => setHosts((prev) => ({ ...prev, ...h })),
     });
     engineRef.current = engine;
+    if (pendingFocus.current) {
+      engine.focus(pendingFocus.current.heroId, pendingFocus.current.formName, undefined);
+      pendingFocus.current = null;
+    }
     return () => {
       engine.destroy();
       engineRef.current = null;
+      setHosts({});
     };
   }, [data]);
 
@@ -243,8 +271,47 @@ export default function EncyclopediaWorkspace({
     engineRef.current?.setDirty(dirtyHeroIds);
   }, [dirtyHeroIds]);
 
-  const hero = data && skillsInfo ? data.D.heroes.find((h) => h.id === skillsInfo.heroId) : null;
+  /** 영웅 1명을 DB 에서 다시 읽어 화면에 반영 (스킬 원문 편집 뒤) */
+  const refreshHero = useCallback(
+    async (heroId: string) => {
+      if (!data) return;
+      const res = await fetch(`/api/heroes/${heroId}`);
+      if (!res.ok) return;
+      const d = (await res.json()) as Row;
+      const built = buildHero({ ...d.hero, forms: d.forms, skills: d.skills }, data.known, data.portraits, data.skillRows);
+      // 새로 쓰인 효과가 있으면 키워드 목록에도 추가
+      built.forms.forEach((f) =>
+        f.skills.forEach((sk) =>
+          sk.kw.forEach((k) => {
+            if (!data.D.effects[k] && data.effectsById[k]) data.D.effects[k] = effectEntry(data.effectsById[k]);
+          })
+        )
+      );
+      data.heroRows[heroId] = { ...data.heroRows[heroId], ...d.hero };
+      engineRef.current?.replaceHero(built);
+      setHeroRowsVer((v) => v + 1);
+      onChanged?.();
+    },
+    [data, onChanged]
+  );
+
+  const heroId = skillsInfo?.heroId || "";
+  const hero = data && heroId ? data.D.heroes.find((h) => h.id === heroId) : null;
+  const heroRow = data && heroId ? data.heroRows[heroId] : null;
   const effectNames = data ? (data.D.glossary.map((g) => String(g[0])) as string[]) : [];
+  const heroList = React.useMemo(
+    () =>
+      data
+        ? Object.values(data.heroRows).map((h) => ({
+            id: String(h.id),
+            name: String(h.name),
+            faction: String(h.faction || ""),
+            rarity_label: String(h.rarity_label || ""),
+          }))
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, heroRowsVer]
+  );
 
   return (
     <div className="-mx-7 -mt-6 -mb-12">
@@ -255,6 +322,38 @@ export default function EncyclopediaWorkspace({
       )}
       <div ref={rootRef} className="enc-root" style={data ? undefined : { display: "none" }} />
 
+      {/* 왼쪽 위: 나무위키에서 영웅 추가 · 갱신 */}
+      {data &&
+        hosts.tools &&
+        createPortal(
+          <NamuImporter
+            heroes={heroList}
+            onToast={showToast}
+            onImported={(id, formName) => {
+              pendingFocus.current = { heroId: id, formName };
+              load();
+              onChanged?.();
+            }}
+          />,
+          hosts.tools
+        )}
+
+      {/* 프로필 아래: 영웅 정보(진영 · 검수 상태 · 메모) */}
+      {data &&
+        hosts.prof &&
+        heroRow &&
+        createPortal(
+          <HeroMetaEditor
+            hero={heroRow}
+            onToast={showToast}
+            onSaved={() => {
+              refreshHero(String(heroRow.id));
+            }}
+          />,
+          hosts.prof
+        )}
+
+      {/* 스킬 카드 아래: 스킬 원문 편집 + Micro-Ops 검증 · 편집 */}
       {data &&
         hero &&
         skillsInfo &&
@@ -262,20 +361,23 @@ export default function EncyclopediaWorkspace({
           const sk = data.skillRows[skillId];
           if (!sk) return null;
           return createPortal(
-            <SkillMicroOpsPanel
-              key={skillId}
-              heroId={hero.id}
-              heroName={hero.name}
-              attackType={hero.atk}
-              formId={skillsInfo.formId}
-              transcendence={skillsInfo.tr}
-              skill={sk as any}
-              override={overrides[skillId]}
-              effectNames={effectNames}
-              defaultOpen={false}
-              onSaved={(ov) => setOverrides(ov)}
-              onToast={showToast}
-            />,
+            <div className="space-y-1.5">
+              <SkillTextEditor heroId={hero.id} skill={sk} onToast={showToast} onSaved={() => refreshHero(hero.id)} />
+              <SkillMicroOpsPanel
+                key={skillId}
+                heroId={hero.id}
+                heroName={hero.name}
+                attackType={hero.atk}
+                formId={skillsInfo.formId}
+                transcendence={skillsInfo.tr}
+                skill={sk as any}
+                override={overrides[skillId]}
+                effectNames={effectNames}
+                defaultOpen={false}
+                onSaved={(ov) => setOverrides(ov)}
+                onToast={showToast}
+              />
+            </div>,
             host,
             skillId
           );
