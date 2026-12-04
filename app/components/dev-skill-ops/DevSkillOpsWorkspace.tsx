@@ -94,7 +94,7 @@ function parse<T>(raw: unknown, fallback: T): T {
 interface SkillView {
   row: Row;
   ops: OpLike[];
-  opsSource: "db" | "handmade" | "auto";
+  opsSource: "db" | "handmade" | "handmade_db" | "auto";
   text: string;
   textFromComponents: boolean;
   ana: SkillAnalysis;
@@ -143,8 +143,16 @@ function buildHeroes(catalog: Row, overrides: Record<string, HeroSkillMicroOpsOv
             const ov = overrides[s.id];
             if (ov?.ops?.length) {
               ops = ov.ops as OpLike[];
+              if (ops.some((o: any) => o.handMade)) {
+                opsSource = "handmade_db";
+                handMade++;
+              }
             } else {
               ops = parse<OpLike[]>(s.micro_ops_json, []);
+              if (ops.some((o: any) => o.handMade)) {
+                opsSource = "handmade_db";
+                handMade++;
+              }
               if (!ops.length && HAND_MADE_OPS[s.id]) {
                 ops = HAND_MADE_OPS[s.id];
                 opsSource = "handmade";
@@ -189,6 +197,9 @@ function buildHeroes(catalog: Row, overrides: Record<string, HeroSkillMicroOpsOv
   });
   return list.sort(compareHeroes as any);
 }
+
+/** Claude 가 직접 나눈 op (DB 에 저장된 것 포함) */
+const isHM = (s: { opsSource: string }) => s.opsSource === "handmade" || s.opsSource === "handmade_db";
 
 function SevBadge({ sev, n, small }: { sev: Severity; n?: number; small?: boolean }) {
   const m = SEVERITY_META[sev];
@@ -464,7 +475,7 @@ export default function DevSkillOpsWorkspace() {
                             <span className="text-[10px] text-slate-400 mr-1">{SLOT_LABEL[s.row.slot] || s.row.slot}</span>
                             {s.row.name}
                           </a>
-                          {s.opsSource === "handmade" && (
+                          {isHM(s) && (
                             <div className="mt-0.5">
                               <span className="px-1 rounded text-[10px] font-bold bg-teal-600 text-white">Claude 직접 작성 op</span>
                             </div>
@@ -477,7 +488,7 @@ export default function DevSkillOpsWorkspace() {
                                 key={i}
                                 title={`${OP_KIND_META[op.opKind as keyof typeof OP_KIND_META]?.label || op.opKind} · ${op.target || ""} · ${opValueText(op)}`}
                                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] ${
-                                  s.opsSource === "handmade"
+                                  isHM(s)
                                     ? "border-teal-500 border-dashed bg-teal-50"
                                     : s.ana.opFindings[i]
                                     ? "border-fuchsia-400 bg-fuchsia-50"
@@ -604,7 +615,7 @@ function SkillDetail({ s }: { s: SkillView }) {
     <section
       id={`sk-${sk.id}`}
       className={`bg-white rounded-xl overflow-hidden scroll-mt-4 ${
-        s.opsSource === "handmade" ? "border-2 border-teal-500" : "border border-[#e3e8ef]"
+        isHM(s) ? "border-2 border-teal-500" : "border border-[#e3e8ef]"
       }`}
     >
       <header className="flex items-center gap-2.5 px-4 py-2.5 bg-[#f8fafc] border-b border-[#e3e8ef]">
@@ -621,16 +632,19 @@ function SkillDetail({ s }: { s: SkillView }) {
           {SEVS.map((sv) => (s.ana.counts[sv] ? <SevBadge key={sv} sev={sv} n={s.ana.counts[sv]} /> : null))}
           {!hasIssue && <span className="text-[11px] font-bold text-emerald-600">지금 op 로 표현 가능</span>}
           <span className="text-[10.5px] text-slate-400 ml-1">
-            op 출처: {s.opsSource === "db" ? "DB 저장값" : s.opsSource === "handmade" ? "Claude 직접 작성 (DB 아님)" : "자동 분해 (DB 아님)"}
+            op 출처: {s.opsSource === "db" ? "DB 저장값" : s.opsSource === "handmade_db" ? "Claude 직접 작성 (DB 저장됨, 검토 필요)" : s.opsSource === "handmade" ? "Claude 직접 작성 (DB 아님)" : "자동 분해 (DB 아님)"}
             {s.textFromComponents && " · 원문: 스킬 구성에서 복원"}
           </span>
         </div>
       </header>
 
-      {s.opsSource === "handmade" && (
+      {isHM(s) && (
         <div className="px-4 py-2 bg-teal-50 border-b border-teal-300 text-[12px] text-teal-900">
           <b className="px-1.5 py-0.5 rounded bg-teal-600 text-white mr-1.5">Claude 직접 작성</b>
-          DB 에 op 가 비어 있어서 다른 스킬의 op 작성 방식을 따라 직접 나눠 본 결과예요. DB 에는 저장되지 않았어요 (handMadeOps.ts).
+          DB 에 op 가 비어 있어서 다른 스킬의 op 작성 방식을 따라 직접 나눠 본 결과예요.{" "}
+          {s.opsSource === "handmade_db"
+            ? "DB 에 저장돼 있고(0029), '검토 필요'로 표시돼 있어요. 도감·스탯 DB 탭에서 고칠 수 있어요."
+            : "DB 에는 저장되지 않았어요 (handMadeOps.ts)."}
           {s.textFromComponents && " 원문 글도 DB 에 비어 있어 스킬 구성(components_json) 줄로 복원했어요."}
         </div>
       )}
@@ -712,7 +726,7 @@ function SkillDetail({ s }: { s: SkillView }) {
                   {newGroup && <div className="text-[10px] text-slate-400 font-bold border-t border-dashed border-[#d5dde8] pt-1 mb-1">다음 묶음 ({op.macroGroupId})</div>}
                   <div
                     className={`rounded-lg px-2.5 py-1.5 ${
-                      s.opsSource === "handmade"
+                      isHM(s)
                         ? "border-2 border-dashed border-teal-500 bg-teal-50/50"
                         : fs
                         ? "border border-fuchsia-400 bg-fuchsia-50/60"
@@ -721,7 +735,7 @@ function SkillDetail({ s }: { s: SkillView }) {
                   >
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10.5px] font-mono text-slate-400 w-5">#{i + 1}</span>
-                      {s.opsSource === "handmade" && (
+                      {isHM(s) && (
                         <span className="px-1.5 py-0 rounded text-[10px] font-bold bg-teal-600 text-white">직접 작성</span>
                       )}
                       {q && (

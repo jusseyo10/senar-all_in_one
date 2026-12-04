@@ -287,6 +287,7 @@ const extraMigrations = [
   { marker: ".seeded-v23", file: "0026_micro_ops_v2_comment.sql", allowFail: true, msg: "Micro-Ops 코멘트 컬럼(v23)을 적용합니다..." },
   { marker: ".seeded-v24", file: "0027_seed_hero_micro_ops_v2.sql", msg: "Micro-Ops v2 시드(v24)를 적재합니다..." },
   { marker: ".seeded-v25", file: "0028_fix_missing_hero_growth.sql", msg: "전설 스페셜 5명 초월·잠재 데이터 보정(v25)을 반영합니다..." },
+  { marker: ".seeded-v26", file: "0029_seed_handmade_micro_ops.sql", msg: "Micro-Ops 가 비어 있던 스킬 21개에 직접 작성한 op(v26)를 넣습니다..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
