@@ -86,7 +86,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={rar:'all',slotSets:[null,null,null,null],acc:{main:'',mainG:6,ref:'',refG:6},petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:window.innerWidth>1100,set:'set_6',pet:'',
+const S={rar:'all',slotSets:['','','',''],excl:false,acc:{main:'',mainG:6,ref:'',refG:6},petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:window.innerWidth>1100,set:'set_6',pet:'',
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
 function cardHTML(h,{img,pill,sel,big}){
@@ -210,11 +210,18 @@ function calc(){
   if(!S.gearOn){const g=G.calculateHeroStats(common);return{stats:g.stats,atkField:g.attackField,res:null}}
   const lo=G.createDefaultLoadout();
   const gs=gearState();const slots=[...lo.weapons,...lo.armors];
-  slots.forEach((s,i)=>{s.setId=S.slotSets[i]||S.set;s.mainOptionKey=gs[i].main;s.mainOptionValue=mainOpt(i,gs[i].main).defaultValue;s.subRolls=gs[i].subs.map(x=>({key:x.key,rolls:x.rolls}))});
+  slots.forEach((s,i)=>{const sid=slotSet(i);
+    if(!sid){s.setId='';s.mainOptionKey='';s.mainOptionValue=0;s.subRolls=[];return}
+    s.setId=sid;s.mainOptionKey=gs[i].main;s.mainOptionValue=mainOpt(i,gs[i].main).defaultValue;s.subRolls=gs[i].subs.map(x=>({key:x.key,rolls:x.rolls}))});
   lo.subOptions=G.computeGearSubTotals(slots);
+  lo.exclusiveEquipped=S.excl;
   lo.heroRole=h.role;lo.petId=S.pet;lo.petSkillLevel=S.petLv;lo.petPotentials=S.petPot.map(x=>({...x}));
   lo.mainAccessoryId=accId(S.acc.main,S.acc.mainG);lo.refinedAccessoryId=accId(S.acc.ref,S.acc.refG);
   const r=G.calculateFinalHeroStats({...common,loadout:lo,gearSets:D.gear,accessories:D.accessories||[],pets:D.pets});
+  /* 계산 라이브러리는 무기2·방어구2 의 기초 스탯(공격력·방어력·생명력)을 항상 더하므로, 미착용 부위만큼 빼 준다 */
+  const eW=[0,1].filter(i=>!slotSet(i)).length,eA=[2,3].filter(i=>!slotSet(i)).length,FX=G.GEAR_MAX_FIXED;
+  if(eW)r.finalStats[r.attackField]-=eW*FX.weaponAtk;
+  if(eA){r.finalStats.defense-=eA*FX.armorDef;r.finalStats.hp-=eA*FX.armorHp}
   return{stats:r.finalStats,atkField:r.attackField,res:r,lo};
 }
 function fmt(v,pct){if(v==null||isNaN(v))return'-';return pct?(Math.round(v*10)/10)+'%':Math.round(v).toLocaleString()}
@@ -599,31 +606,37 @@ function gearCard(i,g){
     return `<div class="gsub">${ddBtn(i,j,sp,SUBSHORT[s.key])}
       <select data-g="${i}" data-s="${j}" class="gsr" title="강화 횟수">${[0,1,2,3,4,5].map(r=>`<option value="${r}"${r===s.rolls?' selected':''}${r-s.rolls>5-used?' disabled':''}>+${r}</option>`).join('')}</select>
       <b>${fv(sp.perRoll*(1+s.rolls),sp.unit)}</b></div>`}).join('');
-  const sg=D.gear.find(x=>x.id===(S.slotSets[i]||S.set))||g;
-  return `<div class="gcard"><div class="ghd"><img src="${IMG(sg.icon)}"><b>${i<2?'무기 '+(i+1):'방어구 '+(i-1)}</b><select class="gsetsel" data-g="${i}" title="이 부위만 다른 세트로 (2+2 세트 등)">${D.gear.map(x=>`<option value="${esc(x.id)}"${x.id===sg.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select><span class="grl">강화 ${used}/5</span></div>
+  const sid=slotSet(i);const sg=sid?D.gear.find(x=>x.id===sid):null;
+  const sel=`<select class="gsetsel" data-g="${i}" title="이 부위 세트 (미착용 가능 · 2+2 세트 등)"><option value=""${sid?'':' selected'}>미착용</option>${D.gear.map(x=>`<option value="${esc(x.id)}"${x.id===sid?' selected':''}>${esc(x.name)}</option>`).join('')}</select>`;
+  const nm=i<2?'무기 '+(i+1):'방어구 '+(i-1);
+  if(!sg)return `<div class="gcard empty"><div class="ghd"><span class="gimg0"></span><b>${nm}</b>${sel}</div><div class="gempty">미착용</div></div>`;
+  return `<div class="gcard"><div class="ghd"><img src="${IMG(sg.icon)}"><b>${nm}</b>${sel}<span class="grl">강화 ${used}/5</span></div>
     <div class="glab">기초 스탯</div><div class="gbase">${(i<2?[['swords','공격력',G.GEAR_MAX_FIXED.weaponAtk]]:[['shield','방어력',G.GEAR_MAX_FIXED.armorDef],['heart','생명력',G.GEAR_MAX_FIXED.armorHp]]).map(([ic,l,v])=>`<span title="${l}"><img src="${IMG(D.statIcons[ic])}" alt="">${l} <b>${v.toLocaleString()}</b></span>`).join('')}</div>
     <div class="glab">주옵션</div>
     <div class="gmain">${ddBtn(i,null,mo)}<b>${fv(mo.defaultValue,mo.unit)}</b></div>
     <div class="glab">부옵션</div>${subs}</div>`;
 }
+/* 부위별 장비 세트 ('' = 미착용) */
+function slotSet(i){return S.slotSets[i]||''}
 function setSummary(g){
-  const ids=[0,1,2,3].map(i=>S.slotSets[i]||S.set);const cnt={};ids.forEach(id=>cnt[id]=(cnt[id]||0)+1);
+  const ids=[0,1,2,3].map(slotSet).filter(Boolean);if(!ids.length)return '<span class="gnone">장비 없음</span>';const cnt={};ids.forEach(id=>cnt[id]=(cnt[id]||0)+1);
   return Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([id,n])=>{const x=D.gear.find(y=>y.id===id)||g;return `<img src="${IMG(x.icon)}" alt="">${esc(x.name)} ${n}세트`}).join(' + ');
 }
 function renderEquip(){
   const {h}=cur();const c=calc();
   const lo=c.lo||G.createDefaultLoadout();
-  const g=D.gear.find(x=>x.id===S.set);
+  const g=D.gear.find(x=>x.id===S.set)||D.gear[0];
   const OPT={crit_rate:'치명타 확률',crit_damage:'치명타 피해',damage_reduction:'받는 피해 감소',hp_pct:'생명력%'};
   const slot=(n,s)=>`<div class="eq"><img src="${IMG(g.icon)}"><div><b>${n}</b>${esc(g.name)} · ${OPT[s.mainOptionKey]||s.mainOptionKey} ${s.mainOptionValue}%</div></div>`;
   const pet=D.pets.find(p=>p.id===S.pet);
   const badges=c.res?c.res.activePassiveBadges.map(b=>`<div class="badge"><b>${esc(b.source)}</b>${esc(b.label)} — ${esc(b.detail)}</div>`).join(''):'';
   $('equip').className='panel';
-  const gsum=gearState().map((x,i)=>{const o=mainOpt(i,x.main);return `<span class="gchip" title="${i<2?'무기 '+(i+1):'방어구 '+(i-1)}: ${esc(o.label)}"><img src="${SICON(o.iconPath)}" alt="">${esc(o.label)} <b>${o.unit==='%'?o.defaultValue+'%':o.defaultValue.toLocaleString()}</b></span>`}).join('');
+  const gsum=gearState().map((x,i)=>{if(!slotSet(i))return '';const o=mainOpt(i,x.main);return `<span class="gchip" title="${i<2?'무기 '+(i+1):'방어구 '+(i-1)}: ${esc(o.label)}"><img src="${SICON(o.iconPath)}" alt="">${esc(o.label)} <b>${o.unit==='%'?o.defaultValue+'%':o.defaultValue.toLocaleString()}</b></span>`}).join('');
   $('equip').innerHTML=`<h2>Equipment &amp; Pet</h2>
    <div class="gearhd"><span class="gt">장비</span><span class="gsetn">${setSummary(g)}</span>${S.eqOpen?'':`<span class="gsum">${gsum}</span>`}<span class="tg" title="${S.eqOpen?'접기':'펼치기'}">${S.eqOpen?'접기 ▲':'▼'}</span></div>
-   ${S.eqOpen?`<div class="sub">세트 (누르면 4부위 모두 같은 세트 · 부위별로 다르게 하려면 각 카드의 세트 선택)</div>
-   <div class="sets">${D.gear.map(x=>`<button data-s="${esc(x.id)}" data-t="${esc(x.name)}" class="${x.id===S.set?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
+   ${S.eqOpen?`<div class="sub">세트 (누르면 4부위 모두 그 세트로 착용 · 부위별로 다르게 하거나 비우려면 각 카드에서 선택)</div>
+   <div class="sets"><button data-s="" data-t="모두 미착용" class="${[0,1,2,3].every(i=>!slotSet(i))?'on':''} none">✕</button>${D.gear.map(x=>`<button data-s="${esc(x.id)}" data-t="${esc(x.name)}" class="${[0,1,2,3].every(i=>slotSet(i)===x.id)?'on':''}"><img src="${IMG(x.icon)}"></button>`).join('')}</div>
+   <label class="exck"><input type="checkbox" class="exclck"${S.excl?' checked':''}> 전용 장비 착용 <span class="sub">(기초 스탯만 · 공격형 등 공격력 ${G.GEAR_MAX_FIXED.exclusiveAtk} / 방어·지원형 방어력 ${G.GEAR_MAX_FIXED.exclusiveDef}·생명력 ${G.GEAR_MAX_FIXED.exclusiveHp})</span></label>
    <div class="eqgrid">${[0,1,2,3].map(i=>gearCard(i,g)).join('')}</div>`:''}
    ${accHTML()}
    ${petHTML(pet,g)}
@@ -639,7 +652,8 @@ function renderEquip(){
     if(x.classList.contains('ppk')){const i=+x.dataset.i,sl=S.petPot[i];const ch=(x.parentElement.querySelector('.ppv').dataset.ch||'').split(',').map(Number);
       S.petPot[i]={statKey:x.value,value:x.value?(sl.value&&ch.includes(sl.value)?sl.value:ch[ch.length-1]):0};renderEquip();renderStats();return}
     if(x.classList.contains('ppv')){S.petPot[+x.dataset.i].value=+x.value;renderEquip();renderStats();return}
-    if(x.classList.contains('gsetsel')){const i=+x.dataset.g;S.slotSets[i]=x.value===S.set?null:x.value;renderEquip();renderStats();return}
+    if(x.classList.contains('gsetsel')){const i=+x.dataset.g;S.slotSets[i]=x.value;if(x.value)S.set=x.value;renderEquip();renderStats();return}
+    if(x.classList.contains('exclck')){S.excl=x.checked;renderEquip();renderStats();return}
     if(!x.dataset.g)return;const gs=gearState()[+x.dataset.g];
     if(x.classList.contains('gm'))gs.main=x.value;
     else if(x.classList.contains('gsk'))gs.subs[+x.dataset.s].key=x.value;
@@ -648,11 +662,11 @@ function renderEquip(){
   el.onclick=e=>{if(e.target.closest('.gearhd')){S.eqOpen=!S.eqOpen;renderEquip();return}
     const dd=e.target.closest('.dd');if(dd){const p=$('ddpop');if(p.style.display==='block'&&p.dataset.src===dd.dataset.g+'_'+dd.dataset.s){p.style.display='none';return}p.dataset.src=dd.dataset.g+'_'+dd.dataset.s;openDD(dd);return}
     
-    if(e.target.closest('.gsetsel'))return;
+    if(e.target.closest('.gsetsel')||e.target.closest('.exck'))return;
     const pm=e.target.closest('.ppmax');if(pm){const v=+pm.dataset.v;S.petPot=[0,1,2,3].map(()=>({statKey:'attack_pct',value:v}));renderEquip();renderStats();return}
     if(e.target.closest('.ppclr')){S.petPot=[0,1,2,3].map(()=>({statKey:'',value:0}));renderEquip();renderStats();return}
     if(e.target.closest('.ppic')){S.petOpen=!S.petOpen;renderEquip();return}
-    const po=e.target.closest('.popt');if(po){S.pet=po.dataset.p;S.petOpen=false;renderEquip();renderStats();return}const b=e.target.closest('.sets button');if(b){S.set=b.dataset.s;S.slotSets=[null,null,null,null];renderEquip();renderStats()}};
+    const po=e.target.closest('.popt');if(po){S.pet=po.dataset.p;S.petOpen=false;renderEquip();renderStats();return}const b=e.target.closest('.sets button');if(b){const v=b.dataset.s;if(v)S.set=v;S.slotSets=[v,v,v,v];renderEquip();renderStats()}};
   
 }
 function renderDetail(){renderProfile();renderStats();renderKwBar();renderSkills();renderEquip()}

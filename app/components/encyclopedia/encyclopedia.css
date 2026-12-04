@@ -421,6 +421,12 @@
 .enc-root #app{height:100%}
 .enc-root img:not(.mo-host *),.enc-root svg:not(.mo-host *){display:inline;vertical-align:middle}
 .enc-root .mo-host{margin-top:6px}
+.enc-root .gcard.empty{background:#f8fafc;border-style:dashed}
+.enc-root .gimg0{width:22px;height:22px;border-radius:5px;border:1px dashed #cbd5e1;display:inline-block}
+.enc-root .gempty{padding:18px 0;text-align:center;color:#94a3b8;font-size:12px;font-weight:600}
+.enc-root .gnone{color:#94a3b8;font-weight:600}
+.enc-root .sets button.none{font-size:14px;color:#64748b;font-weight:700}
+.enc-root .exck{display:flex;align-items:center;gap:6px;margin:8px 0 2px;font-size:12px;cursor:pointer}
 .enc-root #rarf{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
 .enc-root #rarf .lab{font-size:12px;color:var(--muted);font-weight:600;margin-right:2px}
 .enc-root .rchip{padding:2px 9px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:12px;color:#424a53;cursor:pointer}
