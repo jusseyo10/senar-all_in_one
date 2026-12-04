@@ -122,7 +122,8 @@ export function NamuImporter({
     let pv: Row;
     if (htmlFile) {
       // 브라우저에서 저장한 나무위키 문서 파일: 서버를 거치지 않고 여기서 바로 파싱
-      pv = parseNamuHeroHtml(await htmlFile.text());
+      // 저장한 문서의 줄바꿈 태그가 <br data-v-…> 처럼 속성을 달고 있으면 파서가 줄을 못 나눠서 먼저 <br> 로 맞춤
+      pv = parseNamuHeroHtml((await htmlFile.text()).replace(/<br\b[^>]*>/gi, "<br>"));
     } else {
       const res = await fetch("/api/namu-import", {
         method: "POST",
@@ -165,7 +166,8 @@ export function NamuImporter({
       try {
         base = JSON.parse(formRow.base_stats_json || "{}");
       } catch {}
-      await patch({ target: "form", formId: formRow.id, baseStats: { ...base, ...stats }, reviewStatus: "나무위키 표 파싱 완료" });
+      // 나무위키 표에 없는 칸은 파서가 0 으로 채우므로 0 은 기존 값(효과 적중 등)을 덮지 않게 뺌
+      await patch({ target: "form", formId: formRow.id, baseStats: { ...base, ...Object.fromEntries(Object.entries(stats).filter(([, v]) => Number(v) !== 0)) }, reviewStatus: "나무위키 표 파싱 완료" });
     }
     onToast(
       `'${name} (${form})' 스킬 ${updated}개의 원문·파싱 결과를 갱신했습니다. Micro-Ops 는 그대로 둡니다.` +
