@@ -629,7 +629,12 @@ function AllSkillsView() {
                 },
               } : undefined,
             );
-            return form.skills.map((s) => <SkillDetail key={s.row.id} s={s} third={third} />);
+            return form.skills.map((s) => (
+              <div key={s.row.id}>
+                <SkillDetail s={s} third={third} />
+                {hero && <HardcodeBox hero={hero.name} slot={String((s.row as any).slot || "")} />}
+              </div>
+            ));
           })()}
         </div>
       </div>
@@ -823,6 +828,123 @@ function ReviewSection() {
   );
 }
 
+
+/* ---------- 엔진 하드코딩 점검 (heroHooks·battleEngine 영웅 이름 분기) ---------- */
+type HV = "ok" | "diff" | "none";
+type Hard = { hero: string; slot: string; what: string; text: string; v: HV };
+const HARD: Hard[] = [
+  { hero: "카마도 탄지로", slot: "passive", what: "전투 시작: 공격형 아군 지연 버프 [2턴]", text: "아군(공격형) 지연 버프 [2턴]", v: "ok" },
+  { hero: "카마도 탄지로", slot: "passive", what: "6초월 전투 시작 / 불굴 발동 시 내비치는 세계(관통·약공 100%), 불굴 시 치피 49% [3턴]", text: "같음", v: "ok" },
+  { hero: "카마도 탄지로", slot: "skill2", what: "대상 디버프 1개당 피해 배수 +4% (최대 8개)", text: "디버프 1개당 물리 공격력의 4% 추가 피해 (공격력 비례 가산이지 배수가 아님). 스킬1 '버프 1개당 9%'는 없음", v: "diff" },
+  { hero: "카마도 탄지로", slot: "passive", what: "적군 사망 시 불굴 피격 횟수 +1 (2초월 +2)", text: "같음", v: "ok" },
+  { hero: "루디", slot: "passive", what: "전투 시작: 전열 아군 링크 [3턴] + 모든 아군 방어력 24%", text: "6성 패시브에는 링크 없음 (각성 패시브만 링크 [2턴])", v: "diff" },
+  { hero: "겔리두스", slot: "passive", what: "전투 시작: 모든 아군 효과 저항 30%", text: "원문에 없음 (원문은 모든 적군 효과 적용 확률 감소 20%, 2초월 26%)", v: "none" },
+  { hero: "겔리두스", slot: "passive", what: "빙결 대상 피해 배수 +30%", text: "원문에서 못 찾음", v: "none" },
+  { hero: "겔리두스", slot: "passive", what: "자신의 모든 공격 2회마다 적 3명 물공 60%·방어 65% + 빙극 75%", text: "같음", v: "ok" },
+  { hero: "라드그리드", slot: "passive", what: "전투 시작 모든 아군 보호막 25%, 후열 만능형 방호", text: "방호 같음 (2명 제한·순서는 11절)", v: "ok" },
+  { hero: "라드그리드", slot: "passive", what: "아군 5회 피격마다 적 3명 1,485 관통 고정 피해 + 화상", text: "같음", v: "ok" },
+  { hero: "라드그리드", slot: "passive", what: "생명력 50% 이하 1회: 자신 25% 회복 + 보호막 20%", text: "원문에서 못 찾음", v: "none" },
+  { hero: "토미오카 기유", slot: "passive", what: "고통 감내, 후열 만능형 전원 방호", text: "방호 최대 2명 (11절)", v: "diff" },
+  { hero: "하연", slot: "passive", what: "엄호 = 받는 피해 감소 10%", text: "엄호 63% = 자신이 기본 공격 시 아군 1명이 같은 대상을 기본 공격", v: "diff" },
+  { hero: "하연", slot: "passive", what: "생명력 50% 이하 1회: 자신만 25% 회복 + 보호막 20%", text: "모든 아군 회복 22%, 2초월 모든 아군 보호막 25% [2턴]", v: "diff" },
+  { hero: "하연", slot: "passive", what: "아무 유닛 사망 시 각성 게이지 +11 (모든 형태)", text: "각성 형태만 (아군·적 사망 시 11)", v: "diff" },
+  { hero: "하연", slot: "passive", what: "권능 발동 시 생명력 교환 + 회복 불가·버프 차단 [2턴]", text: "같음", v: "ok" },
+  { hero: "하연", slot: "skill2", what: "해제한 디버프 1개당 지속 회복 15% [3턴]", text: "6성 [2턴], 각성 [3턴]. DB op 에도 지속 회복이 있어 겹칠 수 있음", v: "diff" },
+  { hero: "선란", slot: "passive", what: "우위·귀면 중첩·스킬 2회마다 우위 +1턴·부활 시 우위", text: "같음", v: "ok" },
+  { hero: "밀리아", slot: "passive", what: "전투 시작: 마법형 아군 마법 공격력 20%", text: "원문에서 못 찾음", v: "none" },
+  { hero: "밀리아", slot: "skill2", what: "방어 무시 +25%", text: "원문에 없음", v: "none" },
+  { hero: "윤건", slot: "passive", what: "마법형 3명: 축복 25%, 치확·약공 50%, 보호막, 기본 공격 시 무효화 +1", text: "같음", v: "ok" },
+  { hero: "윤건", slot: "passive", what: "2회 행동마다 적 3명 마공 75% + 대상 최대 생명력 22% 관통 (모든 형태)", text: "각성 75%/22%, 6성은 65%/18%", v: "diff" },
+  { hero: "아일린", slot: "passive", what: "전투 시작: 모든 아군 물리 공격력 24%", text: "op 와 같은 칸(큰 값 25% 만 남음)", v: "ok" },
+  { hero: "아일린", slot: "passive", what: "부활·불사 시 [청천벽력] 발동", text: "같음 (각성: 부활 시 청천벽력·진)", v: "ok" },
+  { hero: "연희", slot: "passive", what: "전투 시작: 모든 적군 마법 취약 20%", text: "원문에 없음", v: "none" },
+  { hero: "여포", slot: "passive", what: "공격형 3명 축복 25%, 기본 2회·스킬 1회마다 전체 45%", text: "같음", v: "ok" },
+  { hero: "여포", slot: "passive", what: "용이무모: 물공 31%, 마공 -90%", text: "마공 -7%", v: "diff" },
+  { hero: "여포", slot: "passive", what: "부활 시 쿨타임 초기화", text: "같음", v: "ok" },
+  { hero: "여포", slot: "passive", what: "적군 사망 시 불굴 횟수 증가", text: "여포는 불굴이 없음", v: "none" },
+  { hero: "여포", slot: "passive", what: "생명력 45% 이하 대상 피해 배수 +20%", text: "원문에서 못 찾음", v: "none" },
+  { hero: "아가츠마 젠이츠", slot: "passive", what: "전투 시작 무효화 2회, 생명력 45% 이하 대상 피해 배수 +20%", text: "원문에서 못 찾음", v: "none" },
+  { hero: "프레이야", slot: "passive", what: "무효화 3회, 2초월 신성 4중첩, 공격마다 신성 +1 (마공 5%/중첩)", text: "같음", v: "ok" },
+  { hero: "코쵸우 시노부", slot: "passive", what: "중독 대상 피해 배수 +12%/중첩 (최대 40%)", text: "원문에서 못 찾음", v: "none" },
+  { hero: "코쵸우 시노부", slot: "passive", what: "스킬 2회마다 기본 공격 연계 추격", text: "원문에서 못 찾음", v: "none" },
+  { hero: "파이", slot: "passive", what: "화상·홍염 대상 피해 배수 +25%", text: "화상 대상 물공 70% 추가 피해(6성 패시브), 각성 스킬은 35%/70% 추가 피해 (공격력 비례 가산)", v: "diff" },
+  { hero: "이브", slot: "passive", what: "화상·홍염 대상 피해 배수 +25%", text: "원문에 없음", v: "none" },
+  { hero: "이브", slot: "passive", what: "권능 발동 시 아군 디버프 해제·물공 40% 회복·생명력 고정 [2턴]", text: "같음 (DB op 도 있어 겹칠 수 있음)", v: "ok" },
+  { hero: "델론즈", slot: "passive", what: "생명력 50% 이하 1회 '강림': 물공 35%·무효화 2회, 이후 피해 배수 +25%·방무 20%", text: "원문에 없음 (각성 변신은 각성기)", v: "none" },
+  { hero: "관우", slot: "skill2", what: "해제한 디버프가 있으면 모든 아군 지속 회복 15% [2턴]", text: "해제한 디버프 1개당 지속 회복. DB op 와 겹칠 수 있음", v: "diff" },
+  { hero: "루시", slot: "skill2", what: "해제한 디버프가 있으면 모든 아군 지속 회복 15% [2턴]", text: "원문에 없음", v: "none" },
+  { hero: "클레미스", slot: "skill1", what: "스킬 사용 후 모든 아군 쿨타임 -10초", text: "원문에서 못 찾음", v: "none" },
+  { hero: "스쿨드", slot: "skill2", what: "스킬 사용 후 맞은 적 쿨타임 +10초", text: "마법 취약 대상 19초 [60%] (op 있음) → 겹침", v: "diff" },
+  { hero: "바엘", slot: "skill1", what: "스킬 사용 후 맞은 적에게 최대 생명력 8% 고정 피해", text: "원문에 없음", v: "none" },
+  { hero: "동영", slot: "skill1", what: "스킬 사용 후 자신 피해 증폭 18% [2턴]", text: "원문에 없음", v: "none" },
+  { hero: "동영", slot: "passive", what: "적군 사망 시 불굴 횟수 +1 (2초월 +2)", text: "기본 +1, 6초월은 '아군 사망 시 +1' 추가 (2초월 증가는 없음)", v: "diff" },
+  { hero: "아리스", slot: "skill2", what: "스킬2 후 모든 아군 보호막 최대 생명력 18%", text: "원문에 없음 (패시브는 스킬 1회마다 자신 보호막 45%/52%)", v: "none" },
+  { hero: "아리스", slot: "awakening", what: "각성 패시브: 적 받는 회복량 감소 52%", text: "같음", v: "ok" },
+  { hero: "유이", slot: "passive", what: "생명력 50% 이하 1회: 자신 25% 회복 + 보호막 20%", text: "원문에서 못 찾음", v: "none" },
+  { hero: "유이", slot: "passive", what: "행동 제어 1회 즉시 해제", text: "확인 필요", v: "diff" },
+];
+const HV_META: Record<HV, { label: string; bg: string; bd: string }> = {
+  ok: { label: "원문과 같음", bg: "#ffffff", bd: "#d1d9e0" },
+  diff: { label: "원문과 다름", bg: MOD_BG, bd: MOD_BD },
+  none: { label: "원문에 없음", bg: "#fde8ea", bd: "#f0a8b0" },
+};
+function HvTag({ v }: { v: HV }) {
+  const m = HV_META[v];
+  return (
+    <span className="inline-block px-1.5 rounded text-[12px] font-bold whitespace-nowrap" style={{ background: m.bg, border: `1px solid ${m.bd}`, color: "#1f2328" }}>
+      {m.label}
+    </span>
+  );
+}
+
+function HardcodeSection() {
+  const heroes = [...new Set(HARD.map((h) => h.hero))];
+  const cnt = (v: HV) => HARD.filter((h) => h.v === v).length;
+  return (
+    <>
+      <p>
+        엔진은 DB op 말고도 영웅 이름을 보고 직접 계산하는 코드(하드코딩)가 있어요. 이 부분은 op 가 없어서 14절 분해 칸에는 안 보이지만 전투에서는 계산돼요.
+        코드에서 영웅 이름 분기를 모두 찾아 원문과 비교했어요. 전체 {HARD.length}개 중 원문과 같음 {cnt("ok")}개, 원문과 다름 {cnt("diff")}개, 원문에 없음 {cnt("none")}개예요.
+      </p>
+      <p>
+        이 밖에 스킬 원문 글자를 직접 읽어 계산하는 규칙도 있어요: 처치 시 연속 발동(N% 위력), 처치 시 쿨타임 초기화, 현재 생명력 비례 피해량 증가, 즉시 처형, 치명타·약점 100% 추가, 관통. 이것도 op 칸이 아니라 원문 글자로 계산돼요.
+      </p>
+      <Table
+        head={["영웅", "엔진이 하는 일", "원문", "판정"]}
+        rows={heroes.flatMap((h) =>
+          HARD.filter((x) => x.hero === h).map((x, i) => ({
+            cells: [i === 0 ? <b key="h">{h}</b> : "", x.what, x.text, <HvTag key="v" v={x.v} />],
+          }))
+        )}
+      />
+      <p>
+        <b>새 엔진:</b> 원문과 같은 줄은 op 로 옮기고 하드코딩을 지워요. 원문과 다르거나 없는 줄은 지우거나 원문대로 고쳐요(사용자 확인 후).
+      </p>
+    </>
+  );
+}
+
+function HardcodeBox({ hero, slot }: { hero: string; slot: string }) {
+  const xs = HARD.filter((h) => h.hero === hero && h.slot === slot);
+  if (!xs.length) return null;
+  return (
+    <div className="mt-2 rounded-xl border border-dashed border-[#9aa7b4] bg-[#f8fafc] px-4 py-2.5 text-[14px]">
+      <b className="text-[#17263d]">엔진이 op 없이 따로 계산하는 것 (하드코딩)</b>
+      <ul className="mt-1 space-y-1">
+        {xs.map((x, i) => (
+          <li key={i} className="flex gap-2 items-start">
+            <HvTag v={x.v} />
+            <span>
+              {x.what}
+              {x.v !== "ok" && <span className="text-[#57606a]"> — 원문: {x.text}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function EngineArchitectureWorkspace() {
   const toc = [
     ["arch", "전체 모듈 구조도"],
@@ -837,6 +959,7 @@ export default function EngineArchitectureWorkspace() {
     ["order", "구현 순서"],
     ["guard", "방호 대상 배정"],
     ["review", "엔진 검토: 확인이 필요한 규칙"],
+    ["hardcode", "엔진 하드코딩 점검"],
     ["all", "모든 스킬을 새 엔진으로"],
   ];
   return (
@@ -1203,9 +1326,12 @@ payload    : micro op | sub-macro | callSkill`}</pre>
         <ReviewSection />
       </Section>
 
+      <Section id="hardcode" n={13} title="엔진 하드코딩 점검">
+        <HardcodeSection />
+      </Section>
       </div>
 
-      <Section id="all" n={13} title="모든 스킬을 새 엔진으로">
+      <Section id="all" n={14} title="모든 스킬을 새 엔진으로">
         <AllSkillsView />
       </Section>
     </div>
