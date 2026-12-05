@@ -53,11 +53,14 @@ import { FORMATION_TABLE } from "./types";
 
 let globalModSeq = 1;
 
-function makeUnitState(spec: CompiledUnitSpec): UnitState {
+function makeUnitState(specIn: CompiledUnitSpec): UnitState {
+  // 스킬 교체가 있는 영웅은 기본 공격·스킬 칸을 전투마다 바꾸므로 spec 을 얕게 복사 (같은 편성 다음 판에 안 남게)
+  const spec: CompiledUnitSpec = specIn.transforms?.length ? { ...specIn, activeSkills: [...specIn.activeSkills] } : specIn;
   const cooldowns: Record<string, number> = {};
   for (const sk of spec.activeSkills) {
     cooldowns[sk.skillId] = 0;
   }
+  for (const tf of spec.transforms ?? []) for (const sk of Object.values(tf.replace)) if (sk) cooldowns[sk.skillId] = 0;
   const s = spec.survival;
   return {
     spec,
@@ -973,6 +976,7 @@ export function runNvsNBattle(params: {
       pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
       checkSurvivorCamouflageStrip(target.spec.side);
       onAnyUnitDiedHeroHook(hookRt, target);
+      if (target.transformBuff) setTransform(target, null); // 사망 시 교체 해제
       watch?.emit({ type: "death", unit: target });
     };
     if (activeStackQueue) activeStackQueue.push({ unit: target, run: emit });
@@ -1189,6 +1193,20 @@ export function runNvsNBattle(params: {
     return removed;
   };
 
+  /** 쿨타임 감소 대상 '자신' / '자신 + 공격력이 가장 높은 아군' / '자신 + 아군 후열 N명' */
+  const cdScopeTargets = (caster: UnitState, skill: CompiledSkillSpec): UnitState[] => {
+    const out = [caster];
+    const ex = skill.reduceCdExtra;
+    if (!ex) return out;
+    const others = units.filter((x) => x.alive && x.spec.side === caster.spec.side && x !== caster);
+    if (ex.kind === "highest_atk") {
+      others.sort((a, b) => computeUnitCombatSnapshot(b).atk - computeUnitCombatSnapshot(a).atk);
+      out.push(...others.slice(0, ex.count));
+    } else {
+      out.push(...others.filter((x) => x.spec.row === "back").slice(0, ex.count));
+    }
+    return out;
+  };
   const reduceCooldowns = (target: UnitState, sec: number) => {
     for (const sk of target.spec.activeSkills) {
       target.cooldowns[sk.skillId] = Math.max(0, (target.cooldowns[sk.skillId] ?? 0) - sec);
@@ -1988,6 +2006,7 @@ export function runNvsNBattle(params: {
         pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         checkSurvivorCamouflageStrip(defender.spec.side);
         onAnyUnitDiedHeroHook(hookRt, defender);
+        if (defender.transformBuff) setTransform(defender, null); // 사망 시 교체 해제
         watch?.emit({ type: "death", unit: defender });
       };
       if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
@@ -2012,6 +2031,72 @@ export function runNvsNBattle(params: {
   ): number => {
     const bd = applyDamageToTargetWithSurvival(attacker, defender, amount, isPenetrate, false, undefined, true);
     return bd ? bd.finalHpLoss : 0;
+  };
+
+  // ---------------------------------------------------------
+  // 스킬 교체 (델론즈 변신·쥬피 저격 자세, 오공도 같은 로직)
+  // 버프가 있는 동안 기본 공격·스킬 칸이 바뀌어 유지, 버프가 끝나거나(만료·해제) 사망하면 원래대로.
+  // 교체된 스킬은 자기 쿨타임으로 돌며 처음엔 바로 쓸 수 있음(추정), 원래 스킬 쿨타임은 숨어 있어도 계속 흐름.
+  // ---------------------------------------------------------
+  const hasTransformBuff = (u: UnitState, name: string) =>
+    u.permanentMods.some((m) => m.stat === "transform" && m.label === name) ||
+    u.fifoMods.some((m) => m.stat === "transform" && m.label === name);
+  const setTransform = (u: UnitState, tf: import("./simTypes").SkillTransformSpec | null) => {
+    if (!tf && u.transformBuff && u.transformBase) {
+      const name = u.transformBuff;
+      u.spec.basicSkill = u.transformBase.basic;
+      u.spec.activeSkills = [...u.transformBase.actives];
+      u.transformBase = undefined;
+      u.transformBuff = undefined;
+      u.transformed = false;
+      u.permanentMods = u.permanentMods.filter((m) => !(m.stat === "transform" && m.label === name));
+      u.fifoMods = u.fifoMods.filter((m) => !(m.stat === "transform" && m.label === name) && m.key !== `transform_cc_immunity`);
+      pushLog("passive_proc", `${u.spec.name} ${name} 해제`, "원래 기본 공격·스킬로 돌아옴", u);
+      return;
+    }
+    if (!tf) return;
+    if (u.transformBuff && u.transformBuff !== tf.buffName) setTransform(u, null);
+    if (!u.transformBase) u.transformBase = { basic: u.spec.basicSkill, actives: [...u.spec.activeSkills] };
+    if (tf.basic) u.spec.basicSkill = tf.basic;
+    u.spec.activeSkills = u.transformBase.actives.map((sk) => tf.replace[sk.slot as "skill1" | "skill2"] ?? sk);
+    u.transformBuff = tf.buffName;
+    u.transformed = true;
+    if (tf.ccImmune) {
+      addFifoMod(u, u.spec.unitId, {
+        key: "transform_cc_immunity",
+        label: `행동 제어 면역 (${tf.buffName})`,
+        kind: "buff",
+        stat: "cc_immunity",
+        value: 1,
+        turns: 9999,
+        baseChance: 100,
+        undispellable: true,
+      });
+    }
+    pushLog(
+      "passive_proc",
+      `${u.spec.name} ${tf.buffName}`,
+      [tf.basic ? `기본 공격 → ${tf.basic.name}` : "", ...Object.values(tf.replace).map((x) => `스킬 → ${x!.name}`)].filter(Boolean).join(", "),
+      u
+    );
+  };
+  /** 교체를 시작하는 스킬을 쓴 직후 */
+  const startTransformOnCast = (u: UnitState, skill: CompiledSkillSpec) => {
+    const tf = u.spec.transforms?.find((t) => t.sourceSkillId === skill.skillId);
+    if (!tf || !u.alive) return;
+    if (tf.turns === null) {
+      addPermMod(u, { key: `transform_${tf.buffName}`, groupKey: `transform_${tf.buffName}`, label: tf.buffName, kind: "buff", stat: "transform", value: 1 });
+    } else {
+      u.fifoMods = u.fifoMods.filter((m) => !(m.stat === "transform" && m.label === tf.buffName));
+      addFifoMod(u, u.spec.unitId, { key: `transform_${tf.buffName}`, label: tf.buffName, kind: "buff", stat: "transform", value: 1, turns: tf.turns, baseChance: 100 });
+    }
+    if (hasTransformBuff(u, tf.buffName)) setTransform(u, tf);
+  };
+  /** 버프가 끝났거나(만료·해제) 죽었으면 원래대로 */
+  const syncTransforms = () => {
+    for (const u of units) {
+      if (u.transformBuff && (!u.alive || !hasTransformBuff(u, u.transformBuff))) setTransform(u, null);
+    }
   };
 
   /** 강자 주시·전뢰의 표식: 시전자 unitId → 표식 대상 (전투 동안 고정) */
@@ -2307,11 +2392,13 @@ export function runNvsNBattle(params: {
           caster.awakeningGauge = 0;
           caster.awakeningUsed = true;
           watch?.emit({ type: "skill_cast", unit: caster });
+          startTransformOnCast(caster, skill);
         } else if (skill.slot !== "basic") {
           const hastePct = computeUnitCombatSnapshot(caster).hastePct;
           caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
           caster.skillCount += 1;
           watch?.emit({ type: "skill_cast", unit: caster });
+          startTransformOnCast(caster, skill);
         } else {
           caster.basicCount += 1;
         }
@@ -2688,10 +2775,11 @@ export function runNvsNBattle(params: {
         runPart: (notes) => {
           const prevNotes = activeEffectNotes;
           activeEffectNotes = notes;
-          const allyTargets =
-            skill.targetKind === "all_allies" || skill.targetKind === "self"
-              ? targets
-              : getAliveSide(caster.spec.side);
+          const allyTargets = skill.reduceCdSelfOnly || skill.reduceCdExtra
+            ? cdScopeTargets(caster, skill)
+            : skill.targetKind === "all_allies" || skill.targetKind === "self"
+            ? targets
+            : getAliveSide(caster.spec.side);
           for (const a of allyTargets) {
             if (!a.alive) continue;
             reduceCooldowns(a, skill.reduceAllyCdSec);
@@ -3566,11 +3654,13 @@ export function runNvsNBattle(params: {
         caster.awakeningGauge = 0;
         caster.awakeningUsed = true;
         watch?.emit({ type: "skill_cast", unit: caster });
+        startTransformOnCast(caster, skill);
       } else if (skill.slot !== "basic") {
         const hastePct = computeUnitCombatSnapshot(caster).hastePct;
         caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
         caster.skillCount += 1;
         watch?.emit({ type: "skill_cast", unit: caster });
+        startTransformOnCast(caster, skill);
       } else {
         caster.basicCount += 1;
       }
@@ -3713,9 +3803,12 @@ export function runNvsNBattle(params: {
           // 해제한 디버프 1개당 지속 회복은 원문 줄(perDispelledDebuff)이 처리 (하연 하드코딩 삭제)
           if (dCnt > 0) allyDispelledByTarget.set(a.spec.unitId, (allyDispelledByTarget.get(a.spec.unitId) ?? 0) + dCnt);
         }
-        if (skill.reduceAllyCdSec > 0) {
+        if (skill.reduceAllyCdSec > 0 && !(skill.reduceCdSelfOnly || skill.reduceCdExtra)) {
           reduceCooldowns(a, skill.reduceAllyCdSec);
         }
+      }
+      if (skill.reduceAllyCdSec > 0 && (skill.reduceCdSelfOnly || skill.reduceCdExtra)) {
+        for (const a of cdScopeTargets(caster, skill)) if (a.alive) reduceCooldowns(a, skill.reduceAllyCdSec);
       }
     }
 
@@ -4732,6 +4825,7 @@ export function runNvsNBattle(params: {
   const teamAwakeningLockSkillTurns: Record<SimSide, number> = { ally: 0, enemy: 0 };
 
   const pickSkillForSide = (side: SimSide): { caster: UnitState; skill: CompiledSkillSpec } | null => {
+    syncTransforms();
     const queue = pendingReserved[side];
 
     // 1. Scan pending reserved queue from front
@@ -4832,16 +4926,16 @@ export function runNvsNBattle(params: {
     elapsedSec += dtSec;
     hookRt.elapsedSec = elapsedSec;
     for (const u of units) {
-      for (const sk of u.spec.activeSkills) {
-        if ((u.cooldowns[sk.skillId] ?? 0) > 0) {
-          u.cooldowns[sk.skillId] = Math.max(0, u.cooldowns[sk.skillId] - dtSec);
-        }
+      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다
+      for (const id of Object.keys(u.cooldowns)) {
+        if (u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - dtSec);
       }
     }
   };
 
   const runPersonalTurn = (actor: UnitState) => {
     if (!actor.alive) return;
+    syncTransforms();
     pushLog(
       "turn_start",
       `평타 턴 · ${actor.spec.name}`,

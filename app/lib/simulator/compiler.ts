@@ -1502,6 +1502,7 @@ function parseDamageAndEffectsFromText(
                   compiledSpec.resetCdOnKill = true;
                 } else {
                   compiledSpec.reduceAllyCdSec = Math.abs(activeOp.payload.amount);
+                  compiledSpec.reduceCdSelfOnly = activeOp.targetSide === "self" || activeOp.targetSelector === "self";
                 }
               } else {
                 compiledSpec.increaseEnemyCdSec = activeOp.payload.amount;
@@ -1564,6 +1565,33 @@ function parseDamageAndEffectsFromText(
     }
   }
 
+  // 아군 쿨타임 감소 대상: 원문 머리줄로 정함 ('자신' / '자신, 공격력이 가장 높은 아군' / '자신, 아군 후열 2명'),
+  // 무한의 탑·시련의 탑 한정 줄(벨리카)은 PVP 에서 빼기
+  if (compiledSpec.reduceAllyCdSec > 0 && compiledSpec.reduceAllyCdSec < 999) {
+    let head = "";
+    let pveOnly = false;
+    let pvp = false;
+    let pveHead = false;
+    for (const ln of activeLines) {
+      if (/^(스킬\s*강화|\d+초월)\s*효과/.test(ln)) continue;
+      if (/^부가효과/.test(ln)) break;
+      if (!ln.startsWith("-") && !ln.startsWith("*")) { head = ln; pveHead = false; continue; }
+      if (ln.startsWith("*")) { if (/무한의\s*탑|시련의\s*탑/.test(ln)) pveHead = true; continue; }
+      if (!/쿨타임\s*감소/.test(ln) || /처치\s*시|효과\s*(상승|추가)\s*:\s*스킬\s*쿨타임\s*감소\s*효과/.test(ln) && !/\d+초/.test(ln)) continue;
+      if (pveHead || /무한의\s*탑|시련의\s*탑/.test(ln)) { pveOnly = true; continue; }
+      if (/효과\s*상승/.test(ln)) continue;
+      pvp = true;
+      if (/^자신$/.test(head.trim())) compiledSpec.reduceCdSelfOnly = true;
+      else if (/자신\s*,/.test(head)) {
+        compiledSpec.reduceCdSelfOnly = false;
+        const bm = head.match(/후열\s*(\d+)명/);
+        if (/공격력이\s*가장\s*높은\s*아군/.test(head)) compiledSpec.reduceCdExtra = { kind: "highest_atk", count: 1 };
+        else if (bm) compiledSpec.reduceCdExtra = { kind: "back_row", count: Number(bm[1]) };
+      }
+    }
+    if (pveOnly && !pvp) compiledSpec.reduceAllyCdSec = 0;
+  }
+
   return compiledSpec;
 }
 
@@ -1582,6 +1610,76 @@ function isCastTimeOp(op: import("./simTypes").EditableMicroOp): boolean {
  * 자신·아군 효과는 directOps 로 둔다.
  */
 /** 패시브 원문의 '- 방호 [상시]' 와 그 위 대상 머리줄 → 방호 대상 배정 규칙 */
+/**
+ * 스킬 교체 (사용자 규칙 2026-12-05): 버프 동안 기본 공격·스킬이 바뀌어 유지, 공용 로직(델론즈·쥬피·오공).
+ * 1) 각성기 '변신 [상시]' + 같은 형태의 '변신 중 기본 공격/액티브' 스킬(순서대로 1·2스 자리), 상세 '행동 제어에 대해 면역'
+ * 2) 상세 '[X]에서 [Y]로 스킬이 변환' (쥬피 저격 자세 → 연사): X 버프를 거는 스킬 자리가 Y 로 바뀜.
+ *    X 스킬의 '스킬 강화 효과 - 피해량 상승' 은 Y 의 계수(쥬피 연사 370% → 440%)
+ */
+function buildSkillTransforms(
+  formSkills: SimHeroSkillData[],
+  compiled: CompiledSkillSpec[],
+  transcendence: number
+): import("./simTypes").SkillTransformSpec[] {
+  const out: import("./simTypes").SkillTransformSpec[] = [];
+  // 1) 변신
+  const tfIdx = formSkills.map((sk, i) => (/^변신\s*중/.test(sk.kind || "") ? i : -1)).filter((i) => i >= 0);
+  const awIdx = compiled.findIndex((s) => s.slot === "awakening");
+  if (tfIdx.length && awIdx >= 0 && /변신\s*\[상시\]/.test(formSkills[awIdx].raw_excerpt || "")) {
+    const raw = formSkills[awIdx].raw_excerpt || "";
+    const basicI = tfIdx.find((i) => /기본\s*공격/.test(formSkills[i].kind || ""));
+    const actI = tfIdx.filter((i) => i !== basicI);
+    const replace: import("./simTypes").SkillTransformSpec["replace"] = {};
+    actI.slice(0, 2).forEach((i, k) => {
+      const sp = compiled[i];
+      sp.slot = k === 0 ? "skill1" : "skill2";
+      replace[sp.slot] = sp;
+    });
+    const basic = basicI !== undefined ? compiled[basicI] : undefined;
+    if (basic) basic.slot = "basic";
+    out.push({
+      buffName: "변신",
+      sourceSkillId: compiled[awIdx].skillId,
+      turns: null,
+      basic,
+      replace,
+      ccImmune: /행동\s*제어에\s*대해\s*면역/.test(raw),
+    });
+  }
+  // 2) '[X]에서 [Y]로 스킬이 변환'
+  formSkills.forEach((sk, i) => {
+    const raw = sk.raw_excerpt || "";
+    const m = raw.match(/\[([^\]]+)\]에서\s*\[([^\]]+)\]로\s*스킬이\s*변환/);
+    if (!m) return;
+    const buffName = m[1].trim();
+    const sq = (x: string) => x.replace(/\s+/g, "");
+    const yi = compiled.findIndex((c, j) => j !== i && sq(c.name) === sq(m[2]));
+    if (yi < 0) return;
+    const src = compiled[i];
+    const y = compiled[yi];
+    if (src.slot !== "skill1" && src.slot !== "skill2") return;
+    // 지속 턴: 기본 '[X] [N턴 지속]', 초월 '턴 상승 : X 지속 N턴'
+    let turns: number | null = null;
+    let lvl = 0;
+    for (const ln of raw.split(/\r?\n/)) {
+      const hm = ln.match(/^(\d+)초월\s*효과/);
+      if (hm) { lvl = Number(hm[1]); continue; }
+      if (/^부가효과\s*상세/.test(ln)) break;
+      const bm = ln.match(new RegExp(`${buffName.replace(/\s+/g, "\\s*")}\\s*\\[(\\d+)턴\\s*지속\\]`));
+      if (bm && lvl === 0 && turns === null) turns = Number(bm[1]);
+      const um = ln.match(new RegExp(`턴\\s*상승\\s*:\\s*${buffName.replace(/\s+/g, "\\s*")}\\s*지속\\s*(\\d+)턴`));
+      if (um && lvl <= transcendence) turns = Number(um[1]);
+    }
+    if (src.targetKind === "self" && src.atkCoeffPerHit > 0) {
+      y.atkCoeffPerHit = src.atkCoeffPerHit;
+      src.atkCoeffPerHit = 0;
+    }
+    y.slot = src.slot;
+    out.push({ buffName, sourceSkillId: src.skillId, turns: turns ?? 2, replace: { [src.slot]: y }, ccImmune: false });
+  });
+  return out;
+}
+
 /**
  * 패시브 '공격력이 가장 높은 적군' 머리줄 아래 '- [조건,] X [상시]' (카일 강자 주시, 칼 헤론 전뢰의 표식).
  * 사용자 규칙: 개전 버프가 모두 끝난 뒤 개전 디버프 때 공격력이 가장 높은 적 1명에게 걸고, 그 전투 동안 고정(사망해도 안 옮김).
@@ -3452,7 +3550,14 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
         rawExcerpt: "",
       } satisfies CompiledSkillSpec);
 
-    const activeSkills = compiledSkills.filter((s) => s.slot === "skill1" || s.slot === "skill2");
+    const transforms = buildSkillTransforms(formSkills, compiledSkills, sl.transcendence);
+    const transformOnly = new Set(transforms.flatMap((t) => [t.basic, ...Object.values(t.replace)]).filter(Boolean));
+    const activeSkills = compiledSkills.filter((s) => (s.slot === "skill1" || s.slot === "skill2") && !transformOnly.has(s));
+    // 교체 전용 스킬을 빼고 남은 액티브가 같은 칸이면 순서대로 1·2 (쥬피: 저격자세·저격)
+    if (activeSkills.length === 2 && activeSkills[0].slot === activeSkills[1].slot) {
+      activeSkills[0].slot = "skill1";
+      activeSkills[1].slot = "skill2";
+    }
     const awakeningSkill = compiledSkills.find((s) => s.slot === "awakening") || null;
     const passiveSkill = compiledSkills.find((s) => s.slot === "passive") || null;
     const passiveRawText = passiveSkill?.rawExcerpt || "";
@@ -3634,6 +3739,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       hasRoleSupportBonus: passiveInfo.hasRoleSupportBonus,
       guard,
       focusMark,
+      transforms: transforms.length ? transforms : undefined,
       coopSkill,
       coopRate,
       ringEffects: {

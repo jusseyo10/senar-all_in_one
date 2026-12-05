@@ -278,6 +278,10 @@ export interface CompiledSkillSpec {
   dispelBeforeDamage?: boolean;
   extendEnemyDebuffTurns?: number;
   reduceAllyCdSec: number;
+  /** 쿨타임 감소 대상이 '자신'뿐 (델론즈 변신 기본 공격 '자신 - 스킬 쿨타임 감소 19초') */
+  reduceCdSelfOnly?: boolean;
+  /** 자신 + 다른 아군 (나타·라이언 '자신, 공격력이 가장 높은 아군', 리 '자신, 아군 후열 2명') */
+  reduceCdExtra?: { kind: "highest_atk" | "back_row"; count: number };
   increaseEnemyCdSec: number;
   opLineIndexMap?: Record<string, number>;
   castPrecondition: CastPrecondition;
@@ -303,6 +307,20 @@ export interface CompiledSurvivalSpec {
   startingCamouflageTurns?: number;
   startingAllImmunityTurns?: number;
   startingAllImmunityUndispellable?: boolean;
+}
+
+/** 스킬 교체 (델론즈 변신·쥬피 저격 자세·오공): 버프 동안 기본 공격·스킬이 바뀌어 유지 */
+export interface SkillTransformSpec {
+  /** 버프 이름 (이 이름의 효과가 있는 동안 교체 유지) */
+  buffName: string;
+  /** 이 스킬을 쓰면 교체 시작 */
+  sourceSkillId: string;
+  /** 지속 턴 (null = [상시], 사망 시 해제) */
+  turns: number | null;
+  basic?: CompiledSkillSpec;
+  replace: Partial<Record<"skill1" | "skill2", CompiledSkillSpec>>;
+  /** 상세 '행동 제어에 대해 면역' */
+  ccImmune: boolean;
 }
 
 export interface FocusMarkSpec {
@@ -381,6 +399,8 @@ export interface CompiledUnitSpec {
   hasRoleSupportBonus: boolean; // 하연 등 동일 역할 +1 지원
   /** 패시브 '공격력이 가장 높은 적군 - X [상시]' (카일 강자 주시·칼 헤론 전뢰의 표식): 개전 디버프 때 공격력 최고 적 1명에 고정 */
   focusMark?: FocusMarkSpec;
+  /** 스킬 교체 (변신·저격 자세) */
+  transforms?: SkillTransformSpec[];
   /** 패시브 '방호 [상시]' 대상 배정 (원문 머리줄: 아군 후열(만능형) / 아군 후열 2명 + 대상이 만능형일 경우) */
   guard?: GuardSpec;
   /** Ring effects like 불사/권능/부활/건강/생명/기합/방어/철벽 etc. */
@@ -457,6 +477,9 @@ export interface UnitState {
   awakeningPassiveActive?: boolean;
   /** Transformed state (e.g. 델론즈 강림) */
   transformed: boolean;
+  /** 교체 중인 버프 이름과 원래 기본 공격·스킬 */
+  transformBuff?: string;
+  transformBase?: { basic: CompiledSkillSpec; actives: CompiledSkillSpec[] };
   /** Survival states remaining */
   authorityAvailable: boolean;
   reviveAvailable: boolean;

@@ -166,7 +166,7 @@ function otherSkillText(sk: CompiledSkillSpec): string[] {
   if (sk.reduceEnemyBuffTurns) out.push(`적 버프 턴 -${sk.reduceEnemyBuffTurns}`);
   if (sk.extendEnemyDebuffTurns) out.push(`적 디버프 턴 +${sk.extendEnemyDebuffTurns}`);
   if (sk.increaseEnemyCdSec) out.push(`적 쿨타임 +${sk.increaseEnemyCdSec}초`);
-  if (sk.reduceAllyCdSec) out.push(`아군 쿨타임 -${sk.reduceAllyCdSec}초`);
+  if (sk.reduceAllyCdSec >= 999) out.push(`아군 쿨타임 초기화`);
   if (sk.resetCdOnKill) out.push("처치 시 쿨타임 초기화");
   if (sk.killCdReduceSec) out.push(`직접 피해로 처치 시 이 스킬 쿨타임 -${sk.killCdReduceSec}초`);
   if (sk.dmgUpPerTargetStatus) out.push(`대상 ${sk.dmgUpPerTargetStatus.kind === "buff" ? "버프" : "디버프"} 1개당 피해량 +${sk.dmgUpPerTargetStatus.pct}% (최대 ${sk.dmgUpPerTargetStatus.cap}개)${sk.slot === "passive" ? ", 모든 공격" : ""}`);
@@ -207,7 +207,10 @@ export function engineSkillView(u: CompiledUnitSpec, slot: string, name: string,
       ? u.awakeningSkill
       : slot === "passive"
       ? u.passiveSkill
-      : u.activeSkills.find((s) => s.slot === slot) ?? u.activeSkills.find((s) => s.name === name);
+      : u.activeSkills.find((s) => s.slot === slot && s.name === name) ??
+        (u.transforms ?? []).flatMap((t) => [t.basic, ...Object.values(t.replace)]).find((s) => s?.name === name) ??
+        u.activeSkills.find((s) => s.slot === slot) ??
+        u.activeSkills.find((s) => s.name === name);
   const rows: EngineSkillView["rows"] = [];
   const labels: string[] = [];
   const coeffs: number[] = [];
@@ -230,6 +233,23 @@ export function engineSkillView(u: CompiledUnitSpec, slot: string, name: string,
     if (sk.resetCdOnKill) labels.push("쿨타임 초기화");
     if (sk.ignoreDefensePct) labels.push("방어 무시");
     if (sk.castPrecondition === "ally_has_removable_debuff") labels.push("해제 가능한 디버프가 있어야 사용 가능");
+    for (const tf of u.transforms ?? []) {
+      if (tf.sourceSkillId === sk.skillId) {
+        items.push(
+          `스킬 교체: [${tf.buffName}] ${tf.turns === null ? "[상시] (사망 시 해제)" : `${tf.turns}턴`} 동안 ${[tf.basic ? `기본 공격 → ${tf.basic.name}` : "", ...Object.values(tf.replace).map((x) => `스킬 → ${x!.name}`)].filter(Boolean).join(", ")}${tf.ccImmune ? " · 행동 제어 면역" : ""}`
+        );
+        labels.push(tf.buffName);
+        for (const x of Object.values(tf.replace)) if (x) pushCoeffs(x);
+      }
+      if (tf.basic === sk || Object.values(tf.replace).includes(sk)) {
+        items.push(`[${tf.buffName}] 동안만 쓰는 스킬`);
+        labels.push(sk.name);
+      }
+    }
+    if (sk.reduceAllyCdSec > 0 && sk.reduceAllyCdSec < 999) {
+      items.push(`쿨타임 감소 ${sk.reduceAllyCdSec}초 → ${sk.reduceCdSelfOnly ? "자신" : sk.reduceCdExtra ? `자신 + ${sk.reduceCdExtra.kind === "highest_atk" ? "공격력이 가장 높은 아군" : `아군 후열 ${sk.reduceCdExtra.count}명`}` : "아군"}`);
+      labels.push("쿨타임 감소");
+    }
     if (items.length) rows.push({ head: sk.slot === "passive" ? "패시브 원문 파싱값 (실행은 아래 상시·발동)" : "스킬 사용 시", items });
   }
   if (slot === "passive") {
