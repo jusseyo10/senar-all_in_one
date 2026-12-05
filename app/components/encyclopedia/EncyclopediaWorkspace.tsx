@@ -199,6 +199,7 @@ export default function EncyclopediaWorkspace({
   const engineRef = useRef<ReturnType<typeof mountEncyclopedia> | null>(null);
   const [data, setData] = useState<ReturnType<typeof buildData> | null>(null);
   const [error, setError] = useState("");
+  const [decodeEffects, setDecodeEffects] = useState<Array<{ name: string; category: string; aliases: string[] }>>([]);
   const [skillsInfo, setSkillsInfo] = useState<SkillsInfo | null>(null);
   const [hosts, setHosts] = useState<Record<string, HTMLElement>>({});
   const [overrides, setOverrides] = useState<Record<string, HeroSkillMicroOpsOverride>>({});
@@ -232,6 +233,17 @@ export default function EncyclopediaWorkspace({
       ])) as Row[];
       if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
       setData(buildData(cat, (eff?.effects as Row[]) || [], por as Portraits, gp, gpre?.presetsByHero || {}));
+      setDecodeEffects(
+        ((cat.effects as Row[]) || []).map((e) => {
+          let aliases: string[] = [];
+          try {
+            aliases = Array.isArray(e.aliases_json) ? e.aliases_json : JSON.parse(e.aliases_json || "[]");
+          } catch {
+            aliases = [];
+          }
+          return { name: String(e.name), category: String(e.category || ""), aliases };
+        })
+      );
       if (mo?.overrides) setOverrides(mo.overrides);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -383,6 +395,7 @@ export default function EncyclopediaWorkspace({
                 skill={sk as any}
                 override={overrides[skillId]}
                 effectNames={effectNames}
+                catalogEffects={decodeEffects}
                 defaultOpen={false}
                 onSaved={(ov) => setOverrides(ov)}
                 onToast={showToast}
