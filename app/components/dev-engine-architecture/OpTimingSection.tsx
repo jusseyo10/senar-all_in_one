@@ -21,13 +21,15 @@ export function OpTimingSection() {
   const [q, setQ] = useState("");
   const [onlySet, setOnlySet] = useState(false);
   const [portraits, setPortraits] = useState<Record<string, string>>({});
+  const [formPortraits, setFormPortraits] = useState<Record<string, string>>({});
 
   useEffect(() => {
     fetch("/encyclopedia/portraits.json")
       .then((r) => (r.ok ? r.json() : null))
       .then((j: unknown) => {
-        const hero = (j as { hero?: Record<string, string> } | null)?.hero;
-        if (hero) setPortraits(hero);
+        const pj = j as { hero?: Record<string, string>; form?: Record<string, string> } | null;
+        if (pj?.hero) setPortraits(pj.hero);
+        if (pj?.form) setFormPortraits(pj.form);
       })
       .catch(() => undefined);
   }, []);
@@ -75,15 +77,21 @@ export function OpTimingSection() {
     );
   }, [items, values, q, onlySet]);
 
-  // 13절처럼 영웅별로 묶음 (목록 순서 유지)
+  // 13절처럼 영웅·형태별로 묶음: 같은 영웅의 6성·각성은 붙여 두고 따로 묶음 (아일린 / 아일린(각성))
   const groups = useMemo(() => {
-    const m = new Map<string, { heroId: string; heroName: string; rows: OpTimingItem[] }>();
+    const m = new Map<string, { key: string; heroId: string; heroName: string; form: string; rows: OpTimingItem[] }>();
+    const heroOrder = new Map<string, number>();
     for (const i of shown) {
-      const g = m.get(i.heroId) ?? { heroId: i.heroId, heroName: i.heroName, rows: [] };
+      if (!heroOrder.has(i.heroId)) heroOrder.set(i.heroId, heroOrder.size);
+      const key = `${i.heroId}|${i.form}`;
+      const g = m.get(key) ?? { key, heroId: i.heroId, heroName: i.heroName, form: i.form, rows: [] };
       g.rows.push(i);
-      m.set(i.heroId, g);
+      m.set(key, g);
     }
-    return [...m.values()];
+    const awk = (f: string) => (f.includes("각성") ? 1 : 0);
+    return [...m.values()].sort(
+      (a, b) => heroOrder.get(a.heroId)! - heroOrder.get(b.heroId)! || awk(a.form) - awk(b.form)
+    );
   }, [shown]);
 
   const setCount = items ? items.filter((i) => values[i.key]).length : 0;
@@ -147,17 +155,22 @@ export function OpTimingSection() {
                 ))}
               </tr>
             </thead>
-            {groups.map(({ heroId, heroName, rows }) => {
-              const img = portraits[heroId] || rows.find((r) => r.heroImg)?.heroImg;
+            {groups.map(({ key, heroId, heroName, form, rows }) => {
+              const fk = form.includes("각성") ? ["awakened", "각성"] : ["6", "6성", form];
+              const img =
+                fk.map((k) => formPortraits[`${heroId}-${k}`]).find(Boolean) || rows.find((r) => r.heroImg)?.heroImg || portraits[heroId];
               return (
-                <tbody key={heroId}>
+                <tbody key={key}>
                   <tr>
                     <td colSpan={7} className="px-2.5 pt-4 pb-1.5 border-b-2 border-[#8c959f]">
                       <div className="flex items-center gap-2.5">
                         <div className="w-11 h-11 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
                           {img && <img src={img} alt="" className="w-full h-full object-cover" loading="lazy" />}
                         </div>
-                        <span className="text-[15.5px] font-bold text-[#17263d]">{heroName}</span>
+                        <span className="text-[15.5px] font-bold text-[#17263d]">
+                          {heroName}
+                          {form.includes("각성") ? "(각성)" : ""}
+                        </span>
                       </div>
                     </td>
                   </tr>
