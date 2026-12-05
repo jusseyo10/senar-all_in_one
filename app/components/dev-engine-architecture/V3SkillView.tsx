@@ -92,6 +92,13 @@ function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload || {}): s
   return v;
 }
 
+/** 확률 칸: 피해·처형처럼 확률 판정이 없는 op 는 '확정' (효과 저항·효과 적용 확률 감소와 무관) */
+const SURE_KINDS = new Set(["damage", "conditional_bonus_damage", "execute"]);
+function chanceText(op: EditableMicroOp): string {
+  if (SURE_KINDS.has(op.opKind) && (op.chancePct ?? 100) >= 100) return "확정";
+  return op.chancePct != null ? `${op.chancePct}%` : "-";
+}
+
 /* ---------- 엔진에 없는 칸 ---------- */
 function engineGaps(op: EditableMicroOp, issues: DecodeIssue[]): Array<{ m: "add" | "mod"; label: string }> {
   const out: Array<{ m: "add" | "mod"; label: string }> = [];
@@ -209,7 +216,7 @@ function OpRow({ op, no, v, sub, subLabel }: { op: EditableMicroOp; no: string; 
         <span className="text-[#1d4ed8] break-keep">{valueText(op)}</span>
         <span className={`font-semibold break-keep ${sub ? "text-[#1f2328]" : enemy ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{sub ? "효과를 받은 대상" : targetText(op)}</span>
         <span className="text-[#1f2328] break-keep">{subLabel || trigText(op)}</span>
-        <span className="text-right tabular-nums">{op.chancePct != null ? `${op.chancePct}%` : "-"}</span>
+        <span className="text-right tabular-nums">{chanceText(op)}</span>
       </div>
       {(variants.length > 0 || gaps.length > 0 || (d && d.st !== "same")) && (
         <div className="ml-[30px] mt-0.5 space-y-0.5 text-[12px] leading-snug">
