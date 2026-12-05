@@ -498,13 +498,14 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const out: EditableMicroOp[] = [];
 
     // 방어 무시 N% / 생명력 비례 제한 → 같은 스킬의 피해 op 칸
-    const ignOnly = text.match(/^(?:효과\s*추가\s*[:：]\s*)?방어\s*무시\s*(\d+)%$/);
+    const ignOnly = text.match(/^(?:효과\s*추가\s*[:：]\s*)?방어\s*무시(?:\s*(\d+)%)?$/);
+    const ignPct = ignOnly ? Number(ignOnly[1] ?? detail.get("방어 무시")?.pct ?? 0) : 0;
     const capOnly = text.match(/^\(?생명력\s*비례\s*피해는\s*시전자\s*공격력의\s*([\d,]+)%\s*제한\)?$/);
     if (ignOnly || capOnly) {
       const dmg = [...ops].reverse().find((o) => o.opKind === "damage");
       if (dmg) {
         const pay = { ...(dmg.payload || {}) };
-        if (ignOnly) pay.ignoreDefensePct = Number(ignOnly[1]);
+        if (ignOnly && ignPct) pay.ignoreDefensePct = ignPct;
         if (capOnly && pay.scalings) pay.scalings = pay.scalings.map((x) => (/max_hp|cur_hp/.test(x.basis) ? { ...x, atkCapPct: Number(capOnly[1].replace(/,/g, "")) } : x));
         dmg.payload = pay;
         return out;
@@ -741,6 +742,43 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const head = m ? m[1].trim() : "";
     let body = m ? m[2].trim() : text;
     const addLike = /추가$/.test(head) || !m || /^(자신|모든\s*아군|모든\s*적군|아군|적군)$/.test(head);
+    // "효과 추가 : 방어 무시" (수치 없으면 상세내용 %) = 피해 op 의 ignoreDefensePct (초월이면 variant)
+    const ignM = body.match(/^방어\s*무시(?:\s*(\d+)%)?$/);
+    if (ignM) {
+      const pct = Number(ignM[1] ?? detail.get("방어 무시")?.pct ?? 0);
+      const dmgs = ops.filter((o) => o.opKind === "damage" || o.opKind === "conditional_bonus_damage");
+      if (pct && dmgs.length) {
+        for (const o of dmgs) {
+          if (level === 0) {
+            o.payload = { ...(o.payload || {}), ignoreDefensePct: pct };
+            continue;
+          }
+          const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+          o.variants = [
+            ...(o.variants || []),
+            {
+              minTranscendence: level,
+              name: o.name,
+              target: prev?.target ?? o.target,
+              chancePct: prev?.chancePct ?? o.chancePct,
+              condition: o.condition,
+              coeffOrValue: text,
+              targetSide: prev?.targetSide ?? o.targetSide,
+              targetSelector: prev?.targetSelector ?? o.targetSelector,
+              targetCount: prev?.targetCount ?? o.targetCount,
+              triggerType: o.triggerType,
+              triggerCount: o.triggerCount,
+              triggerParam: o.triggerParam,
+              maxPerBattle: o.maxPerBattle,
+              payload: { ...(prev?.payload || o.payload || {}), ignoreDefensePct: pct },
+            },
+          ];
+          if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+        }
+        lines.push(lineOf(c, "change", dmgs.map((o) => o.id)));
+        return;
+      }
+    }
     // "피해량 추가: … 시 각 공격마다 … 추가 피해" = 새 조건부 추가 피해 (린 용린성하)
     const newBonus = /^피해량\s*추가/.test(head) && /추가\s*피해/.test(body) && /(시|경우|마다)\s/.test(body);
     if ((addLike && !/^피해량\s*추가/.test(head)) || newBonus) {
