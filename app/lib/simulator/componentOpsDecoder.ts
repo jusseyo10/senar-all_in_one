@@ -375,6 +375,21 @@ function makeEffectFinder(effects: DecodeEffectDef[]) {
 const fixTypos = (s: string) => s.replace(/공겨력/g, "공격력").replace(/확를/g, "확률").replace(/적접\s*피해/g, "직접 피해");
 
 /* ---------------- 메인 ---------------- */
+/**
+ * 초월 변형 추가. 같은 단계 변형이 이미 있으면 합친다 (6초월 줄이 둘이면 둘 다 적용; 컴파일러는 단계마다 변형 하나만 고름).
+ * 새 변형은 앞 변형 값을 이어받아 만들었으므로 같은 단계면 그대로 바꿔 끼운다.
+ */
+function pushVariant(list: MicroOpVariant[] | undefined, v: MicroOpVariant): MicroOpVariant[] {
+  const arr = [...(list || [])];
+  const last = arr[arr.length - 1];
+  if (last && last.minTranscendence === v.minTranscendence) {
+    arr[arr.length - 1] = { ...last, ...v, coeffOrValue: [last.coeffOrValue, v.coeffOrValue].filter(Boolean).join(" / "), payload: { ...(last.payload || {}), ...(v.payload || {}) } };
+    return arr;
+  }
+  arr.push(v);
+  return arr;
+}
+
 export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   const { skill } = input;
   const raw = skill.raw_excerpt || "";
@@ -889,9 +904,62 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       lines.push(lineOf(c, "call", [callId]));
       return;
     }
-    const m = text.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
+    // 쌍점 빠진 머리 ('효과 상승 모든 공격력 감소 9%', 플라튼 기본 공격 강화)
+    const text1 = text.replace(/^((?:효과|턴|확률|피해량|횟수|회복량)\s*(?:상승|변경|추가))\s+(?=[^\s:：])/, "$1 : ");
+    const m = text1.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
     const head = m ? m[1].trim() : "";
     let body = m ? m[2].trim() : text;
+    // 머리 없는 줄: 대상 머리줄만 있으면(유이 '자신') 효과 없음. 같은 대상·같은 효과 op 가 이미 있으면 새 op 가 아니라 그 op 의 수치 변경
+    // (비스킷 '보스 대상 피해량 증가 40%', 라니아 '마법 공격력의 120%만큼 1회 피해', 제인 '위장 [3턴 지속]')
+    if (!m) {
+      if (/^(자신|모든\s*아군|모든\s*적군|아군|적군)(\s*\d+\s*명)?$/.test(body)) {
+        lines.push(lineOf(c, "none", []));
+        return;
+      }
+      const seq0 = seq;
+      const cand = opsOfComponent(c, body);
+      const same = (n: EditableMicroOp, o: EditableMicroOp) =>
+        o.opKind === n.opKind &&
+        o.target === n.target &&
+        (n.opKind === "damage"
+          ? o.payload?.damageKind === n.payload?.damageKind && o.triggerType === n.triggerType
+          : !!n.payload?.effectName && o.payload?.effectName === n.payload.effectName);
+      const pairs = cand.map((n) => [n, [...ops].reverse().find((o) => same(n, o))] as const);
+      if (cand.length && pairs.every(([, o]) => o)) {
+        seq = seq0;
+        const hasProb = /\[\d+(?:\.\d+)?%\s*확률\]/.test(body);
+        for (const [n, o0] of pairs) {
+          const o = o0!;
+          const np = Object.fromEntries(Object.entries(n.payload || {}).filter(([, x]) => x !== undefined)) as MicroOpPayload;
+          if (level === 0) {
+            o.payload = { ...(o.payload || {}), ...np };
+            if (hasProb) o.chancePct = n.chancePct;
+            continue;
+          }
+          const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+          o.variants = pushVariant(o.variants, {
+            minTranscendence: level,
+            name: o.name,
+            target: prev?.target ?? o.target,
+            chancePct: hasProb ? n.chancePct : prev?.chancePct ?? o.chancePct,
+            condition: o.condition,
+            coeffOrValue: text,
+            targetSide: prev?.targetSide ?? o.targetSide,
+            targetSelector: prev?.targetSelector ?? o.targetSelector,
+            targetCount: prev?.targetCount ?? o.targetCount,
+            triggerType: o.triggerType,
+            triggerCount: o.triggerCount,
+            triggerParam: o.triggerParam,
+            maxPerBattle: o.maxPerBattle,
+            payload: { ...((prev?.payload ?? o.payload) || {}), ...np },
+          });
+          if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+        }
+        lines.push(lineOf(c, "change", pairs.map(([, o]) => o!.id)));
+        return;
+      }
+      seq = seq0;
+    }
     const addLike = /추가$/.test(head) || !m || /^(자신|모든\s*아군|모든\s*적군|아군|적군)$/.test(head);
     // "효과 추가 : 방어 무시" (수치 없으면 상세내용 %) = 피해 op 의 ignoreDefensePct (초월이면 variant)
     const ignM = body.match(/^방어\s*무시(?:\s*(\d+)%)?$|^관통$/);
@@ -907,8 +975,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
             continue;
           }
           const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
-          o.variants = [
-            ...(o.variants || []),
+          o.variants = pushVariant(o.variants, 
             {
               minTranscendence: level,
               name: o.name,
@@ -925,7 +992,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
               maxPerBattle: o.maxPerBattle,
               payload: { ...(prev?.payload || o.payload || {}), ...patch },
             },
-          ];
+          );
           if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
         }
         lines.push(lineOf(c, "change", dmgs.map((o) => o.id)));
@@ -943,10 +1010,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
             continue;
           }
           const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
-          o.variants = [
-            ...(o.variants || []),
+          o.variants = pushVariant(o.variants, 
             { minTranscendence: level, name: o.name, chancePct: o.chancePct, condition: o.condition, coeffOrValue: text, triggerType: o.triggerType, triggerCount: o.triggerCount, triggerParam: o.triggerParam, maxPerBattle: o.maxPerBattle, payload: { ...(prev?.payload || o.payload || {}) }, ...tg },
-          ];
+          );
           if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
         }
         lines.push(lineOf(c, "change", exs.map((o) => o.id)));
@@ -1016,8 +1082,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
           continue;
         }
         const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
-        o.variants = [
-          ...(o.variants || []),
+        o.variants = pushVariant(o.variants, 
           {
             minTranscendence: level,
             name: o.name,
@@ -1034,7 +1099,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
             maxPerBattle: o.maxPerBattle,
             payload: { ...(prev?.payload || o.payload || {}) },
           },
-        ];
+        );
         if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
       }
       lines.push(lineOf(c, "change", pool.map((o) => o.id)));
@@ -1051,7 +1116,13 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       // 조건이 붙은 강화 줄(대상이 [감전]일 경우, [귀면] 3중첩당, 약점 공격 피해 발생 시 등)은 주 피해가 아닌 그 조건의 피해 op 로
       const condLike = /경우|중첩당|\[[^\]]+\]\s*상태|이하일|이상일|발생\s*시|시\s*각\s*공격/.test(body);
       const main = dmgAll.find((o) => o.opKind === "damage" && o.triggerType === "immediate") ?? dmgAll[0];
-      target = /회복량/.test(head) || /^생명력\s*회복량/.test(body)
+      // '고정 피해 1,485'(% 없음) = 고정 피해 op (머리줄이 틀리게 붙은 발리스타 2초월도)
+      const fixedOp = /고정\s*피해\s*[\d,]+(?:\.\d+)?(?!\s*[\d,.]*%)/.test(body)
+        ? pick((o) => (o.opKind === "damage" || o.opKind === "conditional_bonus_damage") && !!o.payload?.scalings?.some((x) => x.basis === "fixed"))
+        : undefined;
+      target = fixedOp
+        ? fixedOp
+        : /회복량/.test(head) || /^생명력\s*회복량/.test(body)
         ? (/지속\s*회복/.test(body) ? pick((o) => o.payload?.effectName === "지속 회복") : pick((o) => o.opKind === "heal" && o.payload?.effectName !== "지속 회복")) ?? pick((o) => o.opKind === "heal")
         : scoped
         ? scoped[scoped.length - 1]
@@ -1073,7 +1144,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       }
     } else if (effs.length) {
       const nm = effs[0].def.name;
-      target = pick((o) => o.payload?.effectName === nm);
+      // 같은 효과 op 가 여러 대상이면 강화 줄 머리줄과 같은 대상 op (초선 패시브 '자신' 보호막 45% / '아군 2명' 보호막 22%)
+      const hdrT = (c.target_selector_text || "").trim();
+      target = pick((o) => o.payload?.effectName === nm && o.target === hdrT) ?? pick((o) => o.payload?.effectName === nm);
     } else if (/대상\s*수/.test(head)) {
       target = pick((o) => o.targetSide === "enemy" || o.targetSide === "ally");
     } else if (/쿨타임\s*감소/.test(head)) {
@@ -1086,10 +1159,12 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       return;
     }
     const v: Partial<MicroOpVariant> = {};
-    const pay: MicroOpPayload = { ...(target.payload || {}) };
+    // 초월 줄은 앞 단계 변형 값에 이어서 바꿈 (2초월 수치 상승 + 6초월 턴 상승이면 6초월에 둘 다)
+    const prevVar = level > 0 && target.variants?.length ? target.variants[target.variants.length - 1] : undefined;
+    const pay: MicroOpPayload = { ...((prevVar?.payload ?? target.payload) || {}) };
     const probInBody = body.match(/\[(\d+(?:\.\d+)?)%\s*확률\]/);
     const pct = body.replace(/\[\d+(?:\.\d+)?%\s*확률\]/g, "").match(/(\d+(?:\.\d+)?)%/);
-    const fixedUp = body.match(/고정\s*피해\s*(\d+(?:\.\d+)?)%/);
+    const fixedUp = body.match(/고정\s*피해\s*([\d,]+(?:\.\d+)?)%?/);
     const unitM = body.match(/(\d+)\s*(초|개|턴|회)/);
     const sureU = body.match(/^(치명타|약점\s*공격)\s*확률\s*100%\s*추가\s*적용/);
     if (probInBody && !/확률\s*(?:증가|감소)/.test(body)) v.chancePct = Number(probInBody[1]);
@@ -1098,7 +1173,21 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const applyCntM = body.match(/(?:적용|타격)\s*횟수(?:\s*증가)?\s*(\d+)회/);
     const gaugeM = target.opKind === "resource_stack" && body.match(/(\d+)\s*$/);
     if (turnInBody) pay.durationValue = Number(turnInBody[1]);
-    if (capM) {
+    // '횟수 상승 : 생명력 회복 (전투당 3회 발동)' = 발동 횟수 제한 (플라튼, 회복 수치 아님)
+    const perBattleM = body.match(/전투당\s*(\d+)\s*회/);
+    // '효과 변경 : 수면이 … 해제되는 [깊은 수면] 으로 변경' = 효과 이름만 바뀜 (30% 는 해제 조건, 연희)
+    const renameM = /효과\s*변경/.test(head) ? body.match(/\[([^\]]+)\]\s*(?:으로|로)\s*변경\s*$/) : null;
+    // '효과 상승 : 석화 확률 60%' = 석화를 거는 확률 (효과 이름 자체에 '확률'이 든 치명타 확률 증가 등은 수치)
+    const effProbM = body.match(/^(.+?)\s*확률\s*(\d+(?:\.\d+)?)%$/);
+    const sqz = (x: string) => x.replace(/\s+/g, "");
+    if (effProbM && target.payload?.effectName && sqz(effProbM[1]) === sqz(target.payload.effectName)) {
+      v.chancePct = Number(effProbM[2]);
+    } else if (perBattleM) {
+      v.maxPerBattle = Number(perBattleM[1]);
+    } else if (renameM) {
+      pay.effectName = renameM[1].trim();
+      v.name = `-${renameM[1].trim()}`;
+    } else if (capM) {
       pay.amount = Number(capM[1].replace(/,/g, ""));
     } else if (applyCntM) {
       if (pay.scalings) pay.hits = Number(applyCntM[1]);
@@ -1106,7 +1195,10 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     } else if (gaugeM) {
       pay.amount = Number(gaugeM[1]);
     } else if (fixedUp && pay.scalings?.length) {
-      pay.scalings = [{ ...pay.scalings[0], coeffPct: Number(fixedUp[1]) }, ...pay.scalings.slice(1)];
+      // '고정 피해 1,285'(% 없음) = 고정 피해 op 의 값 (기본 '775만큼 1회 고정 피해')
+      const fi = pay.scalings.findIndex((x) => x.basis === "fixed");
+      const at = fi >= 0 ? fi : 0;
+      pay.scalings = pay.scalings.map((x, i) => (i === at ? { ...x, coeffPct: Number(fixedUp[1].replace(/,/g, "")) } : x));
     } else if (/피격\s*횟수\s*(\d+)회/.test(body) && (pay.durationType === "count" || pay.requireTargetStatus)) {
       const n = Number(body.match(/피격\s*횟수\s*(\d+)회/)![1]);
       if (pay.durationType === "count") pay.durationValue = n;
@@ -1164,6 +1256,8 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     if (level === 0) {
       // 강화는 항상 적용: 값을 바로 덮는다
       if (v.chancePct !== undefined) target.chancePct = v.chancePct;
+      if (v.maxPerBattle !== undefined) target.maxPerBattle = v.maxPerBattle;
+      if (v.name) target.name = v.name;
       if (v.targetSelector) {
         target.target = v.target!;
         target.targetSide = v.targetSide;
@@ -1177,7 +1271,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const prev = target.variants?.length ? target.variants[target.variants.length - 1] : undefined;
     const variant: MicroOpVariant = {
       minTranscendence: level,
-      name: target.name,
+      name: v.name ?? prev?.name ?? target.name,
       target: v.target ?? prev?.target ?? target.target,
       chancePct: v.chancePct ?? prev?.chancePct ?? target.chancePct,
       condition: target.condition,
@@ -1188,11 +1282,11 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       triggerType: target.triggerType,
       triggerCount: target.triggerCount,
       triggerParam: target.triggerParam,
-      maxPerBattle: target.maxPerBattle,
+      maxPerBattle: v.maxPerBattle ?? prev?.maxPerBattle ?? target.maxPerBattle,
       payload: { ...(prev?.payload || {}), ...pay },
     };
-    target.variants = [...(target.variants || []), variant];
-    target.transcendenceTag = "t_variant";
+    target.variants = pushVariant(target.variants, variant);
+    if (target.transcendenceTag === "base") target.transcendenceTag = "t_variant";
     lines.push(lineOf(c, "change", [target.id]));
   };
   applyCountBurst();
