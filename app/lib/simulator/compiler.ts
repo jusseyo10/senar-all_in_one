@@ -76,6 +76,9 @@ export function parseFormationKey(label: string): SimFormationKey {
   return "balance";
 }
 
+/** 지금 컴파일 중인 영웅의 6성 스킬 강화 적용 여부 (compileTeamSetup 이 영웅마다 정함) */
+let compilingSkillEnhanced = true;
+
 function getEffectiveSkillLines(
   rawExcerpt: string,
   transcendence: number,
@@ -98,7 +101,9 @@ function getEffectiveSkillLines(
       continue;
     }
     if (ln.startsWith("스킬 강화 효과")) {
-      skipUntilNextSection = false;
+      // 6성 스킬 강화를 끈 영웅은 이 단락을 건너뜀 (선란 우위 2턴 등 강화 전 값)
+      skipUntilNextSection = !compilingSkillEnhanced;
+      if (skipUntilNextSection) continue;
       if (includeResetMarkers) out.push("__RESET_SELF__");
       continue;
     }
@@ -926,9 +931,8 @@ function parseDamageAndEffectsFromText(
       if (re.test(ln) && !/면역|폭발|턴\s*감소|상승\s*:|적용\s*확률|확률\s*증가|상태일\s*경우|상태인\s*대상|보유\s*시|보유한\s*적/.test(ln)) {
         const gPct = glossaryMap.get(label);
         const pctVal = gPct ? gPct : fallbackCoeff * 100;
-        const isUndispellable =
-          /해제\s*불가|해제할\s*수\s*없/.test(ln) ||
-          (hero.name === "코쵸우 시노부" && /극독/.test(ln));
+        // 원문 줄의 [해제 불가] 만 (시노부 사망 시 극독). 이름 분기 삭제 2026-12-05
+        const isUndispellable = /해제\s*불가|해제할\s*수\s*없/.test(ln);
         appliedModifiers.push({
           side: curTargetSide,
           ...modTargetOverride,
@@ -949,6 +953,10 @@ function parseDamageAndEffectsFromText(
             dotAttackType: attackType,
           },
         });
+        // '[N회 부여]': 같은 지속 피해를 N개 따로 건다 (시노부 사망 시 극독 2회)
+        const timesM = ln.match(/\[?\s*(\d+)\s*회\s*부여\s*\]?/);
+        const last = appliedModifiers[appliedModifiers.length - 1];
+        for (let k = 1; timesM && k < Math.min(5, Number(timesM[1])); k++) appliedModifiers.push({ ...last, mod: { ...last.mod, key: `${last.mod.key}_x${k + 1}` } });
       }
     }
 
@@ -991,6 +999,33 @@ function parseDamageAndEffectsFromText(
           lineIndex: li,
         },
       });
+    }
+    // 링크 (루디 2스·각성기): 감소율 = 부가효과 상세 %, 6성 스킬 강화 '링크 시 피해 감소율 N%' 가 있으면 그 값 (사용자 확인 2026-12-05)
+    {
+      const linkM = ln.match(/^-?\s*(?:턴\s*상승\s*:\s*)?링크\s*(?:지속\s*)?\[?(\d+)\s*턴/);
+      const prevLink = appliedModifiers.find((x) => x.mod.stat === "link");
+      if (linkM && /턴\s*상승/.test(ln) && prevLink) prevLink.mod.turns = Number(linkM[1]);
+      else if (linkM)
+        appliedModifiers.push({
+          side: curTargetSide,
+          ...modTargetOverride,
+          mod: {
+            key: "link",
+            label: "링크",
+            kind: "buff",
+            stat: "link",
+            value: glossaryMap.get("링크") ?? 20,
+            turns: Number(linkM[1]),
+            baseChance: 100,
+            timing: modTiming,
+            lineIndex: li,
+          },
+        });
+      const linkUpM = ln.match(/링크\s*시\s*피해\s*감소율\s*(\d+(?:\.\d+)?)%/);
+      if (linkUpM && prevLink) {
+        prevLink.mod.value = Number(linkUpM[1]);
+        continue;
+      }
     }
     const stackPairM = ln.match(/(방어자세|독\s*축적)\s*(\d+)중첩/);
     if (stackPairM) {
@@ -1328,7 +1363,9 @@ function parseDamageAndEffectsFromText(
     rawExcerpt: raw,
   };
 
-  if (sk.micro_ops_json) {
+  // DB op 수치는 스킬 강화 후 값이라, 6성 스킬 강화를 끈 영웅은 원문 파싱 값(강화 전)을 그대로 쓴다
+  const opsUseEnhanced = !compilingSkillEnhanced && /스킬\s*강화\s*효과/.test(raw || "");
+  if (sk.micro_ops_json && !opsUseEnhanced) {
     try {
       const rawOps = JSON.parse(sk.micro_ops_json) as import("./simTypes").EditableMicroOp[];
       if (Array.isArray(rawOps) && rawOps.length > 0) {
@@ -1450,7 +1487,8 @@ function parseDamageAndEffectsFromText(
             if (matchedMod) {
               opMatchedMods.add(matchedMod);
               matchedMod.mod.baseChance = activeOp.chancePct;
-              if (activeOp.payload?.value !== undefined) matchedMod.mod.value = activeOp.payload.value;
+              // 링크 감소율은 원문 파싱(스킬 강화 '링크 시 피해 감소율' 반영)을 그대로 둔다
+              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link") matchedMod.mod.value = activeOp.payload.value;
               if (activeOp.payload?.durationValue !== undefined) matchedMod.mod.turns = activeOp.payload.durationValue;
               if (activeOp.targetSide) matchedMod.side = activeOp.targetSide;
               // 편성 조건(마법형 5명 이상 편성 시 등)은 op 의 macroCondition 을 따른다 (원문 파싱이 놓친 경우 보충)
@@ -1561,6 +1599,27 @@ function buildWatchGroups(
       };
       g.ops.push(op);
       groups.set(key, g);
+    }
+    // '자신 부활 시, [스킬] 발동' (아일린 각성 청천벽력·진): 어떤 방식이든 부활·불사가 되면 그 스킬을 별개 행동으로 (사용자 규칙 2026-12-05)
+    const reviveCall = /^passive/.test(sk.slot) ? (sk.raw_excerpt || "").match(/자신\s*부활\s*시\s*,?\s*\[([^\]]+)\]\s*발동/) : null;
+    if (reviveCall && ![...groups.values()].some((g) => g.callSkill)) {
+      const nm = reviveCall[1].replace(/\s+/g, "");
+      const ci = formSkills.findIndex((f) => f.name.replace(/\s+/g, "") === nm);
+      if (ci >= 0)
+        out.push({
+          id: `${sk.id}_wrevive`,
+          heroName: hero.name,
+          skillName: sk.name,
+          label: "자신 부활·불사 시",
+          trigger: "on_revive",
+          need: 1,
+          queueType: "Interrupt",
+          directOps: [],
+          raw: sk.raw_excerpt ?? undefined,
+          callSkill: compiledSkills[ci],
+          callSkillName: formSkills[ci].name,
+          alsoOnImmortal: true,
+        });
     }
     let n = 0;
     for (const g of groups.values()) {
@@ -3075,6 +3134,8 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
   for (const sl of filledSlots) {
     const hero = heroMap.get(sl.heroId)!;
     roleCounts[hero.role] = (roleCounts[hero.role] || 0) + 1;
+    // 6성 스킬 강화 끄기 (각성은 항상 강화 상태)
+    compilingSkillEnhanced = sl.form === "각성" || sl.skillEnhanced !== false;
 
     const formDetail =
       hero.forms.find((f) => f.form === sl.form) || hero.forms[0] || null;
@@ -3423,6 +3484,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       role: hero.role,
       form: sl.form,
       transcendence: sl.transcendence,
+      skillEnhanced: compilingSkillEnhanced,
       slot: Math.min(5, Math.max(1, sl.slot)) as 1 | 2 | 3 | 4 | 5,
       row,
       attackType,
@@ -3500,5 +3562,6 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     totalSpeed: units.reduce((acc, u) => acc + u.baseSpeed, 0),
     roleCounts,
     effectOpsByName: Object.keys(effectOpsByName).length > 0 ? effectOpsByName : undefined,
+    dispelRules: catalog.dispelRules,
   };
 }

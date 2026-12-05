@@ -189,7 +189,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
           label: "링크",
           kind: "buff",
           stat: "link",
-          value: 1,
+          value: 20,
           turns: 2,
           baseChance: 100,
         });
@@ -228,7 +228,8 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
     });
     // 엄호(기본 공격 시 아군 1명이 같은 대상 기본 공격)는 패시브 '엄호 N%' 칸(cover_rate_pct)으로 엔진이 처리
   } else if (name === "선란") {
-    const supTurns = unit.spec.transcendence >= 6 ? 3 : 2;
+    // 우위 턴 = 원문 (6성 '우위 [2턴]' + 스킬 강화 '턴 상승: 우위 [3턴]', 각성 3턴). 초월과 무관 (2026-12-05)
+    const supTurns = seonranSuperiorityTurns(unit);
     rt.addFifoMod(unit, unit.spec.unitId, {
       key: "seonran_superiority",
       label: "우위",
@@ -237,7 +238,6 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       value: 1,
       turns: supTurns,
       baseChance: 100,
-      undispellable: true,
     });
     if (unit.spec.transcendence >= 6) {
       unit.customCounters["gwimyeon_stacks"] = 3;
@@ -261,46 +261,9 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
   } else if (name === "밀리아") {
     // 마법형 아군 마법 공격력 20% 는 원문에 없어 삭제 (사용자 결정 2026-12-05)
   } else if (name === "윤건") {
-    if (getEffectiveRoleCount(rt, unit, "마법") >= 3) {
-      unit.customCounters["yungun_magic3"] = 1;
-      rt.addPermMod(unit, {
-        key: "yungun_blessing",
-        groupKey: "passive_blessing",
-        label: "축복 (피해 상한 25%)",
-        kind: "buff",
-        stat: "blessing_cap_pct",
-        value: 25,
-      });
-      rt.addPermMod(unit, {
-        key: "yungun_crit50",
-        groupKey: "passive_yungun_crit",
-        label: "윤건 치명타 확률 증가",
-        kind: "buff",
-        stat: "crit_rate_pct",
-        value: unit.spec.form === "각성" ? 50 : 27,
-      });
-      rt.addPermMod(unit, {
-        key: "yungun_weak50",
-        groupKey: "passive_yungun_weak",
-        label: "윤건 약점 공격 확률 증가",
-        kind: "buff",
-        stat: "weak_rate_pct",
-        value: unit.spec.form === "각성" ? 50 : 32,
-      });
-      const shieldVal = Math.floor(unit.spec.s1Atk * 1.85);
-      rt.applyShield(unit, shieldVal, 3, unit.spec.unitId, "신지의 관료 보호막");
-    }
-  } else if (name === "아일린") {
-    for (const a of allies) {
-      rt.addPermMod(a, {
-        key: "eileene_phys_aura",
-        groupKey: "aura_phys_atk",
-        label: "아일린 물리 공격력",
-        kind: "buff",
-        stat: "phys_atk_pct",
-        value: 24,
-      });
-    }
+    // 축복·치확·약공·보호막은 원문(조건 없음)으로 컴파일러가 넣음. 마법형 3명 표시는 선언 시 무효화 증가(battleEngine)가 읽음
+    if (getEffectiveRoleCount(rt, unit, "마법") >= 3) unit.customCounters["yungun_magic3"] = 1;
+  // 아일린 모든 아군 물리 공격력 증가는 원문(25%)으로 컴파일러가 넣음 (24% 하드코딩 삭제 2026-12-05)
   } else if (name === "연희") {
     // 모든 적군 마법 취약 20% 는 원문에 없어 삭제 (사용자 결정 2026-12-05). 원문 패시브는 컴파일러가 처리
   } else if (name === "여포") {
@@ -493,21 +456,9 @@ export function onSurvivalTriggeredHeroHook(
   kind: "authority" | "revive" | "immortality" | "indomitable"
 ): void {
   const name = unit.spec.name;
-  if (name === "아일린" && (kind === "revive" || kind === "immortality")) {
-    const s2 = unit.spec.activeSkills.find((s) => s.slot === "skill2");
-    if (s2) {
-      rt.enqueueInterrupt(() => {
-        if (!unit.alive || unit.fifoMods.some((m) => m.kind === "cc")) return;
-        rt.triggerFreeSkill(
-          unit,
-          s2,
-          "chain",
-          `${unit.spec.name} ${kind === "revive" ? "부활" : "불사"} 시 [${s2.name}]`
-        );
-      }, unit.spec.unitId, `${unit.spec.name} [${s2.name}]`);
-    }
+  // 아일린 각성 '자신 부활 시 [청천벽력·진] 발동'은 감시표(on_revive + 불사, callSkill)가 실행 (2026-12-05)
   // 선란 부활 시 우위·여포 부활 시 쿨타임 초기화·이브/하연 권능 후속은 감시표(opWatch)가 DB op 로 실행한다
-  } else if (name === "카마도 탄지로" && kind === "indomitable") {
+  if (name === "카마도 탄지로" && kind === "indomitable") {
     (unit as UnitState & { _alwaysPenetrate?: boolean })._alwaysPenetrate = true;
     rt.addPermMod(unit, {
       key: "tanjiro_transparent_world",
@@ -529,6 +480,15 @@ export function onSurvivalTriggeredHeroHook(
   }
 }
 
+/** 선란 패시브 원문의 우위 기본 턴 (스킬 강화 '턴 상승' 이 있으면 그 값 — 엔진은 6성 강화를 항상 적용) */
+function seonranSuperiorityTurns(unit: UnitState): number {
+  const raw = String(unit.spec.passiveSkill?.rawExcerpt || "").split(/부가\s*효과\s*상세/)[0];
+  const up = unit.spec.skillEnhanced !== false ? raw.match(/턴\s*상승\s*:\s*우위\s*\[?(\d+)\s*턴/) : null;
+  if (up) return Number(up[1]);
+  const base = raw.match(/^-\s*우위\s*\[(\d+)\s*턴/m);
+  return base ? Number(base[1]) : 2;
+}
+
 /**
  * Stage 2 & 3 interrupt reactions: threshold passives (HP <= 50%), 1-per-battle CC cleanse,
  * count-triggered chain skills / passive counter bursts.
@@ -548,57 +508,7 @@ export function onPostActionInterruptHooks(
 
   // A. '생명력 N% 이하가 되면' 패시브는 감시표(self_hp_below op)가 실행 (하연 위기 회복 등, 2026-12-05)
 
-  // B. 1/battle self-CC-cleanse passives (윤건, 겔리두스, 아리스, 루디, 토미오카 기유, 유이)
-  for (const u of unitsBySpeedSlot) {
-    if (!u.alive || !u.ccCleansePassiveAvailable) continue;
-    const hasCc = u.fifoMods.some((m) => m.kind === "cc");
-    if (!hasCc) continue;
-    if (
-      u.spec.name === "윤건" ||
-      u.spec.name === "겔리두스" ||
-      u.spec.name === "아리스" ||
-      u.spec.name === "루디" ||
-      u.spec.name === "토미오카 기유"
-    ) {
-      u.ccCleansePassiveAvailable = false;
-      rt.enqueueInterrupt(() => {
-        if (!u.alive) return;
-        if (u.spec.name === "윤건") {
-          // 윤건: 모든 디버프 해제 + 행동 제어 면역 2턴
-          const before = u.fifoMods.length;
-          u.fifoMods = u.fifoMods.filter(
-            (m) => m.undispellable || (m.kind !== "cc" && m.kind !== "debuff" && m.kind !== "dot")
-          );
-          const cleared = before - u.fifoMods.length;
-          rt.addFifoMod(u, u.spec.unitId, {
-            key: "yungun_cc_immune",
-            label: "행동 제어 면역",
-            kind: "buff",
-            stat: "cc_immunity",
-            value: 1,
-            turns: 2,
-            baseChance: 100,
-          });
-          rt.pushLog(
-            "survival",
-            "윤건 상태이상 즉시 해제",
-            `전투당 1회 디버프 ${cleared}개 전체 해제 + 행동 제어 면역(2턴) 획득`,
-            u
-          );
-        } else {
-          const cleared = rt.cleanseCC(u, 3);
-          if (cleared > 0) {
-            rt.pushLog(
-              "survival",
-              `${u.spec.name} 상태이상 해제 패시브`,
-              `전투당 1회 CC ${cleared}개 즉시 해제`,
-              u
-            );
-          }
-        }
-      });
-    }
-  }
+  // B. '자신이 행동 제어에 걸릴 시 디버프 해제' 는 원문 op(감시표 on_self_cc)가 영웅마다 대상·범위·횟수·편성 조건대로 실행 (2026-12-05)
 
   // C. 피격/행동 누적 카운트 발동 (선란 귀면 스택, 토미오카 기유 / 윤건 / 칼 헤론)
   for (const def of hitDefenders) {
@@ -675,7 +585,7 @@ export function onPostActionInterruptHooks(
   if (wasSkill && actor.alive) {
     const isCCed = actor.fifoMods.some((m) => m.kind === "cc");
     if (!isCCed && actor.spec.name === "선란" && actor.skillCount > 0 && actor.skillCount % 2 === 0) {
-      const maxTurns = actor.spec.transcendence >= 6 ? 3 : 2;
+      const maxTurns = seonranSuperiorityTurns(actor);
       const existingSup = actor.fifoMods.find((m) => m.stat === "superiority");
       if (existingSup) {
         existingSup.turnsRemaining = Math.min(maxTurns, existingSup.turnsRemaining + 1);
@@ -688,7 +598,6 @@ export function onPostActionInterruptHooks(
           value: 1,
           turns: 1,
           baseChance: 100,
-          undispellable: true,
         });
       }
     }

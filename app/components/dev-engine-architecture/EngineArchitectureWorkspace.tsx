@@ -12,6 +12,7 @@ import type { Finding } from "@/components/dev-skill-ops/opsGapAnalyzer";
 import { AlertTriangle, Check, Minus } from "lucide-react";
 import { V3SkillDetail, decodeV3, v3Level } from "./V3SkillView";
 import { OpTimingSection } from "./OpTimingSection";
+import { DispelRuleSection } from "./DispelRuleSection";
 
 /* ---------- 공통 조각 ---------- */
 const ADD_BG = "#e4efff"; // 파스텔 파랑: 추가
@@ -1179,6 +1180,7 @@ export default function EngineArchitectureWorkspace() {
     ["hardcode", "엔진 하드코딩 점검"],
     ["all", "모든 스킬을 새 엔진으로"],
     ["timing", "발동 시점 검토"],
+    ["dispel", "해제 가능 여부"],
   ];
   return (
     <div className="space-y-5 pb-16 min-w-[1180px]">
@@ -1559,6 +1561,9 @@ payload    : micro op | sub-macro | callSkill`}</pre>
       <div className="max-w-[1180px] mx-auto">
         <Section id="timing" n={15} title="발동 시점 검토">
           <OpTimingSection />
+        </Section>
+        <Section id="dispel" n={16} title="해제 가능 여부">
+          <DispelRuleSection />
         </Section>
       </div>
     </div>

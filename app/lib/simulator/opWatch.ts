@@ -71,11 +71,27 @@ export const SELF_TRIGGER_CODE: Record<string, WatchTriggerCode> = {
 };
 
 /** triggerParam("on_enemy_death:4 · callSkill:검은 밤의 탄식 · separateCast") 의 첫 칸을 읽는다 */
+/** 손으로 만든 op 처럼 발동 칸(triggerParam)이 비고 조건 글만 있을 때 읽는 표 (실베스타 각성 등) */
+const CONDITION_TEXT_TRIGGERS: Array<[RegExp, string]> = [
+  [/행동\s*제어에\s*걸릴\s*시/, "on_self_cc"],
+  [/^디버프\s*해제\s*시/, "on_dispel"],
+  [/^권능\s*발동\s*시/, "on_authority"],
+  [/^(?:자신\s*)?부활\s*시/, "on_revive"],
+  [/^불사\s*발동\s*시/, "on_immortal"],
+  [/^불굴\s*발동\s*시/, "on_indomitable"],
+  [/^적군?\s*사망\s*시/, "on_enemy_death"],
+  [/^아군\s*사망\s*시/, "on_ally_death"],
+];
+
 export function parseWatchTrigger(op: EditableMicroOp): { code: string; count: number; callSkill?: string } | null {
-  if (op.triggerType !== "condition" || !op.triggerParam) return null;
-  const parts = op.triggerParam.split("·").map((s) => s.trim());
+  if (op.triggerType !== "condition") return null;
+  const parts = String(op.triggerParam || "").split("·").map((s) => s.trim());
   const m = parts[0].match(/^([a-z_]+)(?::(\d+))?$/);
-  if (!m) return null;
+  if (!m) {
+    const c = String(op.condition || op.triggerParam || "").trim();
+    const hit = CONDITION_TEXT_TRIGGERS.find(([re]) => re.test(c));
+    return hit ? { code: hit[1], count: Math.max(1, Number(op.triggerCount ?? 1)) } : null;
+  }
   const call = parts.find((p) => p.startsWith("callSkill:"));
   return {
     code: m[1],
@@ -108,8 +124,6 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
   if (code === "on_indomitable" && op.opKind === "heal" && heroName === "동영") return "불굴 회복(survival.indomitable)";
   // 카마도 탄지로 불굴 → 내비치는 세계: heroHooks 가 처리 (custom 효과라 op 로 표현 못 함)
   if (code === "on_indomitable" && heroName === "카마도 탄지로") return "내비치는 세계(heroHooks)";
-  // 윤건 자신 행동 제어 시 해제·면역: heroHooks B 블록이 처리
-  if ((code === "on_self_cc" || code === "on_dispel") && heroName === "윤건") return "윤건 상태이상 해제(heroHooks)";
   // 윤건 기본 공격·스킬 시 무효화 증가: 선언 시 인터럽트(battleEngine Stage 0)가 처리
   if ((code === "self_basic_count" || code === "self_skill_count") && heroName === "윤건" && /무효화/.test(name)) return "윤건 무효화(선언 시)";
   // 프레이야 신성 중첩: heroHooks (고유 효과)
@@ -186,6 +200,8 @@ interface WatchState {
 }
 
 
+
+
 /* ---------------- 영웅 고유 효과: 부가효과 상세내용 글 → 스탯 ---------------- */
 const DETAIL_STATS: Array<[RegExp, string, number]> = [
   [/주는\s*마법\s*피해량이\s*(\d+(?:\.\d+)?)%\s*증가/, "magic_dmg_up_pct", 1],
@@ -238,6 +254,7 @@ export function createWatchTable(rt: WatchRuntime) {
   const states: WatchState[] = [];
   for (const u of rt.units) {
     for (const g of u.spec.watchGroups ?? []) {
+      // '모든 아군 — 자신이 행동 제어에 걸릴 시' 는 이브(소유자)가 걸릴 때 아군 전체 해제, 전투당 1회도 이브 기준 (사용자 확인 2026-12-05)
       states.push({ owner: u, group: g, count: 0, firedBattle: 0, roundIdx: -1, firedRound: 0 });
     }
   }
@@ -258,7 +275,7 @@ export function createWatchTable(rt: WatchRuntime) {
       case "revive":
         return t === "on_revive" && ev.unit === o;
       case "immortal":
-        return t === "on_immortal" && ev.unit === o;
+        return (t === "on_immortal" || (t === "on_revive" && Boolean(st.group.alsoOnImmortal))) && ev.unit === o;
       case "indomitable":
         return t === "on_indomitable" && ev.unit === o;
       case "self_cc":
@@ -432,7 +449,7 @@ export function createWatchTable(rt: WatchRuntime) {
         // "모든 디버프(행동 제어) 해제" 처럼 행동 제어만 푸는 줄은 행동 제어만 해제
         const ccOnly = /행동\s*제어\)?\s*해제|\(행동\s*제어\)/.test(op.coeffOrValue || "");
         for (const t of targets) removed += ccOnly ? rt.cleanseCC(t, p.amount ?? 99) : rt.dispelAllyDebuffs(t, p.amount ?? 99);
-        rt.pushLog("passive_proc", label, `디버프 해제 ${removed}개`, owner);
+        rt.pushLog("passive_proc", label, `${targets.map((t) => t.spec.name).join(", ")} ${ccOnly ? "행동 제어" : "디버프"} 해제 ${removed}개`, owner);
         if (removed > 0) emit({ type: "dispel", unit: owner, count: removed });
         return;
       }
@@ -450,7 +467,7 @@ export function createWatchTable(rt: WatchRuntime) {
           } else if (/생명력 고정/.test(name)) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "hp_lock", label: "생명력 고정", kind: "buff", stat: "hp_lock", value: 1, turns, baseChance: 100 });
           } else if (/우위/.test(name)) {
-            rt.addFifoMod(t, owner.spec.unitId, { key: "superiority", label: "우위", kind: "buff", stat: "superiority", value: 1, turns, baseChance: 100, undispellable: true });
+            rt.addFifoMod(t, owner.spec.unitId, { key: "superiority", label: "우위", kind: "buff", stat: "superiority", value: 1, turns, baseChance: 100 });
           } else if (/모든 피해 면역|피해 면역/.test(name)) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "all_immunity", label: "모든 피해 면역", kind: "buff", stat: "all_immunity", value: 1, turns, baseChance: 100 });
           } else if (/^(.+?)\s*면역$/.test(name) && !/피해\s*면역|행동\s*제어/.test(name)) {

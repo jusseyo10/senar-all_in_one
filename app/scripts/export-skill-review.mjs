@@ -85,3 +85,30 @@ const tMerged = { ...tSeed, ...tDb };
 const tResult = Object.fromEntries(Object.entries(tMerged).filter(([, v]) => typeof v === "string" && v).sort(([a], [b]) => a.localeCompare(b, "ko")));
 writeFileSync(tPath, JSON.stringify(tResult, null, 2) + "\n", "utf8");
 console.log(`발동 시점 ${Object.keys(tResult).length}개를 seed/op-timing.seed.json 에 저장했습니다.`);
+
+// 16절 해제 가능 여부(portal_meta dispel_rule_v1) → seed/dispel-rule.seed.json
+const dPath = path.join(root, "seed", "dispel-rule.seed.json");
+const dRes = spawnSync(
+  process.execPath,
+  [
+    path.join(root, "node_modules", "wrangler", "bin", "wrangler.js"),
+    "d1", "execute", "DB", "--local",
+    "--config", path.join(root, "wrangler.local.jsonc"),
+    "--persist-to", path.join(root, ".wrangler", "state"),
+    "--command", "SELECT value_json FROM portal_meta WHERE key = 'dispel_rule_v1'",
+    "--json",
+  ],
+  { cwd: root, encoding: "utf8", windowsHide: true },
+);
+if (dRes.status !== 0) {
+  console.error(dRes.stderr || dRes.stdout);
+  process.exit(1);
+}
+const dOut = JSON.parse(dRes.stdout.slice(dRes.stdout.indexOf("[")));
+const dRaw = dOut?.[0]?.results?.[0]?.value_json;
+const dDb = dRaw ? JSON.parse(dRaw) : {};
+const dSeed = JSON.parse(readFileSync(dPath, "utf8"));
+const dMerged = { ...dSeed, ...dDb };
+const dResult = Object.fromEntries(Object.entries(dMerged).filter(([, v]) => v === "dispellable" || v === "undispellable").sort(([a], [b]) => a.localeCompare(b, "ko")));
+writeFileSync(dPath, JSON.stringify(dResult, null, 2) + "\n", "utf8");
+console.log(`해제 가능 여부 ${Object.keys(dResult).length}개를 seed/dispel-rule.seed.json 에 저장했습니다.`);

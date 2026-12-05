@@ -64,6 +64,8 @@ export interface SimCatalog {
   effects?: SimEffectEntry[];
   /** 발동 시점 검토 값 (portal_meta op_timing_v1 + seed). 키·값은 opTiming.ts */
   opTiming?: Record<string, string>;
+  /** 해제 가능 여부 편집 값 (portal_meta dispel_rule_v1 + seed). dispelRules.ts */
+  dispelRules?: Record<string, string>;
 }
 
 export interface SimTuningConfig {
@@ -303,6 +305,8 @@ export interface CompiledUnitSpec {
   role: string;
   form: string;
   transcendence: number;
+  /** 6성 스킬 강화 효과 적용 여부 (각성은 항상 true) */
+  skillEnhanced?: boolean;
   slot: 1 | 2 | 3 | 4 | 5;
   row: "front" | "back";
   attackType: SimAttackType;
@@ -381,6 +385,8 @@ export interface CompiledTeamSpec {
   units: CompiledUnitSpec[];
   totalSpeed: number;
   roleCounts: Record<string, number>;
+  /** 해제 가능 여부 편집 값 (효과 이름 → dispellable/undispellable) */
+  dispelRules?: Record<string, string>;
   effectOpsByName?: Record<string, EffectMicroOp[]>;
 }
 
@@ -903,6 +909,8 @@ export interface CompiledWatchGroup {
   /** 스킬 호출 (바엘 검은 밤의 탄식 등): 그 스킬 전체를 별개 행동으로 (쿨타임·각성 게이지 영향 없음) */
   callSkill?: CompiledSkillSpec;
   callSkillName?: string;
+  /** on_revive 묶음이 불사 발동에도 반응 (아일린 '자신 부활 시 [청천벽력·진] 발동') */
+  alsoOnImmortal?: boolean;
 }
 
 /** 방호 대상 배정 규칙 (사용자 설명 2026-12-05): 진형 번호 앞 방호자부터, 이미 방호받는 대상 제외, 최대 2명 */

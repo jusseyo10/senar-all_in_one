@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRawD1 } from "@/db";
 import { loadOpTimingForEngine } from "@/lib/simulator/opTimingStore";
+import { loadDispelRulesForEngine } from "@/lib/simulator/dispelRuleStore";
 
 export const dynamic = "force-dynamic";
 
@@ -92,6 +93,8 @@ export async function GET() {
       decks: deckRes.results ?? [],
       // 발동 시점 검토(Dev-engine architecture 15절) 값 → compiler 가 읽음
       opTiming: await loadOpTimingForEngine(),
+      // 해제 가능 여부 편집(16절) → battleEngine
+      dispelRules: await loadDispelRulesForEngine(),
     });
   } catch (error) {
     console.error("Simulator catalog GET error:", error);

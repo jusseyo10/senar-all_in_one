@@ -23,6 +23,7 @@ import {
 } from "./heroHooks";
 import { createWatchTable } from "./opWatch";
 import { SURVIVAL_DEFAULT_TIMING, countTimingKey } from "./opTiming";
+import { isUndispellableMod } from "./dispelRules";
 import { unitHasStatus } from "./targetStatus";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 import { evalBonusDamage } from "./bonusDamage";
@@ -1077,12 +1078,16 @@ export function runNvsNBattle(params: {
     }
   };
 
+  // 해제 가능 여부: 원문 [해제 불가]·중첩형 버프·16절 편집 값 (dispelRules.ts)
+  const dispelRuleMap = { ...(params.enemyTeam.dispelRules ?? {}), ...(params.allyTeam.dispelRules ?? {}) };
+  const undisp = (m: FifoModifier) => isUndispellableMod(m, dispelRuleMap);
+
   const cleanseCC = (target: UnitState, maxCount = 3): number => {
     let removed = 0;
     const removedMods: FifoModifier[] = [];
     const kept: FifoModifier[] = [];
     for (const m of target.fifoMods) {
-      if (removed < maxCount && m.kind === "cc" && !m.undispellable) {
+      if (removed < maxCount && m.kind === "cc" && !undisp(m)) {
         removed++;
         removedMods.push(m);
       } else {
@@ -1106,7 +1111,7 @@ export function runNvsNBattle(params: {
       const immuneToDispel = IMMUNITY_STATS.has(m.stat) || m.stat === "nullify";
       if (
         removed < count &&
-        !m.undispellable &&
+        !undisp(m) &&
         !immuneToDispel &&
         (m.kind === "buff" || m.kind === "hot" || m.kind === "shield")
       ) {
@@ -1135,7 +1140,7 @@ export function runNvsNBattle(params: {
     for (const m of target.fifoMods) {
       // 턴제 버프 감소는 피해 면역을 포함해 모든 턴제 버프(해제불가 제외)에 적용 (횟수제 무효화는 제외)
       if (
-        !m.undispellable &&
+        !undisp(m) &&
         m.stat !== "nullify" &&
         (m.kind === "buff" || m.kind === "hot" || m.kind === "shield")
       ) {
@@ -1167,7 +1172,7 @@ export function runNvsNBattle(params: {
     for (const m of target.fifoMods) {
       if (
         removed < count &&
-        !m.undispellable &&
+        !undisp(m) &&
         (m.kind === "debuff" || m.kind === "cc" || m.kind === "dot")
       ) {
         removed++;
@@ -1265,13 +1270,16 @@ export function runNvsNBattle(params: {
             value: -23,
           });
         }
+        // '모든 피해가 방어 무시 피해로 적용 [상시]' = 부가효과 상세 '방어력을 40% 무시' (사용자 확인 2026-12-05, 모든 공격)
+        const ignM = String(awSkill.rawExcerpt || "").match(/방어력을\s*(\d+(?:\.\d+)?)%\s*무시/);
+        const ignPct = ignM ? Number(ignM[1]) : 40;
         addPermMod(target, {
           key: `awakening_passive_${target.spec.unitId}_def_ignore`,
           groupKey: "awakening_passive_def_ignore",
-          label: `${awSkill.name} (방어 무시 +95%)`,
+          label: `${awSkill.name} (방어 무시 ${ignPct}%)`,
           kind: "buff",
           stat: "def_ignore_pct",
-          value: 95,
+          value: ignPct,
         });
         const tSnap = computeUnitCombatSnapshot(target);
         const healAmt = Math.round(tSnap.atk * 0.95);
@@ -1598,7 +1606,10 @@ export function runNvsNBattle(params: {
       // 고정데미지는 방호의 50% 추가 감쇄 미적용
       guardDmg = isFixedDamage ? guardTakeRaw : Math.floor(guardTakeRaw * 0.5);
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
-      const shareTotal = Math.floor(rawDmg * 0.8);
+      // 링크 감소율 = 링크 효과 수치 (루디 6성 강화 20%·각성 20%, 상세 % 기준). 옛 값 1 은 20% 로
+      const linkMod = defender.fifoMods.find((m) => m.stat === "link");
+      const linkPct = linkMod && linkMod.value > 1 ? Math.min(100, linkMod.value) : 20;
+      const shareTotal = Math.floor(rawDmg * (1 - linkPct / 100));
       const perAlly = Math.floor(shareTotal / alliesWithLink.length);
       primaryDmg = perAlly;
       linkShared = perAlly;
