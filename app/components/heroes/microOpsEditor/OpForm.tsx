@@ -239,6 +239,11 @@ export default function OpForm({ op, onChange, mode, attackType, effectNames }: 
             />
           </F>
         )}
+        {op.triggerType === "condition" && tp.code === "on_stack_reached" && (
+          <F label="고유 효과">
+            <input value={tp.stack ?? ""} onChange={(e) => setTp({ stack: e.target.value || undefined })} className={`${INPUT} w-28`} />
+          </F>
+        )}
         {op.triggerType === "on_hp_below" && (
           <F label="생명력 %">
             <NumIn value={tp.hpPct ?? 50} w="w-14" onChange={(n) => setTp({ hpPct: n ?? 50 })} />

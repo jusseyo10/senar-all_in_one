@@ -590,7 +590,7 @@ export default function SkillMicroOpsPanel({
     return rows.map(({ li, idxs }, ri) => {
       const l = li >= 0 ? dec.lines[li] : undefined;
       const openHere = idxs.find((i) => ops[i].id === openId);
-      const changed = l && l.mode === "change" ? l.opIds.map((id) => placed.decToDraft.get(id) ?? id).filter((id) => opNo.has(id)) : [];
+      const changed = l && (l.mode === "change" || l.mode === "call") ? l.opIds.map((id) => placed.decToDraft.get(id) ?? id).filter((id) => opNo.has(id)) : [];
       return (
         <React.Fragment key={`${li}_${ri}`}>
           <div className={`group px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""}`}>
@@ -616,7 +616,9 @@ export default function SkillMicroOpsPanel({
               return (
                 <button key={id} type="button" onClick={() => setOpenId(id)} className="block w-full text-left px-3 py-1.5 text-[12.5px] hover:bg-[#eef2f7]">
                   → <b>#{opNo.get(id)} {cleanName(op.name)}</b>{" "}
-                  {l!.level === 0
+                  {l!.mode === "call"
+                    ? "가 실행하는 스킬의 설명 줄"
+                    : l!.level === 0
                     ? "에 강화 값으로 반영"
                     : vr
                     ? `${l!.level}초월부터 ${variantText(op, vr)}`

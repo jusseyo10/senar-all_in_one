@@ -18,6 +18,8 @@ export interface TriggerParts {
   separateCast: boolean;
   orSkill?: number;
   roundUp?: { tr: number; n: number };
+  /** on_stack_reached 의 고유 효과 이름 (stack:귀면) */
+  stack?: string;
   rest: string[];
 }
 
@@ -35,6 +37,7 @@ export function parseTriggerParam(op: Pick<EditableMicroOp, "triggerType" | "tri
     } else if ((m = p.match(/^hp<=(\d+(?:\.\d+)?)%?$/))) out.hpPct = Number(m[1]);
     else if (p.startsWith("callSkill:")) out.callSkill = p.slice("callSkill:".length).trim();
     else if (p === "separateCast") out.separateCast = true;
+    else if (p.startsWith("stack:")) out.stack = p.slice("stack:".length).trim();
     else if ((m = p.match(/^or_skill:(\d+)$/))) out.orSkill = Number(m[1]);
     else if ((m = p.match(/^(\d+)초월부터\s*라운드당\s*(\d+)회$/))) out.roundUp = { tr: Number(m[1]), n: Number(m[2]) };
     else out.rest.push(p);
@@ -45,6 +48,7 @@ export function parseTriggerParam(op: Pick<EditableMicroOp, "triggerType" | "tri
 export function serializeTriggerParam(t: TriggerParts): string | undefined {
   const parts: string[] = [];
   if (t.code) parts.push(t.codeCount != null ? `${t.code}:${t.codeCount}` : t.code);
+  if (t.stack) parts.push(`stack:${t.stack}`);
   if (t.hpPct != null) parts.push(`hp<=${t.hpPct}%`);
   if (t.callSkill != null) parts.push(`callSkill:${t.callSkill}`);
   if (t.separateCast) parts.push("separateCast");
@@ -69,7 +73,8 @@ export const TRIGGER_CHOICES: Array<{ value: string; label: string; group: strin
   { value: "code:on_block_count", label: "자신이 막기 성공 N회 시", group: "자신 횟수" },
   { value: "type:on_hp_below", label: "자신의 생명력 N% 이하", group: "자신 상태" },
   { value: "type:on_death", label: "자신 사망 시", group: "자신 상태" },
-  { value: "type:on_stack_reached", label: "중첩 N 도달 시", group: "자신 상태" },
+  { value: "code:on_stack_reached", label: "자신의 고유 효과 N중첩 보유 시", group: "자신 상태" },
+  { value: "type:on_stack_reached", label: "중첩 N 도달 시 (예전 칸)", group: "자신 상태" },
   { value: "code:on_self_cc", label: "자신이 행동 제어에 걸릴 시", group: "자신 상태" },
   { value: "code:on_dispel", label: "디버프 해제 시", group: "자신 상태" },
   { value: "code:on_authority", label: "권능 발동 시", group: "생존 효과" },
@@ -88,7 +93,7 @@ export const TRIGGER_CHOICES: Array<{ value: string; label: string; group: strin
 
 /** N(횟수) 칸이 필요한 발동 */
 const COUNT_TYPES = new Set(["on_attack_count", "on_basic_count", "on_skill_count", "on_hit_received_count", "on_stack_reached"]);
-const COUNT_CODES = new Set(["on_block_count", "ally_skill_count", "ally_hit_received_count", "on_enemy_death", "on_ally_death", "on_any_death"]);
+const COUNT_CODES = new Set(["on_stack_reached", "on_block_count", "ally_skill_count", "ally_hit_received_count", "on_enemy_death", "on_ally_death", "on_any_death"]);
 
 export function triggerChoiceOf(op: Pick<EditableMicroOp, "triggerType" | "triggerParam">): string {
   if (op.triggerType === "condition") {
@@ -172,6 +177,7 @@ export function trigText(op: EditableMicroOp): string {
   if (op.triggerType === "condition") s = t.code ? (CODE_LABEL[t.code] || t.code).replace("N", n) : op.condition || "조건";
   else if (op.triggerType === "on_hp_below") s = `생명력 ${t.hpPct ?? 50}% 이하`;
   else s = (TYPE_LABEL[op.triggerType || "immediate"] || op.triggerType || "-").replace(" (스킬 사용 시)", "").replace(" (혹은 스킬 M회)", "").replace("N", n);
+  if (t.stack) s = s.replace("고유 효과", `[${t.stack}]`);
   if (t.orSkill) s += ` 혹은 스킬 ${t.orSkill}회`;
   const rts = op.payload?.requireTargetStatus && op.payload?.valueUnit !== "count" ? `대상 [${op.payload.requireTargetStatus}]` : "";
   const lim = [
