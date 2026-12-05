@@ -475,7 +475,7 @@ function AllSkillsView() {
         아래 표는 Dev-스킬 ops 분리 탭과 같은 양식이고, 오른쪽 칸만 &quot;문제점&quot; 대신 &quot;새 엔진에서 무엇으로 표현하는지&quot;를 보여줘요.
       </p>
       <div className="flex gap-4 items-start">
-        <div className="w-[220px] flex-none border border-[#d1d9e0] rounded-xl overflow-hidden">
+        <div className="w-[240px] flex-none sticky top-4 bg-white border border-[#d1d9e0] rounded-xl overflow-hidden">
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -494,8 +494,15 @@ function AllSkillsView() {
                   h.id === sel ? "bg-[#eef4fc] font-bold" : "hover:bg-[#f6f8fa]"
                 }`}
               >
-                {h.img && <img src={h.img} alt="" className="w-8 h-8 rounded-md object-cover flex-none" loading="lazy" />}
-                <span className="truncate">{h.name}</span>
+                <span className="w-11 h-11 rounded-lg overflow-hidden flex-none bg-[#eef2f7]">
+                  {h.img && <img src={h.img} alt="" className="w-full h-full object-cover" />}
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate">{h.name}</span>
+                  <span className="block truncate text-[12.5px] font-normal">
+                    {h.rar} · {h.role}
+                  </span>
+                </span>
               </button>
             ))}
           </div>
