@@ -10,7 +10,7 @@ import React, { useMemo } from "react";
 import { decodeComponentsToMicroOps, type DecodeIssue, type DecodeLine } from "@/lib/simulator/componentOpsDecoder";
 import { formatPayloadSummary, OP_KIND_META } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, MicroOpPayload } from "@/lib/simulator/simTypes";
-import { WATCH_TRIGGERS } from "@/lib/simulator/opWatch";
+import { WATCH_TRIGGERS, customEffectStats } from "@/lib/simulator/opWatch";
 import { engineHandlesLine, type EngineSkillView } from "./engineCompiled";
 import { KIND_COLOR, SkillText, SLOT_LABEL, TargetIcon, TRIGGER_LABEL, getCatalogEffects, type SkillView } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 
@@ -86,7 +86,26 @@ function targetText(op: EditableMicroOp): string {
   const sel = (SEL_KO[op.targetSelector || ""] || op.targetSelector || "").replace("N", String(op.targetCount ?? ""));
   return `${side} ${sel}${op.targetFilter ? ` (${op.targetFilter})` : ""}`;
 }
-function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload || {}): string {
+const STAT_KO: Record<string, string> = {
+  phys_atk_pct: "물리 공격력", magic_atk_pct: "마법 공격력", crit_rate_pct: "치명타 확률", crit_dmg_pct: "치명타 피해",
+  def_pct: "방어력", dmg_up_pct: "주는 피해량", phys_dmg_up_pct: "주는 물리 피해량", magic_dmg_up_pct: "주는 마법 피해량",
+  phys_vuln_pct: "받는 물리 피해", magic_vuln_pct: "받는 마법 피해", dr_pct: "받는 피해 감소", effect_resist_pct: "효과 저항",
+  def_ignore_pct: "방어 무시", weak_rate_pct: "약점 공격 확률", always_penetrate: "모든 공격 관통",
+};
+/** 영웅 고유 효과(귀면·신성 등): 부가효과 상세의 스탯을 모두 보여 줌 (엔진 customEffectStats 와 같은 값) */
+function customStatsText(op: EditableMicroOp, raw?: string): string {
+  const p = op.payload || {};
+  if (op.opKind !== "custom" || !raw || !p.effectName) return "";
+  const stats = customEffectStats(raw, p.effectName, true, 6);
+  if (!stats.length) return "";
+  const per = p.maxStacks || p.stacksPerApply ? " (1중첩당)" : "";
+  const dur = p.durationType === "turn" && p.durationValue ? ` (${p.durationValue}턴)` : p.durationType === "always" ? " [상시]" : "";
+  const stk = [p.stacksPerApply && p.stacksPerApply > 1 ? `${p.stacksPerApply}중첩씩` : "", p.maxStacks ? `최대 ${p.maxStacks}중첩` : ""].filter(Boolean).join(" · ");
+  return `${stats.map((x) => (x.stat === "always_penetrate" ? STAT_KO[x.stat] : `${STAT_KO[x.stat] || x.stat} ${x.value}%`)).join(", ")}${per}${dur}${stk ? ` · ${stk}` : ""}`;
+}
+function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload || {}, raw?: string): string {
+  const cs = customStatsText({ ...op, payload: p }, raw);
+  if (cs) return cs;
   if (p.effectName === "callSkill") {
     const nm = String(op.triggerParam || "").match(/callSkill:([^·]+)/)?.[1]?.trim() || "";
     return [`[${nm}] 실행`, p.value ? `위력 ${p.value}%` : "", p.amount ? `최대 ${p.amount}회` : "", /separateCast/.test(String(op.triggerParam)) ? "별개 취급" : ""]
@@ -176,6 +195,8 @@ export interface V3Result {
   lines: DecodeLine[];
   diff: ReturnType<typeof diffOps>;
   gaps: Map<string, Array<{ m: "add" | "mod"; label: string }>>;
+  /** 스킬 원문 (고유 효과 수치를 부가효과 상세에서 읽을 때) */
+  raw?: string;
 }
 const cache = new Map<string, V3Result>();
 export function decodeV3(s: SkillView, attackType: string): V3Result {
@@ -190,7 +211,7 @@ export function decodeV3(s: SkillView, attackType: string): V3Result {
   }
   const olds = s.opsSource === "db" || s.opsSource === "handmade_db" ? (s.ops as unknown as OldOp[]) : [];
   const gaps = new Map(r.ops.map((op) => [op.id, engineGaps(op, r.issues)]));
-  const out = { ...r, diff: diffOps(r.ops, olds), gaps };
+  const out = { ...r, diff: diffOps(r.ops, olds), gaps, raw: String((s.row as { raw_excerpt?: string }).raw_excerpt || "") };
   // 효과 사전이 아직 없으면(불러오기 전) 결과를 기억하지 않는다 → 사전이 오면 다시 분해
   if (getCatalogEffects().length > 0) cache.set(k, out);
   return out;
@@ -236,7 +257,7 @@ function OpRow({ op, no, v, sub, subLabel }: { op: EditableMicroOp; no: string; 
           </span>
         </span>
         <b className="text-[#0f172a] break-keep">{String(op.name || "").replace(/^-/, "")}</b>
-        <span className="text-[#1d4ed8] break-keep">{valueText(op)}</span>
+        <span className="text-[#1d4ed8] break-keep">{valueText(op, op.payload || {}, v.raw)}</span>
         <span className={`font-semibold break-keep ${sub ? "text-[#1f2328]" : enemy ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{sub ? "효과를 받은 대상" : targetText(op)}</span>
         <span className="text-[#1f2328] break-keep">{subLabel || trigText(op)}</span>
         <span className="text-right tabular-nums whitespace-nowrap">{chanceText(op)}</span>

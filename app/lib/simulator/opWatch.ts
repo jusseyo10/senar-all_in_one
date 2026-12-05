@@ -226,6 +226,12 @@ const DETAIL_STATS: Array<[RegExp, string, number]> = [
   [/(?<![가-힣])방어력이\s*(\d+(?:\.\d+)?)%\s*증가/, "def_pct", 1],
   [/효과\s*저항이\s*(\d+(?:\.\d+)?)%\s*증가/, "effect_resist_pct", 1],
   [/방어력을\s*(\d+(?:\.\d+)?)%\s*무시/, "def_ignore_pct", 1],
+  [/약점\s*공격\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/, "weak_rate_pct", 1],
+  // 용이무모 '단, 마법 공격력이 7% 감소합니다' (같은 스탯의 증가가 앞에 없을 때만)
+  [/마법\s*공격력이\s*(\d+(?:\.\d+)?)%\s*감소/, "magic_atk_pct", -1],
+  [/물리\s*공격력이\s*(\d+(?:\.\d+)?)%\s*감소/, "phys_atk_pct", -1],
+  // 내비치는 세계 '자신의 모든 공격에 관통 효과가 적용' (수치 없음 = 1)
+  [/모든\s*공격에\s*관통\s*효과가\s*적용/, "always_penetrate", 1],
 ];
 /** 스킬 원문의 '부가효과 상세내용' 에서 효과 이름 단락을 찾아 스탯 목록으로 */
 const UPGRADE_WORDS: Array<[RegExp, string]> = [
@@ -272,7 +278,7 @@ export function customEffectStats(raw: string | null | undefined, effect: string
   const out: Array<{ stat: string; value: number }> = [];
   for (const [re, stat, sign] of DETAIL_STATS) {
     const m = text.match(re);
-    if (m && !out.some((o) => o.stat === stat)) out.push({ stat, value: sign * Number(m[1]) });
+    if (m && !out.some((o) => o.stat === stat)) out.push({ stat, value: sign * Number(m[1] ?? 1) });
   }
   applyEnhanceUpgrade(txt, effect, out, enhanced, transcendence);
   return out;

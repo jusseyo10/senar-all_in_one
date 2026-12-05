@@ -307,7 +307,9 @@ export function formatPayloadSummary(opKind: MicroOpKind, payload: MicroOpPayloa
       ? "[즉시]"
       : payload.durationType === "count"
       ? `[${payload.durationValue ?? 1}회]`
-      : `(${payload.durationValue ?? 2}턴)`;
+      : payload.durationValue
+      ? `(${payload.durationValue}턴)`
+      : ""; // 지속 칸이 비면(귀면처럼 중첩 [상시]) 턴을 지어내지 않음
   const stkStr = payload.maxStacks ? ` [최대 ${payload.maxStacks}중첩]` : "";
   return `${valStr}${durStr}${stkStr}`.trim();
 }
