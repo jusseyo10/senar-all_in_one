@@ -162,7 +162,7 @@ export interface CompiledModifierTemplate {
   baseChance: number; // e.g. 100, 60
   undispellable?: boolean;
   maxStacks?: number;
-  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
+  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct" | "target_current_hp_pct";
   dotAttackType?: SimAttackType;
   timing?: "before_damage" | "per_hit" | "after_damage";
   lineIndex?: number;
@@ -372,7 +372,7 @@ export interface FifoModifier {
   stacks: number;
   maxStacks: number;
   undispellable: boolean;
-  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
+  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct" | "target_current_hp_pct";
   dotAttackType?: SimAttackType;
   dotDmgMult?: number;
   crystalFixedDmg?: number;

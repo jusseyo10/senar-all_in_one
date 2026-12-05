@@ -872,7 +872,7 @@ function parseDamageAndEffectsFromText(
       [/즉사/, "instant_death", "즉사", 0.2],
     ];
     for (const [re, stat, label, fallbackCoeff] of dotPairs) {
-      if (re.test(ln) && !/면역|폭발|턴\s*감소|상승\s*:|상태일\s*경우|상태인\s*대상|보유\s*시|보유한\s*적/.test(ln)) {
+      if (re.test(ln) && !/면역|폭발|턴\s*감소|상승\s*:|적용\s*확률|확률\s*증가|상태일\s*경우|상태인\s*대상|보유\s*시|보유한\s*적/.test(ln)) {
         const gPct = glossaryMap.get(label);
         const pctVal = gPct ? gPct : fallbackCoeff * 100;
         const isUndispellable =
@@ -893,7 +893,8 @@ function parseDamageAndEffectsFromText(
             lineIndex: li,
             ...(isPerDispelledBuff ? { perDispelledBuff: true } : {}),
             undispellable: isUndispellable,
-            dotBasis: "atk_pct",
+            // 즉사: 매 턴 대상 현재 생명력의 N% 피해 (사용자 확인 2026-12-05)
+            dotBasis: stat === "instant_death" ? "target_current_hp_pct" : "atk_pct",
             dotAttackType: attackType,
           },
         });
@@ -1237,6 +1238,7 @@ function parseDamageAndEffectsFromText(
       if (Array.isArray(rawOps) && rawOps.length > 0) {
         const activeOps: import("./simTypes").EditableMicroOp[] = [];
         let seenDamage = false;
+        const opMatchedMods = new Set<object>();
         // 주 피해 op(스킬 시전에 바로 실행되는 첫 적군 피해 op). 같은 대상의 피해 op 는 수치를 합친다 (예: 공격력 % + 고정 피해가 두 op 로 나뉜 경우)
         let mainDamageOp: import("./simTypes").EditableMicroOp | null = null;
         for (const rawOp of rawOps) {
@@ -1343,8 +1345,12 @@ function parseDamageAndEffectsFromText(
             }
           } else {
             const cleanName = activeOp.name.replace(/^-/, "").trim();
-            const matchedMod = compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName);
+            // 같은 이름 효과가 여러 줄이면(예: 크리스 즉사 + 6초월 효과 추가 즉사) op 순서대로 하나씩 짝짓는다
+            const matchedMod =
+              compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName && !opMatchedMods.has(m)) ??
+              compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName);
             if (matchedMod) {
+              opMatchedMods.add(matchedMod);
               matchedMod.mod.baseChance = activeOp.chancePct;
               if (activeOp.payload?.value !== undefined) matchedMod.mod.value = activeOp.payload.value;
               if (activeOp.payload?.durationValue !== undefined) matchedMod.mod.turns = activeOp.payload.durationValue;
@@ -3137,6 +3143,17 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       refAccGrade: sl.refAccGrade || 6,
       refAccText: refAcc?.effect_text_6star || "",
     });
+
+    // 패시브 '즉사 효과 적용 확률 증가 [상시]' (아킬라·녹스): 자기 스킬의 즉사 확률에 더한다 (35% + 25% = 60%)
+    const idUpM = passiveRawText.match(/즉사\s*효과\s*적용\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/);
+    if (idUpM) {
+      const up = Number(idUpM[1]);
+      for (const sk of [basicSkill, ...activeSkills, awakeningSkill]) {
+        for (const am of sk?.appliedModifiers ?? []) {
+          if (am.mod.stat === "instant_death") am.mod.baseChance = Math.min(100, am.mod.baseChance + up);
+        }
+      }
+    }
 
     units.push({
       unitId: `${side}_${sl.slot}`,

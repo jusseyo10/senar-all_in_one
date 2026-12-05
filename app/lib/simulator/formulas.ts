@@ -508,12 +508,16 @@ export function computeDotTick(params: {
   casterDmgUpPct: number;
   target: UnitState;
   targetSnap: UnitCombatSnapshot;
-  dotBasis: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
+  dotBasis: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct" | "target_current_hp_pct";
   coeff: number;
   attackType: SimAttackType;
   dotStat?: string;
   bleedCount?: number;
 }): number {
+  // 즉사: 대상 현재 생명력의 N% 를 그대로 (방어·피해 증감 계산 없음)
+  if (params.dotBasis === "target_current_hp_pct") {
+    return Math.max(0, Math.floor(params.target.hp * params.coeff));
+  }
   let base =
     params.dotBasis === "atk_pct"
       ? params.casterSnapAtk * params.coeff

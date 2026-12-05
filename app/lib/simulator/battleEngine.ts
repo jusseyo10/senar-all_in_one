@@ -4697,7 +4697,7 @@ export function runNvsNBattle(params: {
               dotStat: mod.stat,
               bleedCount: bleedCnt,
             });
-            const tickDmg = Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
+            const tickDmg = mod.dotBasis === "target_current_hp_pct" ? rawTickDmg : Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
             pushLog(
               "dot",
               `${actor.spec.name} ${mod.label} 피해`,
