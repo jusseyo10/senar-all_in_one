@@ -441,6 +441,10 @@
 /* 포털(Tailwind) 기본 스타일과 섞일 때 목업 모양 유지용. Micro-Ops 패널(.mo-host) 안은 포털 스타일 그대로 */
 .enc-root{position:relative;height:100vh;overflow:hidden}
 .enc-root #app{height:100%}
+/* 좁은 창(세로로 쌓이는 배치)에서는 높이를 화면에 고정하지 않고 페이지 전체가 세로로 스크롤되게 (위 100vh·overflow:hidden 이 860px 이하 규칙을 덮어 스크롤이 막히던 문제) */
+@media (max-width:860px){.enc-root{height:auto;overflow:visible}
+.enc-root #app{height:auto}
+}
 .enc-root img:not(.mo-host *),.enc-root svg:not(.mo-host *){display:inline;vertical-align:middle}
 .enc-root .mo-host{margin-top:6px}
 .enc-root .gcard.empty{background:#f8fafc;border-style:dashed}
