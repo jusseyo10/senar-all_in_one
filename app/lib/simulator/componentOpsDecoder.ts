@@ -362,8 +362,11 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     // 원문 줄 앞머리의 조건("… 시, …")도 같이 본다
     const head = text.match(/^(.*?(?:시|경우|되면))[,，]\s*/);
     const all = [...conds, ...(head ? [head[1]] : [])];
-    for (const r of TRIGGER_RULES) {
-      for (const cd of all) {
+    const firstTrig = TRIGGER_RULES.findIndex((r) => String(r.re).includes("해당"));
+    for (const [ri, r] of TRIGGER_RULES.entries()) {
+      // 앞쪽 속성 규칙(대상 상태·제한·편성 등)은 원문 줄 전체에서도 찾는다
+      const pool = ri < firstTrig ? [...all, text] : all;
+      for (const cd of pool) {
         const m = cd.match(r.re);
         if (m) {
           r.apply(m, t);
@@ -409,7 +412,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const filter = [tgt.filter, t.targetFilterAdd].filter(Boolean).join(", ") || undefined;
     const payload: MicroOpPayload = { ...opts.payload };
     if (t.requireTargetStatus) payload.requireTargetStatus = t.requireTargetStatus;
-    if (t.atkCapPct && payload.scalings) payload.scalings = payload.scalings.map((s) => ({ ...s, atkCapPct: t.atkCapPct }));
+    if (t.atkCapPct && payload.scalings) payload.scalings = payload.scalings.map((s) => (/max_hp|cur_hp/.test(s.basis) ? { ...s, atkCapPct: t.atkCapPct } : s));
     const macroKey = `${c.target_selector_text}|${(c.conditions || []).join("|")}|${c.section}${c.section_level ?? ""}`;
     return {
       id: mkId(),
@@ -441,6 +444,19 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const text = fixTypos(textOverride ?? c.source_text ?? "").trim();
     const out: EditableMicroOp[] = [];
 
+    // 방어 무시 N% / 생명력 비례 제한 → 같은 스킬의 피해 op 칸
+    const ignOnly = text.match(/^(?:효과\s*추가\s*[:：]\s*)?방어\s*무시\s*(\d+)%$/);
+    const capOnly = text.match(/^\(?생명력\s*비례\s*피해는\s*시전자\s*공격력의\s*([\d,]+)%\s*제한\)?$/);
+    if (ignOnly || capOnly) {
+      const dmg = [...ops].reverse().find((o) => o.opKind === "damage");
+      if (dmg) {
+        const pay = { ...(dmg.payload || {}) };
+        if (ignOnly) pay.ignoreDefensePct = Number(ignOnly[1]);
+        if (capOnly && pay.scalings) pay.scalings = pay.scalings.map((x) => (/max_hp|cur_hp/.test(x.basis) ? { ...x, atkCapPct: Number(capOnly[1].replace(/,/g, "")) } : x));
+        dmg.payload = pay;
+        return out;
+      }
+    }
     // 치명타·약점 확정 → 같은 스킬의 피해 op 에 붙임
     const sureM = text.match(/^(치명타|약점\s*공격)\s*확률\s*100%\s*추가\s*적용/);
     if (sureM) {
@@ -616,7 +632,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const m = text.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
     const head = m ? m[1].trim() : "";
     const body = m ? m[2].trim() : text;
-    const addLike = /추가$/.test(head) || !m;
+    const addLike = /추가$/.test(head) || !m || /^(자신|모든\s*아군|모든\s*적군|아군|적군)$/.test(head);
     if (addLike && !/^피해량\s*추가/.test(head)) {
       const added = opsOfComponent(c, body);
       for (const op of added) op.transcendenceTag = level === 0 ? "upgrade" : (`t${level}_add` as EditableMicroOp["transcendenceTag"]);
@@ -624,10 +640,10 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       return;
     }
     // 값 바꾸기: 대상 op 찾기 (효과 이름 → 같은 이름 op, 피해량 → damage op)
-    const effs = findEffects(body);
+    const effs = findEffects(body.replace(/\s*최대\s*증가\s*수치.*$/, " 증가").replace(/\s*효과\s*(\d)/, " $1"));
     const pick = (pred: (o: EditableMicroOp) => boolean) => [...ops].reverse().find(pred);
     let target: EditableMicroOp | undefined;
-    if (/^(치명타|약점\s*공격)\s*확률\s*100%\s*추가\s*적용/.test(body)) {
+    if (/^(치명타|약점\s*공격)\s*확률\s*100%\s*추가\s*적용|^치명타\s*피해\s*\d+%\s*추가\s*적용/.test(body)) {
       target = pick((o) => o.opKind === "damage");
     } else if (/피해량|회복량/.test(head) || /피해량\s*추가/.test(head)) {
       target = /회복량/.test(head)
@@ -635,6 +651,14 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         : /추가/.test(head) || /고정\s*피해/.test(body)
         ? pick((o) => o.opKind === "conditional_bonus_damage") ?? pick((o) => o.opKind === "damage")
         : ops.find((o) => o.opKind === "damage" && o.triggerType === "immediate") ?? pick((o) => o.opKind === "damage" || o.opKind === "conditional_bonus_damage");
+    } else if (/라운드당\s*발동\s*최대\s*횟수\s*(\d+)회/.test(body)) {
+      const call = pick((o) => o.payload?.effectName === "callSkill");
+      if (call) {
+        const n = Number(body.match(/라운드당\s*발동\s*최대\s*횟수\s*(\d+)회/)![1]);
+        if (level === 0) call.maxPerRound = n;
+        else call.triggerParam = `${call.triggerParam || ""} · ${level}초월부터 라운드당 ${n}회`;
+        return;
+      }
     } else if (effs.length) {
       const nm = effs[0].def.name;
       target = pick((o) => o.payload?.effectName === nm);
@@ -655,10 +679,22 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const unitM = body.match(/(\d+)\s*(초|개|턴|회)/);
     const sureU = body.match(/^(치명타|약점\s*공격)\s*확률\s*100%\s*추가\s*적용/);
     if (probInBody && !/확률\s*(?:증가|감소)/.test(body)) v.chancePct = Number(probInBody[1]);
-    const turnInBody = !/턴/.test(head) && body.match(/\[(\d+)턴\s*지속\]/);
+    const turnInBody = !/턴/.test(head) && (body.match(/\[(\d+)턴\s*지속\]/) || body.match(/지속\s*(\d+)턴/));
+    const capM = body.match(/최대\s*증가\s*수치\s*([\d,]+(?:\.\d+)?)/);
+    const applyCntM = body.match(/(?:적용|타격)\s*횟수(?:\s*증가)?\s*(\d+)회/);
+    const gaugeM = target.opKind === "resource_stack" && body.match(/(\d+)\s*$/);
     if (turnInBody) pay.durationValue = Number(turnInBody[1]);
-    if (fixedUp && pay.scalings?.length) {
+    if (capM) {
+      pay.amount = Number(capM[1].replace(/,/g, ""));
+    } else if (applyCntM) {
+      if (pay.scalings) pay.hits = Number(applyCntM[1]);
+      else pay.stacksPerApply = Number(applyCntM[1]);
+    } else if (gaugeM) {
+      pay.amount = Number(gaugeM[1]);
+    } else if (fixedUp && pay.scalings?.length) {
       pay.scalings = [{ ...pay.scalings[0], coeffPct: Number(fixedUp[1]) }, ...pay.scalings.slice(1)];
+    } else if (/^치명타\s*피해\s*(\d+)%\s*추가\s*적용/.test(body) && pay.scalings) {
+      pay.critDmgBonusPct = Number(body.match(/^치명타\s*피해\s*(\d+)%/)![1]);
     } else if (sureU && (target.opKind === "damage" || target.opKind === "conditional_bonus_damage")) {
       Object.assign(pay, sureU[1] === "치명타" ? { critRateBonusPct: 100 } : { weakRateBonusPct: 100 });
     } else if (unitM && ["cd_shift", "buff_dispel", "debuff_dispel", "turn_reduce", "turn_extend"].includes(target.opKind)) {
