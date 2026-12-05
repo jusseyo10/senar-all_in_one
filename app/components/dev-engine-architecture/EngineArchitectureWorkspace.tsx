@@ -497,12 +497,7 @@ function AllSkillsView() {
                 <span className="w-11 h-11 rounded-lg overflow-hidden flex-none bg-[#eef2f7]">
                   {h.img && <img src={h.img} alt="" className="w-full h-full object-cover" />}
                 </span>
-                <span className="min-w-0">
-                  <span className="block truncate">{h.name}</span>
-                  <span className="block truncate text-[12.5px] font-normal">
-                    {h.rar} · {h.role}
-                  </span>
-                </span>
+                <span className="min-w-0 truncate text-[15.5px]">{h.name}</span>
               </button>
             ))}
           </div>
