@@ -3693,6 +3693,8 @@ export function runNvsNBattle(params: {
     }));
   };
 
+  /** elapseCooldowns 는 아래에서 정의 (개전 큐에서 executeSkill 이 먼저 불릴 수 있어 훅으로 연결) */
+  let elapseHook: ((dtSec: number) => void) | null = null;
   const executeSkill = (
     caster: UnitState,
     skill: CompiledSkillSpec,
@@ -3702,6 +3704,15 @@ export function runNvsNBattle(params: {
     forcedSingleTarget?: UnitState
   ) => {
     if (!caster.alive) return;
+
+    // 끼어든 행동도 자기 행동 시간을 다 쓴다 (사용자 규칙 2026-12-05): 반격·엄호·협공 = 기본 공격 시간,
+    // 연속 발동·스킬 호출 = 스킬 시간. 먼저 시전한 스킬 쿨타임도 그만큼 더 줄어든다.
+    // 패시브가 거는 피해·효과(합성 스킬, 칸 = passive)는 행동이 아니라 시간 없음
+    if (reasonTag) {
+      const isRealSkill = skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
+      if (reasonTag === "counter") elapseHook?.(tuning.dtBasicSec);
+      else if (isRealSkill) elapseHook?.(tuning.dtSkillSec);
+    }
 
     if (!reasonTag) {
       if (skill.slot === "awakening") {
@@ -4986,6 +4997,8 @@ export function runNvsNBattle(params: {
       }
     }
   };
+
+  elapseHook = elapseCooldowns;
 
   const runPersonalTurn = (actor: UnitState) => {
     if (!actor.alive) return;
