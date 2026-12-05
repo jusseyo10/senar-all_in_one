@@ -982,6 +982,92 @@ const HARD: Hard[] = [
   { hero: "유이", slot: "passive", what: "생명력 50% 이하 1회: 자신 25% 회복 + 보호막 20%", text: "원문에서 못 찾음", v: "none" },
   { hero: "유이", slot: "passive", what: "행동 제어 1회 즉시 해제", text: "확인 필요", v: "diff" },
 ];
+const HARD_SKILL: Record<string, Record<string, string>> = {
+  "카마도 탄지로": {
+    "passive": "히노카미 카구라",
+    "skill2": "히노카미 카구라 원무일섬"
+  },
+  "루디": {
+    "passive": "6성 견고한 방패 / 각성 철옹의 방벽"
+  },
+  "겔리두스": {
+    "passive": "얼음 여왕의 가호"
+  },
+  "라드그리드": {
+    "passive": "준비된 병략"
+  },
+  "토미오카 기유": {
+    "passive": "물의 호흡"
+  },
+  "하연": {
+    "passive": "심연의 고행자",
+    "skill2": "봉월문"
+  },
+  "선란": {
+    "passive": "귀면무사"
+  },
+  "밀리아": {
+    "passive": "광채의 수정비늘",
+    "skill2": "수정의 숨결"
+  },
+  "윤건": {
+    "passive": "신지의 관료"
+  },
+  "아일린": {
+    "passive": "6성 포디나의 분노 / 각성 불꽃의 화신"
+  },
+  "연희": {
+    "passive": "혜안"
+  },
+  "여포": {
+    "passive": "초인적인 힘"
+  },
+  "아가츠마 젠이츠": {
+    "passive": "번개의 호흡"
+  },
+  "프레이야": {
+    "passive": "아름다운 지배자"
+  },
+  "코쵸우 시노부": {
+    "passive": "벌레의 호흡"
+  },
+  "파이": {
+    "passive": "6성 솟구치는 불꽃 / 각성 영원한 불꽃"
+  },
+  "이브": {
+    "passive": "생명의 기원"
+  },
+  "델론즈": {
+    "passive": "죽음의 경계"
+  },
+  "관우": {
+    "skill2": "진두지휘"
+  },
+  "루시": {
+    "skill2": "신내림"
+  },
+  "클레미스": {
+    "skill1": "완벽한 함정"
+  },
+  "스쿨드": {
+    "skill2": "성좌의 비밀"
+  },
+  "바엘": {
+    "skill1": "은광의 여왕"
+  },
+  "동영": {
+    "skill1": "황천의 숨결",
+    "passive": "황천의 동행자"
+  },
+  "아리스": {
+    "skill2": "끝내볼까?",
+    "awakening": "위태로운 공존"
+  },
+  "유이": {
+    "passive": "전장의 마에스트로"
+  }
+};
+const SLOT_KO: Record<string, string> = { passive: "패시브", skill1: "스킬 1", skill2: "스킬 2", awakening: "각성기", basic: "기본 공격" };
 const HV_META: Record<HV, { label: string; bg: string; bd: string }> = {
   ok: { label: "원문과 같음", bg: "#ffffff", bd: "#d1d9e0" },
   diff: { label: "원문과 다름", bg: MOD_BG, bd: MOD_BD },
@@ -1008,14 +1094,51 @@ function HardcodeSection() {
       <p>
         이 밖에 스킬 원문 글자를 직접 읽어 계산하는 규칙도 있어요: 처치 시 연속 발동(N% 위력), 처치 시 쿨타임 초기화, 현재 생명력 비례 피해량 증가, 즉시 처형, 치명타·약점 100% 추가, 관통. 이것도 op 칸이 아니라 원문 글자로 계산돼요.
       </p>
-      <Table
-        head={["영웅", "엔진이 하는 일", "원문", "판정", "내 코멘트"]}
-        rows={heroes.flatMap((h) =>
-          HARD.filter((x) => x.hero === h).map((x, i) => ({
-            cells: [i === 0 ? <b key="h">{h}</b> : "", x.what, x.text, <HvTag key="v" v={x.v} />, <CommentBox key="c" k={hardKey(x)} />],
-          }))
-        )}
-      />
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-[13.5px]">
+          <thead>
+            <tr>
+              {["스킬", "엔진이 하는 일", "원문", "판정", "내 코멘트"].map((h) => (
+                <th key={h} className="text-left font-bold text-[#17263d] border-b-2 border-[#8c959f] px-2.5 py-2 whitespace-nowrap">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {heroes.map((h) => {
+            const xs = HARD.filter((x) => x.hero === h);
+            return (
+              <tbody key={h}>
+                <tr>
+                  <td colSpan={5} className="px-2.5 pt-4 pb-1.5 text-[15.5px] font-bold text-[#17263d] border-b-2 border-[#8c959f]">
+                    {h}
+                  </td>
+                </tr>
+                {xs.map((x, i) => (
+                  <tr
+                    key={i}
+                    className={`align-top ${i === xs.length - 1 ? "border-b-[2.5px] border-[#57606a]" : "border-b border-[#e6ebf1]"}`}
+                  >
+                    <td className="px-2.5 py-2 min-w-[150px]">
+                      <span className="font-bold">{SLOT_KO[x.slot] || x.slot}</span>
+                      <br />
+                      {HARD_SKILL[h]?.[x.slot] || ""}
+                    </td>
+                    <td className="px-2.5 py-2">{x.what}</td>
+                    <td className="px-2.5 py-2">{x.text}</td>
+                    <td className="px-2.5 py-2">
+                      <HvTag v={x.v} />
+                    </td>
+                    <td className="px-2.5 py-2">
+                      <CommentBox k={hardKey(x)} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            );
+          })}
+        </table>
+      </div>
       <p>
         <b>새 엔진:</b> 원문과 같은 줄은 op 로 옮기고 하드코딩을 지워요. 원문과 다르거나 없는 줄은 지우거나 원문대로 고쳐요(사용자 확인 후).
       </p>
