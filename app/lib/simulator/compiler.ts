@@ -15,7 +15,7 @@ import {
 import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
-import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
+import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
 import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
@@ -700,15 +700,23 @@ function parseDamageAndEffectsFromText(
       const requireAllyRoleAtStart = roleReqM
         ? { role: roleReqM[1], minCount: Number(roleReqM[2]) }
         : prev?.requireAllyRoleAtStart;
-      const divConsumeM = ln.match(/\[신성\]을\s*(\d+)개\s*우선\s*소모/);
+      // '[신성]을 N개 우선 소모' (프레이야): 고유 효과 중첩은 감시표 칸(custom_이름)에 쌓이고, 1중첩 스탯은 부가효과 상세
+      const divConsumeM = ln.match(/\[([^\]]+)\]을\s*(\d+)개\s*우선\s*소모/);
+      const consumeStat = divConsumeM
+        ? customEffectStats(raw, divConsumeM[1], compilingSkillEnhanced, transcendence)[0] ??
+          (hero.skills || [])
+            .filter((o) => o.form_id === sk.form_id && o !== sk)
+            .map((o) => customEffectStats(o.raw_excerpt, divConsumeM[1], compilingSkillEnhanced, transcendence)[0])
+            .find(Boolean)
+        : undefined;
       const consumeCounter = divConsumeM
         ? {
-            key: "freya_divinity",
-            count: Number(divConsumeM[1]),
-            groupKey: "passive_freya_divinity",
-            stat: "magic_atk_pct",
-            unitValue: 5,
-            labelPrefix: "신성",
+            key: `custom_${divConsumeM[1]}`,
+            count: Number(divConsumeM[2]),
+            groupKey: `custom_${divConsumeM[1]}`,
+            stat: consumeStat?.stat ?? "magic_atk_pct",
+            unitValue: consumeStat?.value ?? 5,
+            labelPrefix: divConsumeM[1],
           }
         : prev?.consumeCounter;
       const secOverride =
@@ -1799,13 +1807,37 @@ function selfOrWatchTrigger(
   if (!/^passive/.test(slot)) return null;
   const code = SELF_TRIGGER_CODE[String(op.triggerType)];
   if (!code) return null;
-  // 전투 시작 시 op 는 영웅 고유 효과만 (나머지는 원문 파싱 경로가 이미 처리)
-  if (code === "self_battle_start" && op.opKind !== "custom") return null;
+  // 전투 시작 시 op: 고유 효과 + 턴제 효과(우위·링크·상태 면역·피해량 증가 등)를 감시표가 실행.
+  // 개전 무효화·권능·모든 피해 면역·위장·보호막·축복·부활 표시는 survival 경로가 이미 처리
+  if (code === "self_battle_start" && op.opKind !== "custom") {
+    const p = op.payload ?? {};
+    const nm = String(p.effectName || op.name || "");
+    if (p.durationType !== "turn") return null;
+    if (op.opKind === "shield" || op.opKind === "revive" || /피해\s*면역|위장|무효화|권능|축복/.test(nm)) return null;
+  }
   if (code === "self_hp_below") {
     const m = (op.triggerParam || op.condition || op.coeffOrValue || "").match(/(\d+)\s*%/);
     return { code, count: 1, hpPct: m ? Number(m[1]) : 50 };
   }
   return { code, count: Math.max(1, Number(op.triggerCount ?? 1)) };
+}
+
+/** 강화·초월 '턴 상승: X [N턴 지속]' / '턴 상승 : X 지속 N턴' 이 op 지속에 아직 안 들어간 경우 감시표 실행 값에 반영 */
+function turnUpgradeOf(raw: string | null | undefined, effectName: string, transcendence: number): number | null {
+  if (!effectName) return null;
+  let on = false;
+  let out: number | null = null;
+  const key = effectName.replace(/\s+/g, "");
+  for (const ln of String(raw || "").split(/\r?\n/)) {
+    if (/^부가\s*효과\s*상세/.test(ln)) break;
+    if (/^스킬\s*강화\s*효과/.test(ln)) { on = compilingSkillEnhanced; continue; }
+    const tm = ln.match(/^(\d+)초월\s*효과/);
+    if (tm) { on = Number(tm[1]) <= transcendence; continue; }
+    if (!on) continue;
+    const m = ln.match(/턴\s*상승\s*:\s*(.+?)\s*(?:\[\s*(\d+)\s*턴|지속\s*(\d+)\s*턴)/);
+    if (m && m[1].replace(/\s+/g, "") === key) out = Number(m[2] ?? m[3]);
+  }
+  return out;
 }
 
 function buildWatchGroups(
@@ -1823,10 +1855,13 @@ function buildWatchGroups(
     const sk = formSkills[idx];
     const ops = spec.microOps ?? [];
     const groups = new Map<string, { code: string; count: number; ops: Op[]; callSkill?: string; hpPct?: number; stackName?: string; timingKey: string }>();
-    for (const op of ops) {
-      const t = selfOrWatchTrigger(op, sk.slot);
+    for (const op0 of ops) {
+      const t = selfOrWatchTrigger(op0, sk.slot);
       if (!t) continue;
-      if (watchSkipReason(hero.name, t.code, op)) continue;
+      if (watchSkipReason(hero.name, t.code, op0)) continue;
+      let op = op0;
+      const tu = op0.payload?.durationType === "turn" ? turnUpgradeOf(sk.raw_excerpt, String(op0.payload?.effectName || ""), transcendence) : null;
+      if (tu && tu !== op0.payload?.durationValue) op = { ...op0, payload: { ...op0.payload, durationValue: tu } };
       const key = `${t.code}:${t.count}|${op.triggerParam ?? ""}|${JSON.stringify(op.macroCondition ?? null)}${watchGroupSuffix(sk.raw_excerpt, op)}`;
       const g = groups.get(key) ?? {
         code: t.code,
@@ -1989,6 +2024,7 @@ function compileHeroSurvivalAndPassives(params: {
   permanentMods: CompiledModifierTemplate[];
   teamAuras: CompiledUnitSpec["passiveTeamAuras"];
   hasRoleSupportBonus: boolean;
+  nullifyOnDeclare?: CompiledUnitSpec["nullifyOnDeclare"];
 } {
   const {
     hero,
@@ -2038,9 +2074,13 @@ function compileHeroSurvivalAndPassives(params: {
   if (/불굴\s*상태로\s*부활/.test(activeText)) {
     const hm = activeText.match(/불굴.*?(\d+)회/);
     const healM = activeText.match(/불굴\s*발동\s*시.*공격력의\s*(\d+)%/);
+    // '적군 사망 시, 불굴 효과의 피격 횟수가 N회만큼 증가' (상세) / 초월 '효과 상승 : … N회 증가'
+    const gainDet = passiveText.match(/적군\s*사망\s*시\s*,?\s*불굴\s*효과의\s*피격\s*횟수가?\s*(\d+)회/);
+    const gainUp = activeText.match(/효과\s*상승\s*:\s*적군\s*사망\s*시\s*,?\s*불굴\s*효과의\s*피격\s*횟수\s*(\d+)회/);
     survival.indomitable = {
       hits: hm ? Number(hm[1]) : 8,
       healAtkCoeff: healM ? Number(healM[1]) / 100 : undefined,
+      gainOnEnemyDeath: gainUp ? Number(gainUp[1]) : gainDet ? Number(gainDet[1]) : undefined,
     };
   }
 
@@ -2072,6 +2112,33 @@ function compileHeroSurvivalAndPassives(params: {
       if (!survival.blessingRatio || cap < survival.blessingRatio) {
         survival.blessingRatio = cap;
       }
+    }
+  }
+
+  // 고통 감내 [상시]: 수치는 부가효과 상세 '최대 생명력 10% 이상의 피해를 받을 경우 75%의 피해량을 5턴간 나누어'
+  if (lines.some((l) => /^-\s*고통\s*감내\s*\[상시\]/.test(l))) {
+    const det = (passiveText.split(/부가\s*효과\s*상세내용/)[1] || "").match(/최대\s*생명력\s*(\d+)%\s*이상의?\s*피해를\s*받을\s*경우\s*(\d+)%의\s*피해량을\s*(\d+)턴/);
+    survival.painEndurance = det
+      ? { thresholdPct: Number(det[1]), spreadPct: Number(det[2]), turns: Number(det[3]) }
+      : { thresholdPct: 10, spreadPct: 75, turns: 5 };
+  }
+  // 축복 [상시] (원문): 상한 = 강화·초월 '축복의 피격 제한 수치가 최대 생명력의 N%' > 상세 '최대 생명력의 N%를 넘을 수 없습니다'
+  {
+    const blLine = lines.find((l) => /^-\s*(?:.*,\s*)?축복\s*\[상시\]/.test(l) && !/효과\s*상승/.test(l));
+    if (blLine) {
+      let pct = 0;
+      for (const l of lines) {
+        const m = l.match(/축복의\s*피격\s*제한\s*수치가\s*최대\s*생명력의\s*(\d+)%/);
+        if (m) pct = Number(m[1]);
+      }
+      if (!pct) {
+        const det = passiveText.split(/부가\s*효과\s*상세내용/)[1] || "";
+        const m = det.match(/-\s*축복\s*\r?\n[^\n]*?최대\s*생명력의\s*(\d+)%를?\s*넘을\s*수\s*없/);
+        pct = m ? Number(m[1]) : 40;
+      }
+      const roleM = blLine.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상/);
+      if (roleM) survival.blessingConditional = { ratio: pct / 100, requireAllyRole: { role: roleM[1], minCount: Number(roleM[2]) } };
+      else survival.blessingRatio = Math.min(survival.blessingRatio ?? 1, pct / 100);
     }
   }
 
@@ -2230,6 +2297,46 @@ function compileHeroSurvivalAndPassives(params: {
     }
   }
 
+  // 영웅 고유 효과 [상시] (용이무모·6초월 '전투 시작 시 내비치는 세계 [상시]' 등): 스탯은 부가효과 상세에서 읽음
+  {
+    let side: typeof curSide = "self";
+    const TRIGGER_RE = /발동\s*(?:시|마다)|사망\s*시|이하가\s*되면|당할\s*시|부활\s*시|처치\s*시|피격\s*시|보유\s*시|\d+회\s*발동/;
+    for (const ln of lines) {
+      if (ln === "__RESET_SELF__" || /^자신/.test(ln)) { side = "self"; continue; }
+      if (/^모든\s*아군|^아군/.test(ln)) { side = "all_allies"; continue; }
+      if (/^적군\s*\(\s*공격형/.test(ln)) { side = "enemies_atk_mag"; continue; }
+      if (/^적군\s*\(\s*방어형/.test(ln)) { side = "enemies_def_sup_uni"; continue; }
+      if (/^모든\s*적군|^적군/.test(ln)) { side = "all_enemies"; continue; }
+      if (!/\[상시\]/.test(ln) || TRIGGER_RE.test(ln)) continue;
+      const nm = ln
+        .replace(/^-\s*/, "")
+        .replace(/^효과\s*(?:추가|변경)\s*:\s*/, "")
+        .replace(/^.*(?:편성\s*시|있을\s*(?:시|경우))\s*,?\s*/, "")
+        .replace(/^전투\s*시작\s*시\s*/, "")
+        .replace(/\s*\[상시\].*$/, "")
+        .trim();
+      if (!nm || /\d|%/.test(nm) || permMap.some(([k]) => nm.includes(k))) continue;
+      const stats = customEffectStats(passiveText, nm, compilingSkillEnhanced, transcendence);
+      if (!stats.length) continue;
+      const roleM = ln.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상/);
+      for (const st of stats) {
+        const tpl: CompiledModifierTemplate = {
+          key: `custom_${nm}_${st.stat}`,
+          label: nm,
+          kind: st.value < 0 && !st.stat.includes("vuln") ? "debuff" : "buff",
+          stat: st.stat,
+          value: st.value,
+          turns: 99,
+          baseChance: 100,
+          undispellable: true,
+          ...(roleM ? { requireAllyRole: { role: roleM[1], minCount: Number(roleM[2]) } } : {}),
+        };
+        if (side === "self") { if (!permanentMods.some((m) => m.key === tpl.key)) permanentMods.push(tpl); }
+        else teamAuras.push({ target: side, mod: tpl });
+      }
+    }
+  }
+
   // Passive counterattack rate (반격 [N% 확률] [상시] / 확률 상승 : 반격 확률 N%) — all other heroes default to 0%
   let passiveCounterRate = 0;
   for (const ln of lines) {
@@ -2263,11 +2370,30 @@ function compileHeroSurvivalAndPassives(params: {
     });
   }
 
+  // '자신의 기본 공격 1회 / 스킬 1회 발동 시 모든 피해 무효화 [피격 N회] 증가 (최대 M회)' (윤건): 선언 순간 더함
+  let nullifyOnDeclare: CompiledUnitSpec["nullifyOnDeclare"];
+  {
+    const bm = activeText.match(/기본\s*공격\s*1회\s*발동\s*시\s*모든\s*피해\s*무효화\s*\[피격\s*(\d+)회\]\s*증가\s*\(최대\s*(\d+)회\)/);
+    const sm = activeText.match(/스킬\s*1회\s*발동\s*시\s*모든\s*피해\s*무효화\s*\[피격\s*(\d+)회\]\s*증가\s*\(최대\s*(\d+)회\)/);
+    if (bm || sm) {
+      const at = activeText.search(/모든\s*피해\s*무효화\s*\[피격\s*\d+회\]\s*증가/);
+      const head = activeText.slice(0, at);
+      const rm = [...head.matchAll(/(공격|마법|방어|지원|만능)형\s*영웅이?\s*(\d+)명\s*이상\s*편성\s*시\s*아래\s*효과/g)].pop();
+      nullifyOnDeclare = {
+        basic: bm ? Number(bm[1]) : 0,
+        skill: sm ? Number(sm[1]) : 0,
+        max: Math.max(Number(bm?.[2] ?? 0), Number(sm?.[2] ?? 0)) || 6,
+        ...(rm ? { requireAllyRole: { role: rm[1], minCount: Number(rm[2]) } } : {}),
+      };
+    }
+  }
+
   return {
     survival,
     permanentMods,
     teamAuras,
     hasRoleSupportBonus: /아군\s*역할\s*지원/.test(activeText),
+    nullifyOnDeclare,
   };
 }
 
@@ -3785,6 +3911,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       ...readUnitTimings(hero.id, sl.form, passiveSkill, catalog.opTiming ?? {}),
       passiveTeamAuras: passiveInfo.teamAuras,
       hasRoleSupportBonus: passiveInfo.hasRoleSupportBonus,
+      nullifyOnDeclare: passiveInfo.nullifyOnDeclare,
       guard,
       focusMark,
       transforms: transforms.length ? transforms : undefined,

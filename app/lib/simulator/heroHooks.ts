@@ -1,5 +1,6 @@
 import { unitHasStatus } from "./targetStatus";
 import { computeUnitCombatSnapshot } from "./formulas";
+import { delayedFollowUp } from "./opWatch";
 import type { SeededRng } from "./prng";
 import type {
   BattleEffectNote,
@@ -74,7 +75,7 @@ function getEnemies(rt: HookRuntime, unit: UnitState, aliveOnly = true): UnitSta
 }
 
 export function isDelayedBuff(mod: FifoModifier): boolean {
-  return mod.key === "delayed_atk_nullify" || mod.label.includes("지연 버프");
+  return mod.stat === "delayed_buff" || mod.key === "delayed_atk_nullify" || mod.label.includes("지연 버프");
 }
 
 /**
@@ -91,20 +92,21 @@ export function onFifoModifierExpired(
   if (reason === "dispel") return;
 
   if (isDelayedBuff(mod)) {
-    unit.nullifyHitsRemaining = Math.max(unit.nullifyHitsRemaining, 3);
-    rt.addFifoMod(unit, mod.sourceUnitId, {
-      key: "delayed_phys_atk_25",
-      label: "지연 물리 공격력 증가",
-      kind: "buff",
-      stat: "phys_atk_pct",
-      value: 25,
-      turns: 2,
-      baseChance: 100,
-    });
+    // 후속 효과 = 시전자 스킬 원문 부가효과 상세 (탄지로 지연 버프: 무효화 3회 + 물리 공격력 증가 25% 2턴)
+    const src = rt.units.find((u) => u.spec.unitId === mod.sourceUnitId);
+    const name = mod.label.replace(/\s*\(.*$/, "").trim() || "지연 버프";
+    const raws = src
+      ? [src.spec.passiveSkill, src.spec.awakeningSkill, src.spec.basicSkill, ...src.spec.activeSkills].map((k) => k?.rawExcerpt)
+      : [];
+    const fu = raws.map((r) => delayedFollowUp(r, name)).find(Boolean);
+    if (!fu) return;
+    if (fu.nullify) unit.nullifyHitsRemaining = Math.max(unit.nullifyHitsRemaining, fu.nullify);
+    for (const fm of fu.mods)
+      rt.addFifoMod(unit, mod.sourceUnitId, { key: `delayed_${fm.stat}`, label: `${name} ${fm.label}`, kind: "buff", stat: fm.stat, value: fm.value, turns: fm.turns, baseChance: 100 });
     rt.pushLog(
       "survival",
-      `${unit.spec.name} 지연 버프 발동`,
-      "모든 피해 무효화 3회 + 물리 공격력 25% (2턴) 획득",
+      `${unit.spec.name} ${name} 발동`,
+      [fu.nullify ? `모든 피해 무효화 ${fu.nullify}회` : "", ...fu.mods.map((x) => `${x.label} ${x.value}% (${x.turns}턴)`)].filter(Boolean).join(" + ") + " 획득",
       unit
     );
   }
@@ -137,166 +139,13 @@ export function onFifoModifierExpired(
 }
 
 /**
- * Stage 0: Game start hero-specific passives & buffs before the first turn.
+ * Stage 0: 전투 시작 영웅별 처리 — 이름 하드코딩은 모두 원문 경로로 옮김 (2026-12-05). 남은 일 없음.
+ * - 탄지로: 6초월 내비치는 세계 = 고유 효과 [상시](상세 스탯), 지연 버프 = 전투 시작 op + 만료 후속(상세), 불굴 증가 = survival.indomitable.gainOnEnemyDeath
+ * - 루디 각성 링크 = 전투 시작 op, 방어력 증가 = 원문 오라 / 선란 우위 = 전투 시작 op(강화 '턴 상승' 반영)
+ * - 기유 고통 감내 = survival.painEndurance / 하연 역할 지원 = hasRoleSupportBonus / 윤건 무효화 증가 = nullifyOnDeclare
+ * - 여포 축복 = survival.blessingConditional, 용이무모 = 고유 효과 오라 / 프레이야 무효화 = survival, 신성 = 감시표 op
  */
-function getEffectiveRoleCount(rt: HookRuntime, unit: UnitState, roleKeyword: string): number {
-  const allies = getAllies(rt, unit, false);
-  const rawCount = allies.filter((a) => a.spec.role.includes(roleKeyword)).length;
-  const hasRoleSupport = allies.some((a) => a.spec.hasRoleSupportBonus);
-  if (hasRoleSupport) {
-    const req = allies.length <= 3 ? 2 : 3;
-    if (rawCount >= req) return rawCount + 1;
-  }
-  return rawCount;
-}
-
-export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
-  const name = unit.spec.name;
-  const allies = getAllies(rt, unit, true);
-  const enemies = getEnemies(rt, unit, true);
-
-  if (name === "카마도 탄지로") {
-    // 6초월 시 전투 시작부터 내비치는 세계(관통 + 약공 100%)
-    if (unit.spec.transcendence >= 6) {
-      rt.addPermMod(unit, {
-        key: "tanjiro_transparent_world",
-        groupKey: "passive_transparent",
-        label: "내비치는 세계(관통/약공)",
-        kind: "buff",
-        stat: "weak_rate_pct",
-        value: 100,
-      });
-      (unit as UnitState & { _alwaysPenetrate?: boolean })._alwaysPenetrate = true;
-    }
-    // 공격형 아군 지연 버프(2턴)
-    for (const a of allies) {
-      if (a.spec.role.includes("공격")) {
-        rt.addFifoMod(a, unit.spec.unitId, {
-          key: "delayed_atk_nullify",
-          label: "지연 버프",
-          kind: "buff",
-          stat: "special_delayed",
-          value: 1,
-          turns: 2,
-          baseChance: 100,
-        });
-      }
-    }
-  } else if (name === "루디") {
-    // 링크는 각성 형태 원문만 ('모든 아군 링크 [2턴 지속]'). 6성은 링크 패시브 없음 (사용자 확인 2026-12-05)
-    if (unit.spec.form === "각성") {
-      for (const a of allies) {
-        rt.addFifoMod(a, unit.spec.unitId, {
-          key: "rudy_link",
-          label: "링크",
-          kind: "buff",
-          stat: "link",
-          value: 20,
-          turns: 2,
-          baseChance: 100,
-        });
-      }
-    }
-    for (const a of allies) {
-      rt.addPermMod(a, {
-        key: "rudy_def_aura",
-        groupKey: "aura_def_pct",
-        label: "루디 방어력 증가",
-        kind: "buff",
-        stat: "def_pct",
-        value: 24,
-      });
-    }
-  } else if (name === "라드그리드") {
-    // 방호 대상 배정은 엔진 공용(패시브 '방호 [상시]' 머리줄 → spec.guard). 겔리두스 효과 저항 30%·라드그리드 개시 보호막 25% 는 원문에 없어 삭제
-  } else if (name === "토미오카 기유") {
-    rt.addPermMod(unit, {
-      key: "giyu_pain_endurance",
-      groupKey: "passive_pain_endurance",
-      label: "고통 감내",
-      kind: "buff",
-      stat: "pain_endurance",
-      value: 1,
-    });
-    // 방호 대상 배정은 엔진 공용(spec.guard)
-  } else if (name === "하연") {
-    rt.addPermMod(unit, {
-      key: "hayeon_role_support",
-      groupKey: "passive_role_support",
-      label: "아군 역할 지원",
-      kind: "buff",
-      stat: "role_support",
-      value: 1,
-    });
-    // 엄호(기본 공격 시 아군 1명이 같은 대상 기본 공격)는 패시브 '엄호 N%' 칸(cover_rate_pct)으로 엔진이 처리
-  } else if (name === "선란") {
-    // 우위 턴 = 원문 (6성 '우위 [2턴]' + 스킬 강화 '턴 상승: 우위 [3턴]', 각성 3턴). 초월과 무관 (2026-12-05)
-    const supTurns = seonranSuperiorityTurns(unit);
-    rt.addFifoMod(unit, unit.spec.unitId, {
-      key: "seonran_superiority",
-      label: "우위",
-      kind: "buff",
-      stat: "superiority",
-      value: 1,
-      turns: supTurns,
-      baseChance: 100,
-    });
-    // 6초월 개전 귀면 3중첩은 DB op(전투 시작 시 귀면 3중첩)를 감시표가 실행
-  } else if (name === "밀리아") {
-    // 마법형 아군 마법 공격력 20% 는 원문에 없어 삭제 (사용자 결정 2026-12-05)
-  } else if (name === "윤건") {
-    // 축복·치확·약공·보호막은 원문(조건 없음)으로 컴파일러가 넣음. 마법형 3명 표시는 선언 시 무효화 증가(battleEngine)가 읽음
-    if (getEffectiveRoleCount(rt, unit, "마법") >= 3) unit.customCounters["yungun_magic3"] = 1;
-  // 아일린 모든 아군 물리 공격력 증가는 원문(25%)으로 컴파일러가 넣음 (24% 하드코딩 삭제 2026-12-05)
-  } else if (name === "연희") {
-    // 모든 적군 마법 취약 20% 는 원문에 없어 삭제 (사용자 결정 2026-12-05). 원문 패시브는 컴파일러가 처리
-  } else if (name === "여포") {
-    if (getEffectiveRoleCount(rt, unit, "공격") >= 3) {
-      const capPct = 25;
-      rt.addPermMod(unit, {
-        key: "lubu_blessing",
-        groupKey: "passive_blessing",
-        label: `축복 (피해 상한 ${capPct}%)`,
-        kind: "buff",
-        stat: "blessing_cap_pct",
-        value: capPct,
-      });
-    }
-    for (const a of allies) {
-      rt.addPermMod(a, {
-        key: "lubu_yongimumo_phys",
-        groupKey: "aura_phys_atk",
-        label: "용이무모 (물공+31%)",
-        kind: "buff",
-        stat: "phys_atk_pct",
-        value: 31,
-      });
-      rt.addPermMod(a, {
-        key: "lubu_yongimumo_mag",
-        groupKey: "aura_yongimumo_mag",
-        label: "용이무모 (마공-7%)",
-        kind: "debuff",
-        stat: "magic_atk_pct",
-        value: -7,
-      });
-    }
-  } else if (name === "아가츠마 젠이츠") {
-    // 개전 무효화 2회는 원문에 없어 삭제 (사용자 확인 2026-12-05: 개전 보호막만 있음, op 가 처리)
-  } else if (name === "프레이야") {
-    unit.nullifyHitsRemaining = Math.max(unit.nullifyHitsRemaining, 3);
-    if (unit.spec.transcendence >= 2) {
-      unit.customCounters["freya_divinity"] = 4;
-      rt.addPermMod(unit, {
-        key: "freya_divinity",
-        groupKey: "passive_freya_divinity",
-        label: "신성 (4중첩)",
-        kind: "buff",
-        stat: "magic_atk_pct",
-        value: 20,
-      });
-    }
-  }
-}
+export function onBattleStartHeroHook(_rt: HookRuntime, _unit: UnitState): void {}
 
 /**
  * Dynamic conditional multiplier before damage hits target.
@@ -310,7 +159,10 @@ export function getPreHitConditionalMult(
   const name = attacker.spec.name;
   let condMult = 1.0;
   let forcePenetrate =
-    skill.isPenetrate || Boolean((attacker as UnitState & { _alwaysPenetrate?: boolean })._alwaysPenetrate);
+    skill.isPenetrate ||
+    // 내비치는 세계 '자신의 모든 공격에 관통 효과가 적용' (부가효과 상세 → always_penetrate)
+    attacker.permanentMods.some((m) => m.stat === "always_penetrate") ||
+    attacker.fifoMods.some((m) => m.stat === "always_penetrate");
   let extraIgnoreDefPct = 0;
   let extraAtkCoeff = 0;
 
@@ -405,23 +257,7 @@ export function onSkillResolvedHeroHook(
 
   // 5. 윤건·겔리두스 '자신의 모든 공격 2회 발동 시' 추격, 그 밖의 패시브 N회 발동은 감시표(op 공용 실행기)가 DB op 로 실행 (2026-12-05)
 
-  // 6. 동영 / 바엘 / 연희 / 스쿨드 / 프레이야: 추가 스택/게이지 보정
-  if (name === "프레이야" && skill.slot !== "passive" && caster.alive) {
-    const prevDiv = caster.customCounters["freya_divinity"] || 0;
-    if (prevDiv < 6) {
-      const nextDiv = prevDiv + 1;
-      caster.customCounters["freya_divinity"] = nextDiv;
-      caster.permanentMods = caster.permanentMods.filter((m) => m.groupKey !== "passive_freya_divinity");
-      rt.addPermMod(caster, {
-        key: "freya_divinity",
-        groupKey: "passive_freya_divinity",
-        label: `신성 (${nextDiv}중첩)`,
-        kind: "buff",
-        stat: "magic_atk_pct",
-        value: nextDiv * 5,
-      });
-    }
-  }
+  // 6. 프레이야 신성 중첩은 감시표(self_attack_count custom op)가 실행 (2026-12-05)
   // 스쿨드 쿨 +10(원문 op 와 중복), 바엘 8% 고정 피해, 동영 피해 증폭 18%, 아리스 2스 보호막 18% 는 원문에 없거나 중복이라 삭제 (사용자 결정 2026-12-05)
 }
 
@@ -436,10 +272,12 @@ export function onAnyUnitDiedHeroHook(
   const foesOfDead = rt.units.filter((u) => u.alive && u.spec.side !== deadUnit.spec.side);
   for (const hero of foesOfDead) {
     // 동영은 원문이 "아군 사망 시 불굴 피격 횟수 1회 증가"(6초월) → 감시표가 실행
-    if (hero.spec.name === "카마도 탄지로") {
-      const maxHits = hero.initialIndomitableHits ?? 8;
+    // 불굴 상세 '적군 사망 시 불굴 피격 횟수 N회 증가' (탄지로, 2초월 2회)
+    const gainSpec = hero.spec.survival.indomitable?.gainOnEnemyDeath;
+    if (gainSpec) {
+      const maxHits = hero.initialIndomitableHits ?? hero.spec.survival.indomitable?.hits ?? 8;
       if (hero.indomitableHitsRemaining > 0 && hero.indomitableHitsRemaining < maxHits) {
-        const gain = hero.spec.transcendence >= 2 ? 2 : 1;
+        const gain = gainSpec;
         hero.indomitableHitsRemaining = Math.min(maxHits, hero.indomitableHitsRemaining + gain);
         rt.pushLog(
           "survival",
@@ -463,36 +301,10 @@ export function onSurvivalTriggeredHeroHook(
   const name = unit.spec.name;
   // 아일린 각성 '자신 부활 시 [청천벽력·진] 발동'은 감시표(on_revive + 불사, callSkill)가 실행 (2026-12-05)
   // 선란 부활 시 우위·여포 부활 시 쿨타임 초기화·이브/하연 권능 후속은 감시표(opWatch)가 DB op 로 실행한다
-  if (name === "카마도 탄지로" && kind === "indomitable") {
-    (unit as UnitState & { _alwaysPenetrate?: boolean })._alwaysPenetrate = true;
-    rt.addPermMod(unit, {
-      key: "tanjiro_transparent_world",
-      groupKey: "passive_transparent",
-      label: "내비치는 세계(불굴)",
-      kind: "buff",
-      stat: "weak_rate_pct",
-      value: 100,
-    });
-    rt.addFifoMod(unit, unit.spec.unitId, {
-      key: "tanjiro_indom_cdmg",
-      label: "불굴 치명타 피해",
-      kind: "buff",
-      stat: "crit_dmg_pct",
-      value: 49,
-      turns: 3,
-      baseChance: 100,
-    });
-  }
+  // 탄지로 불굴 발동 시 내비치는 세계·치명타 피해 증가는 감시표(on_indomitable op)가 실행 (2026-12-05)
+
 }
 
-/** 선란 패시브 원문의 우위 기본 턴 (스킬 강화 '턴 상승' 이 있으면 그 값 — 엔진은 6성 강화를 항상 적용) */
-function seonranSuperiorityTurns(unit: UnitState): number {
-  const raw = String(unit.spec.passiveSkill?.rawExcerpt || "").split(/부가\s*효과\s*상세/)[0];
-  const up = unit.spec.skillEnhanced !== false ? raw.match(/턴\s*상승\s*:\s*우위\s*\[?(\d+)\s*턴/) : null;
-  if (up) return Number(up[1]);
-  const base = raw.match(/^-\s*우위\s*\[(\d+)\s*턴/m);
-  return base ? Number(base[1]) : 2;
-}
 
 /**
  * Stage 2 & 3 interrupt reactions: threshold passives (HP <= 50%), 1-per-battle CC cleanse,
@@ -530,26 +342,8 @@ export function onPostActionInterruptHooks(
 
   // D-2. 여포 '기본 공격 2회 혹은 스킬 1회 발동마다' 피해·표식은 감시표(self_basic_count + 혹은 스킬)가 DB op 로 실행 (2026-12-05)
 
-  // D. 선란 스킬 2회 발동 시 우위 1턴 보충 / 시노부 연계
+  // D. 선란 '스킬 2회 발동 시 우위 1턴 증가, 미보유 시 1턴' 은 감시표(self_skill_count op)가 실행 (2026-12-05)
   if (wasSkill && actor.alive) {
-    const isCCed = actor.fifoMods.some((m) => m.kind === "cc");
-    if (!isCCed && actor.spec.name === "선란" && actor.skillCount > 0 && actor.skillCount % 2 === 0) {
-      const maxTurns = seonranSuperiorityTurns(actor);
-      const existingSup = actor.fifoMods.find((m) => m.stat === "superiority");
-      if (existingSup) {
-        existingSup.turnsRemaining = Math.min(maxTurns, existingSup.turnsRemaining + 1);
-      } else {
-        rt.addFifoMod(actor, actor.spec.unitId, {
-          key: "seonran_superiority",
-          label: "우위",
-          kind: "buff",
-          stat: "superiority",
-          value: 1,
-          turns: 1,
-          baseChance: 100,
-        });
-      }
-    }
     // 시노부 스킬 2회마다 연계 추격은 원문에 없어 삭제 (사용자 결정 2026-12-05)
   }
 }

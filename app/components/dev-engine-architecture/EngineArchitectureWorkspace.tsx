@@ -986,15 +986,7 @@ type HV = "ok" | "diff" | "none";
 type Hard = { hero: string; slot: string; what: string; text: string; v: HV };
 // 2026-12-05 갱신: 원문·op 로 옮긴 것(아일린 물공·청천벽력, 윤건 버프, 겔리두스, 라드그리드·기유 방호, 하연 엄호, 스쿨드 조건, 젠이츠 무효화 등)은 지움. 아래는 아직 이름 분기로 남은 것과 미구현
 const HARD: Hard[] = [
-  { hero: "선란", slot: "passive", what: "우위 효과 자체 (턴 수만 원문에서 읽음: 6성 2턴·강화 3턴·각성 3턴)", text: "같음", v: "ok" },
-  { hero: "선란", slot: "passive", what: "귀면: 공격형 3명일 때 3회 적중당할 때마다 1중첩(물공 7%·치피 10%), 6중첩 시 [무영비검]", text: "같음", v: "ok" },
-  { hero: "프레이야", slot: "passive", what: "개전 무효화 3회, 2초월 신성 4중첩, 공격마다 신성 +1 (마공 5%/중첩)", text: "같음", v: "ok" },
-  { hero: "카마도 탄지로", slot: "passive", what: "6초월 내비치는 세계(관통·약공 100%), 공격형 아군 지연 버프 [2턴], 적군 사망 시 불굴 피격 +1 (2초월 +2)", text: "같음", v: "ok" },
-  { hero: "여포", slot: "passive", what: "공격형 3명일 때 축복 25%", text: "같음", v: "ok" },
-  { hero: "윤건", slot: "passive", what: "마법형 3명일 때 기본 공격 선언 시 피해 무효화 +1 (최대 6)", text: "같음", v: "ok" },
-  { hero: "하연", slot: "passive", what: "아군 역할 지원 (같은 형 +1 로 셈)", text: "같음", v: "ok" },
-  { hero: "토미오카 기유", slot: "passive", what: "고통 감내 (최대 생명력 10% 이상 직접 피해의 75% 를 5턴 나눠 받음)", text: "같음", v: "ok" },
-  { hero: "루디", slot: "passive", what: "각성: 전투 시작 시 모든 아군 링크 (링크 감소율은 원문)", text: "같음", v: "ok" },
+  { hero: "선란", slot: "passive", what: "우위 효과 자체 (판정 −20%·방어력 감소 36%·빗나감 60% 는 엔진 코드). 턴·스킬 2회 +1턴은 op", text: "같음", v: "ok" },
   { hero: "아리스", slot: "awakening", what: "각성 패시브 켜질 때 모든 적 받는 회복량 감소 52%, 방어 무시 40% (원문에서 % 읽음)", text: "같음", v: "ok" },
   { hero: "오르카", slot: "passive", what: "불공정 계약 미구현", text: "자신 포함 아군이 스킬 2회 발동 시 불공정 계약", v: "none" },
   { hero: "레긴레이프", slot: "passive", what: "고유 효과의 스킬 쿨타임 초기화 미구현", text: "(조화의 비원 상세) 스킬 쿨타임을 초기화합니다", v: "none" },

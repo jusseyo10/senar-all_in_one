@@ -713,7 +713,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         payload.durationType = "turn";
         payload.durationValue = Number(tM ? tM[1] : turns);
       } else if (/상시/.test(afterSeg)) payload.durationType = "always";
-      const stM = afterSeg.match(/^\s*(\d+)중첩/) || afterSeg.match(/(\d+)중첩/);
+      const stM = afterSeg.match(/^\s*(\d+)\s*(?:회\s*)?중첩/) || afterSeg.replace(/최대\s*\d+\s*중첩/g, "").match(/(\d+)\s*(?:회\s*)?중첩/);
       const maxM = afterSeg.match(/최대\s*(\d+)중첩/);
       if (stM && !/^최대/.test(afterSeg.trim())) payload.stacksPerApply = Number(stM[1]);
       if (maxM) payload.maxStacks = Number(maxM[1]);

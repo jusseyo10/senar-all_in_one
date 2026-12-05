@@ -312,12 +312,16 @@ export interface CompiledSurvivalSpec {
   authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number };
   revive?: { hpRatio: number; awGaugeGain?: number; nullifyHits?: number; camouflageTurns?: number };
   immortality?: { turns: number; fromRingOnly?: boolean };
-  indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number };
+  indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number; /** 적군 사망 시 불굴 피격 횟수 증가 (탄지로 상세 1회, 2초월 2회) */ gainOnEnemyDeath?: number };
   nullifyHits?: number;
   nullifyRequireAllyRole?: { role: string; minCount: number };
   blessingRatio?: number; // e.g. 0.25 max damage per hit
+  /** 편성 조건이 붙은 축복 (여포 '공격형 3명 이상 있을 경우, 축복 [상시]'): 개전 시 형 수가 맞으면 적용 */
+  blessingConditional?: { ratio: number; requireAllyRole: { role: string; minCount: number } };
   startingShieldRatio?: { basis: "max_hp" | "atk" | "def"; coeff: number; turns: number };
   startingCamouflageTurns?: number;
+  /** 고통 감내 [상시] (기유·트루드): 한 행동 피해 합이 최대 생명력 thresholdPct% 이상이면 spreadPct% 를 turns 턴에 나눠 받음 (상세 원문) */
+  painEndurance?: { thresholdPct: number; spreadPct: number; turns: number };
   startingAllImmunityTurns?: number;
   startingAllImmunityUndispellable?: boolean;
 }
@@ -410,6 +414,8 @@ export interface CompiledUnitSpec {
     mod: CompiledModifierTemplate;
   }>;
   hasRoleSupportBonus: boolean; // 하연 등 동일 역할 +1 지원
+  /** '자신의 기본 공격 1회 발동 시 모든 피해 무효화 [피격 N회] 증가 (최대 M회)' (윤건): 선언 순간 끼어들기로 더함 */
+  nullifyOnDeclare?: { basic: number; skill: number; max: number; requireAllyRole?: { role: string; minCount: number } };
   /** 패시브 '공격력이 가장 높은 적군 - X [상시]' (카일 강자 주시·칼 헤론 전뢰의 표식): 개전 디버프 때 공격력 최고 적 1명에 고정 */
   focusMark?: FocusMarkSpec;
   /** 스킬 교체 (변신·저격 자세) */

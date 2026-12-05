@@ -1528,11 +1528,12 @@ export function runNvsNBattle(params: {
     for (const [unitId, totalDmg] of painBatch.entries()) {
       const u = units.find((x) => x.spec.unitId === unitId);
       if (!u || !u.alive || totalDmg <= 0) continue;
-      const threshold = Math.floor(u.maxHp * 0.1);
+      const pe = u.spec.survival.painEndurance ?? { thresholdPct: 10, spreadPct: 75, turns: 5 };
+      const threshold = Math.floor(u.maxHp * (pe.thresholdPct / 100));
       if (totalDmg >= threshold) {
-        const immediate = Math.floor(totalDmg * 0.25);
+        const immediate = Math.floor(totalDmg * (1 - pe.spreadPct / 100));
         const deferred = totalDmg - immediate;
-        const perTurn = Math.max(1, Math.floor(deferred / 5));
+        const perTurn = Math.max(1, Math.floor(deferred / pe.turns));
         applyDirectSingleHpDamage(attacker, u, immediate, true, false);
         if (u.alive && perTurn > 0) {
           u.fifoMods.push({
@@ -1543,14 +1544,14 @@ export function runNvsNBattle(params: {
             kind: "special",
             stat: "pain_endurance_tick",
             value: perTurn,
-            turnsRemaining: 5,
+            turnsRemaining: pe.turns,
             stacks: 1,
             maxStacks: 1,
             undispellable: true,
           });
           activeEffectNotes?.push({
             kind: "buff",
-            text: `[고통 감내] ${u.spec.name}: 합산 피해 ${totalDmg.toLocaleString()} → 즉시 ${immediate.toLocaleString()}, 5턴간 매턴 ${perTurn.toLocaleString()} 분할`,
+            text: `[고통 감내] ${u.spec.name}: 합산 피해 ${totalDmg.toLocaleString()} → 즉시 ${immediate.toLocaleString()}, ${pe.turns}턴간 매턴 ${perTurn.toLocaleString()} 분할`,
           });
         }
       } else {
@@ -1867,7 +1868,7 @@ export function runNvsNBattle(params: {
           );
           const preservedCounters: Record<string, number> = {};
           for (const [ck, cv] of Object.entries(defender.customCounters)) {
-            if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3" || ck === "level_up") {
+            if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") {
               preservedCounters[ck] = cv;
             }
           }
@@ -2481,7 +2482,7 @@ export function runNvsNBattle(params: {
               );
               const preservedDeadCounters: Record<string, number> = {};
               for (const [ck, cv] of Object.entries(dead.customCounters)) {
-                if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3" || ck === "level_up") {
+                if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") {
                   preservedDeadCounters[ck] = cv;
                 }
               }
@@ -2639,7 +2640,7 @@ export function runNvsNBattle(params: {
             );
             const preservedDeadCounters: Record<string, number> = {};
             for (const [ck, cv] of Object.entries(dead.customCounters)) {
-              if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3" || ck === "level_up") {
+              if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") {
                 preservedDeadCounters[ck] = cv;
               }
             }
@@ -3695,6 +3696,12 @@ export function runNvsNBattle(params: {
 
   /** elapseCooldowns 는 아래에서 정의 (개전 큐에서 executeSkill 이 먼저 불릴 수 있어 훅으로 연결) */
   let elapseHook: ((dtSec: number) => void) | null = null;
+  /** 선언 시 무효화 증가(윤건)의 편성 조건: 개전 때 센 같은 편 형 수 (역할 지원 포함) */
+  const declareRoleOk = (u: UnitState) => {
+    const req = u.spec.nullifyOnDeclare?.requireAllyRole;
+    if (!req) return true;
+    return (u.customCounters[`start_role_${req.role}`] ?? 0) >= req.minCount;
+  };
   const executeSkill = (
     caster: UnitState,
     skill: CompiledSkillSpec,
@@ -3793,7 +3800,7 @@ export function runNvsNBattle(params: {
         );
         const preservedDeadCounters: Record<string, number> = {};
         for (const [ck, cv] of Object.entries(dead.customCounters)) {
-          if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3" || ck === "level_up") {
+          if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") {
             preservedDeadCounters[ck] = cv;
           }
         }
@@ -4692,6 +4699,12 @@ export function runNvsNBattle(params: {
           }
           const nReq = u.spec.survival.nullifyRequireAllyRole;
           if (nReq && !roleOkAtStart(u, nReq)) u.nullifyHitsRemaining = 0;
+          // 편성 조건 축복 (여포): 형 수가 맞으면 축복 상한 (반지 축복이 더 낮으면 그 값)
+          const bc = u.spec.survival.blessingConditional;
+          if (bc && roleOkAtStart(u, bc.requireAllyRole)) {
+            const capPct = Math.round(Math.min(u.spec.survival.blessingRatio ?? 1, bc.ratio) * 100);
+            addPermMod(u, { key: "survival_blessing", groupKey: "passive_blessing", label: `축복 (피해 상한 ${capPct}%)`, kind: "buff", stat: "blessing_cap_pct", value: capPct });
+          }
         }
         for (const u of initUnitsSorted) {
           for (const aura of u.spec.passiveTeamAuras) {
@@ -4727,12 +4740,11 @@ export function runNvsNBattle(params: {
         // Record battle-start effective role counts per side (for e.g. 라드그리드 5공격형 조건)
         for (const side of ["ally", "enemy"] as const) {
           const sideUnits = units.filter((x) => x.spec.side === side);
+          // 아군 역할 지원(하연·클레미스): 같은 형이 5인 3명·3인 2명 이상이면 1명 더 (상세 원문)
+          const hasSupport = sideUnits.some((x) => x.spec.hasRoleSupportBonus);
           for (const role of ["공격", "마법", "방어", "지원", "만능"]) {
-            const cnt = sideUnits.filter(
-              (x) =>
-                x.spec.role.includes(role) ||
-                x.permanentMods.some((m) => m.stat === "role_support")
-            ).length;
+            const raw = sideUnits.filter((x) => x.spec.role.includes(role)).length;
+            const cnt = raw + (hasSupport && raw >= (sideUnits.length <= 3 ? 2 : 3) ? 1 : 0);
             for (const u of sideUnits) {
               u.customCounters[`start_role_${role}`] = cnt;
             }
@@ -4794,6 +4806,12 @@ export function runNvsNBattle(params: {
         }
         for (const u of initUnitsSorted) {
           const s = u.spec.survival;
+          if (u.spec.hasRoleSupportBonus && !u.permanentMods.some((m) => m.stat === "role_support")) {
+            addPermMod(u, { key: "role_support", groupKey: "passive_role_support", label: "아군 역할 지원", kind: "buff", stat: "role_support", value: 1 });
+          }
+          if (s.painEndurance && !u.permanentMods.some((m) => m.stat === "pain_endurance")) {
+            addPermMod(u, { key: "survival_pain_endurance", groupKey: "passive_pain_endurance", label: "고통 감내", kind: "buff", stat: "pain_endurance", value: 1 });
+          }
           if (s.blessingRatio && !u.permanentMods.some((m) => m.stat === "blessing_cap_pct")) {
             const capPct = Math.round(s.blessingRatio * 100);
             addPermMod(u, {
@@ -5115,17 +5133,18 @@ export function runNvsNBattle(params: {
           finishPersonalTurnTick();
         } else {
           pushLog("declare", `${actor.spec.name} 평타 선언`, `기본 공격 개시`, actor);
-          if (actor.spec.name === "윤건" && actor.customCounters["yungun_magic3"]) {
+          const nd = actor.spec.nullifyOnDeclare;
+          if (nd && nd.basic > 0 && declareRoleOk(actor)) {
             hookRt.enqueueInterrupt(() => {
               if (!actor.alive) return;
-              actor.nullifyHitsRemaining = Math.min(6, actor.nullifyHitsRemaining + 1);
+              actor.nullifyHitsRemaining = Math.min(nd.max, actor.nullifyHitsRemaining + nd.basic);
               pushLog(
                 "pre_passive",
                 `${actor.spec.name} 피해 무효화 증가`,
-                `마법형 3인 패시브 → 피해 무효화 +1 (${actor.nullifyHitsRemaining}/6)`,
+                `기본 공격 선언 → 피해 무효화 +${nd.basic} (${actor.nullifyHitsRemaining}/${nd.max})`,
                 actor
               );
-            }, actor.spec.unitId, `${actor.spec.name} 피해 무효화 +1`);
+            }, actor.spec.unitId, `${actor.spec.name} 피해 무효화 +${nd.basic}`);
           }
         }
       },
@@ -5311,21 +5330,23 @@ export function runNvsNBattle(params: {
             }
             pushLog("declare", `${scCaster.spec.name} 스킬 선언`, `[${scSkill.name}] 시전 개시`, scCaster);
             if (
-              scCaster.spec.name === "윤건" &&
-              scCaster.customCounters["yungun_magic3"] &&
+              scCaster.spec.nullifyOnDeclare &&
+              scCaster.spec.nullifyOnDeclare.skill > 0 &&
+              declareRoleOk(scCaster) &&
               !scSkill.skillId.includes("_chain") &&
               !scSkill.skillId.includes("_yungun_aoe")
             ) {
+              const nd = scCaster.spec.nullifyOnDeclare;
               hookRt.enqueueInterrupt(() => {
                 if (!scCaster.alive) return;
-                scCaster.nullifyHitsRemaining = Math.min(6, scCaster.nullifyHitsRemaining + 2);
+                scCaster.nullifyHitsRemaining = Math.min(nd.max, scCaster.nullifyHitsRemaining + nd.skill);
                 pushLog(
                   "pre_passive",
                   `${scCaster.spec.name} 피해 무효화 증가`,
-                  `마법형 3인 패시브 → 피해 무효화 +2 (${scCaster.nullifyHitsRemaining}/6)`,
+                  `스킬 선언 → 피해 무효화 +${nd.skill} (${scCaster.nullifyHitsRemaining}/${nd.max})`,
                   scCaster
                 );
-              }, scCaster.spec.unitId, `${scCaster.spec.name} 피해 무효화 +2`);
+              }, scCaster.spec.unitId, `${scCaster.spec.name} 피해 무효화 +${nd.skill}`);
             }
           },
         },

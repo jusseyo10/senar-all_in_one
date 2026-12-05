@@ -128,14 +128,9 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
   }
   // 불굴 발동 시 회복: survival.indomitable.healAtkCoeff 가 처리
   if (code === "on_indomitable" && op.opKind === "heal" && heroName === "동영") return "불굴 회복(survival.indomitable)";
-  // 카마도 탄지로 불굴 → 내비치는 세계: heroHooks 가 처리 (custom 효과라 op 로 표현 못 함)
-  if (code === "on_indomitable" && heroName === "카마도 탄지로") return "내비치는 세계(heroHooks)";
-  // 윤건 기본 공격·스킬 시 무효화 증가: 선언 시 인터럽트(battleEngine Stage 0)가 처리
-  if ((code === "self_basic_count" || code === "self_skill_count") && heroName === "윤건" && /무효화/.test(name)) return "윤건 무효화(선언 시)";
-  // 프레이야 신성 중첩: heroHooks (고유 효과)
-  if (heroName === "프레이야" && /신성/.test(op.coeffOrValue || "")) return "신성(heroHooks)";
-  // 탄지로 지연 버프: heroHooks / 아군 역할 지원: hasRoleSupportBonus
-  if (/지연\s*버프/.test(name) && heroName === "카마도 탄지로") return "지연 버프(heroHooks)";
+  // '기본 공격·스킬 1회 발동 시 무효화 N회 증가 (최대 M회)': 선언 순간 끼어들기(spec.nullifyOnDeclare)가 처리
+  if ((code === "self_basic_count" || code === "self_skill_count") && /무효화/.test(name) && /증가/.test(op.coeffOrValue || "")) return "무효화 증가(선언 시)";
+  // 아군 역할 지원: hasRoleSupportBonus
   if (/역할\s*지원/.test(name)) return "역할 지원(개전 형 수 판정)";
   // 자신 사망 시 부활·불사·불굴: survival 이 처리
   if (code === "self_death" && (op.opKind === "revive" || (op.opKind === "survival" && /부활|불사|불굴/.test(op.coeffOrValue || "")))) return "사망 시 부활(survival)";
@@ -168,7 +163,7 @@ const STAT_EFFECTS: Array<[string, string, number]> = [
   ["받는 회복량 증가", "incoming_heal_pct", 30],
 ];
 
-function statOfEffect(name: string): { stat: string; fallback: number } | null {
+export function statOfEffect(name: string): { stat: string; fallback: number } | null {
   for (const [k, stat, fb] of STAT_EFFECTS) if (name.includes(k)) return { stat, fallback: fb };
   return null;
 }
@@ -282,6 +277,29 @@ export function customEffectStats(raw: string | null | undefined, effect: string
   }
   applyEnhanceUpgrade(txt, effect, out, enhanced, transcendence);
   return out;
+}
+/** 지연 버프: 상세 'N턴이 지나 버프가 만료되면, 모든 피해 무효화 [피격 3회]와 물리 공격력 증가 25% 2턴을 획득' → 후속 효과 */
+export function delayedFollowUp(
+  raw: string | null | undefined,
+  effect: string
+): { nullify: number; mods: Array<{ label: string; stat: string; value: number; turns: number }> } | null {
+  const txt = String(raw || "");
+  const at = txt.search(/부가\s*효과\s*상세/);
+  if (at < 0) return null;
+  const lines = txt.slice(at).split(/\r?\n/);
+  const i = lines.findIndex((l) => l.replace(/^-\s*/, "").trim() === effect);
+  if (i < 0) return null;
+  const body = lines.slice(i + 1).join(" ");
+  const m = body.match(/\d+턴이\s*지나\s*버프가\s*만료되면\s*,?\s*(.+?)을?를?\s*획득/);
+  if (!m) return null;
+  const nul = m[1].match(/무효화\s*\[?피격\s*(\d+)회/);
+  const mods: Array<{ label: string; stat: string; value: number; turns: number }> = [];
+  for (const part of m[1].split(/와|과|,/)) {
+    const sm = part.match(/([가-힣 ]+?)\s*(\d+(?:\.\d+)?)%\s*(\d+)턴/);
+    const st = sm && statOfEffect(sm[1].trim());
+    if (sm && st) mods.push({ label: sm[1].trim(), stat: st.stat, value: Number(sm[2]), turns: Number(sm[3]) });
+  }
+  return { nullify: nul ? Number(nul[1]) : 0, mods };
 }
 /** '운명의 실을 3개 보유할 시 … 모든 피해 무효화 [피격 N회]' 같은 모아서 터지는 효과 */
 function customCollectRule(raw: string | null | undefined, effect: string): { need: number; nullify: number; cleanseCc: boolean } | null {
@@ -419,11 +437,23 @@ export function createWatchTable(rt: WatchRuntime) {
   const pickTargets = (owner: UnitState, op: EditableMicroOp): UnitState[] => {
     const side = op.targetSide ?? "self";
     if (side === "self" || op.targetSelector === "self") return owner.alive ? [owner] : [];
+    // 대상 거르기: 열(후열·전열·자신과 같은 열), 형(공격형·마법형…), '자신 제외', '자신, 마법형'(자신은 형과 무관하게 포함)
+    const filt = String(op.targetFilter || "");
+    const roles = [...filt.matchAll(/(공격|마법|방어|지원|만능)형/g)].map((m) => m[1]);
+    const selRaw = op.targetSelector ?? "all";
+    const row = selRaw === "back_row" || /후열/.test(filt) ? "back" : selRaw === "front_row" ? "front" : /같은\s*열/.test(filt) ? owner.spec.row : null;
+    const exclSelf = /자신\s*제외/.test(filt);
+    const inclSelf = !exclSelf && /(^|,\s*)자신(\s*,|$)/.test(filt);
     const pool = rt.units.filter(
-      (u) => u.alive && (side === "ally" ? u.spec.side === owner.spec.side : u.spec.side !== owner.spec.side)
+      (u) =>
+        u.alive &&
+        (side === "ally" ? u.spec.side === owner.spec.side : u.spec.side !== owner.spec.side) &&
+        !(exclSelf && u === owner) &&
+        (!row || u.spec.row === row) &&
+        (!roles.length || roles.some((r) => u.spec.role.includes(r)) || (inclSelf && u === owner))
     );
     const n = Math.max(1, op.targetCount ?? 1);
-    const sel = op.targetSelector ?? "all";
+    const sel = selRaw === "back_row" || selRaw === "front_row" ? "all" : selRaw;
     const sorted = (key: (u: UnitState) => number, desc: boolean) =>
       [...pool].sort((a, b) => (desc ? key(b) - key(a) : key(a) - key(b))).slice(0, n);
     switch (sel) {
@@ -542,6 +572,17 @@ export function createWatchTable(rt: WatchRuntime) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "cc_immunity", label: "행동 제어 면역", kind: "buff", stat: "cc_immunity", value: 1, turns, baseChance: 100 });
           } else if (/생명력 고정/.test(name)) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "hp_lock", label: "생명력 고정", kind: "buff", stat: "hp_lock", value: 1, turns, baseChance: 100 });
+          } else if (/^링크$/.test(name)) {
+            // 링크 감소율 = 부가효과 상세 '균등하게 분배하여 N%만큼 감소' (루디 각성 20%, 아킬라)
+            const lv = Number((String(g.raw || "").match(/링크[^\n]*\n[^\n]*?(\d+(?:\.\d+)?)%만큼\s*감소/) || [])[1] ?? 20);
+            rt.addFifoMod(t, owner.spec.unitId, { key: "link", label: "링크", kind: "buff", stat: "link", value: lv, turns, baseChance: 100 });
+          } else if (/우위/.test(name) && /(\d+)\s*턴\s*증가/.test(op.coeffOrValue || "")) {
+            // '우위 1턴 증가, 우위 미보유 시 우위 1턴 (본래 턴 초과 불가)' (선란 스킬 2회)
+            const inc = Number((op.coeffOrValue.match(/(\d+)\s*턴\s*증가/) || [])[1] ?? 1);
+            const fresh = Number((op.coeffOrValue.match(/미보유\s*시\s*우위\s*(\d+)\s*턴/) || [])[1] ?? 1);
+            const ex = t.fifoMods.find((m) => m.stat === "superiority");
+            if (ex) ex.turnsRemaining = Math.min(ex.initialTurns ?? ex.turnsRemaining, ex.turnsRemaining + inc);
+            else rt.addFifoMod(t, owner.spec.unitId, { key: "superiority", label: "우위", kind: "buff", stat: "superiority", value: 1, turns: fresh, baseChance: 100 });
           } else if (/우위/.test(name)) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "superiority", label: "우위", kind: "buff", stat: "superiority", value: 1, turns, baseChance: 100 });
           } else if (/모든 피해 면역|피해 면역/.test(name)) {
@@ -615,6 +656,13 @@ export function createWatchTable(rt: WatchRuntime) {
               rt.pushLog("passive_proc", label, `${effName2} ${cur}/${collect.need}`, owner);
             }
           }
+          return;
+        }
+        // 지연 버프 (상세 'N턴이 지나 버프가 만료되면, X를 획득'): 만료 시 후속 효과는 heroHooks.onFifoModifierExpired 가 상세를 읽어 실행
+        if (delayedFollowUp(g.raw, effName2)) {
+          for (const t of targets)
+            rt.addFifoMod(t, owner.spec.unitId, { key: `delayed_${effName2}`, label: effName2, kind: "buff", stat: "delayed_buff", value: 1, turns, baseChance: 100 });
+          rt.pushLog("passive_proc", label, `${targets.map((t) => t.spec.name).join(", ")} ${effName2} (${turns}턴 뒤 후속 효과)`, owner);
           return;
         }
         const stats = customEffectStats(g.raw, effName2, owner.spec.skillEnhanced !== false, owner.spec.transcendence);
