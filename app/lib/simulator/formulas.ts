@@ -415,7 +415,8 @@ export function computeSingleHitDamage(params: {
   const blockRolled = defSnap.blockRate > 0 && rng.chance(effBlockPct);
 
   if (forcedMiss) {
-    missMult = superiorityMiss ? 0.64 : 0.8;
+    // 우위: 빗나감 0.8 에서 20%p 더 감소 = 0.6 (사용자 실측 2026-12-05: 동영 2스 → 바엘 빗나감 1187=×0.8, 선란 우위 921=×0.6)
+    missMult = superiorityMiss ? 0.6 : 0.8;
     // 인게임 도움말: 빗나감 시 치명타·약점 불가, 단 "빗나감 & 막기" 동시 발동 가능
     isBlock = blockRolled;
     blockMult = isBlock ? 0.5 : 1.0;
