@@ -2014,6 +2014,8 @@ export function runNvsNBattle(params: {
     return bd ? bd.finalHpLoss : 0;
   };
 
+  /** 강자 주시·전뢰의 표식: 시전자 unitId → 표식 대상 (전투 동안 고정) */
+  const focusMarkTarget = new Map<string, UnitState>();
   const selectTargets = (
     caster: UnitState,
     kind: TargetSelectorKind,
@@ -2106,6 +2108,11 @@ export function runNvsNBattle(params: {
             return a.hp - b.hp;
           })[0],
         ];
+      }
+      // 강자 주시·전뢰의 표식: 자신이 건 표식 대상 우선 (표식 대상이 죽었으면 일반 선택, 표식은 안 옮김)
+      if (kind === "single_enemy_marked" || (kind === "single_enemy" && caster.spec.focusMark?.preferAll)) {
+        const marked = focusMarkTarget.get(caster.spec.unitId);
+        if (marked && pool.includes(marked)) return [marked];
       }
       if (kind === "single_enemy_back_priority") {
         const back = pool.filter((e) => e.spec.row === "back");
@@ -4422,9 +4429,11 @@ export function runNvsNBattle(params: {
       : ["ally", "enemy"];
 
   // 전투 시작 [상시] 패시브 적용 순서는 진형 슬롯 오름차순 -> sideOrder
+  // 사용자 규칙: 개전 때 속공이 높은 편이 진형 순서대로 버프 → 낮은 편 버프 → 모두 끝나면 서로 개전 디버프
   const initUnitsSorted = [...units].sort((a, b) => {
-    if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
-    return sideOrder.indexOf(a.spec.side) - sideOrder.indexOf(b.spec.side);
+    const so = sideOrder.indexOf(a.spec.side) - sideOrder.indexOf(b.spec.side);
+    if (so !== 0) return so;
+    return a.spec.slot - b.spec.slot;
   });
 
   // 0-A. Permanent passives / pet cheers / team auras (1 -> 5)
@@ -4676,6 +4685,41 @@ export function runNvsNBattle(params: {
               undispellable: Boolean(s.startingAllImmunityUndispellable),
             });
           }
+        }
+      },
+    },
+    {
+      source: "enqueue",
+      label: "전투 시작 · 개전 디버프 (강자 주시·전뢰의 표식)",
+      run: () => {
+        // 개전 버프가 모두 끝난 뒤: 그 시점 공격력이 가장 높은 적 1명에게 표식 [상시]·해제 불가, 전투 동안 고정
+        for (const u of initUnitsSorted) {
+          const fm = u.spec.focusMark;
+          if (!fm || !u.alive) continue;
+          if (fm.requireAllyRole && (u.customCounters[`start_role_${fm.requireAllyRole.role}`] || 0) < fm.requireAllyRole.minCount) continue;
+          const foes = units.filter((x) => x.alive && x.spec.side !== u.spec.side);
+          if (foes.length === 0) continue;
+          const t = [...foes].sort((a, b) => computeUnitCombatSnapshot(b).atk - computeUnitCombatSnapshot(a).atk)[0];
+          focusMarkTarget.set(u.spec.unitId, t);
+          addPermMod(t, {
+            key: `${u.spec.heroId}_focus_mark`,
+            groupKey: `focus_mark_${u.spec.unitId}`,
+            label: fm.name,
+            kind: "debuff",
+            stat: "focus_mark",
+            value: 1,
+          });
+          for (const st of fm.stats) {
+            addPermMod(t, {
+              key: `${u.spec.heroId}_focus_mark_${st.stat}`,
+              groupKey: `focus_mark_${st.stat}`,
+              label: `${fm.name} ${st.label}`,
+              kind: "debuff",
+              stat: st.stat,
+              value: st.value,
+            });
+          }
+          pushLog("passive_proc", `${u.spec.name} ${fm.name}`, t.spec.name, u);
         }
       },
     },

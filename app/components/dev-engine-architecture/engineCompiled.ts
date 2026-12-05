@@ -64,7 +64,13 @@ export function compileHeroUnit(heroId: string, form: string, o: CompileOpts): C
 /* ---------- 글로 바꾸기 ---------- */
 const TARGET_KIND: Record<string, string> = {
   single_enemy: "단일 적군",
+  single_enemy_marked: "단일 적군 (표식 대상 우선)",
+  single_enemy_back_priority: "단일 적군 (후열 우선)",
+  single_enemy_front_priority: "단일 적군 (전열 우선)",
+  single_enemy_highest_atk: "공격력이 가장 높은 적군",
   enemies_n: "적군 N명",
+  enemies_n_back_priority: "적군 N명 (후열 우선)",
+  enemies_n_front_priority: "적군 N명 (전열 우선)",
   enemies_n_random: "무작위 적군 N명",
   all_enemies: "모든 적군",
   enemies_front_row: "적 전열",
@@ -244,6 +250,11 @@ export function engineSkillView(u: CompiledUnitSpec, slot: string, name: string,
     if (u.coopSkill) s.push(`협공 ${u.coopRate ?? 0}% (${u.coopSkill.name})`);
     if (u.counterSkill) s.push(`반격 (${u.counterSkill.name})`);
     if (u.hasRoleSupportBonus) s.push("역할 지원");
+    if (u.focusMark) {
+      const fm = u.focusMark;
+      s.push(`${fm.name}: 개전 디버프 때 공격력 최고 적 1명 고정${fm.stats.length ? ` · ${fm.stats.map((x) => `${x.label} ${Math.abs(x.value)}%`).join(", ")} [상시]` : ""}${fm.preferAll ? " · 우선 공격" : ""}${fm.requireAllyRole ? ` (${fm.requireAllyRole.role}형 ${fm.requireAllyRole.minCount}명 이상)` : ""}`);
+      labels.push(fm.name);
+    }
     if (s.length) {
       rows.push({ head: "생존·특수", items: s });
       for (const x of ["권능", "부활", "불사", "불굴", "피해 무효화", "축복", "보호막", "방호", "협공", "반격", "역할 지원"]) if (s.some((y) => y.includes(x))) labels.push(x);

@@ -207,7 +207,8 @@ function parseDamageAndEffectsFromText(
     }
     if (/^단일\s*적군|^적군\s*1명/.test(ln)) {
       let kind: TargetSelectorKind = "single_enemy";
-      if (ln.includes("후열")) kind = "single_enemy_back_priority";
+      if (/강자\s*주시|전뢰의\s*표식/.test(ln)) kind = "single_enemy_marked";
+      else if (ln.includes("후열")) kind = "single_enemy_back_priority";
       else if (ln.includes("전열")) kind = "single_enemy_front_priority";
       else if (ln.includes("공격력") && ln.includes("높")) kind = "single_enemy_highest_atk";
       else if (ln.includes("방어력") && ln.includes("높")) kind = "single_enemy_highest_def";
@@ -1423,6 +1424,10 @@ function parseDamageAndEffectsFromText(
             activeOp.targetSelector,
             activeOp.targetCount
           );
+          // '단일 적군(전뢰의 표식 우선)'·'단일 적군 (강자 주시)': 표식 대상 우선
+          if (mappedTarget.kind === "single_enemy" && /강자\s*주시|전뢰의\s*표식/.test(`${activeOp.target || ""} ${activeOp.targetFilter || ""}`)) {
+            mappedTarget.kind = "single_enemy_marked";
+          }
 
           if (activeOp.opKind === "damage") {
             seenDamage = true;
@@ -1577,6 +1582,50 @@ function isCastTimeOp(op: import("./simTypes").EditableMicroOp): boolean {
  * 자신·아군 효과는 directOps 로 둔다.
  */
 /** 패시브 원문의 '- 방호 [상시]' 와 그 위 대상 머리줄 → 방호 대상 배정 규칙 */
+/**
+ * 패시브 '공격력이 가장 높은 적군' 머리줄 아래 '- [조건,] X [상시]' (카일 강자 주시, 칼 헤론 전뢰의 표식).
+ * 사용자 규칙: 개전 버프가 모두 끝난 뒤 개전 디버프 때 공격력이 가장 높은 적 1명에게 걸고, 그 전투 동안 고정(사망해도 안 옮김).
+ * 표식 효과 수치는 부가효과 상세에서 읽는다('치명타 확률과 약점 공격 확률이 50% 감소').
+ */
+function parseFocusMarkSpec(raw: string): import("./simTypes").FocusMarkSpec | undefined {
+  if (!raw) return undefined;
+  const lines = raw.split(/\r?\n/).map((l) => l.trim());
+  let name: string | null = null;
+  let condLine = "";
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^공격력이\s*가장\s*높은\s*적군/.test(lines[i])) continue;
+    for (let j = i + 1; j < lines.length && lines[j].startsWith("-"); j++) {
+      const m = lines[j].match(/(?:^-\s*|,\s*)([^,\[\]]+?)\s*\[상시\]\s*$/);
+      if (m && /주시|표식/.test(m[1])) {
+        name = m[1].trim();
+        condLine = lines[j];
+        break;
+      }
+    }
+    if (name) break;
+  }
+  if (!name) return undefined;
+  const roleM = condLine.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상/);
+  // 부가효과 상세: '- 이름' 다음 줄들
+  const di = lines.findIndex((l, idx) => idx > 0 && l.replace(/^-\s*/, "") === name && lines.slice(0, idx).some((x) => /부가효과\s*상세/.test(x)));
+  const detail: string[] = [];
+  if (di >= 0) for (let j = di + 1; j < lines.length && !lines[j].startsWith("-"); j++) detail.push(lines[j]);
+  const dt = detail.join(" ");
+  const stats: Array<{ stat: string; value: number; label: string }> = [];
+  const dm = dt.match(/([가-힣\s과와]+?)(?:이|가)\s*(\d+(?:\.\d+)?)%\s*감소/);
+  if (dm) {
+    const v = -Number(dm[2]);
+    if (/치명타\s*확률/.test(dm[1])) stats.push({ stat: "crit_rate_pct", value: v, label: "치명타 확률 감소" });
+    if (/약점\s*공격\s*확률/.test(dm[1])) stats.push({ stat: "weak_rate_pct", value: v, label: "약점 공격 확률 감소" });
+  }
+  return {
+    name,
+    stats,
+    requireAllyRole: roleM ? { role: roleM[1], minCount: Number(roleM[2]) } : undefined,
+    preferAll: /우선하여\s*공격/.test(dt),
+  };
+}
+
 function parseGuardSpec(raw: string): import("./simTypes").GuardSpec | undefined {
   const lines = raw.split(/(?=부가\s*효과\s*상세)/)[0].split(/\r?\n/).map((l) => l.trim());
   const i = lines.findIndex((l) => /^-\s*방호\s*\[상시\]/.test(l));
@@ -3408,6 +3457,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     const passiveSkill = compiledSkills.find((s) => s.slot === "passive") || null;
     const passiveRawText = passiveSkill?.rawExcerpt || "";
     const guard = parseGuardSpec(passiveRawText);
+    const focusMark = parseFocusMarkSpec(passiveRawText);
 
     // Build passive counterattack skill if passive contains "반격 발동 시" (리, 루디, 제이브, 밀리아)
     let counterSkill: CompiledSkillSpec | undefined;
@@ -3583,6 +3633,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       passiveTeamAuras: passiveInfo.teamAuras,
       hasRoleSupportBonus: passiveInfo.hasRoleSupportBonus,
       guard,
+      focusMark,
       coopSkill,
       coopRate,
       ringEffects: {

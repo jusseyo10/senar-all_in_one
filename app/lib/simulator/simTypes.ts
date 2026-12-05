@@ -120,6 +120,8 @@ export type TargetSelectorKind =
   | "single_enemy"
   | "single_enemy_back_priority"
   | "single_enemy_front_priority"
+  /** '단일 적군 (강자 주시)'·'(전뢰의 표식 우선)': 자신이 표식을 건 적 우선 */
+  | "single_enemy_marked"
   | "single_enemy_highest_atk"
   | "single_enemy_lowest_atk"
   | "single_enemy_highest_max_hp"
@@ -303,6 +305,15 @@ export interface CompiledSurvivalSpec {
   startingAllImmunityUndispellable?: boolean;
 }
 
+export interface FocusMarkSpec {
+  name: string;
+  /** 표식 대상에게 거는 상시 디버프 (부가효과 상세: '치명타 확률과 약점 공격 확률이 50% 감소') */
+  stats: Array<{ stat: string; value: number; label: string }>;
+  requireAllyRole?: { role: string; minCount: number };
+  /** 상세에 '우선하여 공격' → 이 영웅의 모든 단일 적군 공격이 표식 대상을 우선 */
+  preferAll: boolean;
+}
+
 export interface CompiledUnitSpec {
   unitId: string; // `${side}_${slot}`
   side: SimSide;
@@ -368,6 +379,8 @@ export interface CompiledUnitSpec {
     mod: CompiledModifierTemplate;
   }>;
   hasRoleSupportBonus: boolean; // 하연 등 동일 역할 +1 지원
+  /** 패시브 '공격력이 가장 높은 적군 - X [상시]' (카일 강자 주시·칼 헤론 전뢰의 표식): 개전 디버프 때 공격력 최고 적 1명에 고정 */
+  focusMark?: FocusMarkSpec;
   /** 패시브 '방호 [상시]' 대상 배정 (원문 머리줄: 아군 후열(만능형) / 아군 후열 2명 + 대상이 만능형일 경우) */
   guard?: GuardSpec;
   /** Ring effects like 불사/권능/부활/건강/생명/기합/방어/철벽 etc. */
