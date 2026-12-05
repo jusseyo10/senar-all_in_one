@@ -149,12 +149,10 @@ function parseTarget(text: string, sideHint?: string): Tgt {
   const roleDash = t.match(/아군\s*-\s*(공격형|마법형|방어형|지원형|만능형)/);
   if (roleDash) filters.push(roleDash[1]);
   if (/^모든\s*(공격형|마법형|방어형|지원형|만능형)\s*아군/.test(t)) filters.push(t.match(/(공격형|마법형|방어형|지원형|만능형)/)![1]);
-  if (/반격\s*발동\s*시/.test(t)) filters.push("반격 발동 시");
-  if (/협공\s*발동\s*시/.test(t)) filters.push("협공 발동 시");
   if (/주\s*스킬\s*대상과\s*동일\s*열/.test(t)) filters.push("주 대상과 같은 열");
   if (/자신과\s*동일\s*열/.test(t)) filters.push("자신과 같은 열");
   const filter = filters.length ? filters.join(", ") : undefined;
-  const base = t.replace(/\([^)]*\)/g, "").trim();
+  const base = t.replace(/\([^)]*\)/g, "").replace(/^(?:반격|협공)\s*발동\s*시\s*/, "").trim();
   const nM = base.match(/(\d+)명/);
   const n = nM ? Number(nM[1]) : undefined;
   if (/^자신$/.test(base) || (/^자신/.test(base) && !/아군|적군/.test(base))) return { side: "self", selector: "self", count: 1, filter };
@@ -216,6 +214,8 @@ const TRIGGER_RULES: Rule[] = [
   { re: /(?:자신\s*포함\s*)?아군(?:의|이)\s*스킬\s*(\d+)회\s*발동\s*시/, apply: (m, t) => setMissing(t, "ally_skill_count", Number(m[1])) },
   { re: /자신이\s*적의\s*공격(?:에)?\s*(?:(\d+)회(?:에)?\s*)?적중\s*당할\s*시/, apply: (m, t) => setT(t, "on_hit_received_count", Number(m[1] || 1)) },
   { re: /아군이\s*적의\s*공격에\s*(\d+)회\s*적중\s*당할/, apply: (m, t) => setMissing(t, "ally_hit_received_count", Number(m[1])) },
+  { re: /반격\s*발동\s*시/, apply: (_m, t) => setMissing(t, "on_counter") },
+  { re: /협공\s*발동\s*시/, apply: (_m, t) => setMissing(t, "on_coop") },
   { re: /권능\s*발동\s*시/, apply: (_m, t) => setMissing(t, "on_authority") },
   { re: /불굴\s*발동\s*시/, apply: (_m, t) => setMissing(t, "on_indomitable") },
   { re: /불사\s*발동\s*시/, apply: (_m, t) => setMissing(t, "on_immortal") },
@@ -361,7 +361,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const conds = (c.conditions || []).map((x) => x.replace(/^[-*\s]+/, "").replace(/^효과\s*(?:상승|추가)\s*[:：]\s*/, "").trim()).filter(Boolean);
     // 원문 줄 앞머리의 조건("… 시, …")도 같이 본다
     const head = text.match(/^(.*?(?:시|경우|되면))[,，]\s*/);
-    const all = [...conds, ...(head ? [head[1]] : [])];
+    // 대상 머리줄의 "반격 발동 시 적군 2명" 같은 앞 조건도 트리거로 본다
+    const tgtHead = (c.target_selector_text || "").match(/^((?:반격|협공)\s*발동\s*시)/);
+    const all = [...conds, ...(head ? [head[1]] : []), ...(tgtHead ? [tgtHead[1]] : [])];
     const firstTrig = TRIGGER_RULES.findIndex((r) => String(r.re).includes("해당"));
     for (const [ri, r] of TRIGGER_RULES.entries()) {
       // 앞쪽 속성 규칙(대상 상태·제한·편성 등)은 원문 줄 전체에서도 찾는다
@@ -627,6 +629,52 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   for (const c of comps.filter((x) => x.section === "base" || !x.section)) ops.push(...opsOfComponent(c));
 
   /* 2) 강화(upgrade) = 항상 적용, 초월(transcendence N) = N초월부터 */
+  /**
+   * [피격 N회] 로 터지는 상태이상(밀리아 수정 결정, 사용자 설명 2026-12-05):
+   * 대상에게 붙어 피격(타수) N회가 차면 고정 피해 + 쿨타임 증가 디버프를 준다.
+   * 감소형(수정 공명 [피격 N회 감소])은 대상에 붙은 그 효과의 남은 횟수를 줄인다.
+   */
+  const applyCountBurst = () => {
+    for (const op of ops) {
+      const nm = op.payload?.effectName;
+      if (!nm) continue;
+      const d = detail.get(nm);
+      const burst = d?.text.match(/피격\s*시[^.]*?터지며\s*([\d,]+)\s*고정\s*피해(?:와\s*(\d+)%\s*확률로\s*쿨타임\s*증가\s*(\d+)초)?/);
+      const cntM = op.coeffOrValue.match(/\[피격\s*(\d+)회\]/);
+      if (burst && cntM) {
+        op.opKind = "status_dot";
+        const sub = (k: string, kind: MicroOpKind, chance: number, payload: MicroOpPayload): EditableMicroOp => ({
+          id: `${op.id}_${k}`,
+          queueType: "Interrupt",
+          opKind: kind,
+          name: k === "burst" ? `-${nm} 폭발 피해` : "-쿨타임 증가",
+          target: "효과를 받은 대상",
+          chancePct: chance,
+          condition: `${nm} 피격 횟수 소진 시`,
+          coeffOrValue: d!.text,
+          targetSide: "self",
+          targetSelector: "self",
+          targetCount: 1,
+          triggerType: "immediate",
+          payload,
+        });
+        const onExpireOps: EditableMicroOp[] = [
+          sub("burst", "damage", 100, { damageKind: "fixed", scalings: [{ basis: "fixed", coeffPct: Number(burst[1].replace(/,/g, "")) }], hits: 1 }),
+        ];
+        if (burst[3]) onExpireOps.push(sub("cd", "cd_shift", Number(burst[2] || 100), { effectName: "쿨타임 증가", amount: Number(burst[3]) }));
+        op.payload = { effectName: nm, durationType: "count", durationValue: Number(cntM[1]), onExpireOps };
+        issues.push({ kind: "engine_missing_field", text: `${nm}: 피격 횟수 소진 시 실행(onExpireOps)`, note: op.coeffOrValue });
+        continue;
+      }
+      const decM = op.coeffOrValue.match(/\[피격\s*(\d+)회\s*감소\]/);
+      const ref = d?.text.match(/적용된\s*(.+?)의\s*피격\s*횟수/);
+      if (decM && ref) {
+        op.payload = { effectName: nm, requireTargetStatus: ref[1].trim(), amount: Number(decM[1]), valueUnit: "count" };
+        issues.push({ kind: "engine_missing_field", text: `${nm}: ${ref[1].trim()} 남은 피격 횟수 감소`, note: op.coeffOrValue });
+      }
+    }
+  };
+
   const applyMod = (c: RawComp, level: 0 | 2 | 6 | 12) => {
     const text = fixTypos(c.source_text || "").trim();
     const m = text.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
@@ -693,6 +741,10 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       pay.amount = Number(gaugeM[1]);
     } else if (fixedUp && pay.scalings?.length) {
       pay.scalings = [{ ...pay.scalings[0], coeffPct: Number(fixedUp[1]) }, ...pay.scalings.slice(1)];
+    } else if (/피격\s*횟수\s*(\d+)회/.test(body) && (pay.durationType === "count" || pay.requireTargetStatus)) {
+      const n = Number(body.match(/피격\s*횟수\s*(\d+)회/)![1]);
+      if (pay.durationType === "count") pay.durationValue = n;
+      else pay.amount = n;
     } else if (/^치명타\s*피해\s*(\d+)%\s*추가\s*적용/.test(body) && pay.scalings) {
       pay.critDmgBonusPct = Number(body.match(/^치명타\s*피해\s*(\d+)%/)![1]);
     } else if (sureU && (target.opKind === "damage" || target.opKind === "conditional_bonus_damage")) {
@@ -774,6 +826,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     target.variants = [...(target.variants || []), variant];
     target.transcendenceTag = "t_variant";
   };
+  applyCountBurst();
   for (const c of comps.filter((x) => x.section === "upgrade")) applyMod(c, 0);
   for (const lv of [2, 6, 12] as const) for (const c of comps.filter((x) => x.section === "transcendence" && Number(x.section_level) === lv)) applyMod(c, lv);
 
