@@ -70,7 +70,7 @@ function sumUnitStatMods(unit: UnitState, stat: string): number {
  * Within the same duration type (상시 vs 턴제), only the highest positive buff and strongest negative debuff
  * between "all" and "phys/magic" apply (while pet cheers and stackable passives remain additive slots).
  */
-function sumUnitStatModsPair(unit: UnitState, statAll: string, statSpec: string): number {
+export function sumUnitStatModsPair(unit: UnitState, statAll: string, statSpec: string): number {
   const isTarget = (s: string) => s === statAll || s === statSpec;
   const isStackGroup = (gk: string) =>
     gk.startsWith("passive_gwimyeon") || gk.startsWith("passive_freya") || gk.startsWith("passive_stack_");

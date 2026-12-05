@@ -113,6 +113,7 @@ const STAT_EFFECTS: Array<[string, string, number]> = [
   ["막기 확률 증가", "block_rate_pct", 20],
   ["효과 적중 증가", "effect_hit_pct", 25],
   ["효과 저항 증가", "effect_resist_pct", 25],
+  ["받는 보호막 감소", "shield_down_pct", -52],
   ["받는 피해 감소", "dr_pct", 18],
   ["반격 확률 증가", "counter_rate_pct", 34],
   ["받는 회복량 증가", "incoming_heal_pct", 30],

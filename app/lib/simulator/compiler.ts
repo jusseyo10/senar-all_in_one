@@ -16,6 +16,7 @@ import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
 import { WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
+import { parseTargetStatusReq } from "./targetStatus";
 import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 
@@ -276,8 +277,9 @@ function parseDamageAndEffectsFromText(
   let firstHeader: { kind: TargetSelectorKind; count: number } | null = null;
   let damageHeader: { kind: TargetSelectorKind; count: number } | null = null;
   let scanHeader: { kind: TargetSelectorKind; count: number } | null = null;
+  const lineStatusReq = new Map<number, { name: string; minStacks?: number }>();
   for (let li = 0; li < activeLines.length; li++) {
-    const ln = activeLines[li];
+    let ln = activeLines[li];
     const hdr = parseTargetHeaderLine(ln);
     if (hdr) {
       scanHeader = { kind: hdr.kind, count: hdr.count };
@@ -423,6 +425,8 @@ function parseDamageAndEffectsFromText(
   for (let li = 0; li < activeLines.length; li++) {
     const ln = activeLines[li];
     if (/지속\s*회복/.test(ln) || /회복량\s*(?:감소|증가)/.test(ln)) continue;
+    // '피해량의 N% 만큼 생명력 회복' 은 준 피해 비례 회복 (damageHealAllies) — 공격력 계수가 아님
+    if (/피해량의\s*\d+(?:\.\d+)?%\s*만큼\s*생명력\s*회복/.test(ln)) continue;
     if (/생명력\s*회복|생명력을\s*회복|체력을\s*회복|회복량\s*상승/.test(ln)) {
       isImmediateHeal = true;
       const mMax = ln.match(/최대\s*생명력의\s*(\d+(?:\.\d+)?)%/);
@@ -493,7 +497,7 @@ function parseDamageAndEffectsFromText(
     const cm = activeText.match(/사망한\s*아군\s*(\d+)명/);
     const im = activeText.match(/불사\s*상태로\s*부활\s*\[?(\d+)턴/);
     const nm = activeText.match(/부활\s*시\s*모든\s*피해\s*무효화\s*\[?피격\s*(\d+)회/);
-    const roleM = activeText.match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상\s*편성\s*시/);
+    const roleM = activeText.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상\s*(?:편성\s*시|있을\s*(?:시|경우))/);
     reviveOnKill = {
       hpRatio: rm ? Number(rm[1]) / 100 : im ? 0.01 : 0.4,
       count: cm ? Number(cm[1]) : 1,
@@ -510,6 +514,7 @@ function parseDamageAndEffectsFromText(
   let extendEnemyDebuffTurns = 0;
   let reduceAllyCdSec = 0;
   let increaseEnemyCdSec = 0;
+  let increaseEnemyCdReq: CompiledSkillSpec["increaseEnemyCdReq"];
   let firstDamageLineIdx = -1;
   let firstEnemyDispelLineIdx = -1;
   const opLineIndexMap: Record<string, number> = {};
@@ -581,6 +586,15 @@ function parseDamageAndEffectsFromText(
     if (cdUp) {
       increaseEnemyCdSec = Math.max(increaseEnemyCdSec, Number(cdUp[1] || cdUp[2]));
       markOpLine("cd_up", li);
+      const req = parseTargetStatusReq(ln);
+      const chM = ln.match(/\[(\d+)%\s*확률\]/);
+      if (req || chM) {
+        increaseEnemyCdReq = {
+          ...(increaseEnemyCdReq ?? {}),
+          ...(req ? { name: req.name, minStacks: req.minStacks } : {}),
+          chance: chM ? Number(chM[1]) : increaseEnemyCdReq?.chance ?? 100,
+        };
+      }
     }
   }
   const dispelBeforeDamage =
@@ -619,7 +633,7 @@ function parseDamageAndEffectsFromText(
   let seenDamageLine = false;
 
   for (let li = 0; li < activeLines.length; li++) {
-    const ln = activeLines[li];
+    let ln = activeLines[li];
     const hdr = parseTargetHeaderLine(ln);
     if (hdr) {
       curTargetSide = hdr.side;
@@ -656,6 +670,7 @@ function parseDamageAndEffectsFromText(
     if (probUpLine) {
       const effHint = probUpLine[1].trim();
       const newProb = Number(probUpLine[2]);
+      if (/쿨타임\s*증가/.test(effHint)) increaseEnemyCdReq = { ...(increaseEnemyCdReq ?? {}), chance: newProb };
       for (const am of appliedModifiers) {
         if (am.mod.label === effHint || am.mod.label.includes(effHint)) {
           am.mod.baseChance = newProb;
@@ -673,7 +688,7 @@ function parseDamageAndEffectsFromText(
       const prev = hpConversion;
       const requireTargetStat =
         /\[마법\s*취약\]\s*상태/.test(ln) ? "magic_vuln_pct" : prev?.requireTargetStat;
-      const roleReqM = ln.match(/전투\s*시작\s*시\s*아군에\s*(공격|마법|방어|지원|만능)형\s*영웅\s*(\d+)명\s*이상/);
+      const roleReqM = ln.match(/전투\s*시작\s*시\s*아군에\s*(공격|마법|방어|지원|만능)형\s*영웅이?\s*(\d+)명\s*이상/);
       const requireAllyRoleAtStart = roleReqM
         ? { role: roleReqM[1], minCount: Number(roleReqM[2]) }
         : prev?.requireAllyRoleAtStart;
@@ -704,6 +719,15 @@ function parseDamageAndEffectsFromText(
       };
     }
 
+    // '대상이 [X] 상태일 경우 / 보유 시 / N중첩 이상일 경우' 는 조건이지 효과가 아니다 → 효과 이름 찾기 전에 떼어 둔다
+    // (예전엔 스쿨드 2스가 적에게 마법 취약을, 이브 각성기가 아군에게 물리 취약을 걸었음). 판정은 줄 끝에서 mod 에 붙임
+    {
+      const req = parseTargetStatusReq(ln);
+      if (req) {
+        lineStatusReq.set(li, { name: req.name, minStacks: req.minStacks });
+        ln = ln.replace(req.text, " ").trim();
+      }
+    }
     const chance = parseStatusChance(ln, 100);
     const turns = parseTurns(ln, 2);
     const minHpM = ln.match(/현재\s*생명력이\s*(\d+)%\s*이상일\s*경우/);
@@ -716,7 +740,7 @@ function parseDamageAndEffectsFromText(
       : !seenDamageLine && hasDamageLines && isExplicitPreDamage
       ? "before_damage"
       : "after_damage";
-    const roleCondM = ln.match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상\s*편성\s*시/);
+    const roleCondM = ln.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상\s*(?:편성\s*시|있을\s*(?:시|경우))/);
     const requireAllyRole = roleCondM
       ? { role: roleCondM[1], minCount: Number(roleCondM[2]) }
       : undefined;
@@ -1127,6 +1151,7 @@ function parseDamageAndEffectsFromText(
       ["물리 취약", "phys_vuln_pct", 20],
       ["마법 취약", "magic_vuln_pct", 20],
       ["받는 회복량 감소", "heal_down_pct", -40],
+      ["받는 보호막 감소", "shield_down_pct", -52],
       ["받는 회복량 증가", "incoming_heal_pct", 30],
       ["반격 확률 증가", "counter_rate_pct", 34],
     ];
@@ -1209,6 +1234,41 @@ function parseDamageAndEffectsFromText(
     !/변신\s*\[상시\]/.test(activeText) &&
     !activeLines.some((ln) => isDamageLine(ln) && !/막기\s*성공|적중당할\s*시|피격\s*시/.test(ln));
 
+  // 대상 상태 조건이 붙은 스킬 단위 효과 (원문 줄 그대로 읽음)
+  const condScan: {
+    hpRatioDmgUpMaxPct?: number;
+    hpRatioReqStatus?: { name: string; minStacks?: number };
+    condIgnoreDef?: { name: string; minStacks?: number; pct: number };
+    damageHealAllies?: { pct: number; req?: { name: string; minStacks?: number } };
+  } = {};
+  for (const ln of activeLines) {
+    const req = parseTargetStatusReq(ln);
+    const hpM = ln.match(/현재\s*생명력에\s*비례해\s*최대\s*(\d+(?:\.\d+)?)%만큼\s*피해량\s*증가/);
+    if (hpM && !/자신이|\[귀면\]/.test(ln)) {
+      condScan.hpRatioDmgUpMaxPct = Number(hpM[1]);
+      if (req) condScan.hpRatioReqStatus = { name: req.name, minStacks: req.minStacks };
+    }
+    if (req && /방어\s*무시\s*피해로\s*전환/.test(ln)) {
+      const pctM = raw.match(/대상의\s*방어력을\s*(\d+)%\s*무시/);
+      condScan.condIgnoreDef = { name: req.name, minStacks: req.minStacks, pct: pctM ? Number(pctM[1]) : 100 };
+    }
+    const dh = ln.match(/피해량의\s*(\d+(?:\.\d+)?)%\s*만큼\s*생명력\s*회복/);
+    if (dh) {
+      condScan.damageHealAllies = { pct: Number(dh[1]), ...(req ? { req: { name: req.name, minStacks: req.minStacks } } : {}) };
+    }
+  }
+  for (const am of appliedModifiers) {
+    const li = am.mod.lineIndex;
+    if (li === undefined) continue;
+    const r = lineStatusReq.get(li);
+    if (r) am.mod.requireTargetStatus = r;
+    const multi = (activeLines[li] || "").match(/아군에\s*((?:(?:공격|마법|방어|지원|만능)[형헝]\s*,?\s*)+)영웅이\s*각각\s*(\d+)명\s*이상/);
+    if (multi) {
+      const roles = [...multi[1].matchAll(/(공격|마법|방어|지원|만능)[형헝]/g)].map((x) => x[1]);
+      am.mod.requireAllyRoles = roles.map((role) => ({ role, minCount: Number(multi[2]) }));
+    }
+  }
+
   const compiledSpec: CompiledSkillSpec = {
     skillId: sk.id,
     heroId: hero.id,
@@ -1237,7 +1297,11 @@ function parseDamageAndEffectsFromText(
     chainOnKill,
     resetCdOnKill: resetCdOnKill || undefined,
     fixedDamagePerHit: fixedDamagePerHit > 0 ? fixedDamagePerHit : undefined,
-    hpRatioDmgUpMaxPct,
+    hpRatioDmgUpMaxPct: condScan.hpRatioDmgUpMaxPct ?? hpRatioDmgUpMaxPct,
+    hpRatioReqStatus: condScan.hpRatioReqStatus,
+    condIgnoreDef: condScan.condIgnoreDef,
+    damageHealAllies: condScan.damageHealAllies,
+    increaseEnemyCdReq,
     hpConversion,
     isImmediateHeal,
     healBasis,
@@ -1633,9 +1697,15 @@ function compileHeroSurvivalAndPassives(params: {
 
   // Starting nullify / blessing / camouflage / shield from passive
   for (const ln of lines) {
-    if (!/부활\s*시|지연\s*버프|발동\s*시/.test(ln)) {
+    // '생명력이 N% 이하가 되면 무효화' 는 개전 무효화가 아님 (카일 70%)
+    if (!/부활\s*시|지연\s*버프|발동\s*시|생명력이\s*\d+%\s*이하/.test(ln)) {
       const nm = ln.match(/모든\s*피해\s*무효화\s*\[?피격\s*(\d+)회/);
-      if (nm) survival.nullifyHits = Math.max(survival.nullifyHits || 0, Number(nm[1]));
+      if (nm) {
+        survival.nullifyHits = Math.max(survival.nullifyHits || 0, Number(nm[1]));
+        // '전투 시작 시 아군에 공격형 영웅이 3명 이상 있을 시' (카일) → 개전 시 형 수로 판정
+        const nRole = ln.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상\s*(?:편성\s*시|있을\s*(?:시|경우))/);
+        if (nRole) survival.nullifyRequireAllyRole = { role: nRole[1], minCount: Number(nRole[2]) };
+      }
     }
     const bl = ln.match(/최대\s*생명력의\s*(\d+)%\s*이상\s*피해를\s*받지/);
     if (bl) survival.blessingRatio = Math.min(survival.blessingRatio ?? 1, Number(bl[1]) / 100);
@@ -1706,6 +1776,7 @@ function compileHeroSurvivalAndPassives(params: {
     ["마법 공격력 감소", "magic_atk_pct", -22],
     ["방어력 감소", "def_pct", -24],
     ["받는 회복량 감소", "heal_down_pct", -44],
+    ["받는 보호막 감소", "shield_down_pct", -52],
     ["물리 취약", "phys_vuln_pct", 20],
     ["마법 취약", "magic_vuln_pct", 20],
   ];
@@ -1752,8 +1823,18 @@ function compileHeroSurvivalAndPassives(params: {
           undispellable: true,
         };
         // '공격형 3명 이상 편성 시' 같은 편성 조건 (이브 6초월 등) → 엔진이 개전 시 아군 형 수로 확인
-        const roleM = ln.match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상\s*편성\s*시/);
+        const roleM = ln.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상\s*(?:편성\s*시|있을\s*(?:시|경우))/);
         if (roleM) tpl.requireAllyRole = { role: roleM[1], minCount: Number(roleM[2]) };
+        // '효과 상승 : 마법 취약 20%' 는 앞에서 이미 건 같은 효과의 수치만 바꿈 (밀리아: 적군 마법 취약이 자신에게도 붙던 문제)
+        if (/효과\s*상승/.test(ln) && !/상시/.test(ln)) {
+          const prevPerm = permanentMods.find((m) => m.stat === stat);
+          const prevAura = teamAuras.find((a) => a.mod.stat === stat);
+          if (prevPerm || prevAura) {
+            if (prevPerm) prevPerm.value = signed;
+            if (prevAura) prevAura.mod.value = signed;
+            continue;
+          }
+        }
         if (curSide === "self") {
           permanentMods.push(tpl);
         } else {
@@ -1771,6 +1852,17 @@ function compileHeroSurvivalAndPassives(params: {
     if (cm) passiveCounterRate = Math.max(passiveCounterRate, Number(cm[1]));
     const cu = ln.match(/확률\s*상승\s*:\s*반격\s*확률\s*(\d+(?:\.\d+)?)%/);
     if (cu) passiveCounterRate = Math.max(passiveCounterRate, Number(cu[1]));
+  }
+  // 엄호 [N% 확률] [상시] / 확률 상승 : 엄호 확률 N% (하연)
+  let coverRate = 0;
+  for (const ln of lines) {
+    const m = ln.match(/엄호\s*\[(\d+(?:\.\d+)?)%\s*확률\]/);
+    if (m) coverRate = Math.max(coverRate, Number(m[1]));
+    const u = ln.match(/확률\s*상승\s*:\s*엄호\s*확률\s*(\d+(?:\.\d+)?)%/);
+    if (u) coverRate = Math.max(coverRate, Number(u[1]));
+  }
+  if (coverRate > 0) {
+    permanentMods.push({ key: `${hero.id}_cover_rate`, label: "엄호 확률", kind: "buff", stat: "cover_rate_pct", value: coverRate, turns: 99, baseChance: 100, undispellable: true });
   }
   if (passiveCounterRate > 0) {
     permanentMods.push({

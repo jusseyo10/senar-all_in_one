@@ -173,6 +173,10 @@ export interface CompiledModifierTemplate {
   /** 해제한 디버프 1개당 1개씩 (관우·하연 지속 회복). 해제가 없으면 안 걸림 */
   perDispelledDebuff?: boolean;
   requireAllyRole?: { role: string; minCount: number };
+  /** '방어형, 지원형 영웅이 각각 1명 이상' 같은 여러 형 조건 (모두 만족해야 함) */
+  requireAllyRoles?: Array<{ role: string; minCount: number }>;
+  /** '대상이 [X] 상태일 경우 / N중첩 이상일 경우' — 대상마다 판정 */
+  requireTargetStatus?: { name: string; minStacks?: number };
   crystalHits?: number;
   crystalFixedDmg?: number;
   crystalCdIncSec?: number;
@@ -217,6 +221,14 @@ export interface CompiledSkillSpec {
   resetCdOnKill?: boolean;
   fixedDamagePerHit?: number;
   hpRatioDmgUpMaxPct?: number;
+  /** 현재 생명력 비례 피해량 증가의 대상 상태 조건 (이브 각성기 '[물리 취약] 보유 시') */
+  hpRatioReqStatus?: { name: string; minStacks?: number };
+  /** 대상 상태 조건 방어 무시 전환 (팔라누스 '[표식] 2중첩 이상일 경우 방어 무시 피해로 전환') */
+  condIgnoreDef?: { name: string; minStacks?: number; pct: number };
+  /** 조건 대상에게 준 피해량의 N% 만큼 모든 아군 회복 (팔라누스) */
+  damageHealAllies?: { pct: number; req?: { name: string; minStacks?: number } };
+  /** 쿨타임 증가의 조건·확률 (스쿨드 '[마법 취약] 상태일 경우 … [60% 확률]') */
+  increaseEnemyCdReq?: { name?: string; minStacks?: number; chance: number };
   hpConversion?: {
     targetPct: number;
     targetOverride?: TargetSelectorKind;
@@ -274,6 +286,7 @@ export interface CompiledSurvivalSpec {
   immortality?: { turns: number; fromRingOnly?: boolean };
   indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number };
   nullifyHits?: number;
+  nullifyRequireAllyRole?: { role: string; minCount: number };
   blessingRatio?: number; // e.g. 0.25 max damage per hit
   startingShieldRatio?: { basis: "max_hp" | "atk" | "def"; coeff: number; turns: number };
   startingCamouflageTurns?: number;

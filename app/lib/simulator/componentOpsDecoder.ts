@@ -208,7 +208,7 @@ const TRIGGER_RULES: Rule[] = [
   { re: /전투\s*당\s*(\d+)회\s*발동/, apply: (m, t) => (t.maxPerBattle = Number(m[1])) },
   { re: /라운드\s*당\s*(\d+)회\s*발동/, apply: (m, t) => (t.maxPerRound = Number(m[1])) },
   {
-    re: new RegExp(`${ROLE}\\s*(?:영웅\\s*)?(\\d+)명\\s*이상\\s*(?:편성|있을)`),
+    re: new RegExp(`${ROLE}\\s*(?:영웅이?\\s*)?(\\d+)명\\s*이상\\s*(?:편성|있을)`),
     apply: (m, t) => (t.macroCondition = { type: "ally_role_min", role: m[1] as MacroStartCondition["role"], minCount: Number(m[2]) }),
   },
   { re: /생명력\s*비례\s*피해는\s*.*?([\d,]+)%\s*제한|공격력\s*([\d,]+)%\s*제한/, apply: (m, t) => (t.atkCapPct = Number((m[1] || m[2]).replace(/,/g, ""))) },

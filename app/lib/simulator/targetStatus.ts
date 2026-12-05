@@ -1,0 +1,32 @@
+/**
+ * '대상이 [X] 상태일 경우 / [X] 보유 시 / [표식: X] N중첩 이상일 경우' 판정 (원문 조건 줄 공용)
+ * 효과 이름은 엔진 mod 의 label 로 찾는다. 표식은 '표식: 이름' 과 중첩 수(stacks)를 본다.
+ */
+import type { UnitState } from "./simTypes";
+
+export interface StatusReq {
+  name: string;
+  minStacks?: number;
+}
+
+const norm = (s: string) => s.replace(/^표식\s*:\s*/, "").replace(/\s+/g, " ").trim();
+
+export function unitHasStatus(u: UnitState, name: string, minStacks = 1): boolean {
+  if (name === "화상") return u.fifoMods.some((m) => m.stat === "burn" || m.stat === "flame" || m.label.includes("화상"));
+  const n = norm(name);
+  const hit = (label: string) => {
+    const l = norm(label);
+    return l === n || l.includes(n);
+  };
+  const fifo = u.fifoMods.filter((m) => hit(m.label));
+  if (fifo.some((m) => (m.stacks ?? 1) >= minStacks)) return true;
+  if (minStacks <= 1 && u.permanentMods.some((m) => hit(m.label))) return true;
+  return false;
+}
+
+/** 원문 한 줄에서 대상 상태 조건을 읽는다 (없으면 null) */
+export function parseTargetStatusReq(ln: string): (StatusReq & { text: string }) | null {
+  const m = ln.match(/대상이\s*\[([^\]]+)\]\s*(?:(\d+)\s*중첩\s*이상일\s*경우|상태일\s*경우|보유\s*시)\s*,?/);
+  if (!m) return null;
+  return { name: m[1].trim(), minStacks: m[2] ? Number(m[2]) : 1, text: m[0] };
+}

@@ -1,3 +1,4 @@
+import { unitHasStatus } from "./targetStatus";
 import { computeUnitCombatSnapshot } from "./formulas";
 import type { SeededRng } from "./prng";
 import type {
@@ -256,7 +257,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       stat: "role_support",
       value: 1,
     });
-    // 엄호는 '받는 피해 감소'가 아니라 기본 공격 시 아군 1명이 같은 대상을 공격 → 아직 미구현, dr 10% 하드코딩 삭제 (원문 기준)
+    // 엄호(기본 공격 시 아군 1명이 같은 대상 기본 공격)는 패시브 '엄호 N%' 칸(cover_rate_pct)으로 엔진이 처리
   } else if (name === "선란") {
     const supTurns = unit.spec.transcendence >= 6 ? 3 : 2;
     rt.addFifoMod(unit, unit.spec.unitId, {
@@ -403,7 +404,12 @@ export function getPreHitConditionalMult(
   // 겔리두스 빙결 대상 +30%, 여포·젠이츠 HP 45% 이하 +20% 는 원문에 없어 삭제 (사용자 확인 2026-12-05)
 
   // 대상의 현재 생명력 비율 비례 피해량 증가 (예: 윤건 신속연사 최대 50%) — 생명력 전환 후 최신 HP 반영
-  if (skill.hpRatioDmgUpMaxPct && skill.hpRatioDmgUpMaxPct > 0) {
+  // 대상 상태 조건 방어 무시 전환 (팔라누스 '[표식] 2중첩 이상일 경우 방어 무시 피해로 전환')
+  if (skill.condIgnoreDef && unitHasStatus(defender, skill.condIgnoreDef.name, skill.condIgnoreDef.minStacks ?? 1)) {
+    extraIgnoreDefPct += skill.condIgnoreDef.pct;
+  }
+  const hpReq = skill.hpRatioReqStatus;
+  if (skill.hpRatioDmgUpMaxPct && skill.hpRatioDmgUpMaxPct > 0 && (!hpReq || unitHasStatus(defender, hpReq.name, hpReq.minStacks ?? 1))) {
     const curHpRatio = Math.max(0, Math.min(1, defender.hp / Math.max(1, defender.maxHp)));
     condMult *= 1 + (skill.hpRatioDmgUpMaxPct / 100) * curHpRatio;
   }
@@ -842,7 +848,16 @@ export function onPostActionInterruptHooks(
         defCoeffPerHit: 0,
         casterMaxHpCoeffPerHit: 0,
         targetMaxHpCoeffPerHit: 0,
-        appliedModifiers: [],
+        // 같은 시점에 [표식: 방천화극의 분노] [100% 확률] 1중첩 [최대 2중첩] (공격형 3명 이상 편성 시)
+        appliedModifiers:
+          getEffectiveRoleCount(rt, actor, "공격") >= 3
+            ? [
+                {
+                  side: "enemy",
+                  mod: { key: "mark_방천화극의 분노", label: "표식: 방천화극의 분노", kind: "debuff", stat: "mark", value: 1, turns: 99, baseChance: 100, timing: "after_damage" },
+                },
+              ]
+            : [],
       };
       rt.enqueuePostAction(() => {
         if (!actor.alive || actor.fifoMods.some((m) => m.kind === "cc")) return;
