@@ -2122,6 +2122,7 @@ function buildWatchGroups(
         callSkillName: g.callSkill,
         stackName: g.stackName,
         selfStatus: g.selfStatus,
+        stackType: g.ops.some((o) => /\d+\s*중첩/.test(String(o.coeffOrValue || ""))),
         timing: (() => {
           const v = opTiming[g.timingKey];
           if (isOpTiming(v)) return v;

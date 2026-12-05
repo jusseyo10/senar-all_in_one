@@ -2515,10 +2515,7 @@ export function runNvsNBattle(params: {
       }
 
       // 패시브 자기 행동 N회 발동 op: 감시표(op 공용 실행기)가 실행. 적중당할 시는 위 hit_action 으로
-      // 발동 카운터 = 완전한 공격만 (일반·엄호·반격·협공). 연속 발동(chain)·조건 발동(passive) 제외
-      if (reasonTag !== "passive" && reasonTag !== "chain") {
-        watch?.emit({ type: "self_action", unit: caster, basic: skill.slot === "basic", active: isActiveSkillCast && !reasonTag });
-      }
+      // 발동 카운터(self_action)는 선언 순간에 보냄 (declareAttack)
       watch?.emit({ type: "hp_check" });
       // [엄호 N%] (하연, 사용자 확인 2026-12-05): 자신이 기본 공격 시 N% 확률로 아군 1명(무작위, 행동 제어·사망 제외)이
       // 하연이 친 대상 중 1명(무작위)을 기본 공격. 반격처럼 별도 행동(쿨·각성 게이지 영향 없음), 반격·연쇄로 한 기본 공격에는 안 나감
@@ -3719,6 +3716,14 @@ export function runNvsNBattle(params: {
     if (!req) return true;
     return (u.customCounters[`start_role_${req.role}`] ?? 0) >= req.minCount;
   };
+  /**
+   * 평타·스킬 선언 (사용자 규칙 2026-12-05): 완전한 공격(자기 차례 기본 공격·스킬, 엄호·반격·협공)만 선언한다.
+   * 자기 공격 횟수 카운터는 여기서 센다. '1회 발동 시' 는 감시표가 바로(피해 전) 실행, N회·중첩형은 끝난 뒤 enqueue.
+   * 연속 발동·조건 발동·스킬 호출은 선언하지 않음 → 스킬 선언은 스킬 1번에 1번
+   */
+  const declareAttack = (u: UnitState, basic: boolean, active: boolean) => {
+    watch?.emit({ type: "self_action", unit: u, basic, active });
+  };
   const executeSkill = (
     caster: UnitState,
     skill: CompiledSkillSpec,
@@ -3734,7 +3739,16 @@ export function runNvsNBattle(params: {
     // 패시브가 거는 피해·효과(합성 스킬, 칸 = passive)는 행동이 아니라 시간 없음
     if (reasonTag) {
       const isRealSkill = skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
-      if (reasonTag === "counter") elapseHook?.(tuning.dtBasicSec);
+      if (reasonTag === "counter") {
+        elapseHook?.(tuning.dtBasicSec);
+        // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언 (윤건 무효화 포함)
+        declareAttack(caster, true, false);
+        const nd = caster.spec.nullifyOnDeclare;
+        if (nd && nd.basic > 0 && declareRoleOk(caster)) {
+          caster.nullifyHitsRemaining = Math.min(nd.max, caster.nullifyHitsRemaining + nd.basic);
+          pushLog("pre_passive", `${caster.spec.name} 피해 무효화 증가`, `기본 공격 선언 → 피해 무효화 +${nd.basic} (${caster.nullifyHitsRemaining}/${nd.max})`, caster);
+        }
+      }
       else if (isRealSkill) elapseHook?.(tuning.dtSkillSec);
     }
 
@@ -4513,10 +4527,7 @@ export function runNvsNBattle(params: {
       skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
     // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
       if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
-    // 발동 카운터 = 완전한 공격만 (일반·엄호·반격·협공). 연속 발동(chain)·조건 발동(passive) 제외
-    if (reasonTag !== "passive" && reasonTag !== "chain") {
-      watch?.emit({ type: "self_action", unit: caster, basic: skill.slot === "basic", active: isActiveSkillCast && !reasonTag });
-    }
+    // 발동 카운터(self_action)는 선언 순간에 보냄 (declareAttack)
     watch?.emit({ type: "hp_check" });
     if (reasonTag !== "passive") {
       onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
@@ -5157,6 +5168,7 @@ export function runNvsNBattle(params: {
           finishPersonalTurnTick();
         } else {
           pushLog("declare", `${actor.spec.name} 평타 선언`, `기본 공격 개시`, actor);
+          declareAttack(actor, true, false);
           const nd = actor.spec.nullifyOnDeclare;
           if (nd && nd.basic > 0 && declareRoleOk(actor)) {
             hookRt.enqueueInterrupt(() => {
@@ -5353,6 +5365,7 @@ export function runNvsNBattle(params: {
               return;
             }
             pushLog("declare", `${scCaster.spec.name} 스킬 선언`, `[${scSkill.name}] 시전 개시`, scCaster);
+            declareAttack(scCaster, false, scSkill.slot === "skill1" || scSkill.slot === "skill2" || scSkill.slot === "awakening");
             if (
               scCaster.spec.nullifyOnDeclare &&
               scCaster.spec.nullifyOnDeclare.skill > 0 &&

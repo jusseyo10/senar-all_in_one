@@ -983,6 +983,8 @@ export interface CompiledWatchGroup {
   directOps: EditableMicroOp[];
   /** 스킬 원문 (영웅 고유 효과의 부가효과 상세내용을 읽음) */
   raw?: string;
+  /** 원문이 'N중첩' (돼오 7첩 반상·기유 피해량 증가 등): '1회 발동 시' 라도 공격이 끝난 뒤 쌓임 (사용자 테스트 2026-12-05) */
+  stackType?: boolean;
   /** self_basic_count 의 '혹은 스킬 M회' */
   altSkillNeed?: number;
   /** self_hp_below: 생명력 N% 이하가 되는 순간 */
