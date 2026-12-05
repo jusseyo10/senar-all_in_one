@@ -11,7 +11,7 @@
  */
 import type { EditableMicroOp } from "./simTypes";
 import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
-import { WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
+import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 
 export type OpTiming = "interrupt" | "after_damage" | "after_macro" | "after_skill" | "enqueue";
 
@@ -180,11 +180,15 @@ export function listOpTimingItems(
     // 2) 조건 발동 묶음 (감시표)
     const groups = new Map<string, { trigger: string; ops: EditableMicroOp[] }>();
     for (const op of ops) {
-      const t = parseWatchTrigger(op);
-      if (!t || t.callSkill) continue;
+      // 조건 발동(감시표) + 패시브 '생명력 N% 이하가 되면'·'자신 사망 시' (스킬 호출 포함)
+      let t: { code: string; callSkill?: string } | null = parseWatchTrigger(op);
+      if (!t && /^passive/.test(sk.slot) && /^on_(hp_below|death|attack_count|basic_count|skill_count)$/.test(String(op.triggerType))) {
+        t = { code: SELF_TRIGGER_CODE[String(op.triggerType)] };
+      }
+      if (!t) continue;
       if (watchSkipReason(hero.name, t.code, op)) continue;
-      if (!(WATCH_TRIGGERS as string[]).includes(t.code)) continue;
-      const key = watchTimingKey(sk.id, op.triggerParam, op.macroCondition) + watchGroupSuffix(sk.raw_excerpt, op);
+      if (!(WATCH_TRIGGERS as string[]).includes(t.code) && !/^self_(hp_below|death|attack_count|basic_count|skill_count)$/.test(t.code)) continue;
+      const key = opTimingKeyOf(sk.id, op, sk.raw_excerpt);
       const g = groups.get(key) ?? { trigger: WATCH_LABEL[t.code] || t.code, ops: [] };
       g.ops.push(op);
       groups.set(key, g);

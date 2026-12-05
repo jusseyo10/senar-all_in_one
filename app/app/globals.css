@@ -101,6 +101,36 @@ button:disabled {
   margin-left: 252px;
   padding: 24px 28px 48px;
   min-width: 0;
+  overflow-x: auto;
+}
+
+/* 왼쪽 메뉴 접기 (햄버거) */
+.portal-sidebar {
+  transition: transform 0.18s ease;
+}
+.portal-nav-toggle {
+  position: fixed;
+  top: 22px;
+  left: 16px;
+  z-index: 40;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid #324563;
+  background: #202f47;
+  color: #ffffff;
+}
+.portal-nav-toggle:hover {
+  background: #2d456b;
+}
+.nav-closed .portal-sidebar {
+  transform: translateX(-100%);
+}
+.nav-closed .portal-main {
+  margin-left: 0;
+  padding-left: 64px;
 }
 
 .nav-btn {

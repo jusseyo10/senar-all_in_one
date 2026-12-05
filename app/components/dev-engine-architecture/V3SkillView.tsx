@@ -10,6 +10,7 @@ import React, { useMemo } from "react";
 import { decodeComponentsToMicroOps, type DecodeIssue, type DecodeLine } from "@/lib/simulator/componentOpsDecoder";
 import { formatPayloadSummary, OP_KIND_META } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, MicroOpPayload } from "@/lib/simulator/simTypes";
+import { WATCH_TRIGGERS } from "@/lib/simulator/opWatch";
 import { KIND_COLOR, SkillText, SLOT_LABEL, TargetIcon, TRIGGER_LABEL, getCatalogEffects, type SkillView } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 
 const ADD_BG = "#e4efff";
@@ -115,19 +116,15 @@ function chanceText(op: EditableMicroOp): string {
 }
 
 /* ---------- 엔진에 없는 칸 ---------- */
+const ENGINE_CONDITION_CODES = new Set<string>([...WATCH_TRIGGERS, "on_counter", "on_coop"]);
 function engineGaps(op: EditableMicroOp, issues: DecodeIssue[]): Array<{ m: "add" | "mod"; label: string }> {
   const out: Array<{ m: "add" | "mod"; label: string }> = [];
   const p = op.payload || {};
-  if (op.triggerType === "condition") out.push({ m: "add", label: `트리거 ${triggerCode(op) || "조건"}` });
-  if (p.effectName === "callSkill") out.push({ m: "add", label: "다른 스킬 호출(callSkill)" });
-  if (p.onExpireOps) out.push({ m: "add", label: "횟수 소진 시 실행(onExpireOps)" });
-  if (p.requireTargetStatus && p.valueUnit === "count") out.push({ m: "add", label: "남은 횟수 감소" });
-  else if (p.requireTargetStatus) out.push({ m: "mod", label: "requireTargetStatus 읽기" });
-  if (op.opKind === "conditional_bonus_damage") out.push({ m: "mod", label: "조건부 추가 피해 실행" });
-  if (op.targetFilter) out.push({ m: "mod", label: "대상 필터 읽기" });
-  if (op.maxPerRound) out.push({ m: "mod", label: "라운드당 횟수" });
+  // 엔진 감시표(opWatch)·반격(counterSkill)·협공(coopSkill)이 실행하는 트리거는 [추가] 표시 안 함
+  const code = triggerCode(op);
+  if (op.triggerType === "condition" && !ENGINE_CONDITION_CODES.has(code)) out.push({ m: "add", label: `트리거 ${code || "조건"}` });
   for (const i of issues)
-    if (i.kind === "engine_missing_field" && i.note === op.coeffOrValue && !/onExpireOps|남은 피격 횟수/.test(i.text)) out.push({ m: "add", label: i.text });
+    if (i.kind === "engine_missing_field" && i.note === op.coeffOrValue && !/onExpireOps|남은 피격 횟수|HP 비례/.test(i.text)) out.push({ m: "add", label: i.text });
   const seen = new Set<string>();
   return out.filter((x) => (seen.has(x.label) ? false : (seen.add(x.label), true)));
 }
@@ -197,7 +194,7 @@ export function v3Level(v: V3Result): "ok" | "data" | "engine" {
   return "ok";
 }
 
-const OP_COLS = "grid grid-cols-[22px_74px_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
+const OP_COLS = "grid grid-cols-[20px_96px_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.95fr)_minmax(0,0.9fr)_48px] gap-x-2 items-baseline";
 function OpHead() {
   return (
     <div className={`${OP_COLS} text-[11px] font-bold text-[#57606a] px-3 pb-1`}>
@@ -219,7 +216,7 @@ function OpRow({ op, no, v, sub, subLabel }: { op: EditableMicroOp; no: string; 
   const variants = op.variants || [];
   const enemy = op.targetSide === "enemy";
   return (
-    <div className={`py-1 ${sub ? "ml-6 border-l-2 border-[#d0d7de] pl-2" : ""}`}>
+    <div className={`py-1 ${sub ? "ml-9 mr-3 border-l-2 border-[#d0d7de] pl-2" : "px-3"}`}>
       <div className={`${OP_COLS} text-[12.5px] leading-snug`}>
         <span className="font-mono text-[11px] text-[#57606a]">{no}</span>
         <span>
@@ -231,10 +228,10 @@ function OpRow({ op, no, v, sub, subLabel }: { op: EditableMicroOp; no: string; 
         <span className="text-[#1d4ed8] break-keep">{valueText(op)}</span>
         <span className={`font-semibold break-keep ${sub ? "text-[#1f2328]" : enemy ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{sub ? "효과를 받은 대상" : targetText(op)}</span>
         <span className="text-[#1f2328] break-keep">{subLabel || trigText(op)}</span>
-        <span className="text-right tabular-nums">{chanceText(op)}</span>
+        <span className="text-right tabular-nums whitespace-nowrap">{chanceText(op)}</span>
       </div>
       {(variants.length > 0 || gaps.length > 0 || (d && d.st !== "same")) && (
-        <div className="ml-[30px] mt-0.5 space-y-0.5 text-[12px] leading-snug">
+        <div className="ml-[28px] mt-0.5 space-y-0.5 text-[12px] leading-snug">
           {variants.map((vr, i) => (
             <div key={i}>
               <b>{vr.minTranscendence}초월부터</b> {variantText(op, vr)}
@@ -316,7 +313,8 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
 
       {v.lines.length === 0 && <p className="mt-3 text-[13px]">스킬 구성 데이터가 없어 새 분해기로 나눌 수 없어요.</p>}
 
-      <div className="mt-3 space-y-2.5">
+      <div className="mt-3 overflow-x-auto">
+      <div className="space-y-2.5 min-w-[720px]">
         {blocks.map((b, bi) => {
           const enemy = /적/.test(b.header);
           const rows = b.lines
@@ -338,7 +336,7 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
                 </span>
                 {b.conds.length > 0 && <span className="text-[#1f2328] font-normal">조건: {b.conds.join(" · ")}</span>}
               </div>
-              <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,2.4fr)]">
+              <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,2.5fr)]">
                 <div className="px-3 pt-1.5 pb-1 text-[11px] font-bold text-[#57606a] border-b border-[#eaeef2]">원문 줄</div>
                 <div className="pt-1.5 border-b border-[#eaeef2] bg-[#f8fafc]">
                   {rows.some((r) => r.l.mode === "base" || r.l.mode === "add") ? <OpHead /> : <div className="px-3 pb-1 text-[11px] font-bold text-[#57606a]">반영되는 op</div>}
@@ -401,6 +399,7 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
             </div>
           </div>
         )}
+      </div>
       </div>
     </section>
   );

@@ -10,6 +10,7 @@ import {
   Gem,
   Layers,
   Library,
+  Menu,
   Shield,
   Sliders,
   Sparkles,
@@ -60,6 +61,15 @@ interface OverviewStats {
 
 export default function ChueokGuildPortalPage() {
   const [tab, setTabState] = useState<TabKey>("overview");
+  // 왼쪽 메뉴 접기 (임시): 창이 좁으면 기본 접힘, 넓어지면 다시 펼침
+  const [navOpen, setNavOpen] = useState(true);
+  useLayoutEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    setNavOpen(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setNavOpen(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
 
   // 처음 열 때·뒤로/앞으로 가기 때 주소의 탭을 읽는다.
   useLayoutEffect(() => {
@@ -154,10 +164,19 @@ export default function ChueokGuildPortalPage() {
   }
 
   return (
-    <div className="portal-shell">
+    <div className={`portal-shell ${navOpen ? "" : "nav-closed"}`}>
+      <button
+        type="button"
+        className="portal-nav-toggle"
+        onClick={() => setNavOpen((v) => !v)}
+        aria-label={navOpen ? "메뉴 접기" : "메뉴 펼치기"}
+        title={navOpen ? "메뉴 접기" : "메뉴 펼치기"}
+      >
+        <Menu className="w-5 h-5" />
+      </button>
       {/* Persistent Left Sidebar */}
       <aside className="portal-sidebar">
-        <div className="flex items-center gap-3 px-2">
+        <div className="flex items-center gap-3 px-2 pl-11">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#efcf8d] to-[#b8893b] text-[#17263d] grid place-items-center font-black text-lg shadow">
             추억
           </div>

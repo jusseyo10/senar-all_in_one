@@ -1181,7 +1181,7 @@ export default function EngineArchitectureWorkspace() {
     ["timing", "발동 시점 검토"],
   ];
   return (
-    <div className="space-y-5 pb-16">
+    <div className="space-y-5 pb-16 min-w-[1180px]">
       <div className="max-w-[1180px] mx-auto space-y-5">
       <header className="bg-white border border-[#d1d9e0] rounded-[14px] p-6">
         <h1 className="text-[22px] font-bold text-[#17263d]">Dev-engine architecture</h1>
