@@ -1,4 +1,11 @@
 @import "tailwindcss";
+/* 개발 서버 실행 중 생기는 폴더는 Tailwind 가 클래스 이름을 찾는 대상에서 뺀다.
+   (miniflare 가 .local-runtime/wrangler/registry 파일 시각을 30초마다 갱신 →
+   Tailwind 가 이 CSS 를 다시 만들고 Vite 가 스타일을 통째로 교체해 화면이 움찔거렸음) */
+@source not "../.local-runtime";
+@source not "../.wrangler";
+@source not "../.vinext";
+@source not "../namu-cache";
 @import "tw-animate-css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";
 
