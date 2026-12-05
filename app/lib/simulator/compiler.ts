@@ -4127,5 +4127,9 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     roleCounts,
     effectOpsByName: Object.keys(effectOpsByName).length > 0 ? effectOpsByName : undefined,
     dispelRules: catalog.dispelRules,
+    // 효과 사전(sub-op 있는 것만): 전투 엔진이 다른 번들·워커에서 돌아도 같은 사전을 쓰게 팀 스펙에 실어 보냄
+    effectDict: (catalog.effects || [])
+      .filter((e) => e.sub_ops_json)
+      .map((e) => ({ name: e.name, detail_template: e.detail_template, sub_ops_json: e.sub_ops_json })),
   };
 }

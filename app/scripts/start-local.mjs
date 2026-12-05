@@ -305,7 +305,7 @@ const extraMigrations = [
   { marker: ".seeded-v56", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op 589개(v56, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
   { marker: ".seeded-v50", file: "0044_fix_t4_options_eve_bael_shinobu_judas.sql", msg: "4초월 옵션(이브 치피 24·바엘/시노부 약공 20·쥬다스 치확 18)을 바로잡습니다(v50)..." },
   { marker: ".seeded-v57", file: "0046_effect_sub_ops_columns.sql", allowFail: true, msg: "효과 사전에 sub-op 칸을 추가합니다(v57)..." },
-  { marker: ".seeded-v58", file: "0047_seed_effect_sub_ops.sql", msg: "효과 사전 sub-op 를 상세 문형으로 자동 채웁니다(v58, 포털에서 고친 효과는 그대로)..." },
+  { marker: ".seeded-v59", file: "0047_seed_effect_sub_ops.sql", msg: "효과 사전 sub-op 를 상세 문형으로 자동 채웁니다(v59 위치별 효과·부여 시 동작 추가, 포털에서 고친 효과는 그대로)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);

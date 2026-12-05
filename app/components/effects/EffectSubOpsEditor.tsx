@@ -103,6 +103,8 @@ export default function EffectSubOpsEditor({
                       <option value={1}>증가(+)</option>
                       <option value={-1}>감소(−)</option>
                     </select>
+                    {o.row ? <span className="ml-1">[{o.row === "front" ? "전열" : "후열"}]</span> : null}
+                    {o.turns !== undefined ? <span className="ml-1">{o.turns}턴</span> : null}
                   </td>
                   <td className="py-1 pr-2">{o.slot || "-"}</td>
                   <td className="py-1 pr-2">
@@ -111,6 +113,33 @@ export default function EffectSubOpsEditor({
                       onChange={(e) => set(i, { value: num(e.target.value) })}
                       className="w-20 px-1 py-0.5 rounded border border-slate-300"
                     />
+                  </td>
+                  <td className="py-1 pr-2">{o.slot && rec.variants?.[o.slot] ? rec.variants[o.slot].join(" / ") : "-"}</td>
+                  <td className="py-1">
+                    <button type="button" className="text-slate-700 hover:text-red-600" onClick={() => onChange({ ...rec, auto: false, subOps: subs.filter((_, k) => k !== i) })}>
+                      ✕
+                    </button>
+                  </td>
+                </tr>
+              ) : o.kind === "action" ? (
+                <tr key={i} className="border-b border-slate-100 align-top">
+                  <td className="py-1 pr-2 font-semibold">동작</td>
+                  <td className="py-1 pr-2">
+                    {o.row ? `[${o.row === "front" ? "전열" : "후열"}] ` : ""}
+                    {o.label}
+                    {o.max !== undefined ? ` (최대 ${o.max})` : ""}
+                  </td>
+                  <td className="py-1 pr-2">{o.slot || "-"}</td>
+                  <td className="py-1 pr-2">
+                    {o.key === "cd_reset" ? (
+                      "-"
+                    ) : (
+                      <input
+                        value={o.value ?? ""}
+                        onChange={(e) => set(i, { value: num(e.target.value) })}
+                        className="w-20 px-1 py-0.5 rounded border border-slate-300"
+                      />
+                    )}
                   </td>
                   <td className="py-1 pr-2">{o.slot && rec.variants?.[o.slot] ? rec.variants[o.slot].join(" / ") : "-"}</td>
                   <td className="py-1">

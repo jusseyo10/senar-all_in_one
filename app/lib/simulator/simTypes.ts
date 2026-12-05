@@ -452,6 +452,8 @@ export interface CompiledTeamSpec {
   /** 해제 가능 여부 편집 값 (효과 이름 → dispellable/undispellable) */
   dispelRules?: Record<string, string>;
   effectOpsByName?: Record<string, EffectMicroOp[]>;
+  /** 효과 사전 (name·detail_template·sub_ops_json, sub-op 있는 효과만) */
+  effectDict?: Array<{ name: string; detail_template?: string | null; sub_ops_json?: string | null }>;
 }
 
 /** Timed / Stackable / DoT / HoT modifier sitting inside UnitState.fifoMods */

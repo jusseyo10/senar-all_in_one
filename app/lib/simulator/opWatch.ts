@@ -23,7 +23,7 @@ import type {
 } from "./simTypes";
 import type { HookRuntime } from "./heroHooks";
 import { computeUnitCombatSnapshot } from "./formulas";
-import { dictEffectStats } from "./effectSubOps";
+import { dictEffectPlan, dictEffectStats } from "./effectSubOps";
 
 export const WATCH_TRIGGERS: WatchTriggerCode[] = [
   "on_authority",
@@ -671,6 +671,40 @@ export function createWatchTable(rt: WatchRuntime) {
         // 영웅 고유 효과: 원문 '부가효과 상세내용' 으로 실행
         const bracket = [...op.coeffOrValue.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]).find((b) => !/최대|확률|턴|지속|피격|상시|중첩/.test(b));
         const effName2 = (p.effectName || bracket || name).replace(/\s*\d+\s*(?:중첩|레벨).*$/, "").trim();
+        // 효과 사전에 위치별 효과·자체 턴·부여 순간 동작이 있는 효과 (불공정 계약·최후의 심판): 사전 sub-op 대로
+        const plan = dictEffectPlan(effName2, g.raw);
+        if (plan) {
+          const opTurns = p.durationType === "turn" && p.durationValue ? Number(p.durationValue) : turns;
+          for (const t of targets) {
+            const rowOk = (r?: "front" | "back") => !r || t.spec.row === r;
+            const notes: string[] = [];
+            for (const st of plan.stats) {
+              if (!rowOk(st.row)) continue;
+              const tt = st.turns ?? opTurns;
+              const mod = { key: `custom_${effName2}_${st.stat}`, label: effName2, kind: (st.value < 0 && !st.stat.includes("vuln") ? "debuff" : "buff") as "debuff" | "buff", stat: st.stat, value: st.value };
+              if (tt && tt < 99) rt.addFifoMod(t, owner.spec.unitId, { ...mod, turns: tt, baseChance: 100 });
+              else rt.addPermMod(t, { ...mod, groupKey: `custom_${effName2}` });
+              notes.push(`${st.stat} ${st.value}${tt && tt < 99 ? ` ${tt}턴` : ""}`);
+            }
+            for (const a of plan.actions) {
+              if (!rowOk(a.row)) continue;
+              if (a.key === "cd_reset") rt.reduceCooldowns(t, 99999);
+              else if (a.key === "cd_increase") rt.increaseCooldowns(t, a.value);
+              else if (a.key === "cd_decrease") rt.reduceCooldowns(t, a.value);
+              else if (a.key === "nullify_add") t.nullifyHitsRemaining = Math.min(a.max ?? 99, t.nullifyHitsRemaining + a.value);
+              else if (a.key === "heal") {
+                const snap = computeUnitCombatSnapshot(owner);
+                const base = a.basis === "magic_atk" ? snap.atk : snap.atk;
+                const tSnap = computeUnitCombatSnapshot(t);
+                const amount = Math.max(0, Math.floor(base * (a.value / 100) * Math.max(0, 1 + (tSnap.incomingHealPct + tSnap.regeneration - tSnap.healDownPct) / 100)));
+                rt.applyHeal(owner, t, amount, label);
+              }
+              notes.push(a.key === "cd_reset" ? "쿨 초기화" : `${a.key} ${a.value}`);
+            }
+            rt.pushLog("passive_proc", label, `${t.spec.name} ${effName2} (${notes.join(", ")})`, owner);
+          }
+          return;
+        }
         const collect = customCollectRule(g.raw, effName2);
         if (collect) {
           // 모아서 터지는 효과 (운명의 실·마력 고치): N개 모이면 모두 소모하고 무효화·행동 제어 해제

@@ -50,6 +50,7 @@ import {
   UnitState,
 } from "./simTypes";
 import { FORMATION_TABLE } from "./types";
+import { registerEffectDictionary } from "./effectSubOps";
 
 let globalModSeq = 1;
 
@@ -336,6 +337,9 @@ export function runNvsNBattle(params: {
   tuning?: Partial<SimTuningConfig>;
   captureSnapshots?: boolean;
 }): BattleResult {
+  // 효과 사전: 팀 스펙에 실려 온 것으로 등록 (컴파일과 다른 번들·워커에서 돌 때도 같게)
+  const dictList = [...(params.allyTeam.effectDict ?? []), ...(params.enemyTeam.effectDict ?? [])];
+  if (dictList.length) registerEffectDictionary(dictList);
   // 시간 초과: 길드전 3대3 210초, 결투장 5대5 300초 (사용자 확인 2026-12-05)
   const bigTeam = Math.max(params.allyTeam.units.length, params.enemyTeam.units.length) > 3;
   const tuning: SimTuningConfig = {

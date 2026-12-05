@@ -19,7 +19,8 @@ export interface EffectSubOpParam {
 }
 
 export interface EffectSubOp {
-  kind: "stat" | "mechanic";
+  /** stat = 스탯 증감, mechanic = 엔진 규칙(코드), action = 부여 순간 한 번 하는 동작(쿨 초기화·쿨 증가·회복·무효화 증가) */
+  kind: "stat" | "mechanic" | "action";
   /** stat: 엔진 스탯 키 (phys_atk_pct …) / mechanic: 엔진 규칙 이름 (효과 이름) */
   key: string;
   /** 사람이 읽는 이름 (물리 공격력 증가) */
@@ -32,6 +33,16 @@ export interface EffectSubOp {
   sign?: 1 | -1;
   /** mechanic: 수치 칸들 */
   params?: EffectSubOpParam[];
+  /** 받는 대상의 위치 조건 (불공정 계약 '전열: … 후열: …') */
+  row?: "front" | "back";
+  /** stat: 효과 안에서 정한 자체 지속 턴 ('물리 공격력 증가 25% [2턴 지속]') */
+  turnsSlot?: string;
+  turns?: number;
+  /** action: 상한 ('무효화 [피격 1회] 증가 (최대 6회)') */
+  maxSlot?: string;
+  max?: number;
+  /** action heal: 시전자 공격력 기준 */
+  basis?: "phys_atk" | "magic_atk" | "atk";
 }
 
 export interface EffectSubOpsRecord {
@@ -173,17 +184,67 @@ export function deriveSubOps(name: string, category: string, template: string): 
     const m = v.match(/§(\d+)§/);
     return m ? { slot: slotAt[Number(m[1])] } : { value: Number(v) };
   };
+  // 부여 순간 동작: '스킬 쿨타임을 초기화합니다' (최후의 심판)
+  let cdResetClause = false;
+  if (/스킬\s*쿨타임을\s*초기화/.test(marked)) {
+    out.push({ kind: "action", key: "cd_reset", label: "부여 시 스킬 쿨타임 초기화" });
+    cdResetClause = true;
+  }
+  // 위치별 효과: '전열: 쿨타임 증가 N초, 시전자 물리 공격력 N%만큼 회복 후열: 물리 공격력 증가 N% [N턴 지속], 피해 무효화 [피격 N회] 증가 (최대 N회)'
+  let body0 = marked;
+  const rowSegs = [...marked.matchAll(/(전열|후열)\s*:\s*(.*?)(?=(?:전열|후열)\s*:|$)/g)];
+  if (rowSegs.length) {
+    body0 = marked.slice(0, rowSegs[0].index ?? 0);
+    for (const rs of rowSegs) {
+      const row = rs[1] === "전열" ? "front" : "back";
+      for (const cl0 of rs[2].split(/\s*,\s*|(?<=회복)\s+/)) {
+        const cl = cl0.trim().replace(/\.$/, "");
+        if (!cl) continue;
+        let m: RegExpMatchArray | null;
+        if ((m = cl.match(new RegExp(`^쿨타임\\s*(증가|감소)\\s*${VAL}초`)))) {
+          const v = valOf(m[2]);
+          if (v.slot) used.add(v.slot);
+          out.push({ kind: "action", key: m[1] === "증가" ? "cd_increase" : "cd_decrease", label: `쿨타임 ${m[1]} (초)`, row, ...v });
+        } else if ((m = cl.match(new RegExp(`시전자\\s*(물리|마법)?\\s*공격력\\s*(?:의\\s*)?${VAL}%\\s*만큼\\s*(?:생명력\\s*)?회복`)))) {
+          const v = valOf(m[2]);
+          if (v.slot) used.add(v.slot);
+          out.push({ kind: "action", key: "heal", label: `시전자 ${m[1] || ""} 공격력 % 회복`.replace(/\s+/g, " "), row, basis: m[1] === "마법" ? "magic_atk" : m[1] === "물리" ? "phys_atk" : "atk", ...v });
+        } else if ((m = cl.match(new RegExp(`무효화\\s*\\[피격\\s*${VAL}회\\]\\s*증가\\s*(?:\\(최대\\s*${VAL}회\\))?`)))) {
+          const v = valOf(m[1]);
+          if (v.slot) used.add(v.slot);
+          const mx = m[2] ? valOf(m[2]) : {};
+          if (mx.slot) used.add(mx.slot);
+          out.push({ kind: "action", key: "nullify_add", label: "모든 피해 무효화 횟수 증가", row, ...v, ...(mx.slot ? { maxSlot: mx.slot } : mx.value !== undefined ? { max: mx.value } : {}) });
+        } else if ((m = cl.match(new RegExp(`^(.+?)\\s*(증가|감소)\\s*${VAL}%\\s*(?:\\[${VAL}턴\\s*지속\\])?$`)))) {
+          const st = statOfNoun(m[1], m[2] as "증가" | "감소");
+          if (!st) continue;
+          const v = valOf(m[3]);
+          if (v.slot) used.add(v.slot);
+          const tv = m[4] ? valOf(m[4]) : {};
+          if (tv.slot) used.add(tv.slot);
+          const lk = statLabelKo(st.stat);
+          out.push({
+            kind: "stat", key: st.stat, label: /(증가|감소)$/.test(lk) ? lk : `${lk} ${m[2]}`, sign: st.sign, row, ...v,
+            ...(v.value !== undefined ? { value: st.sign * v.value } : {}),
+            ...(tv.slot ? { turnsSlot: tv.slot } : tv.value !== undefined ? { turns: tv.value } : {}),
+          });
+        }
+      }
+    }
+  }
   // 문장 단위 (마침표), 쉼표 묶음 'X N%, Y N% 증가'
   // 'X 이 N% 증가하고, 스킬 쿨타임을 초기화합니다' 처럼 한 문장에 스탯 구절 + 규칙 구절 → 구절로 나눔 (규칙 구절부터 뒤는 규칙)
   const pieces: string[] = [];
-  for (const sent of marked.split(/(?<=니다\.?)\s*|(?<=\.)\s+/)) {
+  for (const sent of body0.split(/(?<=니다\.?)\s*|(?<=\.)\s+/)) {
     let rule = false;
     for (const c of sent.split(/(?<=(?:증가|감소)하고),?\s*/)) {
       const s = c.replace(/^\(중첩\)\s*/, "").trim();
       if (!s) continue;
       if (rule || (RULE_WORDS.test(s) && !/^단,/.test(s))) {
         rule = true;
-        hasRule = true;
+        // 동작으로 읽은 구절(쿨 초기화)·위치별 효과 머리말은 엔진 규칙으로 남기지 않음
+        const handled = (cdResetClause && /쿨타임을\s*초기화/.test(s)) || (rowSegs.length > 0 && /위치에\s*따라/.test(s));
+        if (!handled) hasRule = true;
         continue;
       }
       pieces.push(s.replace(/^자신의\s*/, ""));
@@ -250,6 +311,13 @@ export function fillDefaults(subOps: EffectSubOp[], template: string, paragraphs
     if (arr.length > 1) variants[k] = arr.map((x) => x[0]).sort((a, b) => a - b);
   }
   const filled = subOps.map((o) => {
+    if (o.kind === "action") {
+      const r = { ...o };
+      if (o.slot && best[o.slot] !== undefined) r.value = best[o.slot];
+      if (o.maxSlot && best[o.maxSlot] !== undefined) r.max = best[o.maxSlot];
+      return r;
+    }
+    if (o.kind === "stat" && o.turnsSlot && best[o.turnsSlot] !== undefined) o = { ...o, turns: best[o.turnsSlot] };
     if (o.kind === "stat" && o.slot && best[o.slot] !== undefined) return { ...o, value: (o.sign ?? 1) * best[o.slot] };
     if (o.kind === "mechanic" && o.params) return { ...o, params: o.params.map((p) => (best[p.slot] !== undefined ? { ...p, value: best[p.slot] } : p)) };
     return o;
@@ -275,7 +343,17 @@ export function resolveStatSubOps(
 }
 
 /** sub-op 한 줄 글 (화면용) */
+const ROW_KO = { front: "전열", back: "후열" } as const;
 export function subOpText(o: EffectSubOp): string {
+  const rowTag = o.row ? `[${ROW_KO[o.row]}] ` : "";
+  if (o.kind === "action") {
+    const v = o.value !== undefined ? ` ${o.value}` : o.key === "cd_reset" ? "" : " N";
+    return `${rowTag}${o.label}${v}${o.max !== undefined ? ` (최대 ${o.max})` : ""}`;
+  }
+  if (o.kind === "stat" && (o.row || o.turns !== undefined)) {
+    const v = o.value !== undefined ? ` ${o.value > 0 ? "+" : ""}${o.value}%` : " N%";
+    return `${rowTag}${o.label}${v}${o.turns !== undefined ? ` [${o.turns}턴]` : ""}`;
+  }
   if (o.kind === "stat") {
     const v = o.key === "always_penetrate" ? "" : o.value !== undefined ? ` ${o.value > 0 ? "+" : ""}${o.value}%` : " N%";
     return `${o.label}${v}`;
@@ -342,4 +420,31 @@ export function dictMechanicParams(effect: string, skillRaw?: string | null): Re
   const fromSkill = e ? readSlotValues(e.template, detailParagraph(skillRaw, effect)) : null;
   if (fromSkill) for (const [k, v] of Object.entries(fromSkill)) if (k in out || !mech) out[k] = v;
   return out;
+}
+
+export interface EffectPlan {
+  stats: Array<{ stat: string; value: number; row?: "front" | "back"; turns?: number }>;
+  actions: Array<{ key: string; value: number; max?: number; row?: "front" | "back"; basis?: string }>;
+}
+/**
+ * 효과를 걸 때 할 일 전체 (위치별 스탯·자체 턴·부여 순간 동작). 사전에 동작(action)·위치·자체 턴 sub-op 가 없으면 null
+ * (그런 효과는 customEffectStats 의 중첩 스탯 경로를 그대로 씀). 값: 스킬 상세 > 사전 기본값
+ */
+export function dictEffectPlan(effect: string, skillRaw: string | null | undefined): EffectPlan | null {
+  const e = getEffectEntry(effect);
+  const subs = e?.rec?.subOps ?? [];
+  if (!subs.some((o) => o.kind === "action" || o.row || o.turns !== undefined || o.turnsSlot)) return null;
+  const vals = readSlotValues(e!.template, detailParagraph(skillRaw, effect)) ?? {};
+  const pick = (slot: string | undefined, dflt: number | undefined) => (slot && vals[slot] !== undefined ? vals[slot] : dflt);
+  const plan: EffectPlan = { stats: [], actions: [] };
+  for (const o of subs) {
+    if (o.kind === "stat") {
+      const raw = o.slot && vals[o.slot] !== undefined ? (o.sign ?? 1) * vals[o.slot] : o.value;
+      if (raw === undefined) continue;
+      plan.stats.push({ stat: o.key, value: raw, row: o.row, turns: pick(o.turnsSlot, o.turns) });
+    } else if (o.kind === "action") {
+      plan.actions.push({ key: o.key, value: pick(o.slot, o.value) ?? 0, max: pick(o.maxSlot, o.max), row: o.row, basis: o.basis });
+    }
+  }
+  return plan;
 }
