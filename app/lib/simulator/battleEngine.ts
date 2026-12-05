@@ -2095,6 +2095,92 @@ export function runNvsNBattle(params: {
     return picked;
   };
 
+  // 패시브 Enqueue 카운터 op (자신이 N회 적중당할 시 등). 스킬 실행 경로 두 곳(buildSkillMicroOps·executeSkill)이 같이 쓴다
+  const tryTriggerEnqueueOp = (
+    owner: UnitState,
+    op: NonNullable<CompiledSkillSpec["microOps"]>[number],
+    increment = 1,
+    immediate = false
+  ) => {
+    // '자신이 N회 적중당할 시 ~' 는 즉시 실행, '~ 경우 아래 효과 부여' 등은 행동 뒤 적재 (사용자 확인 2026-12-05)
+    const schedule = (fn: () => void, ownerId: string, label: string) =>
+      immediate ? fn() : hookRt.enqueuePostAction(fn, ownerId, label);
+    if (!owner.alive || op.queueType !== "Enqueue") return;
+    const battleKey = `enq_b_${op.id}`;
+    if (op.maxPerBattle && (owner.customCounters[battleKey] || 0) >= op.maxPerBattle) return;
+    const cntKey = `enq_c_${op.id}`;
+    const need = Math.max(1, op.triggerCount ?? 1);
+    const nextVal = (owner.customCounters[cntKey] || 0) + increment;
+    if (nextVal < need) {
+      owner.customCounters[cntKey] = nextVal;
+      return;
+    }
+    owner.customCounters[cntKey] = nextVal % need;
+    owner.customCounters[battleKey] = (owner.customCounters[battleKey] || 0) + 1;
+
+    if (op.opKind === "heal" && op.payload?.value) {
+      const ratio = op.payload.value / 100;
+      const basis = op.payload.basis ?? "atk";
+      schedule(() => {
+        if (!owner.alive) return;
+        const oSnap = computeUnitCombatSnapshot(owner);
+        const hTargets =
+          op.targetSide === "self"
+            ? [owner]
+            : selectTargets(
+                owner,
+                op.targetSelector === "lowest_hp" ? "ally_lowest_hp" : "all_allies",
+                op.targetCount ?? 5
+              );
+        for (const ht of hTargets) {
+          if (!ht.alive) continue;
+          const val = Math.round(
+            basis === "def"
+              ? oSnap.def * ratio
+              : basis === "caster_max_hp"
+              ? owner.maxHp * ratio
+              : oSnap.atk * ratio
+          );
+          applyHeal(owner, ht, val, op.name.replace(/^-/, "").trim());
+        }
+      }, owner.spec.unitId, `${owner.spec.name} ${op.name}`);
+    } else if (op.opKind === "shield" && op.payload?.value) {
+      const ratio = op.payload.value / 100;
+      const basis = op.payload.basis ?? "atk";
+      const turns = op.payload.durationValue ?? 2;
+      schedule(() => {
+        if (!owner.alive) return;
+        const oSnap = computeUnitCombatSnapshot(owner);
+        const sTargets =
+          op.targetSide === "self" ? [owner] : getAliveSide(owner.spec.side);
+        for (const st of sTargets) {
+          if (!st.alive) continue;
+          const val = Math.round(
+            basis === "def"
+              ? oSnap.def * ratio
+              : basis === "caster_max_hp"
+              ? owner.maxHp * ratio
+              : oSnap.atk * ratio
+          );
+          hookRt.applyShield(st, val, turns, owner.spec.unitId, op.name.replace(/^-/, "").trim());
+        }
+      }, owner.spec.unitId, `${owner.spec.name} ${op.name}`);
+    }
+  };
+
+
+  // '자신이 적의 공격 N회 적중당할 시' : 공격(행동) 1회 = 1, 그 공격이 끝난 뒤 바로 발동. 반격·연쇄·패시브 추격도 공격 1회로 센다 (사용자 확인 2026-12-05)
+  const countHitReceived = (hitTargets: UnitState[]) => {
+    for (const ht of new Set(hitTargets)) {
+      if (!ht.alive) continue;
+      for (const op of ht.spec.passiveSkill?.microOps ?? []) {
+        if (op.queueType === "Enqueue" && op.triggerType === "on_hit_received_count") {
+          tryTriggerEnqueueOp(ht, op, 1, true);
+        }
+      }
+    }
+  };
+
   const buildSkillMicroOps = (
     caster: UnitState,
     skill: CompiledSkillSpec,
@@ -2320,78 +2406,7 @@ export function runNvsNBattle(params: {
       }
 
       // Generic DB Enqueue Counter Dispatcher (covers custom & newly added Enqueue Micro-Ops)
-      const tryTriggerEnqueueOp = (
-        owner: UnitState,
-        op: NonNullable<CompiledSkillSpec["microOps"]>[number],
-        increment = 1,
-        immediate = false
-      ) => {
-        // '자신이 N회 적중당할 시 ~' 는 즉시 실행, '~ 경우 아래 효과 부여' 등은 행동 뒤 적재 (사용자 확인 2026-12-05)
-        const schedule = (fn: () => void, ownerId: string, label: string) =>
-          immediate ? fn() : hookRt.enqueuePostAction(fn, ownerId, label);
-        if (!owner.alive || op.queueType !== "Enqueue") return;
-        const battleKey = `enq_b_${op.id}`;
-        if (op.maxPerBattle && (owner.customCounters[battleKey] || 0) >= op.maxPerBattle) return;
-        const cntKey = `enq_c_${op.id}`;
-        const need = Math.max(1, op.triggerCount ?? 1);
-        const nextVal = (owner.customCounters[cntKey] || 0) + increment;
-        if (nextVal < need) {
-          owner.customCounters[cntKey] = nextVal;
-          return;
-        }
-        owner.customCounters[cntKey] = nextVal % need;
-        owner.customCounters[battleKey] = (owner.customCounters[battleKey] || 0) + 1;
-
-        if (op.opKind === "heal" && op.payload?.value) {
-          const ratio = op.payload.value / 100;
-          const basis = op.payload.basis ?? "atk";
-          schedule(() => {
-            if (!owner.alive) return;
-            const oSnap = computeUnitCombatSnapshot(owner);
-            const hTargets =
-              op.targetSide === "self"
-                ? [owner]
-                : selectTargets(
-                    owner,
-                    op.targetSelector === "lowest_hp" ? "ally_lowest_hp" : "all_allies",
-                    op.targetCount ?? 5
-                  );
-            for (const ht of hTargets) {
-              if (!ht.alive) continue;
-              const val = Math.round(
-                basis === "def"
-                  ? oSnap.def * ratio
-                  : basis === "caster_max_hp"
-                  ? owner.maxHp * ratio
-                  : oSnap.atk * ratio
-              );
-              applyHeal(owner, ht, val, op.name.replace(/^-/, "").trim());
-            }
-          }, owner.spec.unitId, `${owner.spec.name} ${op.name}`);
-        } else if (op.opKind === "shield" && op.payload?.value) {
-          const ratio = op.payload.value / 100;
-          const basis = op.payload.basis ?? "atk";
-          const turns = op.payload.durationValue ?? 2;
-          schedule(() => {
-            if (!owner.alive) return;
-            const oSnap = computeUnitCombatSnapshot(owner);
-            const sTargets =
-              op.targetSide === "self" ? [owner] : getAliveSide(owner.spec.side);
-            for (const st of sTargets) {
-              if (!st.alive) continue;
-              const val = Math.round(
-                basis === "def"
-                  ? oSnap.def * ratio
-                  : basis === "caster_max_hp"
-                  ? owner.maxHp * ratio
-                  : oSnap.atk * ratio
-              );
-              hookRt.applyShield(st, val, turns, owner.spec.unitId, op.name.replace(/^-/, "").trim());
-            }
-          }, owner.spec.unitId, `${owner.spec.name} ${op.name}`);
-        }
-      };
-
+      countHitReceived(hitTargets);
       if (reasonTag !== "passive") {
         for (const op of caster.spec.passiveSkill?.microOps ?? []) {
           if (op.queueType !== "Enqueue") continue;
@@ -2399,14 +2414,7 @@ export function runNvsNBattle(params: {
           else if (op.triggerType === "on_basic_count" && skill.slot === "basic") tryTriggerEnqueueOp(caster, op, 1);
           else if (op.triggerType === "on_skill_count" && isActiveSkillCast) tryTriggerEnqueueOp(caster, op, 1);
         }
-        for (const ht of hitTargets) {
-          if (!ht.alive) continue;
-          for (const op of ht.spec.passiveSkill?.microOps ?? []) {
-            if (op.queueType === "Enqueue" && op.triggerType === "on_hit_received_count") {
-              tryTriggerEnqueueOp(ht, op, 1, true);
-            }
-          }
-        }
+
       }
       const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
       if (
@@ -4240,6 +4248,7 @@ export function runNvsNBattle(params: {
     const isActiveSkillCast =
       skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
     if (hitTargets.length > 0) watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
+    countHitReceived(hitTargets);
     if (reasonTag !== "passive") {
       onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
     }
