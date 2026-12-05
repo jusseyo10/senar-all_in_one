@@ -73,7 +73,7 @@ function sumUnitStatMods(unit: UnitState, stat: string): number {
 function sumUnitStatModsPair(unit: UnitState, statAll: string, statSpec: string): number {
   const isTarget = (s: string) => s === statAll || s === statSpec;
   const isStackGroup = (gk: string) =>
-    gk.startsWith("passive_gwimyeon") || gk.startsWith("passive_freya");
+    gk.startsWith("passive_gwimyeon") || gk.startsWith("passive_freya") || gk.startsWith("passive_stack_");
 
   let petPos = 0;
   let petNeg = 0;

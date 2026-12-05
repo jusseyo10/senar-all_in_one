@@ -256,14 +256,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       stat: "role_support",
       value: 1,
     });
-    rt.addPermMod(unit, {
-      key: "hayeon_cover",
-      groupKey: "passive_cover",
-      label: "엄호 [63%]",
-      kind: "buff",
-      stat: "dr_pct",
-      value: 10,
-    });
+    // 엄호는 '받는 피해 감소'가 아니라 기본 공격 시 아군 1명이 같은 대상을 공격 → 아직 미구현, dr 10% 하드코딩 삭제 (원문 기준)
   } else if (name === "선란") {
     const supTurns = unit.spec.transcendence >= 6 ? 3 : 2;
     rt.addFifoMod(unit, unit.spec.unitId, {
@@ -296,18 +289,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       });
     }
   } else if (name === "밀리아") {
-    for (const a of allies) {
-      if (a.spec.attackType === "magic") {
-        rt.addPermMod(a, {
-          key: "melia_magic_aura",
-          groupKey: "aura_magic_atk",
-          label: "밀리아 마법력 지원",
-          kind: "buff",
-          stat: "magic_atk_pct",
-          value: 20,
-        });
-      }
-    }
+    // 마법형 아군 마법 공격력 20% 는 원문에 없어 삭제 (사용자 결정 2026-12-05)
   } else if (name === "윤건") {
     if (getEffectiveRoleCount(rt, unit, "마법") >= 3) {
       unit.customCounters["yungun_magic3"] = 1;
@@ -325,7 +307,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
         label: "윤건 치명타 확률 증가",
         kind: "buff",
         stat: "crit_rate_pct",
-        value: 50,
+        value: unit.spec.form === "각성" ? 50 : 27,
       });
       rt.addPermMod(unit, {
         key: "yungun_weak50",
@@ -333,7 +315,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
         label: "윤건 약점 공격 확률 증가",
         kind: "buff",
         stat: "weak_rate_pct",
-        value: 50,
+        value: unit.spec.form === "각성" ? 50 : 32,
       });
       const shieldVal = Math.floor(unit.spec.s1Atk * 1.85);
       rt.applyShield(unit, shieldVal, 3, unit.spec.unitId, "신지의 관료 보호막");
@@ -350,16 +332,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       });
     }
   } else if (name === "연희") {
-    for (const e of enemies) {
-      rt.addPermMod(e, {
-        key: "yeonhee_magic_vuln",
-        groupKey: "debuff_magic_vuln",
-        label: "연희 마법 취약",
-        kind: "debuff",
-        stat: "magic_vuln_pct",
-        value: 20,
-      });
-    }
+    // 모든 적군 마법 취약 20% 는 원문에 없어 삭제 (사용자 결정 2026-12-05). 원문 패시브는 컴파일러가 처리
   } else if (name === "여포") {
     if (getEffectiveRoleCount(rt, unit, "공격") >= 3) {
       const capPct = 25;
@@ -384,10 +357,10 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       rt.addPermMod(a, {
         key: "lubu_yongimumo_mag",
         groupKey: "aura_yongimumo_mag",
-        label: "용이무모 (마공-90%)",
+        label: "용이무모 (마공-7%)",
         kind: "debuff",
         stat: "magic_atk_pct",
-        value: -90,
+        value: -7,
       });
     }
   } else if (name === "아가츠마 젠이츠") {
@@ -426,34 +399,8 @@ export function getPreHitConditionalMult(
   // 선란 [연환참] 귀면 3중첩당 추가 피해 · 카마도 탄지로 원무일섬 디버프 1개당 추가 피해 는
   // 조건부 추가 피해 op(bonusDamage.ts)가 원문 계수로 실행한다
 
-  // 코쵸우 시노부: 중독 걸린 적 대상 추가 피해
-  if (name === "코쵸우 시노부") {
-    const poisonStacks = defender.fifoMods
-      .filter((m) => m.stat === "poison")
-      .reduce((acc, m) => acc + Math.max(1, m.stacks), 0);
-    if (poisonStacks > 0) {
-      condMult += Math.min(0.4, poisonStacks * 0.12);
-    }
-  }
-
-  // 이브: 화상/작열 대상 +25% (원문에 없음, 사용자 결정 대기로 유지). 파이는 원문 '대상이 [화상] 상태일 경우 추가 피해' op 를 bonusDamage.ts 가 실행
-  if (name === "이브") {
-    const hasBurn = defender.fifoMods.some((m) => m.stat === "burn" || m.stat === "flame");
-    if (hasBurn) condMult += 0.25;
-  }
-
+  // 시노부 중독 대상 배수, 이브 화상 +25%, 델론즈 강림 강화, 밀리아 2스 방무 +25% 는 원문에 없어 삭제 (사용자 결정 2026-12-05)
   // 겔리두스 빙결 대상 +30%, 여포·젠이츠 HP 45% 이하 +20% 는 원문에 없어 삭제 (사용자 확인 2026-12-05)
-
-  // 델론즈 강림 상태 강화
-  if (name === "델론즈" && attacker.transformed) {
-    condMult += 0.25;
-    extraIgnoreDefPct += 20;
-  }
-
-  // 밀리아 결정 폭발 / 방무 보정
-  if (name === "밀리아" && skill.slot === "skill2") {
-    extraIgnoreDefPct += 25;
-  }
 
   // 대상의 현재 생명력 비율 비례 피해량 증가 (예: 윤건 신속연사 최대 50%) — 생명력 전환 후 최신 HP 반영
   if (skill.hpRatioDmgUpMaxPct && skill.hpRatioDmgUpMaxPct > 0) {
@@ -507,36 +454,11 @@ export function onSkillResolvedHeroHook(
     }, caster.spec.unitId, `${name} 연쇄 [${targetSkill.name}]`);
   }
 
-  // 2. 관우 진두지휘 / 루시 신내림: 해제한 디버프 1개당 지속 회복 부여
-  if ((name === "관우" || name === "루시") && dispelledCount > 0) {
-    const allies = getAllies(rt, caster, true);
-    for (const a of allies) {
-      rt.addFifoMod(a, caster.spec.unitId, {
-        key: `${name}_dispel_hot`,
-        label: "지속 회복",
-        kind: "hot",
-        stat: "continuous_heal",
-        value: 15,
-        turns: 2,
-        baseChance: 100,
-      });
-    }
-    rt.pushLog(
-      "hot",
-      `${name} 디버프 해제 후속`,
-      `디버프 ${dispelledCount}개 해제 -> 아군 지속 회복(2턴) 부여`,
-      caster
-    );
-  }
+  // 2. 관우 해제한 디버프 1개당 지속 회복은 원문 줄(perDispelledDebuff)이 처리. 루시 지속 회복은 원문에 없어 삭제
 
   // 3. 밀리아: 수정 결정 / 수정 공명은 컴파일된 스킬 효과 및 피격·도트 파이프라인에서 정식 처리됨
 
-  // 4. 클레미스 / 하연: 아군 전체 쿨타임 감소 보정
-  if (name === "클레미스" && skill.reduceAllyCdSec === 0 && skill.slot !== "basic") {
-    for (const a of getAllies(rt, caster, true)) {
-      rt.reduceCooldowns(a, 10);
-    }
-  }
+  // 4. 클레미스 모든 아군 쿨타임 -10초는 원문에 없어 삭제 (사용자 결정 2026-12-05)
 
   // 5. 윤건 마법형 3인 2회마다 3인 관통 (무효화 획득은 평타/스킬 선언 시 인터럽트로 선처리)
   // 연쇄 스킬(_chain)은 앞선 스킬의 연장(하나의 스킬 사용)이므로 신지의 관료 2회 카운트에 추가 누적하지 않음
@@ -554,10 +476,10 @@ export function onSkillResolvedHeroHook(
             targetKind: "enemies_n",
             targetCount: 3,
             hits: 1,
-            atkCoeffPerHit: 0.75,
+            atkCoeffPerHit: caster.spec.form === "각성" ? 0.75 : 0.65,
             defCoeffPerHit: 0,
             casterMaxHpCoeffPerHit: 0,
-            targetMaxHpCoeffPerHit: 0.22,
+            targetMaxHpCoeffPerHit: caster.spec.form === "각성" ? 0.22 : 0.18,
             targetMaxHpAtkCap: 3.0,
             isPenetrate: true,
             appliedModifiers: [],
@@ -660,33 +582,7 @@ export function onSkillResolvedHeroHook(
       });
     }
   }
-  if (name === "스쿨드" && skill.slot !== "basic") {
-    for (const t of hitTargets) {
-      if (t.alive) rt.increaseCooldowns(t, 10);
-    }
-  }
-  if (name === "바엘" && skill.slot !== "basic") {
-    for (const t of hitTargets) {
-      if (!t.alive) continue;
-      rt.applyDirectFixedDamage(caster, t, Math.floor(t.maxHp * 0.08), "바엘 재앙 고정 피해", false);
-    }
-  }
-  if (name === "동영" && skill.slot !== "basic") {
-    rt.addFifoMod(caster, caster.spec.unitId, {
-      key: "dongyoung_amp",
-      label: "동영 피해 증폭",
-      kind: "buff",
-      stat: "damage_amp_pct",
-      value: 18,
-      turns: 2,
-      baseChance: 100,
-    });
-  }
-  if (name === "아리스" && skill.slot === "skill2") {
-    for (const a of getAllies(rt, caster, true)) {
-      rt.applyShield(a, Math.floor(caster.maxHp * 0.18), 2, caster.spec.unitId, "아리스 수호 보호막");
-    }
-  }
+  // 스쿨드 쿨 +10(원문 op 와 중복), 바엘 8% 고정 피해, 동영 피해 증폭 18%, 아리스 2스 보호막 18% 는 원문에 없거나 중복이라 삭제 (사용자 결정 2026-12-05)
 }
 
 /**
@@ -783,27 +679,17 @@ export function onPostActionInterruptHooks(
     if (!u.alive || u.thresholdPassiveUsed) continue;
     if (u.hp <= u.maxHp * 0.5) {
       const name = u.spec.name;
-      if (name === "델론즈") {
+      // 델론즈 강림·유이 위기 회복은 원문에 없어 삭제 (사용자 결정 2026-12-05)
+      if (name === "하연") {
+        // 원문: 자신의 생명력이 50% 이하가 되면 모든 아군 시전자 최대 생명력 22%(6성 기본 19%) 회복, 2초월 모든 아군 보호막 25% [2턴] (전투당 1회)
         u.thresholdPassiveUsed = true;
-        u.transformed = true;
-        u.nullifyHitsRemaining = Math.max(u.nullifyHitsRemaining, 2);
-        rt.addFifoMod(u, u.spec.unitId, {
-          key: "dellons_advent_atk",
-          label: "델론즈 강림",
-          kind: "buff",
-          stat: "phys_atk_pct",
-          value: 35,
-          turns: 3,
-          baseChance: 100,
-          undispellable: true,
-        });
-        rt.pushLog("survival", "델론즈 강림 발동!", "물리 공격력 35% + 피해 무효화 2회 획득", u);
-      } else if (name === "유이" || name === "하연") {
-        // 라드그리드 위기 회복·보호막은 원문에 없어 삭제 (사용자 확인 2026-12-05)
-        u.thresholdPassiveUsed = true;
-        const heal = Math.floor(u.maxHp * 0.25);
-        rt.applyHeal(u, u, heal, `${name} 위기 회복`);
-        rt.applyShield(u, Math.floor(u.maxHp * 0.2), 2, u.spec.unitId, `${name} 위기 보호막`);
+        const healPct = 0.22; // 6성은 스킬 강화 시 22% (시뮬레이터는 강화 기준)
+        for (const a of rt.units.filter((x) => x.alive && x.spec.side === u.spec.side)) {
+          rt.applyHeal(u, a, Math.floor(u.maxHp * healPct), `${name} 위기 회복`);
+          if (u.spec.transcendence >= 2) {
+            rt.applyShield(a, Math.floor(u.maxHp * 0.25), 2, u.spec.unitId, `${name} 위기 보호막`);
+          }
+        }
       }
     }
   }
@@ -818,8 +704,7 @@ export function onPostActionInterruptHooks(
       u.spec.name === "겔리두스" ||
       u.spec.name === "아리스" ||
       u.spec.name === "루디" ||
-      u.spec.name === "토미오카 기유" ||
-      u.spec.name === "유이"
+      u.spec.name === "토미오카 기유"
     ) {
       u.ccCleansePassiveAvailable = false;
       rt.enqueueInterrupt(() => {
@@ -987,9 +872,7 @@ export function onPostActionInterruptHooks(
         });
       }
     }
-    if (!isCCed && actor.spec.name === "코쵸우 시노부" && actor.skillCount % 2 === 0) {
-      rt.triggerFreeSkill(actor, actor.spec.basicSkill, "chain", `${actor.spec.name} 연계 추격`);
-    }
+    // 시노부 스킬 2회마다 연계 추격은 원문에 없어 삭제 (사용자 결정 2026-12-05)
   }
 }
 

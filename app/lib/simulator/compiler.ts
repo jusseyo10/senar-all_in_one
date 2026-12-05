@@ -901,8 +901,11 @@ function parseDamageAndEffectsFromText(
       }
     }
 
-    // Continuous heal (지속 회복)
-    if (/지속\s*회복/.test(ln)) {
+    // Continuous heal (지속 회복). '턴 상승 : 지속 회복 지속 N턴' 은 새 효과가 아니라 앞 지속 회복의 턴 변경
+    const hotTurnUp = ln.match(/턴\s*상승\s*:\s*지속\s*회복.*?(\d+)\s*턴/);
+    if (hotTurnUp) {
+      for (const am of appliedModifiers) if (am.mod.stat === "continuous_heal") am.mod.turns = Number(hotTurnUp[1]);
+    } else if (/지속\s*회복/.test(ln) && !/상승\s*:/.test(ln)) {
       const gPct = glossaryMap.get("지속 회복");
       appliedModifiers.push({
         side: curTargetSide,
@@ -915,6 +918,7 @@ function parseDamageAndEffectsFromText(
           value: gPct ? gPct : 15,
           turns,
           baseChance: 100,
+          ...(/해제한\s*디버프\s*1개당/.test(ln) ? { perDispelledDebuff: true } : {}),
         },
       });
     }
@@ -1314,7 +1318,9 @@ function parseDamageAndEffectsFromText(
             else if (activeOp.payload?.value) compiledSpec.reviveHpRatio = activeOp.payload.value / 100;
             compiledSpec.reviveMaxCount = mappedTarget.count;
           } else if (activeOp.opKind === "heal") {
-            if (activeOp.payload?.value) compiledSpec.healCoeff = activeOp.payload.value / 100;
+            // '지속 회복' op 는 즉시 회복이 아니다 (원문 줄의 지속 회복 효과가 처리)
+            const isHot = /지속\s*회복/.test(`${activeOp.name} ${activeOp.coeffOrValue}`);
+            if (activeOp.payload?.value && !isHot) compiledSpec.healCoeff = activeOp.payload.value / 100;
           } else if (activeOp.opKind === "shield") {
             if (activeOp.payload?.value) compiledSpec.shieldCoeff = activeOp.payload.value / 100;
             if (activeOp.payload?.durationValue) compiledSpec.shieldTurns = activeOp.payload.durationValue;

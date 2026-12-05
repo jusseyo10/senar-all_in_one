@@ -636,6 +636,48 @@ export function runNvsNBattle(params: {
       return false;
     }
 
+    // 바엘 [표식: 실타래]: 2중첩이 되면 발동 → 대상 턴제 버프 1턴 감소 + 시전자 공격력 20% 추가 고정 피해,
+    // 시전자 마법 공격력 15% 증가 1중첩 [최대 8중첩] (원문 부가효과 상세, 사용자 결정 2026-12-05 원문대로)
+    if (tpl.stat === "mark" && tpl.key === "mark_실타래") {
+      const cur = target.fifoMods.find((m) => m.key === tpl.key);
+      if (!cur) {
+        target.fifoMods.push({
+          uid: `mod_${globalModSeq++}`,
+          sourceUnitId,
+          key: tpl.key,
+          label: tpl.label,
+          kind: tpl.kind,
+          stat: tpl.stat,
+          value: 1,
+          turnsRemaining: tpl.turns,
+          stacks: 1,
+          maxStacks: 2,
+          undispellable: Boolean(tpl.undispellable),
+        });
+        return true;
+      }
+      target.fifoMods = target.fifoMods.filter((m) => m !== cur);
+      const src = units.find((u) => u.spec.unitId === sourceUnitId) ?? null;
+      reduceEnemyBuffTurns(target, 1, src);
+      if (src && src.alive) {
+        const fixed = Math.floor(computeUnitCombatSnapshot(src).atk * 0.2);
+        applyDirectFixedDamage(src, target, fixed, "실타래 추가 고정 피해");
+        const n = Math.min(8, (src.customCounters["baal_thread_stacks"] || 0) + 1);
+        src.customCounters["baal_thread_stacks"] = n;
+        src.permanentMods = src.permanentMods.filter((m) => m.key !== "baal_thread_matk");
+        addPermMod(src, {
+          key: "baal_thread_matk",
+          groupKey: "passive_stack_baal_thread",
+          label: `실타래 마법 공격력 증가 (${n}중첩)`,
+          kind: "buff",
+          stat: "magic_atk_pct",
+          value: 15 * n,
+        });
+        pushLog("passive_proc", `${src.spec.name} [표식: 실타래] 발동`, `${target.spec.name}: 턴제 버프 1턴 감소 + 고정 피해 ${fixed.toLocaleString()}, 마법 공격력 증가 ${n}중첩`, src);
+      }
+      return true;
+    }
+
     // 즉사: 지속피해/즉사 면역 차단, 이미 즉사 보유 시 다시 걸리면 즉시 사망 (권능 발동 간주)
     if (tpl.stat === "instant_death") {
       if (target.fifoMods.some((m) => m.stat === "dot_immunity" || m.stat === "instant_death_immunity")) {
@@ -2163,6 +2205,7 @@ export function runNvsNBattle(params: {
     const prevDeathCountMap = new Map<string, number>();
     const counterEligibleExtras = new Set<string>();
     const dispelledByTarget = new Map<string, number>();
+    const allyDispelledByTarget = new Map<string, number>();
     let totalDispelled = 0;
 
     const ensureInit = () => {
@@ -2572,23 +2615,8 @@ export function runNvsNBattle(params: {
             if (dCnt > 0) {
               notes.push({ kind: "dispel", text: `${a.spec.name}: 디버프 ${dCnt}개 해제` });
             }
-            if (caster.spec.name === "하연" && dCnt > 0) {
-              for (let di = 0; di < dCnt; di++) {
-                addFifoMod(a, caster.spec.unitId, {
-                  key: `hayeon_dispel_hot_${di}`,
-                  label: "지속 회복",
-                  kind: "hot",
-                  stat: "continuous_heal",
-                  value: 15,
-                  turns: 3,
-                  baseChance: 100,
-                });
-              }
-              notes.push({
-                kind: "heal",
-                text: `${a.spec.name}: 디버프 ${dCnt}개 해제 -> 지속 회복 ${dCnt}개(3턴)`,
-              });
-            }
+            // 해제한 디버프 1개당 지속 회복은 원문 줄(perDispelledDebuff)이 처리 (하연 하드코딩 삭제)
+            if (dCnt > 0) allyDispelledByTarget.set(a.spec.unitId, (allyDispelledByTarget.get(a.spec.unitId) ?? 0) + dCnt);
           }
           activeEffectNotes = prevNotes;
           pushLog(
@@ -2696,13 +2724,18 @@ export function runNvsNBattle(params: {
               }
             }
           } else {
+            // 해제한 디버프 1개당 1개씩 (관우·하연 지속 회복). 해제가 없으면 안 걸림
+            const allyRepeat = app.mod.perDispelledDebuff ? (allyDispelledByTarget.get(mt.spec.unitId) ?? 0) : 1;
+            for (let ri = 0; ri < allyRepeat; ri++) {
+            const modToAdd = app.mod.perDispelledDebuff ? { ...app.mod, key: `${app.mod.key}_${caster.spec.unitId}_${ri}` } : app.mod;
             if (rng.chance(app.mod.baseChance)) {
-              if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
+              if (addFifoMod(mt, caster.spec.unitId, modToAdd)) {
                 notes.push({
                   kind: "buff",
                   text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.turns}턴) 획득`,
                 });
               }
+            }
             }
           }
         }
@@ -3581,6 +3614,7 @@ export function runNvsNBattle(params: {
     }
 
     // 4. Ally debuff dispel / CD reduce
+    const allyDispelledByTarget = new Map<string, number>();
     if (skill.dispelAllyDebuffCount > 0 || skill.reduceAllyCdSec > 0) {
       const allyTargets =
         skill.targetKind === "all_allies" || skill.targetKind === "self"
@@ -3591,23 +3625,8 @@ export function runNvsNBattle(params: {
         if (skill.dispelAllyDebuffCount > 0) {
           const dCnt = dispelAllyDebuffs(a, skill.dispelAllyDebuffCount);
           totalDispelled += dCnt;
-          if (caster.spec.name === "하연" && dCnt > 0) {
-            for (let di = 0; di < dCnt; di++) {
-              addFifoMod(a, caster.spec.unitId, {
-                key: `hayeon_dispel_hot_${di}`,
-                label: "지속 회복",
-                kind: "hot",
-                stat: "continuous_heal",
-                value: 15,
-                turns: 3,
-                baseChance: 100,
-              });
-            }
-            effectNotes.push({
-              kind: "heal",
-              text: `${a.spec.name}: 디버프 ${dCnt}개 해제 -> 지속 회복 ${dCnt}개(3턴)`,
-            });
-          }
+          // 해제한 디버프 1개당 지속 회복은 원문 줄(perDispelledDebuff)이 처리 (하연 하드코딩 삭제)
+          if (dCnt > 0) allyDispelledByTarget.set(a.spec.unitId, (allyDispelledByTarget.get(a.spec.unitId) ?? 0) + dCnt);
         }
         if (skill.reduceAllyCdSec > 0) {
           reduceCooldowns(a, skill.reduceAllyCdSec);
@@ -3750,13 +3769,18 @@ export function runNvsNBattle(params: {
               });
             }
           } else {
+            // 해제한 디버프 1개당 1개씩 (관우·하연 지속 회복). 해제가 없으면 안 걸림
+            const allyRepeat = app.mod.perDispelledDebuff ? (allyDispelledByTarget.get(mt.spec.unitId) ?? 0) : 1;
+            for (let ri = 0; ri < allyRepeat; ri++) {
+            const modToAdd = app.mod.perDispelledDebuff ? { ...app.mod, key: `${app.mod.key}_${caster.spec.unitId}_${ri}` } : app.mod;
             if (rng.chance(app.mod.baseChance)) {
-              if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
+              if (addFifoMod(mt, caster.spec.unitId, modToAdd)) {
                 effectNotes.push({
                   kind: "buff",
                   text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.turns}턴) 획득`,
                 });
               }
+            }
             }
           }
         }

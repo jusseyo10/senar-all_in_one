@@ -168,6 +168,8 @@ export interface CompiledModifierTemplate {
   lineIndex?: number;
   minTargetHpPct?: number;
   perDispelledBuff?: boolean;
+  /** 해제한 디버프 1개당 1개씩 (관우·하연 지속 회복). 해제가 없으면 안 걸림 */
+  perDispelledDebuff?: boolean;
   requireAllyRole?: { role: string; minCount: number };
   crystalHits?: number;
   crystalFixedDmg?: number;
