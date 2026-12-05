@@ -1601,10 +1601,24 @@ function buildWatchGroups(
       groups.set(key, g);
     }
     // '자신 부활 시, [스킬] 발동' (아일린 각성 청천벽력·진): 어떤 방식이든 부활·불사가 되면 그 스킬을 별개 행동으로 (사용자 규칙 2026-12-05)
-    const reviveCall = /^passive/.test(sk.slot) ? (sk.raw_excerpt || "").match(/자신\s*부활\s*시\s*,?\s*\[([^\]]+)\]\s*발동/) : null;
+    // 6성 원문엔 이 줄이 없지만 6성도 발동 (사용자 확인 2026-12-05): 다른 형태 패시브의 줄을 보고 같은 칸(slot) 스킬을 부름
+    const REVIVE_CALL_RE = /자신\s*부활\s*시\s*,?\s*\[([^\]]+)\]\s*발동/;
+    let reviveCall = /^passive/.test(sk.slot) ? (sk.raw_excerpt || "").match(REVIVE_CALL_RE) : null;
+    let reviveSlot: string | undefined;
+    if (!reviveCall && /^passive/.test(sk.slot)) {
+      const other = (hero.skills || []).find((o) => o.form_id !== sk.form_id && /^passive/.test(o.slot) && REVIVE_CALL_RE.test(o.raw_excerpt || ""));
+      const m = other ? (other.raw_excerpt || "").match(REVIVE_CALL_RE) : null;
+      const target = m ? (hero.skills || []).find((o) => o.form_id === other!.form_id && o.name.replace(/\s+/g, "") === m[1].replace(/\s+/g, "")) : undefined;
+      if (m && target) {
+        reviveCall = m;
+        reviveSlot = target.slot;
+      }
+    }
     if (reviveCall && ![...groups.values()].some((g) => g.callSkill)) {
       const nm = reviveCall[1].replace(/\s+/g, "");
-      const ci = formSkills.findIndex((f) => f.name.replace(/\s+/g, "") === nm);
+      const ci = reviveSlot
+        ? formSkills.findIndex((f) => f.slot === reviveSlot)
+        : formSkills.findIndex((f) => f.name.replace(/\s+/g, "") === nm);
       if (ci >= 0)
         out.push({
           id: `${sk.id}_wrevive`,
@@ -1696,6 +1710,7 @@ function buildWatchGroups(
           t6Round && transcendence >= Number(t6Round[1]) ? Number(t6Round[2]) : g.ops.find((o) => o.maxPerRound)?.maxPerRound,
         queueType: g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         hpPct: g.hpPct,
+        requireAwakeningPassive: sk.slot === "awakening" && Boolean(spec.isAwakeningPassive),
         raw: sk.raw_excerpt ?? undefined,
         altSkillNeed: (() => {
           const m = g.ops.map((o) => (o.triggerParam || "").match(/or_skill:(\d+)/)).find(Boolean);

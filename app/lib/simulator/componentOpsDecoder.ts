@@ -240,6 +240,8 @@ const TRIGGER_RULES: Rule[] = [
   { re: /(?:자신\s*포함\s*)?아군(?:의|이)\s*스킬\s*(\d+)회\s*발동\s*시/, apply: (m, t) => setMissing(t, "ally_skill_count", Number(m[1])) },
   { re: /자신이\s*적의\s*공격(?:에)?\s*(?:(\d+)회(?:에)?\s*)?적중\s*당할\s*시/, apply: (m, t) => setT(t, "on_hit_received_count", Number(m[1] || 1)) },
   { re: /아군이\s*적의\s*공격에\s*(\d+)회\s*적중\s*당할/, apply: (m, t) => setMissing(t, "ally_hit_received_count", Number(m[1])) },
+  // '자신이 막기 성공 1회 시' (아리스 각성기): 막을 때마다 그 공격자에게
+  { re: /자신이\s*막기\s*성공\s*(\d+)회\s*시/, apply: (m, t) => setMissing(t, "on_block_count", Number(m[1])) },
   { re: /반격\s*발동\s*시/, apply: (_m, t) => setMissing(t, "on_counter") },
   { re: /협공\s*발동\s*시/, apply: (_m, t) => setMissing(t, "on_coop") },
   { re: /권능\s*발동\s*시/, apply: (_m, t) => setMissing(t, "on_authority") },
@@ -462,6 +464,11 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
           break;
         }
       }
+    }
+    // '자신이 막기 성공 1회 시 …' (아리스 각성기, 각성 패시브 줄): 스킬 칸이어도 발동 조건
+    if (!t.triggerType && !t.missing) {
+      const bm = text.match(/^자신이\s*막기\s*성공\s*(\d+)회\s*시/);
+      if (bm) setMissing(t, "on_block_count", Number(bm[1]));
     }
     for (const cd of conds) if (!conditionMapped(cd)) issues.push({ kind: "unmapped_condition", text: cd, note: text });
     if (t.missing) issues.push({ kind: "engine_missing_trigger", text: t.triggerParam || t.missing, note: text });

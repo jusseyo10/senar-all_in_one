@@ -861,6 +861,7 @@ export interface EffectMicroOp {
 /** 감시표가 기다리는 사건 (opWatch.ts) */
 export type WatchTriggerCode =
   | "on_authority"
+  | "on_block_count"
   | "on_revive"
   | "on_immortal"
   | "on_indomitable"
@@ -911,6 +912,8 @@ export interface CompiledWatchGroup {
   callSkillName?: string;
   /** on_revive 묶음이 불사 발동에도 반응 (아일린 '자신 부활 시 [청천벽력·진] 발동') */
   alsoOnImmortal?: boolean;
+  /** 각성 패시브 스킬의 op: 각성 패시브가 켜져 있을 때만 (아리스 위태로운 공존) */
+  requireAwakeningPassive?: boolean;
 }
 
 /** 방호 대상 배정 규칙 (사용자 설명 2026-12-05): 진형 번호 앞 방호자부터, 이미 방호받는 대상 제외, 최대 2명 */

@@ -36,6 +36,7 @@ export const WATCH_TRIGGERS: WatchTriggerCode[] = [
   "on_dispel",
   "ally_skill_count",
   "ally_hit_received_count",
+  "on_block_count",
 ];
 
 export const WATCH_LABEL: Record<string, string> = {
@@ -50,6 +51,7 @@ export const WATCH_LABEL: Record<string, string> = {
   on_dispel: "디버프 해제 시",
   ally_skill_count: "아군 스킬 N회 발동 시",
   ally_hit_received_count: "아군이 적의 공격에 N회 적중 시",
+  on_block_count: "자신이 막기 성공 N회 시",
   self_attack_count: "자신의 모든 공격 N회 발동 시",
   self_basic_count: "자신의 기본 공격 N회 발동 시",
   self_skill_count: "자신의 스킬 N회 발동 시",
@@ -180,7 +182,9 @@ export type WatchEvent =
   | { type: "self_action"; unit: UnitState; basic: boolean; active: boolean }
   /** 행동이 끝난 뒤 생명력 N% 이하 진입 확인 */
   | { type: "hp_check" }
-  | { type: "battle_start" };
+  | { type: "battle_start" }
+  /** 막기 성공 (타 단위). attacker = 막힌 공격을 한 적 */
+  | { type: "block"; unit: UnitState; attacker: UnitState };
 
 export interface WatchRuntime extends HookRuntime {
   /** 포털에서 고른 발동 시점에 실행 (battleEngine.runAtTiming) */
@@ -301,6 +305,8 @@ export function createWatchTable(rt: WatchRuntime) {
         return false; // emit 에서 따로 처리
       case "battle_start":
         return t === "self_battle_start";
+      case "block":
+        return t === "on_block_count" && ev.unit === o;
       case "hit_action":
         if (t === "self_hit_received_count") return ev.attacker.spec.side !== o.spec.side && ev.hitUnits.includes(o);
         // 아군이 적의 공격에 N회 적중: 자신 제외, 한 행동이 아군 여러 명을 맞혀도 1회 (사용자 규칙 2026-12-05)
@@ -333,6 +339,7 @@ export function createWatchTable(rt: WatchRuntime) {
       } else if (!matches(st, ev)) continue;
       if (!roleOk(st)) continue;
       const g = st.group;
+      if (g.requireAwakeningPassive && !st.owner.awakeningPassiveActive) continue;
       if (g.maxPerBattle && st.firedBattle >= g.maxPerBattle) continue;
       const turn = rt.getTurn();
       if (st.roundIdx !== turn) {
@@ -347,7 +354,8 @@ export function createWatchTable(rt: WatchRuntime) {
       }
       st.firedBattle += 1;
       st.firedRound += 1;
-      const run = () => runGroup(st.owner, g);
+      const blockedAttacker = ev.type === "block" ? ev.attacker : undefined;
+      const run = () => runGroup(st.owner, g, blockedAttacker);
       // 포털 '발동 시점 검토' 에서 고른 시점이 있으면 그대로, 없으면 DB queueType
       if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, run, st.owner, g.label);
       // '자신이 N회 적중당할 시' 는 그 공격이 끝난 뒤 바로 (사용자 확인 2026-12-05)
@@ -576,7 +584,7 @@ export function createWatchTable(rt: WatchRuntime) {
     }
   };
 
-  const runGroup = (owner: UnitState, g: CompiledWatchGroup) => {
+  const runGroup = (owner: UnitState, g: CompiledWatchGroup, forcedEnemy?: UnitState) => {
     if (!owner.alive && g.trigger !== "self_death") return;
     rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "조건 충족 → 발동", owner);
     // 생명력 교환이 있는 묶음은 교환 대상에게 나머지 효과(회복 불가·버프 차단)를 같이 건다
@@ -614,7 +622,7 @@ export function createWatchTable(rt: WatchRuntime) {
       const sk = g.skill as CompiledSkillSpec;
       const attacks = sk.hits > 0 && (sk.atkCoeffPerHit > 0 || sk.defCoeffPerHit > 0 || (sk.fixedDamagePerHit ?? 0) > 0 || sk.targetMaxHpCoeffPerHit > 0);
       if (attacks && owner.fifoMods.some((m) => m.kind === "cc")) return;
-      rt.triggerFreeSkill(owner, sk, "passive", `${g.heroName} [${g.skillName}] ${g.label}`);
+      rt.triggerFreeSkill(owner, sk, "passive", `${g.heroName} [${g.skillName}] ${g.label}`, 1, forcedEnemy?.alive ? forcedEnemy : undefined);
     }
   };
 

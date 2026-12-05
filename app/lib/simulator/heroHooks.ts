@@ -46,7 +46,9 @@ export interface HookRuntime {
     skill: CompiledSkillSpec,
     reason: "chain" | "counter" | "passive",
     label: string,
-    powerScale?: number
+    powerScale?: number,
+    /** 이 적 한 명에게만 (막기 성공 시 공격자 등) */
+    forcedTarget?: UnitState
   ) => void;
   enqueueInterrupt: (fn: () => void, ownerUnitId?: string, label?: string) => void;
   enqueuePostAction: (fn: () => void, ownerUnitId?: string, label?: string) => void;

@@ -2314,7 +2314,7 @@ export function runNvsNBattle(params: {
           : skill.targetKind;
       isSingleTargetSkill = effectiveTargetKind.startsWith("single_enemy");
       targets =
-        reasonTag === "counter" && isSingleTargetSkill && forcedSingleTarget
+        ((reasonTag === "counter" && isSingleTargetSkill) || reasonTag === "passive") && forcedSingleTarget
           ? forcedSingleTarget.alive
             ? [forcedSingleTarget]
             : []
@@ -3045,6 +3045,7 @@ export function runNvsNBattle(params: {
                 });
                 rawHitDmg = single.damage;
                 singleMiss = single.isMiss;
+                if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster });
                 baseBd = single.breakdown;
               }
 
@@ -3583,7 +3584,7 @@ export function runNvsNBattle(params: {
 
     const isSingleTargetSkill = effectiveTargetKind.startsWith("single_enemy");
     const targets =
-      reasonTag === "counter" && isSingleTargetSkill && forcedSingleTarget
+      ((reasonTag === "counter" && isSingleTargetSkill) || reasonTag === "passive") && forcedSingleTarget
         ? forcedSingleTarget.alive
           ? [forcedSingleTarget]
           : []
@@ -4024,6 +4025,7 @@ export function runNvsNBattle(params: {
             });
             rawHitDmg = single.damage;
             singleMiss = single.isMiss;
+            if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster });
             baseBd = single.breakdown;
           }
 
@@ -4358,10 +4360,11 @@ export function runNvsNBattle(params: {
     skill: CompiledSkillSpec,
     reason: "chain" | "counter" | "passive",
     label: string,
-    powerScale = 1.0
+    powerScale = 1.0,
+    forcedTarget?: UnitState
   ) => {
     if (!caster.alive) return;
-    executeSkill(caster, skill, reason, label, powerScale);
+    executeSkill(caster, skill, reason, label, powerScale, forcedTarget);
   };
 
   const hookRt: HookRuntime = {
