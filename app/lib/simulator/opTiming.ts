@@ -76,6 +76,10 @@ export interface OpTimingItem {
   effects: string[];
   /** 설정이 없을 때 엔진 기본 동작 */
   defaultLabel: string;
+  /** 스킬 원문 줄 (부가효과 상세 전까지, 첫 줄 스킬 이름 뺌) — 같은 스킬 항목끼리 같은 배열 */
+  raw?: string[];
+  /** 이 항목이 가리키는 원문 줄 번호 (raw 기준) */
+  lineIdx?: number[];
   /** 화면용 (API 가 채움) */
   heroImg?: string;
   skillIcon?: string;
@@ -89,6 +93,38 @@ interface SkillRowLike {
   raw_excerpt?: string | null;
   micro_ops_json?: string | null;
 }
+
+/** 원문 → 줄 (부가효과 상세내용 앞까지, 첫 줄 스킬 이름 제외) */
+export function rawSkillLines(raw: string | null | undefined): string[] {
+  const all = String(raw || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const cut = all.findIndex((l) => /^부가\s*효과\s*상세/.test(l));
+  return (cut >= 0 ? all.slice(0, cut) : all).slice(1);
+}
+const normLine = (t: string) => t.replace(/^-\s*/, "").replace(/^(효과|턴|확률|횟수)\s*(추가|상승)\s*:\s*/, "").replace(/\s+/g, "");
+/** op 하나가 원문의 몇 번째 줄인지 (못 찾으면 -1). 아래 효과 묶음이면 머리줄도 */
+function opLineIdx(lines: string[], op: EditableMicroOp): number[] {
+  const v = normLine(String(op.coeffOrValue || ""));
+  if (!v) return [];
+  const n = lines.map(normLine);
+  let i = n.findIndex((l) => l === v);
+  if (i < 0) i = n.findIndex((l) => l.includes(v) && lines[i]?.startsWith("-") !== false);
+  if (i < 0) i = n.findIndex((l) => l.length > 4 && v.includes(l));
+  if (i < 0) return [];
+  const out = [i];
+  // '~시 아래 효과 부여' 머리줄 밑이면 그 머리줄도
+  for (let k = i - 1; k >= 0; k--) {
+    if (lines[k].startsWith("-")) continue;
+    if (/아래\s*효과/.test(lines[k])) out.unshift(k);
+    break;
+  }
+  return out;
+}
+const SURVIVAL_LINE_RE: Record<SurvivalKind, RegExp> = {
+  authority: /권능/,
+  revive: /부활/,
+  immortality: /불사/,
+  indomitable: /불굴/,
+};
 
 /** 포털 표에 보여 줄 항목 목록 (DB 스킬 행에서 만든다) */
 export function listOpTimingItems(
@@ -111,7 +147,9 @@ export function listOpTimingItems(
       ops = [];
     }
     if (!Array.isArray(ops)) ops = [];
-    const base = { heroId: hero.id, heroName: hero.name, form: form.form, skillName: sk.name, slot: sk.slot };
+    const raw = rawSkillLines(sk.raw_excerpt);
+    const base = { heroId: hero.id, heroName: hero.name, form: form.form, skillName: sk.name, slot: sk.slot, raw };
+    const linesOfOps = (os: EditableMicroOp[]) => [...new Set(os.flatMap((o) => opLineIdx(raw, o)))].sort((a, b) => a - b);
 
     // 1) 생존 후속 (패시브 원문에 권능·부활·불사·불굴이 있을 때)
     if (sk.slot === "passive") {
@@ -127,7 +165,8 @@ export function listOpTimingItems(
         const key = survivalTimingKey(hero.id, form.form, kind);
         if (seenSurvival.has(key)) continue;
         seenSurvival.add(key);
-        out.push({ ...base, key, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultLabel: OP_TIMING_LABEL[SURVIVAL_DEFAULT_TIMING[kind] ?? "after_damage"] });
+        const lineIdx = base.raw.map((l, k) => (l.startsWith("-") && SURVIVAL_LINE_RE[kind].test(l) && !/시,/.test(l) ? k : -1)).filter((k) => k >= 0);
+        out.push({ ...base, key, lineIdx, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultLabel: OP_TIMING_LABEL[SURVIVAL_DEFAULT_TIMING[kind] ?? "after_damage"] });
       }
     }
 
@@ -154,6 +193,7 @@ export function listOpTimingItems(
         ...base,
         key,
         group: "watch",
+        lineIdx: linesOfOps(g.ops),
         trigger: cond || g.trigger,
         effects: g.ops.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
         defaultLabel: below
@@ -177,6 +217,7 @@ export function listOpTimingItems(
         ...base,
         key,
         group: "count",
+        lineIdx: linesOfOps(cOps),
         trigger: cOps[0].condition || "자신이 적의 공격 N회 적중당할 시",
         effects: cOps.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
         defaultLabel: OP_TIMING_LABEL.after_skill,

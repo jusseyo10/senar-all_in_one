@@ -5,6 +5,7 @@
  * 저장: /api/op-timing (portal_meta op_timing_v1, seed/op-timing.seed.json). 시뮬레이터 엔진이 같은 값을 읽는다.
  */
 import React, { useEffect, useMemo, useState } from "react";
+import { SkillText } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 import { OP_TIMINGS, OP_TIMING_LABEL, type OpTiming, type OpTimingItem } from "@/lib/simulator/opTiming";
 
 const GROUP_LABEL: Record<OpTimingItem["group"], string> = {
@@ -12,6 +13,47 @@ const GROUP_LABEL: Record<OpTimingItem["group"], string> = {
   watch: "조건 발동",
   count: "횟수 발동",
 };
+
+function NoBadge({ n }: { n: number }) {
+  return (
+    <span className="inline-flex items-center justify-center mr-1.5 w-[18px] h-[18px] rounded-full bg-[#2f6fed] text-white text-[11px] font-bold align-[1px] flex-none">
+      {n + 1}
+    </span>
+  );
+}
+
+/** 스킬 원문 (도감 카드 양식): 대상 머리줄, '-' 줄, 스킬 강화·초월 띠. 표 항목이 가리키는 줄은 파란 배경 + 번호 */
+function RawCard({ lines, twinLines, marks }: { lines: string[]; twinLines?: string[]; marks: number[][] }) {
+  const byLine = new Map<number, number[]>();
+  marks.forEach((ls, no) => ls.forEach((l) => byLine.set(l, [...(byLine.get(l) ?? []), no])));
+  const same = twinLines && twinLines.length === lines.length;
+  return (
+    <div className="rounded-lg border border-[#d1d9e0] bg-white overflow-hidden text-[13px] leading-[1.6]">
+      {lines.map((raw, k) => {
+        const ln = same ? mergeNums(raw, twinLines![k]) : raw;
+        const nos = byLine.get(k);
+        const hl = nos ? "bg-[#e4efff]" : "";
+        if (/^스킬\s*강화\s*효과/.test(ln))
+          return <div key={k} className="px-3 py-1 bg-[rgba(209,250,229,.7)] text-[#064e3b] font-semibold">{ln}</div>;
+        if (/^\d+\s*초월\s*효과/.test(ln))
+          return <div key={k} className="px-3 py-1 bg-[#f3e8ff] text-[#6b21a8] font-semibold">{ln}</div>;
+        if (!ln.startsWith("-"))
+          return (
+            <div key={k} className={`px-3 pt-1.5 flex items-center font-bold ${/적/.test(ln) ? "text-[#b42318]" : "text-[#1d5fae]"} ${hl}`}>
+              {nos?.map((no) => <NoBadge key={no} n={no} />)}
+              {ln}
+            </div>
+          );
+        return (
+          <div key={k} className={`px-3 pl-5 ${hl}`}>
+            {nos?.map((no) => <NoBadge key={no} n={no} />)}
+            <SkillText text={ln} />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 /** 6성·각성 글이 수치만 다를 때 한 줄로: 다른 수치는 "6성/각성" (예: 35/40%) */
 function mergeNums(a: string, b: string): string {
@@ -224,10 +266,19 @@ export function OpTimingSection() {
                     const vTwin = twin ? values[twin] || "" : v;
                     // 같은 스킬이 이어지면 형태·아이콘·이름은 첫 줄에만
                     const sameSkill = n > 0 && rows[n - 1].form === i.form && rows[n - 1].skillName === i.skillName;
+                    const isSame = (a?: OpTimingItem, b?: OpTimingItem) => !!a && !!b && a.form === b.form && a.skillName === b.skillName;
+                    // 이 스킬 안에서 몇 번째 항목인지 (원문 줄 표시와 맞춤)
+                    let first = n;
+                    while (first > 0 && isSame(rows[first - 1], i)) first--;
+                    let last = n;
+                    while (last < rows.length - 1 && isSame(rows[last + 1], i)) last++;
+                    const no = n - first;
+                    const skillRows = rows.slice(first, last + 1);
+                    const isLastOfSkill = n === last;
                     return (
+                      <React.Fragment key={i.key}>
                       <tr
-                        key={i.key}
-                        className={`align-top ${n === rows.length - 1 ? "border-b-[2.5px] border-[#57606a]" : "border-b border-[#e6ebf1]"}`}
+                        className={`align-top ${isLastOfSkill && i.raw?.length ? "" : n === rows.length - 1 ? "border-b-[2.5px] border-[#57606a]" : "border-b border-[#e6ebf1]"}`}
                       >
                         <td className="px-2.5 py-2 whitespace-nowrap">{sameSkill ? "" : twin ? "6성/각성" : i.form}</td>
                         <td className="px-2.5 py-2 min-w-[170px]">
@@ -243,7 +294,10 @@ export function OpTimingSection() {
                           )}
                         </td>
                         <td className="px-2.5 py-2 whitespace-nowrap">{GROUP_LABEL[i.group]}</td>
-                        <td className="px-2.5 py-2 min-w-[160px]">{twinItem ? mergeNums(i.trigger, twinItem.trigger) : i.trigger}</td>
+                        <td className="px-2.5 py-2 min-w-[160px]">
+                          {i.lineIdx?.length ? <NoBadge n={no} /> : null}
+                          {twinItem ? mergeNums(i.trigger, twinItem.trigger) : i.trigger}
+                        </td>
                         <td className="px-2.5 py-2 min-w-[220px]">
                           {i.effects.length ? i.effects.map((e, k) => <div key={k}>{twinItem ? mergeNums(e, twinItem.effects[k] ?? e) : e}</div>) : <span>보호막·영웅 후속 효과</span>}
                         </td>
@@ -265,6 +319,19 @@ export function OpTimingSection() {
                           {vTwin !== v && <div className="mt-1">각성은 {vTwin ? OP_TIMING_LABEL[vTwin as OpTiming] : "기본값"}</div>}
                         </td>
                       </tr>
+                      {isLastOfSkill && i.raw && i.raw.length > 0 && (
+                        <tr className={n === rows.length - 1 ? "border-b-[2.5px] border-[#57606a]" : "border-b border-[#e6ebf1]"}>
+                          <td />
+                          <td colSpan={6} className="px-2.5 pb-3">
+                            <RawCard
+                              lines={i.raw}
+                              twinLines={twins?.get(skillRows[0].key)?.raw}
+                              marks={skillRows.map((r) => r.lineIdx ?? [])}
+                            />
+                          </td>
+                        </tr>
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
