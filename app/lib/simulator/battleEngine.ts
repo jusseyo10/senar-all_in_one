@@ -4557,6 +4557,8 @@ export function runNvsNBattle(params: {
       source: "enqueue",
       label: "전투 시작 · 전투 시작 시 패시브 적재 (Enqueue)",
       run: () => {
+        // 전투 시작 시 영웅 고유 효과 op (독 축적 3중첩 등): 감시표가 실행
+        watch?.emit({ type: "battle_start" });
         for (const u of initUnitsSorted) {
           const s = u.spec.survival;
           if (s.blessingRatio && !u.permanentMods.some((m) => m.stat === "blessing_cap_pct")) {

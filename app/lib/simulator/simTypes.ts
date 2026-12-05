@@ -866,7 +866,8 @@ export type WatchTriggerCode =
   | "self_skill_count"
   | "self_hit_received_count"
   | "self_hp_below"
-  | "self_death";
+  | "self_death"
+  | "self_battle_start";
 
 /** 트리거 하나에 묶인 op 들 (같은 스킬·같은 조건 머리줄) */
 export interface CompiledWatchGroup {
@@ -888,6 +889,8 @@ export interface CompiledWatchGroup {
   skill?: CompiledSkillSpec;
   /** 자신·아군에게 바로 적용하는 op */
   directOps: EditableMicroOp[];
+  /** 스킬 원문 (영웅 고유 효과의 부가효과 상세내용을 읽음) */
+  raw?: string;
   /** self_basic_count 의 '혹은 스킬 M회' */
   altSkillNeed?: number;
   /** self_hp_below: 생명력 N% 이하가 되는 순간 */

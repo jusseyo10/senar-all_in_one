@@ -1499,6 +1499,8 @@ function selfOrWatchTrigger(
   if (!/^passive/.test(slot)) return null;
   const code = SELF_TRIGGER_CODE[String(op.triggerType)];
   if (!code) return null;
+  // 전투 시작 시 op 는 영웅 고유 효과만 (나머지는 원문 파싱 경로가 이미 처리)
+  if (code === "self_battle_start" && op.opKind !== "custom") return null;
   if (code === "self_hp_below") {
     const m = (op.triggerParam || op.condition || op.coeffOrValue || "").match(/(\d+)\s*%/);
     return { code, count: 1, hpPct: m ? Number(m[1]) : 50 };
@@ -1612,6 +1614,7 @@ function buildWatchGroups(
           t6Round && transcendence >= Number(t6Round[1]) ? Number(t6Round[2]) : g.ops.find((o) => o.maxPerRound)?.maxPerRound,
         queueType: g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         hpPct: g.hpPct,
+        raw: sk.raw_excerpt ?? undefined,
         altSkillNeed: (() => {
           const m = g.ops.map((o) => (o.triggerParam || "").match(/or_skill:(\d+)/)).find(Boolean);
           return m ? Number(m[1]) : undefined;
