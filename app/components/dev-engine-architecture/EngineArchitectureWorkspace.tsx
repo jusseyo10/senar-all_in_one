@@ -6,7 +6,7 @@
  * 읽기 전용 문서 페이지. 엔진 코드·DB 는 건드리지 않음.
  * 표시: 표시 없음 = 지금 엔진에 있는 것 / [추가] = 새로 넣을 것 / [수정] = 있지만 바꿀 것
  */
-import React, { useEffect, useMemo, useState } from "react";
+import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { loadHeroViews, SkillDetail, type HeroView, type SkillView, type ThirdCol } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 import type { Finding } from "@/components/dev-skill-ops/opsGapAnalyzer";
 import { AlertTriangle, Check, Minus } from "lucide-react";
@@ -819,8 +819,8 @@ function ReviewSection() {
         <div key={g.group}>
           <h3 className="text-[15.5px] font-bold text-[#17263d] mt-4 mb-1.5">{g.group}</h3>
           <Table
-            head={["항목", "지금 엔진", "확인할 점"]}
-            rows={g.items.map((q) => ({ m: q.m, cells: [<b key="a">{q.area}</b>, q.now, q.ask] }))}
+            head={["항목", "지금 엔진", "확인할 점", "내 코멘트"]}
+            rows={g.items.map((q) => ({ m: q.m, cells: [<b key="a">{q.area}</b>, q.now, q.ask, <CommentBox key="c" k={qKey(g.group, q.area)} />] }))}
           />
         </div>
       ))}
@@ -828,6 +828,106 @@ function ReviewSection() {
   );
 }
 
+
+
+/* ---------- 사용자 검토 코멘트 (12절·13절, DB portal_meta review_comment_v1 + seed/review-comment.seed.json) ---------- */
+type CommentCtx = { map: Record<string, string>; set: (k: string, v: string) => void; err: string };
+const CommentContext = createContext<CommentCtx>({ map: {}, set: () => {}, err: "" });
+function useCommentStore(): CommentCtx {
+  const [map, setMap] = useState<Record<string, string>>({});
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    fetch("/api/review-comment", { cache: "no-store" })
+      .then((r) => r.json().then((j) => ({ ok: r.ok, j: j as { data?: Record<string, string> } })))
+      .then(({ ok, j }) => {
+        if (!ok || !j?.data) throw new Error("load");
+        setMap(j.data);
+      })
+      .catch(() => setErr("코멘트를 불러오지 못했어요"));
+  }, []);
+  const set = (k: string, v: string) => {
+    setMap((prev) => ({ ...prev, [k]: v }));
+    fetch("/api/review-comment", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ set: { [k]: v } }) })
+      .then((r) => {
+        if (!r.ok) throw new Error("save");
+        setErr("");
+      })
+      .catch(() => setErr("코멘트 저장 실패"));
+  };
+  return { map, set, err };
+}
+function CommentBox({ k }: { k: string }) {
+  const { map, set } = useContext(CommentContext);
+  const saved = map[k] || "";
+  const [v, setV] = useState(saved);
+  const [state, setState] = useState<"" | "saving" | "saved">("");
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setV(saved), [saved]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(34, el.scrollHeight)}px`;
+  }, [v]);
+  const commit = () => {
+    if (v === saved) return;
+    set(k, v);
+    setState("saved");
+    setTimeout(() => setState(""), 1200);
+  };
+  return (
+    <div className="relative">
+      <textarea
+        ref={ref}
+        value={v}
+        rows={1}
+        onChange={(e) => {
+          setV(e.target.value);
+          setState("saving");
+        }}
+        onBlur={commit}
+        placeholder="코멘트"
+        className={`w-full min-w-[200px] resize-none rounded-md border px-2 py-1 text-[13.5px] leading-snug focus:outline-none focus:border-[#0969da] ${
+          v.trim() ? "border-[#0969da] bg-[#f3f8ff]" : "border-[#d1d9e0] bg-white"
+        }`}
+      />
+      {state === "saved" && <span className="absolute right-1.5 top-1 text-[11px] font-bold text-[#1a7f37]">저장됨</span>}
+    </div>
+  );
+}
+const qKey = (group: string, area: string) => `q|${group}|${area}`;
+const hardKey = (x: { hero: string; slot: string; what: string }) => `hard|${x.hero}|${x.slot}|${x.what}`;
+function CommentSummary() {
+  const { map, err } = useContext(CommentContext);
+  const [copied, setCopied] = useState(false);
+  const rows: Array<[string, string]> = [];
+  for (const g of REVIEW) for (const q of g.items) {
+    const c = (map[qKey(g.group, q.area)] || "").trim();
+    if (c) rows.push([`[12절] ${g.group} / ${q.area}`, c]);
+  }
+  for (const x of HARD) {
+    const c = (map[hardKey(x)] || "").trim();
+    if (c) rows.push([`[13절] ${x.hero} / ${x.what}`, c]);
+  }
+  const text = rows.map(([a, b]) => `${a}\n${b}`).join("\n\n");
+  return (
+    <div className="rounded-xl border border-[#d1d9e0] bg-white px-4 py-3 space-y-2">
+      <div className="flex items-center gap-3">
+        <b className="text-[#17263d]">내 코멘트 {rows.length}개</b>
+        {rows.length > 0 && (
+          <button
+            onClick={() => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
+            className="px-2.5 py-0.5 rounded-md border border-[#d1d9e0] text-[13px] font-bold hover:bg-[#f6f8fa]"
+          >
+            {copied ? "복사됨" : "전체 복사"}
+          </button>
+        )}
+        {err && <span className="font-bold text-[#cf222e]">{err}</span>}
+      </div>
+      <p>12절·13절 표의 맨 오른쪽 칸에 쓰면 칸을 벗어날 때 저장돼요. 다 쓰고 Claude 에게 &quot;코멘트 봐줘&quot; 라고 하면 읽고 판단해요.</p>
+    </div>
+  );
+}
 
 /* ---------- 엔진 하드코딩 점검 (heroHooks·battleEngine 영웅 이름 분기) ---------- */
 type HV = "ok" | "diff" | "none";
@@ -909,10 +1009,10 @@ function HardcodeSection() {
         이 밖에 스킬 원문 글자를 직접 읽어 계산하는 규칙도 있어요: 처치 시 연속 발동(N% 위력), 처치 시 쿨타임 초기화, 현재 생명력 비례 피해량 증가, 즉시 처형, 치명타·약점 100% 추가, 관통. 이것도 op 칸이 아니라 원문 글자로 계산돼요.
       </p>
       <Table
-        head={["영웅", "엔진이 하는 일", "원문", "판정"]}
+        head={["영웅", "엔진이 하는 일", "원문", "판정", "내 코멘트"]}
         rows={heroes.flatMap((h) =>
           HARD.filter((x) => x.hero === h).map((x, i) => ({
-            cells: [i === 0 ? <b key="h">{h}</b> : "", x.what, x.text, <HvTag key="v" v={x.v} />],
+            cells: [i === 0 ? <b key="h">{h}</b> : "", x.what, x.text, <HvTag key="v" v={x.v} />, <CommentBox key="c" k={hardKey(x)} />],
           }))
         )}
       />
@@ -945,6 +1045,7 @@ function HardcodeBox({ hero, slot }: { hero: string; slot: string }) {
 }
 
 export default function EngineArchitectureWorkspace() {
+  const comments = useCommentStore();
   const toc = [
     ["arch", "전체 모듈 구조도"],
     ["modules", "구성요소"],
@@ -1321,13 +1422,16 @@ payload    : micro op | sub-macro | callSkill`}</pre>
         <GuardSection />
       </Section>
 
-      <Section id="review" n={12} title="엔진 검토: 확인이 필요한 규칙">
-        <ReviewSection />
-      </Section>
+      <CommentContext.Provider value={comments}>
+        <Section id="review" n={12} title="엔진 검토: 확인이 필요한 규칙">
+          <CommentSummary />
+          <ReviewSection />
+        </Section>
 
-      <Section id="hardcode" n={13} title="엔진 하드코딩 점검">
-        <HardcodeSection />
-      </Section>
+        <Section id="hardcode" n={13} title="엔진 하드코딩 점검">
+          <HardcodeSection />
+        </Section>
+      </CommentContext.Provider>
       </div>
 
       <Section id="all" n={14} title="모든 스킬을 새 엔진으로">

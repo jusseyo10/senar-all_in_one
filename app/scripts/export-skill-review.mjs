@@ -1,5 +1,6 @@
 // Dev-engine architecture 13절 "검토 완료" 체크 기록을 로컬 DB 에서 꺼내 seed/skill-review.seed.json 에 합침.
 // PR 전에 app 폴더에서 실행: node scripts/export-skill-review.mjs  → 바뀐 seed 파일을 커밋하면 PR 에 들어감.
+// 12절·13절 코멘트도 seed/review-comment.seed.json 으로 같이 꺼냄.
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -30,3 +31,30 @@ const merged = { ...seed, ...dbMap };
 const result = Object.fromEntries(Object.entries(merged).filter(([k, v]) => v === true && k.split("|").length === 4).sort(([a], [b]) => a.localeCompare(b, "ko")));
 writeFileSync(seedPath, JSON.stringify(result, null, 2) + "\n", "utf8");
 console.log(`검토 완료 스킬 ${Object.keys(result).length}개를 seed/skill-review.seed.json 에 저장했습니다.`);
+
+// 12절·13절 사용자 코멘트(portal_meta review_comment_v1) → seed/review-comment.seed.json
+const cPath = path.join(root, "seed", "review-comment.seed.json");
+const cRes = spawnSync(
+  process.execPath,
+  [
+    path.join(root, "node_modules", "wrangler", "bin", "wrangler.js"),
+    "d1", "execute", "DB", "--local",
+    "--config", path.join(root, "wrangler.local.jsonc"),
+    "--persist-to", path.join(root, ".wrangler", "state"),
+    "--command", "SELECT value_json FROM portal_meta WHERE key = 'review_comment_v1'",
+    "--json",
+  ],
+  { cwd: root, encoding: "utf8", windowsHide: true },
+);
+if (cRes.status !== 0) {
+  console.error(cRes.stderr || cRes.stdout);
+  process.exit(1);
+}
+const cOut = JSON.parse(cRes.stdout.slice(cRes.stdout.indexOf("[")));
+const cRaw = cOut?.[0]?.results?.[0]?.value_json;
+const cDb = cRaw ? JSON.parse(cRaw) : {};
+const cSeed = JSON.parse(readFileSync(cPath, "utf8"));
+const cMerged = { ...cSeed, ...cDb };
+const cResult = Object.fromEntries(Object.entries(cMerged).filter(([, v]) => typeof v === "string" && v.trim()).sort(([a], [b]) => a.localeCompare(b, "ko")));
+writeFileSync(cPath, JSON.stringify(cResult, null, 2) + "\n", "utf8");
+console.log(`검토 코멘트 ${Object.keys(cResult).length}개를 seed/review-comment.seed.json 에 저장했습니다.`);
