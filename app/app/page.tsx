@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {
   BookOpen,
   Compass,
@@ -31,7 +31,15 @@ import { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/gro
 // 예전 영웅 DB 탭(다른 개발자 작업)을 메뉴에 다시 보이게 하려면 true
 const SHOW_LEGACY_HERO_TAB = false;
 
-type TabKey = "overview" | "effects" | "encyclopedia" | "devops" | "devarch" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
+const TAB_KEYS = ["overview", "effects", "encyclopedia", "devops", "devarch", "heroes", "gearpets", "decks", "simulator", "guild", "presets"] as const;
+type TabKey = (typeof TAB_KEYS)[number];
+
+// 주소 끝(#devarch 등)에 지금 탭을 적어 두어 새로고침해도 같은 탭이 열리게 한다.
+function tabFromHash(): TabKey {
+  const key = window.location.hash.slice(1);
+  if (key === "heroes" && !SHOW_LEGACY_HERO_TAB) return "overview";
+  return (TAB_KEYS as readonly string[]).includes(key) ? (key as TabKey) : "overview";
+}
 
 interface OverviewStats {
   heroes: number;
@@ -51,7 +59,23 @@ interface OverviewStats {
 }
 
 export default function ChueokGuildPortalPage() {
-  const [tab, setTab] = useState<TabKey>("overview");
+  const [tab, setTabState] = useState<TabKey>("overview");
+
+  // 처음 열 때·뒤로/앞으로 가기 때 주소의 탭을 읽는다.
+  useLayoutEffect(() => {
+    const sync = () => setTabState(tabFromHash());
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  const setTab = useCallback((next: TabKey) => {
+    setTabState(next);
+    const target = next === "overview" ? "" : `#${next}`;
+    if (window.location.hash !== target) {
+      window.history.pushState(null, "", target || window.location.pathname + window.location.search);
+    }
+  }, []);
   const [overview, setOverview] = useState<OverviewStats | null>(null);
   const [heroes, setHeroes] = useState<HeroListItem[]>([]);
   const [gearSets, setGearSets] = useState<GearSetItem[]>([]);
@@ -68,7 +92,7 @@ export default function ChueokGuildPortalPage() {
   const navigateToHero = useCallback((heroId: string, formName?: string, skillId?: string) => {
     setHeroFocus({ heroId, formName, skillId, nonce: Date.now() });
     setTab("encyclopedia");
-  }, []);
+  }, [setTab]);
 
   const loadOverview = useCallback(async () => {
     try {
