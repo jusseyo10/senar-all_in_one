@@ -861,7 +861,6 @@ const HARD: Hard[] = [
   { hero: "여포", slot: "passive", what: "공격형 3명 축복 25%, 기본 2회·스킬 1회마다 전체 45%", text: "같음", v: "ok" },
   { hero: "여포", slot: "passive", what: "용이무모: 물공 31%, 마공 -90%", text: "마공 -7%", v: "diff" },
   { hero: "여포", slot: "passive", what: "부활 시 쿨타임 초기화", text: "같음", v: "ok" },
-  { hero: "여포", slot: "passive", what: "적군 사망 시 불굴 횟수 증가", text: "원문에 없음. 다만 불굴 상태일 때만 동작하는 코드라, 불굴이 없는 여포는 실제 전투에서 발동하지 않음", v: "none" },
   { hero: "여포", slot: "passive", what: "생명력 45% 이하 대상 피해 배수 +20%", text: "원문에서 못 찾음", v: "none" },
   { hero: "아가츠마 젠이츠", slot: "passive", what: "전투 시작 무효화 2회, 생명력 45% 이하 대상 피해 배수 +20%", text: "원문에서 못 찾음", v: "none" },
   { hero: "프레이야", slot: "passive", what: "무효화 3회, 2초월 신성 4중첩, 공격마다 신성 +1 (마공 5%/중첩)", text: "같음", v: "ok" },
