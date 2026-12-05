@@ -2280,8 +2280,12 @@ export function runNvsNBattle(params: {
       const tryTriggerEnqueueOp = (
         owner: UnitState,
         op: NonNullable<CompiledSkillSpec["microOps"]>[number],
-        increment = 1
+        increment = 1,
+        immediate = false
       ) => {
+        // '자신이 N회 적중당할 시 ~' 는 즉시 실행, '~ 경우 아래 효과 부여' 등은 행동 뒤 적재 (사용자 확인 2026-12-05)
+        const schedule = (fn: () => void, ownerId: string, label: string) =>
+          immediate ? fn() : hookRt.enqueuePostAction(fn, ownerId, label);
         if (!owner.alive || op.queueType !== "Enqueue") return;
         const battleKey = `enq_b_${op.id}`;
         if (op.maxPerBattle && (owner.customCounters[battleKey] || 0) >= op.maxPerBattle) return;
@@ -2298,7 +2302,7 @@ export function runNvsNBattle(params: {
         if (op.opKind === "heal" && op.payload?.value) {
           const ratio = op.payload.value / 100;
           const basis = op.payload.basis ?? "atk";
-          hookRt.enqueuePostAction(() => {
+          schedule(() => {
             if (!owner.alive) return;
             const oSnap = computeUnitCombatSnapshot(owner);
             const hTargets =
@@ -2325,7 +2329,7 @@ export function runNvsNBattle(params: {
           const ratio = op.payload.value / 100;
           const basis = op.payload.basis ?? "atk";
           const turns = op.payload.durationValue ?? 2;
-          hookRt.enqueuePostAction(() => {
+          schedule(() => {
             if (!owner.alive) return;
             const oSnap = computeUnitCombatSnapshot(owner);
             const sTargets =
@@ -2356,7 +2360,7 @@ export function runNvsNBattle(params: {
           if (!ht.alive) continue;
           for (const op of ht.spec.passiveSkill?.microOps ?? []) {
             if (op.queueType === "Enqueue" && op.triggerType === "on_hit_received_count") {
-              tryTriggerEnqueueOp(ht, op, 1);
+              tryTriggerEnqueueOp(ht, op, 1, true);
             }
           }
         }
