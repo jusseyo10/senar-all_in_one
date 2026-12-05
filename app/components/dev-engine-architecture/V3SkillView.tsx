@@ -51,6 +51,8 @@ const SEL_KO: Record<string, string> = {
   single: "1명",
   self: "자신",
   n_random: "N명 무작위",
+  back_priority: "N명 (후열 우선)",
+  front_priority: "N명 (전열 우선)",
   highest_atk: "공격력 높은 N명",
   highest_def: "방어력 높은 N명",
   highest_max_hp: "최대 생명력 높은 N명",
@@ -410,7 +412,15 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge, engine }: { s: S
                       ))}
                       {eng && (
                         <div className="px-3 py-1 text-[12.5px]">
-                          <b className="text-[#1a7f37]">엔진 적용</b> {eng} (새 분해기 op 에는 아직 안 붙음)
+                          {eng.startsWith("기록만: ") ? (
+                            <>
+                              <b>기록만</b> {eng.slice(5)}
+                            </>
+                          ) : (
+                            <>
+                              <b className="text-[#1a7f37]">엔진 적용</b> {eng}
+                            </>
+                          )}
                         </div>
                       )}
                       {l.mode === "none" && !iss.length && !eng && <div className="px-3 py-1 text-[12.5px]"><b>확인 필요</b> 만든 op 없음 (엔진 컴파일 결과에서도 못 찾음)</div>}

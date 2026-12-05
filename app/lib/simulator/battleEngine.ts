@@ -1849,7 +1849,7 @@ export function runNvsNBattle(params: {
           );
           const preservedCounters: Record<string, number> = {};
           for (const [ck, cv] of Object.entries(defender.customCounters)) {
-            if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
+            if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3" || ck === "level_up") {
               preservedCounters[ck] = cv;
             }
           }
@@ -2149,6 +2149,11 @@ export function runNvsNBattle(params: {
     if (kind === "enemies_n_lowest_hp") return sortByStat(enemies, "hp", "asc").slice(0, Math.min(enemies.length, count));
     if (kind === "enemies_n_highest_max_hp") return sortByStat(enemies, "max_hp", "desc").slice(0, Math.min(enemies.length, count));
     if (kind === "enemies_n_lowest_max_hp") return sortByStat(enemies, "max_hp", "asc").slice(0, Math.min(enemies.length, count));
+    if (kind === "enemies_n_front_priority") {
+      const front = enemies.filter((e) => e.spec.row === "front").sort(() => rng.next() - 0.5);
+      const back = enemies.filter((e) => e.spec.row === "back").sort(() => rng.next() - 0.5);
+      return [...front, ...back].slice(0, Math.min(enemies.length, count));
+    }
     if (kind === "enemies_n_back_priority") {
       const back = enemies.filter((e) => e.spec.row === "back").sort(() => rng.next() - 0.5);
       const front = enemies.filter((e) => e.spec.row === "front").sort(() => rng.next() - 0.5);
@@ -2369,7 +2374,7 @@ export function runNvsNBattle(params: {
               );
               const preservedDeadCounters: Record<string, number> = {};
               for (const [ck, cv] of Object.entries(dead.customCounters)) {
-                if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
+                if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3" || ck === "level_up") {
                   preservedDeadCounters[ck] = cv;
                 }
               }
@@ -2527,7 +2532,7 @@ export function runNvsNBattle(params: {
             );
             const preservedDeadCounters: Record<string, number> = {};
             for (const [ck, cv] of Object.entries(dead.customCounters)) {
-              if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
+              if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3" || ck === "level_up") {
                 preservedDeadCounters[ck] = cv;
               }
             }
@@ -2980,7 +2985,7 @@ export function runNvsNBattle(params: {
               const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
               const hitIsMiss = targetHadCamouflage || (hitDecision ? !hitDecision.hit : false);
               const defSnap = computeUnitCombatSnapshot(target);
-              const hookCond = getPreHitConditionalMult(caster, target, skill);
+              const hookCond = getPreHitConditionalMult(caster, target, skill, orderedEnemyTargets.length);
               const bonus = evalBonusDamage(caster, target, skill, h, units);
 
               let rawHitDmg = 0;
@@ -3626,7 +3631,7 @@ export function runNvsNBattle(params: {
         );
         const preservedDeadCounters: Record<string, number> = {};
         for (const [ck, cv] of Object.entries(dead.customCounters)) {
-          if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3") {
+          if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "yungun_magic3" || ck === "level_up") {
             preservedDeadCounters[ck] = cv;
           }
         }
@@ -3965,7 +3970,7 @@ export function runNvsNBattle(params: {
           const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
           const hitIsMiss = !isSingleTargetSkill && targetHadCamouflage;
           const defSnap = computeUnitCombatSnapshot(target);
-          const hookCond = getPreHitConditionalMult(caster, target, skill);
+          const hookCond = getPreHitConditionalMult(caster, target, skill, orderedEnemyTargets.length);
           const bonus = evalBonusDamage(caster, target, skill, h, units);
 
           let rawHitDmg = 0;

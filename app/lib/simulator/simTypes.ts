@@ -130,6 +130,7 @@ export type TargetSelectorKind =
   | "single_enemy_lowest_hp"
   | "enemies_n"
   | "enemies_n_back_priority"
+  | "enemies_n_front_priority"
   | "enemies_n_most_buffs"
   | "enemies_n_highest_atk"
   | "enemies_n_lowest_atk"
@@ -223,6 +224,12 @@ export interface CompiledSkillSpec {
   resetCdOnKill?: boolean;
   fixedDamagePerHit?: number;
   hpRatioDmgUpMaxPct?: number;
+  /** '대상이 보유하고 있는 디버프(버프) 1개당 N%만큼 피해량 증가 [최대 K개]' — 피해 배율 (세인). 패시브에 있으면 모든 공격 */
+  dmgUpPerTargetStatus?: { kind: "debuff" | "buff"; pct: number; cap: number };
+  /** '피해 대상이 1명 줄어들 때마다 N%만큼 피해량 증가' (소이·차해인·오공) */
+  dmgUpPerFewerTargetPct?: number;
+  /** '해당 스킬의 직접 피해로 적군 처치 시 [이 스킬] 쿨타임 감소 N초' (차해인) */
+  killCdReduceSec?: number;
   /** 현재 생명력 비례 피해량 증가의 대상 상태 조건 (이브 각성기 '[물리 취약] 보유 시') */
   hpRatioReqStatus?: { name: string; minStacks?: number };
   /** 대상 상태 조건 방어 무시 전환 (팔라누스 '[표식] 2중첩 이상일 경우 방어 무시 피해로 전환') */
@@ -687,6 +694,10 @@ export type MicroOpTargetSelector =
   | "all"
   | "single"
   | "n_random"
+  /** 후열 우선 N명 (선란·브란즈&브란셀·룩·챈슬러) */
+  | "back_priority"
+  /** 전열 우선 N명 (란드그리드·카구라·시노부) */
+  | "front_priority"
   | "front_row"
   | "back_row"
   | "highest_atk"

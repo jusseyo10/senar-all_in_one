@@ -111,6 +111,9 @@ function parseDetailMap(raw: string): Map<string, { text: string; pct?: number }
     if (ln.startsWith("-")) {
       cur = ln.replace(/^-\s*/, "").trim();
       if (!out.has(cur)) out.set(cur, { text: "" });
+      // '모든 공격력 감소 효과'·'레벨업 (중첩)' 같은 이름은 '효과'·'(중첩)' 을 뗀 이름으로도 찾게 같은 칸을 가리킴
+      const short = cur.replace(/\s*\(중첩\)\s*$/, "").replace(/\s*효과$/, "").trim();
+      if (short && short !== cur && !out.has(short)) out.set(short, out.get(cur)!);
       continue;
     }
     if (!cur) continue;
@@ -182,6 +185,9 @@ function parseTarget(text: string, sideHint?: string): Tgt {
   if (/후열/.test(base) && !n) return { side, selector: "back_row", count: 5, filter };
   if (/전열/.test(base) && !n) return { side, selector: "front_row", count: 5, filter };
   if (/^모든/.test(base) || /전체/.test(base) || base === "아군" || base === "적군" || (/아군|적군/.test(base) && !n && !/단일/.test(base) && filters.length > 0)) return { side, selector: "all", count: 5, filter };
+  // '(후열 우선)'·'(전열 우선)' = 대상 수는 그대로, 고르는 순서만 (초월 '대상 수 변경' 도 이 방식 유지)
+  const prio = side === "enemy" ? (/^후열\s*우선$/.test(filter || "") ? "back_priority" : /^전열\s*우선$/.test(filter || "") ? "front_priority" : null) : null;
+  if (prio && (n || /단일/.test(base))) return { side, selector: prio, count: n ?? 1 };
   if (/단일/.test(base) || n === 1) return { side, selector: "single", count: 1, filter };
   if (n) return { side, selector: "n_random", count: n, filter };
   return { side, selector: side === "enemy" ? "single" : "all", count: side === "enemy" ? 1 : 5, filter };
@@ -376,8 +382,21 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   {
     const out: RawComp[] = [];
     let carry: { cond: string; hdr: string; sec: string } | null = null;
+    // 원문 데이터에서 대상 머리줄이 '- 자신' 처럼 효과 줄로 들어간 경우(유이 스킬 강화): 머리줄로 보고 같은 단락의 다음 줄 대상으로 씀
+    let hdrOverride: { sec: string; text: string; side: string } | null = null;
     for (const c0 of comps) {
       const c: RawComp = { ...c0, conditions: [...(c0.conditions || [])] };
+      const secKey = `${c.section || "base"}${c.section_level ?? ""}`;
+      if (hdrOverride && hdrOverride.sec !== secKey) hdrOverride = null;
+      const onlyTgt = (c.source_text || "").trim().match(/^(자신|모든\s*아군|모든\s*적군|단일\s*적군|적군\s*\d+명|아군\s*\d+명)$/);
+      if (onlyTgt) {
+        hdrOverride = { sec: secKey, text: onlyTgt[1], side: /적군/.test(onlyTgt[1]) ? "enemy" : /자신/.test(onlyTgt[1]) ? "self" : "ally" };
+        continue;
+      }
+      if (hdrOverride) {
+        c.target_selector_text = hdrOverride.text;
+        c.target_side = hdrOverride.side as RawComp["target_side"];
+      }
       const st = c.source_text || "";
       const m = st.match(/^(.*?)\s*\*\s*(.+?\s*시),?\s*아래\s*효과\s*(?:부여|적용)\s*$/);
       const hdr = (c.target_selector_text || "").trim();
@@ -923,14 +942,23 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       let pool = effOnly
         ? ops.filter((o) => o.payload?.effectName && o.payload.effectName.replace(/\s+/g, "") === effOnly[1].replace(/\s+/g, "") && sideOk(o))
         : ops.filter((o) => o.target === hdr && o.transcendenceTag !== "upgrade" && sideOk(o));
+      if (!pool.length && !effOnly) {
+        // 머리줄이 틀린 데이터(헬레니아 각성 '자신' 아래 '대상 수 변경: 현재 생명력이 가장 낮은 아군 3명'): 수만 다른 같은 대상 op
+        const strip = (x: string) => x.replace(/\d+\s*명/, "").replace(/\s+/g, "");
+        pool = ops.filter((o) => o.transcendenceTag !== "upgrade" && strip(o.target || "") === strip(body) && o.targetSelector !== "self");
+      }
       if (!pool.length && !effOnly) pool = ops.filter((o) => o.target === main?.target && sideOk(o));
       if (!pool.length) {
         issues.push({ kind: "unmapped_upgrade", text, note: head });
         lines.push(lineOf(c, "none", []));
         return;
       }
-      const tg = parseTarget(body, pool[0].targetSide);
+      const tg0 = parseTarget(body, pool[0].targetSide);
+      // '대상 수 변경: 적군 4명' 처럼 수만 적힌 줄은 고르는 방식(후열 우선·버프 많은 순 등)을 그대로 두고 수만 바꿈 (사용자 확인 2026-12-05 선란)
+      const plainCount = /^(?:적군|아군)\s*\d+명$/.test(body.replace(/\s+/g, " ").trim());
+      const keepSel = (o: EditableMicroOp) => plainCount && o.targetSelector && !["single", "n_random", "all", "self"].includes(o.targetSelector);
       for (const o of pool) {
+        const tg = keepSel(o) ? { ...tg0, selector: o.targetSelector as typeof tg0.selector } : tg0;
         if (level === 0) {
           o.target = body;
           o.targetSide = tg.side;
@@ -1060,7 +1088,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       v.targetSelector = tg.selector;
       v.targetCount = tg.count;
     } else if (/피해량/.test(head) && pay.scalings) {
-      const tms = [...body.matchAll(/((?:대상(?:의)?\s*|시전자\s*)?(?:(?:물리\s*|마법\s*)?공격력|방어력|최대\s*생명력))의\s*(\d+(?:\.\d+)?)%/g)];
+      const tms = [...body.matchAll(/((?:대상(?:의)?\s*|시전자\s*)?(?:(?:물리\s*|마법\s*)?공격력|방어력|최대\s*생명력))(?:의)?\s*(\d+(?:\.\d+)?)%/g)];
       if (tms.length) {
         const next = [...pay.scalings];
         for (const tm of tms) {

@@ -222,6 +222,8 @@ function parseDamageAndEffectsFromText(
       const extra = em[2] || "";
       const kind: TargetSelectorKind = extra.includes("후열")
         ? "enemies_n_back_priority"
+        : extra.includes("전열")
+        ? "enemies_n_front_priority"
         : extra.includes("버프")
         ? "enemies_n_most_buffs"
         : extra.includes("방어력") && extra.includes("높")
@@ -578,7 +580,7 @@ function parseDamageAndEffectsFromText(
     }
 
     const cdDown = ln.match(/쿨타임\s*(?:감소(?:\s*효과)?\s*(\d+)초|(\d+)초\s*감소)/);
-    if (cdDown) {
+    if (cdDown && !/처치\s*시/.test(ln)) {
       reduceAllyCdSec = Math.max(reduceAllyCdSec, Number(cdDown[1] || cdDown[2]));
       markOpLine("cd_down", li);
     }
@@ -1176,6 +1178,7 @@ function parseDamageAndEffectsFromText(
       ["효과 적중 증가", "effect_hit_pct", 25],
       ["효과 저항 증가", "effect_resist_pct", 25],
       ["받는 피해 감소", "dr_pct", 18],
+      ["피해량 감소", "dmg_up_pct", -17],
       ["모든 공격력 감소", "all_atk_pct", -22],
       ["물리 공격력 감소", "phys_atk_pct", -25],
       ["마법 공격력 감소", "magic_atk_pct", -25],
@@ -1193,6 +1196,8 @@ function parseDamageAndEffectsFromText(
     ];
     for (const [kName, stat, fallbackVal] of statBuffPairs) {
       if (ln.includes(kName)) {
+        // '피해량 감소' = 주는 피해량 감소 디버프 (레이첼 염화 17%). 받는 피해 감소·감소할 때마다 같은 글은 제외
+        if (kName === "피해량 감소" && (/받는\s*피해|감소할\s*때마다|모든\s*피해량\s*감소\s*효과/.test(ln) || !/\[\d+%\s*확률\]|\d+\s*턴/.test(ln))) continue;
         if (
           kName === "피해량 증가" &&
           (ln.includes("보스 대상 피해량 증가") ||
@@ -1221,7 +1226,8 @@ function parseDamageAndEffectsFromText(
             ...modTargetOverride,
             mod: {
               key: stat,
-              label: kName,
+              // 효과 사전 이름은 '모든 피해량 감소' (DB op 와 짝짓기)
+              label: kName === "피해량 감소" ? "모든 피해량 감소" : kName,
               kind: signed < 0 || stat.includes("vuln") ? "debuff" : "buff",
               stat,
               value: signed,
@@ -1272,12 +1278,27 @@ function parseDamageAndEffectsFromText(
 
   // 대상 상태 조건이 붙은 스킬 단위 효과 (원문 줄 그대로 읽음)
   const condScan: {
+    dmgUpPerTargetStatus?: CompiledSkillSpec["dmgUpPerTargetStatus"];
+    dmgUpPerFewerTargetPct?: number;
+    killCdReduceSec?: number;
+    ignoreDefOverride?: number;
     hpRatioDmgUpMaxPct?: number;
     hpRatioReqStatus?: { name: string; minStacks?: number };
     condIgnoreDef?: { name: string; minStacks?: number; pct: number };
     damageHealAllies?: { pct: number; req?: { name: string; minStacks?: number } };
   } = {};
   for (const ln of activeLines) {
+    const perSt = ln.match(/보유하고\s*있는\s*(디버프|버프)\s*1개당\s*(\d+(?:\.\d+)?)%만큼\s*피해량(?:이)?\s*증가/);
+    if (perSt) {
+      const cap = ln.match(/\[최대\s*(\d+)개\]/);
+      condScan.dmgUpPerTargetStatus = { kind: perSt[1] === "버프" ? "buff" : "debuff", pct: Number(perSt[2]), cap: cap ? Number(cap[1]) : 99 };
+    }
+    const fewer = ln.match(/피해\s*대상이\s*1명\s*줄어들\s*때마다.*?(\d+(?:\.\d+)?)%만큼\s*피해량(?:이)?\s*증가|피해\s*대상이\s*1명\s*줄어들\s*때마다.*?피해량이\s*(\d+(?:\.\d+)?)%\s*증가/);
+    if (fewer) condScan.dmgUpPerFewerTargetPct = Number(fewer[1] || fewer[2]);
+    const ignEff = ln.match(/방어\s*무시\s*효율\s*증가\s*(\d+(?:\.\d+)?)%/);
+    if (ignEff) condScan.ignoreDefOverride = Number(ignEff[1]);
+    const killCd = ln.match(/처치\s*시.*?쿨타임\s*감소\s*(\d+)초/);
+    if (killCd) condScan.killCdReduceSec = Number(killCd[1]);
     const req = parseTargetStatusReq(ln);
     const hpM = ln.match(/현재\s*생명력에\s*비례해\s*최대\s*(\d+(?:\.\d+)?)%만큼\s*피해량\s*증가/);
     if (hpM && !/자신이|\[귀면\]/.test(ln)) {
@@ -1323,7 +1344,7 @@ function parseDamageAndEffectsFromText(
     casterMaxHpCoeffPerHit: casterMaxHpCoeff,
     targetMaxHpCoeffPerHit: targetMaxHpCoeff,
     targetMaxHpAtkCap: 1.0,
-    ignoreDefensePct,
+    ignoreDefensePct: condScan.ignoreDefOverride ?? ignoreDefensePct,
     isPenetrate,
     isGuaranteedCrit,
     isGuaranteedWeak,
@@ -1334,6 +1355,9 @@ function parseDamageAndEffectsFromText(
     resetCdOnKill: resetCdOnKill || undefined,
     fixedDamagePerHit: fixedDamagePerHit > 0 ? fixedDamagePerHit : undefined,
     hpRatioDmgUpMaxPct: condScan.hpRatioDmgUpMaxPct ?? hpRatioDmgUpMaxPct,
+    dmgUpPerTargetStatus: condScan.dmgUpPerTargetStatus,
+    dmgUpPerFewerTargetPct: condScan.dmgUpPerFewerTargetPct,
+    killCdReduceSec: condScan.killCdReduceSec,
     hpRatioReqStatus: condScan.hpRatioReqStatus,
     condIgnoreDef: condScan.condIgnoreDef,
     damageHealAllies: condScan.damageHealAllies,
@@ -1488,7 +1512,11 @@ function parseDamageAndEffectsFromText(
               opMatchedMods.add(matchedMod);
               matchedMod.mod.baseChance = activeOp.chancePct;
               // 링크 감소율은 원문 파싱(스킬 강화 '링크 시 피해 감소율' 반영)을 그대로 둔다
-              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link") matchedMod.mod.value = activeOp.payload.value;
+              // op 수치는 크기만(부호 없음). 원문 파싱이 감소(음수)로 본 효과는 부호를 유지
+              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link") {
+                const ov = activeOp.payload.value;
+                matchedMod.mod.value = matchedMod.mod.value < 0 && ov > 0 ? -ov : ov;
+              }
               if (activeOp.payload?.durationValue !== undefined) matchedMod.mod.turns = activeOp.payload.durationValue;
               if (activeOp.targetSide) matchedMod.side = activeOp.targetSide;
               // 편성 조건(마법형 5명 이상 편성 시 등)은 op 의 macroCondition 을 따른다 (원문 파싱이 놓친 경우 보충)
@@ -1523,6 +1551,8 @@ function parseDamageAndEffectsFromText(
           }
         }
         compiledSpec.microOps = activeOps;
+        // '방어 무시 효율 증가 N%' (백룡 6초월) = 방어 무시 % 가 N 으로 바뀜. DB op 값보다 우선
+        if (condScan.ignoreDefOverride !== undefined) compiledSpec.ignoreDefensePct = condScan.ignoreDefOverride;
       }
     } catch {
       // fallback to text-parsed spec

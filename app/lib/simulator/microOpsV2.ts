@@ -47,6 +47,8 @@ export const TARGET_SELECTOR_OPTIONS: Array<{ value: MicroOpTargetSelector; labe
   { value: "single", label: "단일 (기본)" },
   { value: "all", label: "전체" },
   { value: "n_random", label: "무작위 N명" },
+  { value: "back_priority", label: "후열 우선 N명" },
+  { value: "front_priority", label: "전열 우선 N명" },
   { value: "front_row", label: "전열" },
   { value: "back_row", label: "후열" },
   { value: "highest_atk", label: "공격력 높은 순" },
@@ -672,6 +674,10 @@ export function v2TargetToSelectorKind(
   }
   // enemy
   switch (selector) {
+    case "back_priority":
+      return { kind: c > 1 ? "enemies_n_back_priority" : "single_enemy_back_priority", count: c };
+    case "front_priority":
+      return { kind: c > 1 ? "enemies_n_front_priority" : "single_enemy_front_priority", count: c };
     case "all":
       return { kind: "all_enemies", count: 5 };
     case "front_row":

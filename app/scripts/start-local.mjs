@@ -301,7 +301,7 @@ const extraMigrations = [
   { marker: ".seeded-v39", file: "0041_namu_raw_fixes.sql", msg: "나무위키 대조로 스킬 원문 11개를 고칩니다(v39)..." },
   { marker: ".seeded-v43", file: "0042_namu_full_raw_details.sql", msg: "나무위키 부가효과 상세내용까지 포함한 스킬 원문 28개를 넣습니다(v43)..." },
   { marker: ".seeded-v48", file: "0043_fill_missing_skill_components.sql", msg: "원문 줄이 구성요소에 빠진 귀멸 콜라보 6성 스킬 8개를 보충합니다(v48)..." },
-  { marker: ".seeded-v49", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op 589개(v49, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
+  { marker: ".seeded-v51", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op 589개(v51, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
   { marker: ".seeded-v50", file: "0044_fix_t4_options_eve_bael_shinobu_judas.sql", msg: "4초월 옵션(이브 치피 24·바엘/시노부 약공 20·쥬다스 치확 18)을 바로잡습니다(v50)..." },
 ];
 for (const m of extraMigrations) {

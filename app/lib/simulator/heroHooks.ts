@@ -322,7 +322,8 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
 export function getPreHitConditionalMult(
   attacker: UnitState,
   defender: UnitState,
-  skill: CompiledSkillSpec
+  skill: CompiledSkillSpec,
+  hitTargetCount?: number
 ): { condMult: number; forcePenetrate: boolean; extraIgnoreDefPct: number; extraAtkCoeff: number } {
   const name = attacker.spec.name;
   let condMult = 1.0;
@@ -347,6 +348,20 @@ export function getPreHitConditionalMult(
     const curHpRatio = Math.max(0, Math.min(1, defender.hp / Math.max(1, defender.maxHp)));
     condMult *= 1 + (skill.hpRatioDmgUpMaxPct / 100) * curHpRatio;
   }
+  // 대상 디버프(버프) 1개당 피해량 증가 (세인). 패시브 것은 모든 공격에
+  const countStatus = (p: NonNullable<CompiledSkillSpec["dmgUpPerTargetStatus"]>) => {
+    const n = defender.fifoMods.filter((m) =>
+      p.kind === "debuff" ? m.kind === "debuff" || m.kind === "dot" || m.kind === "cc" : m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
+    ).length;
+    return 1 + (p.pct / 100) * Math.min(p.cap, n);
+  };
+  if (skill.dmgUpPerTargetStatus) condMult *= countStatus(skill.dmgUpPerTargetStatus);
+  const pas = attacker.spec.passiveSkill;
+  if (pas && pas !== skill && pas.dmgUpPerTargetStatus) condMult *= countStatus(pas.dmgUpPerTargetStatus);
+  // 피해 대상이 1명 줄어들 때마다 N% (소이·차해인·오공)
+  if (skill.dmgUpPerFewerTargetPct && hitTargetCount !== undefined && skill.targetCount > hitTargetCount) {
+    condMult *= 1 + (skill.dmgUpPerFewerTargetPct / 100) * (skill.targetCount - hitTargetCount);
+  }
 
   return { condMult, forcePenetrate, extraIgnoreDefPct, extraAtkCoeff };
 }
@@ -368,6 +383,12 @@ export function onSkillResolvedHeroHook(
   if (killedTargets.length > 0 && (skill.resetCdOnKill || skill.rawExcerpt.includes("적군 사망 시 스킬 쿨타임 초기화"))) {
     caster.cooldowns[skill.skillId] = 0;
     rt.pushLog("skill", `${name} 처치 쿨초`, `[${skill.name}] 직접 대상 처치로 쿨타임 초기화`, caster);
+  }
+
+  // 1-A. 직접 피해로 처치 시 이 스킬 쿨타임 N초 감소 (차해인 검무 60초). 초기화가 있으면 그쪽이 먼저
+  if (killedTargets.length > 0 && skill.killCdReduceSec && (caster.cooldowns[skill.skillId] ?? 0) > 0) {
+    caster.cooldowns[skill.skillId] = Math.max(0, (caster.cooldowns[skill.skillId] ?? 0) - skill.killCdReduceSec);
+    rt.pushLog("skill", `${name} 처치 쿨감`, `[${skill.name}] 직접 대상 처치로 쿨타임 ${skill.killCdReduceSec}초 감소`, caster);
   }
 
   // 1-B. 직접 공격 대상 처치 시 연속 발동 (델론즈 죽음의 일격, 윤건, 이브, 프레이야, 여포, 브란즈&브란셀, 바엘, 실베스타, 젠이츠, 아리스, 쥬다스, 탄지로, 키리엘, 발리스타)

@@ -135,6 +135,8 @@ const SEL_KO: Record<string, string> = {
   single: "1명",
   self: "자신",
   n_random: "N명 무작위",
+  back_priority: "N명 (후열 우선)",
+  front_priority: "N명 (전열 우선)",
   highest_atk: "공격력 높은 N명",
   lowest_atk: "공격력 낮은 N명",
   highest_def: "방어력 높은 N명",

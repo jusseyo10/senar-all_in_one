@@ -162,6 +162,9 @@ function otherSkillText(sk: CompiledSkillSpec): string[] {
   if (sk.increaseEnemyCdSec) out.push(`적 쿨타임 +${sk.increaseEnemyCdSec}초`);
   if (sk.reduceAllyCdSec) out.push(`아군 쿨타임 -${sk.reduceAllyCdSec}초`);
   if (sk.resetCdOnKill) out.push("처치 시 쿨타임 초기화");
+  if (sk.killCdReduceSec) out.push(`직접 피해로 처치 시 이 스킬 쿨타임 -${sk.killCdReduceSec}초`);
+  if (sk.dmgUpPerTargetStatus) out.push(`대상 ${sk.dmgUpPerTargetStatus.kind === "buff" ? "버프" : "디버프"} 1개당 피해량 +${sk.dmgUpPerTargetStatus.pct}% (최대 ${sk.dmgUpPerTargetStatus.cap}개)${sk.slot === "passive" ? ", 모든 공격" : ""}`);
+  if (sk.dmgUpPerFewerTargetPct) out.push(`피해 대상이 1명 줄 때마다 피해량 +${sk.dmgUpPerFewerTargetPct}%`);
   if (sk.chainOnKill) out.push("처치 시 연속 발동");
   return out;
 }
@@ -216,6 +219,10 @@ export function engineSkillView(u: CompiledUnitSpec, slot: string, name: string,
     labels.push(...ms.map((m) => m.label));
     pushCoeffs(sk);
     if (sk.hpRatioDmgUpMaxPct) labels.push("생명력에 비례");
+    if (sk.dmgUpPerTargetStatus) labels.push(`보유하고 있는 ${sk.dmgUpPerTargetStatus.kind === "buff" ? "버프" : "디버프"} 1개당`);
+    if (sk.dmgUpPerFewerTargetPct) labels.push("피해 대상이 1명 줄어들 때마다");
+    if (sk.resetCdOnKill) labels.push("쿨타임 초기화");
+    if (sk.ignoreDefensePct) labels.push("방어 무시");
     if (sk.castPrecondition === "ally_has_removable_debuff") labels.push("해제 가능한 디버프가 있어야 사용 가능");
     if (items.length) rows.push({ head: sk.slot === "passive" ? "패시브 원문 파싱값 (실행은 아래 상시·발동)" : "스킬 사용 시", items });
   }
@@ -267,9 +274,17 @@ export function engineSkillView(u: CompiledUnitSpec, slot: string, name: string,
 
 /** 원문 줄을 엔진이 처리하는지: 효과 이름이 줄에 있거나, 피해 계수가 줄의 % 와 같으면 처리 */
 // 부활·권능·불사는 대개 '~시' 조건 글에 나와서 효과 판정에 쓰지 않음
-const GENERIC = /^(자신|아군|적군|모든 아군|모든 적군|부활|권능|불사)$|레벨/;
+const GENERIC = /^(자신|아군|적군|모든 아군|모든 적군|부활|권능|불사)$/;
+/** 전투 계산과 무관해 기록만 하는 줄 (사용자 확인 2026-12-05) */
+const RECORD_LINES: Array<[RegExp, string]> = [
+  [/신체\s*강화\s*-\s*수정룡/, "기초 스탯에 이미 반영된 효과 (전투 계산 없음)"],
+  [/탑의\s*관용/, "무한의 탑 역할 제한 없음, PVE 전용 (전투 계산 없음)"],
+  [/역경을\s*이겨낸\s*자/, "스테이지 단계 비례 피해량 증가, PVE 전용 (전투 계산 없음)"],
+];
 const squash = (x: string) => x.replace(/\d+(?:[.,]\d+)?\s*(?:초|턴|회|명|개|중첩)?/g, "").replace(/[\s.,%\[\]():·-]+/g, "");
 export function engineHandlesLine(text: string, ev: EngineSkillView): string | null {
+  for (const [re, note] of RECORD_LINES) if (re.test(text)) return `기록만: ${note}`;
+  if (/레벨\s*증가|\[레벨업\]/.test(text) && ev.rows.some((r) => r.items.some((x) => /레벨\s*증가/.test(x)))) return "엔진 레벨업: 레벨 1당 모든 공격력 3% (사망해도 유지)";
   const norm = squash(text);
   const hit = ev.labels
     .filter((l) => !GENERIC.test(l) && squash(l).length >= 2 && norm.includes(squash(l)))

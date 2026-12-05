@@ -408,6 +408,21 @@ export function createWatchTable(rt: WatchRuntime) {
     const targets = shared ?? pickTargets(owner, op);
     const turns = p.durationValue ?? 2;
     const label = `${g.heroName} ${g.label}`;
+    // 레벨업(중첩, 성진우): 레벨 1당 모든 공격력 3% (사용자 단순화 2026-12-05), 사망·부활해도 유지
+    const lvM = (op.coeffOrValue || "").match(/(\d+)\s*레벨\s*증가(?:.*?최대\s*(\d+)\s*레벨)?/);
+    if (lvM && op.opKind === "custom") {
+      const raw = g.raw || "";
+      const capUp = owner.spec.transcendence >= 6 ? Number((raw.match(/\[레벨업\]\s*최대\s*(\d+)\s*레벨/) || [])[1] ?? 0) : 0;
+      const cap = Math.max(capUp, Number(lvM[2] ?? 30));
+      const prev = owner.customCounters["level_up"] ?? 0;
+      const next = Math.min(cap, prev + Number(lvM[1]));
+      if (next === prev) return;
+      owner.customCounters["level_up"] = next;
+      owner.permanentMods = owner.permanentMods.filter((m) => m.key !== "level_up");
+      rt.addPermMod(owner, { key: "level_up", groupKey: "level_up", label: `레벨업 (${next}레벨)`, kind: "buff", stat: "all_atk_pct", value: next * 3 });
+      rt.pushLog("passive_proc", label, `레벨 ${prev} → ${next} (모든 공격력 +${next * 3}%)`, owner);
+      return;
+    }
     switch (op.opKind) {
       case "resource_stack":
         if (/각성\s*게이지/.test(name) && p.amount) for (const t of targets) rt.gainAwakening(t, p.amount);
