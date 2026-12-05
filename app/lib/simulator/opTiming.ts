@@ -177,6 +177,8 @@ const SURVIVAL_LINE_RE: Record<SurvivalKind, RegExp> = {
   indomitable: /불굴/,
 };
 
+const t0code = (ops: EditableMicroOp[]) => (ops[0] ? parseWatchTrigger(ops[0])?.code : undefined);
+
 /** 포털 표에 보여 줄 항목 목록 (DB 스킬 행에서 만든다) */
 export function listOpTimingItems(
   heroes: Array<{ id: string; name: string }>,
@@ -253,7 +255,9 @@ export function listOpTimingItems(
         effects: g.ops.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
         defaultLabel: below
           ? "별개 enqueue (아래 효과 부여)"
-          : isInt
+          : t0code(g.ops) === "on_authority"
+            ? `${OP_TIMING_LABEL.after_macro} (권능 후속)`
+            : isInt
             ? "즉시 (끼어들기, DB Interrupt)"
             : "별개 enqueue (DB Enqueue)",
       });

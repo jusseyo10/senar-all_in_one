@@ -3614,6 +3614,15 @@ export function runNvsNBattle(params: {
         }
       }
 
+      // 같은 macro 번호는 원문에서 떨어져 있어도 한 묶음 (자신·아군 효과가 적군 M2 뒤에 적혀 있어도 M1 안에서). 번호 첫 등장 순서 유지
+      {
+        const firstAt = new Map<string, number>();
+        orderedEntries.forEach((e, i) => {
+          if (!firstAt.has(e.macroGroupId)) firstAt.set(e.macroGroupId, i);
+        });
+        const idx = new Map(orderedEntries.map((e, i) => [e, i] as const));
+        orderedEntries.sort((a, b) => firstAt.get(a.macroGroupId)! - firstAt.get(b.macroGroupId)! || idx.get(a)! - idx.get(b)!);
+      }
       for (const entry of orderedEntries) {
         const lastGrp = macroGroups[macroGroups.length - 1];
         const canMerge =
@@ -3684,10 +3693,10 @@ export function runNvsNBattle(params: {
         const isLast = idx === macroGroups.length - 1;
         pushInterruptOp(
           () => {
-            for (const fn of macroEndQ.splice(0)) fn();
+            while (macroEndQ.length) macroEndQ.shift()!(); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
             if (currentMacroEnd === macroEndQ) currentMacroEnd = null;
             if (isLast) {
-              for (const fn of skillEndQ.splice(0)) fn();
+              while (skillEndQ.length) skillEndQ.shift()!();
               if (currentSkillEnd === skillEndQ) currentSkillEnd = null;
             }
           },
@@ -4506,10 +4515,10 @@ export function runNvsNBattle(params: {
     if (reasonTag !== "passive") {
       onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
     }
+    while (exMacroEnd.length) exMacroEnd.shift()!();
+    while (exSkillEnd.length) exSkillEnd.shift()!();
     currentMacroEnd = prevMacroEnd;
     currentSkillEnd = prevSkillEnd;
-    for (const fn of exMacroEnd.splice(0)) fn();
-    for (const fn of exSkillEnd.splice(0)) fn();
 
     const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
     if (

@@ -711,6 +711,34 @@ export function v2TargetToSelectorKind(
   }
 }
 
+/**
+ * macro op 번호 (사용자 규칙 2026-12-05): 기본은 스킬 1개 = macro op 1개. 적군 쪽·아군 쪽은 각자 한 벡터로 동시 적용.
+ * 같은 편 안에서 대상 묶음이 달라질 때만 나눔 (편마다 첫 대상 = macro_1, 두 번째 = macro_2 …, 적군 macro_1 과 아군 macro_1 은 같은 macro op).
+ * 조건·강화·초월 줄은 대상이 같으면 같은 macro. 패시브는 감시표가 조건 묶음별로 따로 실행하므로 전부 macro_1.
+ */
+export function macroGroupsByTarget<T extends Pick<EditableMicroOp, "targetSide" | "target" | "targetSelector" | "targetFilter" | "macroGroupId">>(ops: T[], isPassive: boolean, withFilter = false): T[] {
+  if (isPassive) return ops.map((o) => ({ ...o, macroGroupId: "macro_1" }));
+  const sets: Record<"E" | "A", string[]> = { E: [], A: [] };
+  return ops.map((o) => {
+    const sd = o.targetSide === "enemy" ? "E" : "A";
+    // 대상 = 머리줄 글 (분해기 op 는 머리줄 글이 대상 묶음 그대로. 거르기 칸엔 '대상이 ~일 경우' 조건도 들어 있어 안 씀)
+    // 손으로 만든 op 는 '모든 아군' + 거르기 '공격형, 마법형' 처럼 적혀 있어 거르기까지 봄 (withFilter)
+    const t = `${o.target || o.targetSelector || ""}|${withFilter ? o.targetFilter || "" : ""}`.replace(/\s+/g, "").replace(/^\|$/, "");
+    let i = t ? sets[sd].indexOf(t) : 0;
+    if (i < 0) {
+      sets[sd].push(t);
+      i = sets[sd].length - 1;
+    }
+    if (!t && !sets[sd].length) sets[sd].push("");
+    return { ...o, macroGroupId: `macro_${Math.max(0, i) + 1}` };
+  });
+}
+
+/** macro 칸이 하나도 없는 op 목록(손으로 만든 op)만 대상 규칙으로 채움. 하나라도 있으면 포털에서 고친 묶음이라 그대로 */
+export function fillMissingMacroGroups<T extends Pick<EditableMicroOp, "targetSide" | "target" | "targetSelector" | "targetFilter" | "macroGroupId">>(ops: T[], isPassive: boolean): T[] {
+  return ops.some((o) => o.macroGroupId) ? ops : macroGroupsByTarget(ops, isPassive, true);
+}
+
 export function assignDefaultMacroGroups(ops: EditableMicroOp[]): EditableMicroOp[] {
   let groupSeq = 1;
   let activePreGroup: string | null = null;

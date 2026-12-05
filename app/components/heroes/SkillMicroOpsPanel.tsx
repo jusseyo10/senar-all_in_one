@@ -12,7 +12,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, CheckCircle2, MessageSquare, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
 import { decodeComponentsToMicroOps, type DecodeEffectDef, type DecodeLine } from "@/lib/simulator/componentOpsDecoder";
-import { ALLY_ROLE_OPTIONS, hydrateMicroOpV2 } from "@/lib/simulator/microOpsV2";
+import { ALLY_ROLE_OPTIONS, fillMissingMacroGroups, hydrateMicroOpV2 } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, HeroSkillMicroOpsOverride, MacroStartCondition, MicroOpTranscendenceTag, MicroOpVariant } from "@/lib/simulator/simTypes";
 import { KIND_COLOR, SkillText, TargetIcon } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 import OpForm, { BTN, F, INPUT, Row } from "@/components/heroes/microOpsEditor/OpForm";
@@ -108,11 +108,12 @@ export default function SkillMicroOpsPanel({
   }, [skill.id, skill.components_json, skill.raw_excerpt, catalogEffects, simAttackType]);
 
   const dbOps = useMemo<EditableMicroOp[] | null>(() => {
-    if (override?.ops && override.ops.length > 0) return override.ops.map(hydrateMicroOpV2);
+    if (override?.ops && override.ops.length > 0) return fillMissingMacroGroups(override.ops, /^passive/.test(skill.slot)).map(hydrateMicroOpV2);
     if (skill.micro_ops_json) {
       try {
         const parsed = JSON.parse(skill.micro_ops_json) as EditableMicroOp[];
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed.map(hydrateMicroOpV2);
+        // 손으로 만든 op 는 macro 칸이 비어 있을 수 있음 → 대상 규칙으로 채워 보여 줌 (엔진 compiler 와 같은 규칙)
+        if (Array.isArray(parsed) && parsed.length > 0) return fillMissingMacroGroups(parsed, /^passive/.test(skill.slot)).map(hydrateMicroOpV2);
       } catch {
         // 아래로
       }
@@ -143,9 +144,12 @@ export default function SkillMicroOpsPanel({
   const groupStart: boolean[] = [];
   const groupEnd: boolean[] = [];
   const groupSize = new Map<number, number>();
+  // 묶음 번호 = macro 칸 첫 등장 순서 (원문에서 떨어져 있어도 같은 macro 면 같은 번호)
+  const gidNo = new Map<string, number>();
   ops.forEach((op, i) => {
     const same = i > 0 && gidOf(ops[i - 1]) === gidOf(op);
-    groupNo[i] = same ? groupNo[i - 1] : (groupNo[i - 1] ?? 0) + 1;
+    if (!gidNo.has(gidOf(op))) gidNo.set(gidOf(op), gidNo.size + 1);
+    groupNo[i] = gidNo.get(gidOf(op))!;
     groupStart[i] = !same;
     groupSize.set(groupNo[i], (groupSize.get(groupNo[i]) ?? 0) + 1);
   });
@@ -679,7 +683,7 @@ export default function SkillMicroOpsPanel({
         <span className="flex flex-wrap items-center gap-2">
           <span>Micro-Ops 편집</span>
           <span className="font-normal">
-            op {ops.length}개 · 묶음 {groupNo[groupNo.length - 1] ?? 0}개 · 현재 {transcendence}초월
+            op {ops.length}개 · 묶음 {gidNo.size}개 · 현재 {transcendence}초월
           </span>
           {isDirty && (
             <span className="px-1.5 rounded text-[11.5px] font-bold" style={{ background: MOD_BG, border: `1px solid ${MOD_BD}` }}>

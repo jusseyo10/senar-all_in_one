@@ -14,7 +14,7 @@ import {
 } from "../growth";
 import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
-import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
+import { assignDefaultMacroGroups, fillMissingMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
 import { registerEffectDictionary } from "./effectSubOps";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
@@ -1437,7 +1437,8 @@ function parseDamageAndEffectsFromText(
   const opsUseEnhanced = !compilingSkillEnhanced && /스킬\s*강화\s*효과/.test(raw || "");
   if (sk.micro_ops_json && !opsUseEnhanced) {
     try {
-      const rawOps = JSON.parse(sk.micro_ops_json) as import("./simTypes").EditableMicroOp[];
+      // 손으로 만든 op 는 macro 칸이 비어 있을 수 있음 → 대상 규칙으로 채움 (스킬 1개 = macro 1개, 같은 편 대상이 다를 때만 나눔)
+      const rawOps = fillMissingMacroGroups(JSON.parse(sk.micro_ops_json) as import("./simTypes").EditableMicroOp[], /^passive/.test(sk.slot));
       if (Array.isArray(rawOps) && rawOps.length > 0) {
         const activeOps: import("./simTypes").EditableMicroOp[] = [];
         let seenDamage = false;
@@ -2123,7 +2124,9 @@ function buildWatchGroups(
           const v = opTiming[g.timingKey];
           if (isOpTiming(v)) return v;
           // '~시 아래 효과 부여' 묶음은 기본 별개 enqueue (사용자 규칙)
-          return isBelowEffectGroup(sk.raw_excerpt, g.ops) ? ("enqueue" as const) : undefined;
+          if (isBelowEffectGroup(sk.raw_excerpt, g.ops)) return "enqueue" as const;
+          // '권능 발동 시 X' 는 권능 보호막과 같게 그 macro op 끝난 뒤 (사용자 규칙 2026-12-05: 무효화가 같은 macro op 남은 타를 막으면 안 됨)
+          return g.code === "on_authority" ? ("after_macro" as const) : undefined;
         })(),
         macroCondition: g.ops.find((o) => o.macroCondition)?.macroCondition,
         skill,

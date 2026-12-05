@@ -13,6 +13,7 @@
  * issues 에 "엔진에 없는 트리거" 로 적는다.
  */
 import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
+import { macroGroupsByTarget } from "./microOpsV2";
 import type {
   EditableMicroOp,
   MicroOpKind,
@@ -1298,5 +1299,8 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const below = belowEffectLines(raw);
     if (below.length) for (const op of ops) if (op.queueType === "Interrupt" && isBelowEffectOp(below, op)) op.queueType = "Enqueue";
   }
+  // macro op 번호: 스킬 1개 = 1개, 같은 편 대상이 달라질 때만 나눔 (microOpsV2.macroGroupsByTarget)
+  const byTarget = macroGroupsByTarget(ops, isPassive);
+  ops.forEach((op, i) => (op.macroGroupId = byTarget[i].macroGroupId));
   return { ops, issues, lines };
 }
