@@ -1759,6 +1759,15 @@ function opOnlyModifier(
   };
 }
 
+/** 패시브 머리줄 '아군(자신, 방어형, 지원형)' / '아군 (자신, 마법형)' → 형 제한 (없으면 undefined) */
+function allyHeaderRoles(ln: string): { allyRoles: string[]; includeSelf: boolean } | undefined {
+  const m = ln.match(/^(?:모든\s*)?아군\s*\(([^)]*)\)\s*$/);
+  if (!m) return undefined;
+  const roles = [...m[1].matchAll(/(공격|마법|방어|지원|만능)형/g)].map((x) => x[1]);
+  if (!roles.length) return undefined;
+  return { allyRoles: roles, includeSelf: /자신(?!\s*제외)/.test(m[1]) };
+}
+
 /** 스킬 시전 시 바로 실행되는 op 인가 (트리거·조건부·호출 op 가 아님) */
 function isCastTimeOp(op: import("./simTypes").EditableMicroOp): boolean {
   const t = op.triggerType ?? "immediate";
@@ -2377,6 +2386,7 @@ function compileHeroSurvivalAndPassives(params: {
     ["피해량 감소", "dmg_up_pct", -13],
   ];
 
+  let curAllyRoles: ReturnType<typeof allyHeaderRoles>;
   for (const ln of lines) {
     if (ln === "__RESET_SELF__") {
       curSide = "self";
@@ -2384,6 +2394,7 @@ function compileHeroSurvivalAndPassives(params: {
     }
     if (/^모든\s*아군|^아군/.test(ln)) {
       curSide = "all_allies";
+      curAllyRoles = allyHeaderRoles(ln);
       continue;
     }
     if (/^적군\s*\(\s*공격형/.test(ln)) {
@@ -2444,7 +2455,7 @@ function compileHeroSurvivalAndPassives(params: {
         if (curSide === "self") {
           permanentMods.push(tpl);
         } else {
-          teamAuras.push({ target: curSide, mod: tpl });
+          teamAuras.push({ target: curSide, mod: tpl, ...(curSide === "all_allies" && curAllyRoles ? curAllyRoles : {}) });
         }
       }
     }
@@ -2453,10 +2464,11 @@ function compileHeroSurvivalAndPassives(params: {
   // 영웅 고유 효과 [상시] (용이무모·6초월 '전투 시작 시 내비치는 세계 [상시]' 등): 스탯은 부가효과 상세에서 읽음
   {
     let side: typeof curSide = "self";
+    let uRoles: ReturnType<typeof allyHeaderRoles>;
     const TRIGGER_RE = /발동\s*(?:시|마다)|사망\s*시|이하가\s*되면|당할\s*시|부활\s*시|처치\s*시|피격\s*시|보유\s*시|\d+회\s*발동/;
     for (const ln of lines) {
       if (ln === "__RESET_SELF__" || /^자신/.test(ln)) { side = "self"; continue; }
-      if (/^모든\s*아군|^아군/.test(ln)) { side = "all_allies"; continue; }
+      if (/^모든\s*아군|^아군/.test(ln)) { side = "all_allies"; uRoles = allyHeaderRoles(ln); continue; }
       if (/^적군\s*\(\s*공격형/.test(ln)) { side = "enemies_atk_mag"; continue; }
       if (/^적군\s*\(\s*방어형/.test(ln)) { side = "enemies_def_sup_uni"; continue; }
       if (/^모든\s*적군|^적군/.test(ln)) { side = "all_enemies"; continue; }
@@ -2485,7 +2497,7 @@ function compileHeroSurvivalAndPassives(params: {
           ...(roleM ? { requireAllyRole: { role: roleM[1], minCount: Number(roleM[2]) } } : {}),
         };
         if (side === "self") { if (!permanentMods.some((m) => m.key === tpl.key)) permanentMods.push(tpl); }
-        else teamAuras.push({ target: side, mod: tpl });
+        else teamAuras.push({ target: side, mod: tpl, ...(side === "all_allies" && uRoles ? uRoles : {}) });
       }
     }
   }

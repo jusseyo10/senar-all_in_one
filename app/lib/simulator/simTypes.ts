@@ -414,6 +414,9 @@ export interface CompiledUnitSpec {
       | "enemies_atk_mag"
       | "enemies_def_sup_uni";
     mod: CompiledModifierTemplate;
+    /** 머리줄 '아군(자신, 방어형, 지원형)': 이 형 아군만 (+ includeSelf 면 자신도) */
+    allyRoles?: string[];
+    includeSelf?: boolean;
   }>;
   hasRoleSupportBonus: boolean; // 하연 등 동일 역할 +1 지원
   /** '자신의 기본 공격 1회 발동 시 모든 피해 무효화 [피격 N회] 증가 (최대 M회)' (윤건): 선언 순간 끼어들기로 더함 */

@@ -4710,7 +4710,12 @@ export function runNvsNBattle(params: {
           for (const aura of u.spec.passiveTeamAuras) {
             if (aura.mod.requireAllyRole && !roleOkAtStart(u, aura.mod.requireAllyRole)) continue;
             const targets = units.filter((x) => {
-              if (aura.target === "all_allies") return x.spec.side === u.spec.side;
+              if (aura.target === "all_allies") {
+                if (x.spec.side !== u.spec.side) return false;
+                // '아군(자신, 방어형, 지원형)': 그 형 아군 + 자신
+                if (aura.allyRoles?.length) return (aura.includeSelf && x === u) || aura.allyRoles.some((r) => x.spec.role.includes(r));
+                return true;
+              }
               if (aura.target === "allies_front") return x.spec.side === u.spec.side && x.spec.row === "front";
               if (aura.target === "allies_back") return x.spec.side === u.spec.side && x.spec.row === "back";
               if (aura.target === "enemies_atk_mag") {
