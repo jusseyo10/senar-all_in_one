@@ -372,6 +372,16 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         continue;
       }
       if (carry && !c.conditions!.some((x) => x.replace(/^[*\s]+/, "").trim() === carry!.cond)) c.conditions!.push(carry.cond);
+      // 패시브 "[화상] 상태인 대상 공격 시 … 추가 피해"(파이 6성): 머리줄은 '자신'이지만 대상은 공격한 적
+      const atkSt = (c.source_text || "").match(/^\[?([^\]\s]+?)\]?\s*상태인\s*대상\s*공격\s*시\s*(.*추가\s*.*피해.*)$/);
+      if (atkSt) {
+        (c as RawComp & { _origText?: string })._origText = c.source_text;
+        c.source_text = `대상이 [${atkSt[1]}] 상태일 경우 ${atkSt[2]}`;
+        c.target_side = "enemy";
+        c.target_selector_text = "공격한 적군";
+        c.conditions!.push("공격 시");
+        (c as RawComp & { _bonusOnAttack?: boolean })._bonusOnAttack = true;
+      }
       out.push(c);
     }
     comps = out;
@@ -388,7 +398,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     level: (c.section === "transcendence" ? Number(c.section_level) || 0 : 0) as DecodeLine["level"],
     header: (c.target_selector_text || "").trim(),
     conditions: (c.conditions || []).map((x) => x.replace(/^[-*\s]+/, "").trim()).filter(Boolean),
-    text: fixTypos(c.source_text || "").trim(),
+    text: fixTypos((c as RawComp & { _origText?: string })._origText || c.source_text || "").trim(),
     mode,
     opIds,
   });
@@ -407,7 +417,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const head = text.match(/^(.*?(?:시|경우|되면))[,，]\s*/) || text.match(/^(.*?처치\s*시)\s+/);
     // 대상 머리줄의 "반격 발동 시 적군 2명" 같은 앞 조건도 트리거로 본다
     const tgtHead = (c.target_selector_text || "").match(/^((?:반격|협공)\s*발동\s*시)/);
-    const all = [...conds, ...(head ? [head[1]] : []), ...(tgtHead ? [tgtHead[1]] : [])];
+    // "사망 시 생명력 80%로 부활"·"효과 추가 : 사망 시 …" 처럼 쉼표 없이 시작하는 자신 사망 조건
+    const deathHead = text.match(/^(?:효과\s*(?:추가|상승)\s*[:：]\s*)?(?:자신\s*)?사망\s*시(?=\s|$)/) ? "사망 시" : "";
+    const all = [...conds, ...(head ? [head[1]] : []), ...(tgtHead ? [tgtHead[1]] : []), ...(deathHead ? [deathHead] : [])];
     const firstTrig = TRIGGER_RULES.findIndex((r) => String(r.re).includes("해당"));
     for (const [ri, r] of TRIGGER_RULES.entries()) {
       // 앞쪽 속성 규칙(대상 상태·제한·편성 등)은 원문 줄 전체에서도 찾는다
@@ -552,7 +564,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     // 효과를 찾을 글: 앞머리 조건("… 시,", "대상이 [X] 상태일 경우") 은 빼고 본다
     const effText = text
       .replace(/^.*?(?:시|경우|되면)[,，]\s*/, "")
-      .replace(/^(?:(?:자신|아군|적군|해당\s*스킬)[^,]*?(?:발동|사망|처치|적중\s*당할|걸릴|해제|부활)\s*(?:시|후)|(?:불굴|불사|부활|권능)\s*발동\s*시|(?:아군|적군|적)?\s*(?:\d+명\s*)?사망\s*시(?=\s*(?:시전자|자신|스킬|각성|치명|모든|불굴)))\s*/, "")
+      .replace(/^(?:(?:자신|아군|적군|해당\s*스킬)[^,]*?(?:발동|사망|처치|적중\s*당할|걸릴|해제|부활)\s*(?:시|후)|(?:불굴|불사|부활|권능)\s*(?:발동\s*)?시(?!작)|(?:아군|적군|적)?\s*(?:\d+명\s*)?사망\s*시(?=\s*(?:시전자|자신|스킬|각성|치명|모든|불굴)))\s*/, "")
       .replace(/^대상이\s*\[?[^\]\s]+?\]?\s*(?:상태일|보유)\s*(?:경우|시)\s*/, "")
       // "(대상이 잃은 생명력에 비례해 최대 50%만큼 피해량 증가)" 는 피해 op 의 속성(효과 아님)
       .replace(/\s*\((?:대상|자신)[^)]*비례해[^)]*피해량\s*증가\)/g, "")
@@ -578,7 +590,8 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       const traits = ds.traits || [];
       const ignM = text.match(/방어(?:력)?\s*무시\s*(\d+)%|(\d+)%\s*방어\s*무시/);
       const otherMain = comps.some((x) => x !== c && x.section === "base" && x.damage_spec && !x.damage_spec.is_additional && !/추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(x.source_text || ""));
-      const kind: MicroOpKind = (ds.is_additional || /추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(effText)) && otherMain ? "conditional_bonus_damage" : "damage";
+      const bonusOnAttack = !!(c as RawComp & { _bonusOnAttack?: boolean })._bonusOnAttack;
+      const kind: MicroOpKind = (ds.is_additional || /추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(effText)) && (otherMain || bonusOnAttack) ? "conditional_bonus_damage" : "damage";
       out.push(
         buildOp(c, {
           kind,
@@ -649,6 +662,22 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
           payload.value = d.pct;
           payload.valueUnit = "%";
         } else issues.push({ kind: "no_value", text: `${f.def.name}: ${text}` });
+      } else if (kind === "revive") {
+        // 부활: "생명력 N%로 부활" = 부활한 대상 최대 생명력 N%, "불굴 상태로 부활 [피격 N회]" = 횟수
+        const hpM = seg.match(/생명력\s*(\d+(?:\.\d+)?)%\s*로\s*부활/) || effText.match(/생명력\s*(\d+(?:\.\d+)?)%\s*로\s*부활/);
+        if (hpM) {
+          payload.basis = "target_max_hp";
+          payload.value = Number(hpM[1]);
+          payload.valueUnit = "%";
+        }
+        const cntM = effText.match(/(불굴|불사)\s*상태로\s*부활\s*\[?\s*피격\s*(\d+)회/);
+        if (cntM) {
+          payload.durationType = "count";
+          payload.durationValue = Number(cntM[2]);
+        }
+        const stM = effText.match(/(불굴|불사)\s*상태로\s*부활/);
+        if (stM) payload.reviveState = stM[1] as "불굴" | "불사";
+        if (!hpM && !stM) issues.push({ kind: "no_value", text: `부활: ${text}` });
       } else if (kind === "buff_dispel" || kind === "debuff_dispel" || kind === "turn_reduce" || kind === "turn_extend") {
         const m = afterSeg.match(/^\s*(\d+)\s*(?:개|턴)/) || seg.match(/(\d+)\s*(?:개|턴)/);
         payload.amount = m ? Number(m[1]) : /모든/.test(seg) ? 99 : 1;

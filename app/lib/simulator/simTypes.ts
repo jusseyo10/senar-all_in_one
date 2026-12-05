@@ -722,6 +722,8 @@ export interface MicroOpPayload {
   perHitOps?: EditableMicroOp[];
   /** durationType "count" 효과(피격 N회)가 다 차면 그 대상에게 실행할 op (예: 수정 결정 폭발 피해·쿨타임 증가) */
   onExpireOps?: EditableMicroOp[];
+  /** 부활 방식: 불굴·불사 상태로 부활 (생명력 % 부활이면 비움) */
+  reviveState?: "불굴" | "불사";
   // effect / stat / cc / dot / survival / resource_stack payload
   effectName?: string;
   value?: number;

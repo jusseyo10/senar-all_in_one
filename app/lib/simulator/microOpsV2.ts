@@ -271,7 +271,13 @@ export function formatPayloadSummary(opKind: MicroOpKind, payload: MicroOpPayloa
   if (opKind === "execute") {
     return `HP ${payload.value ?? 24}% 이하 처형`;
   }
-  if (opKind === "heal" || opKind === "shield" || opKind === "revive") {
+  if (opKind === "revive") {
+    // 부활은 '부활한 대상 생명력 N%' 또는 '불굴·불사 상태로 부활'
+    const dur = payload.durationType === "count" ? ` (피격 ${payload.durationValue}회)` : payload.durationValue ? ` (${payload.durationValue}턴)` : "";
+    if (payload.reviveState) return `${payload.reviveState} 상태로 부활${dur}`;
+    return payload.value !== undefined ? `생명력 ${payload.value}%로 부활` : "부활 (수치 없음)";
+  }
+  if (opKind === "heal" || opKind === "shield") {
     const basisLbl = SCALING_BASIS_OPTIONS.find((b) => b.value === payload.basis)?.label ?? "공격력";
     const dur = opKind === "shield" && payload.durationValue ? ` (${payload.durationValue}턴)` : "";
     return `${basisLbl} ${payload.value ?? 0}%${dur}`;
