@@ -859,7 +859,14 @@ export type WatchTriggerCode =
   | "on_self_cc"
   | "on_dispel"
   | "ally_skill_count"
-  | "ally_hit_received_count";
+  | "ally_hit_received_count"
+  // 패시브 자기 사건 (op 공용 실행기)
+  | "self_attack_count"
+  | "self_basic_count"
+  | "self_skill_count"
+  | "self_hit_received_count"
+  | "self_hp_below"
+  | "self_death";
 
 /** 트리거 하나에 묶인 op 들 (같은 스킬·같은 조건 머리줄) */
 export interface CompiledWatchGroup {
@@ -881,4 +888,11 @@ export interface CompiledWatchGroup {
   skill?: CompiledSkillSpec;
   /** 자신·아군에게 바로 적용하는 op */
   directOps: EditableMicroOp[];
+  /** self_basic_count 의 '혹은 스킬 M회' */
+  altSkillNeed?: number;
+  /** self_hp_below: 생명력 N% 이하가 되는 순간 */
+  hpPct?: number;
+  /** 스킬 호출 (바엘 검은 밤의 탄식 등): 그 스킬 전체를 별개 행동으로 (쿨타임·각성 게이지 영향 없음) */
+  callSkill?: CompiledSkillSpec;
+  callSkillName?: string;
 }

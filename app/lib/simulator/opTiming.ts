@@ -49,6 +49,13 @@ export const countTimingKey = (skillId: string, op: Pick<EditableMicroOp, "trigg
 /** 엔진이 Enqueue 카운터로 실행하는 횟수 발동 중 시점을 고를 수 있는 것 */
 export const COUNT_TIMING_TRIGGERS = ["on_hit_received_count"];
 
+/** 감시 묶음의 시점 저장 키 (조건 발동 = watchTimingKey, 적중당할 시 = countTimingKey, 그 밖의 패시브 자기 사건 = 트리거 이름) */
+export function opTimingKeyOf(skillId: string, op: EditableMicroOp, raw?: string | null): string {
+  if (op.triggerType === "condition") return watchTimingKey(skillId, op.triggerParam, op.macroCondition) + watchGroupSuffix(raw, op);
+  if (op.triggerType === "on_hit_received_count") return countTimingKey(skillId, op);
+  return `${skillId}|${op.triggerType}:${op.triggerCount ?? op.triggerParam ?? ""}|${JSON.stringify(op.macroCondition ?? null)}`;
+}
+
 /** 권능 후속의 기본 시점 (사용자 규칙: 권능·라드그리드 후속은 앞선 macro op 가 끝난 뒤) */
 export const SURVIVAL_DEFAULT_TIMING: Partial<Record<SurvivalKind, OpTiming>> = { authority: "after_macro" };
 

@@ -698,6 +698,10 @@ export function runNvsNBattle(params: {
     if (tpl.kind === "cc" && target.fifoMods.some((m) => m.stat === "cc_immunity")) {
       return false;
     }
+    // 'X 면역' (화상 면역·기절 면역 등): 같은 이름의 상태이상을 막음
+    if ((tpl.kind === "cc" || tpl.kind === "dot" || tpl.kind === "debuff") && target.fifoMods.some((m) => m.stat === "status_immunity" && m.key === `immune_${tpl.label.replace(/\s+/g, "")}`)) {
+      return false;
+    }
 
     // 빙극 적용 중에는 일반 빙결 미적용
     if (tpl.stat === "freeze" && target.fifoMods.some((m) => m.stat === "glacial_freeze")) {
@@ -2158,94 +2162,6 @@ export function runNvsNBattle(params: {
   };
 
   // 패시브 Enqueue 카운터 op (자신이 N회 적중당할 시 등). 스킬 실행 경로 두 곳(buildSkillMicroOps·executeSkill)이 같이 쓴다
-  const tryTriggerEnqueueOp = (
-    owner: UnitState,
-    op: NonNullable<CompiledSkillSpec["microOps"]>[number],
-    increment = 1,
-    immediate = false,
-    timing?: OpTiming
-  ) => {
-    // '자신이 N회 적중당할 시 ~' 는 즉시 실행, '~ 경우 아래 효과 부여' 등은 행동 뒤 적재 (사용자 확인 2026-12-05)
-    // 포털 '발동 시점 검토' 에서 고른 값이 있으면 그 시점
-    const schedule = (fn: () => void, ownerId: string, label: string) =>
-      timing ? runAtTiming(timing, fn, owner, label) : immediate ? fn() : hookRt.enqueuePostAction(fn, ownerId, label);
-    if (!owner.alive || op.queueType !== "Enqueue") return;
-    const battleKey = `enq_b_${op.id}`;
-    if (op.maxPerBattle && (owner.customCounters[battleKey] || 0) >= op.maxPerBattle) return;
-    const cntKey = `enq_c_${op.id}`;
-    const need = Math.max(1, op.triggerCount ?? 1);
-    const nextVal = (owner.customCounters[cntKey] || 0) + increment;
-    if (nextVal < need) {
-      owner.customCounters[cntKey] = nextVal;
-      return;
-    }
-    owner.customCounters[cntKey] = nextVal % need;
-    owner.customCounters[battleKey] = (owner.customCounters[battleKey] || 0) + 1;
-
-    if (op.opKind === "heal" && op.payload?.value) {
-      const ratio = op.payload.value / 100;
-      const basis = op.payload.basis ?? "atk";
-      schedule(() => {
-        if (!owner.alive) return;
-        const oSnap = computeUnitCombatSnapshot(owner);
-        const hTargets =
-          op.targetSide === "self"
-            ? [owner]
-            : selectTargets(
-                owner,
-                op.targetSelector === "lowest_hp" ? "ally_lowest_hp" : "all_allies",
-                op.targetCount ?? 5
-              );
-        for (const ht of hTargets) {
-          if (!ht.alive) continue;
-          const val = Math.round(
-            basis === "def"
-              ? oSnap.def * ratio
-              : basis === "caster_max_hp"
-              ? owner.maxHp * ratio
-              : oSnap.atk * ratio
-          );
-          applyHeal(owner, ht, val, op.name.replace(/^-/, "").trim());
-        }
-      }, owner.spec.unitId, `${owner.spec.name} ${op.name}`);
-    } else if (op.opKind === "shield" && op.payload?.value) {
-      const ratio = op.payload.value / 100;
-      const basis = op.payload.basis ?? "atk";
-      const turns = op.payload.durationValue ?? 2;
-      schedule(() => {
-        if (!owner.alive) return;
-        const oSnap = computeUnitCombatSnapshot(owner);
-        const sTargets =
-          op.targetSide === "self" ? [owner] : getAliveSide(owner.spec.side);
-        for (const st of sTargets) {
-          if (!st.alive) continue;
-          const val = Math.round(
-            basis === "def"
-              ? oSnap.def * ratio
-              : basis === "caster_max_hp"
-              ? owner.maxHp * ratio
-              : oSnap.atk * ratio
-          );
-          hookRt.applyShield(st, val, turns, owner.spec.unitId, op.name.replace(/^-/, "").trim());
-        }
-      }, owner.spec.unitId, `${owner.spec.name} ${op.name}`);
-    }
-  };
-
-
-  // '자신이 적의 공격 N회 적중당할 시' : 공격(행동) 1회 = 1, 그 공격이 끝난 뒤 바로 발동. 반격·연쇄·패시브 추격도 공격 1회로 센다 (사용자 확인 2026-12-05)
-  const countHitReceived = (hitTargets: UnitState[]) => {
-    for (const ht of new Set(hitTargets)) {
-      if (!ht.alive) continue;
-      for (const op of ht.spec.passiveSkill?.microOps ?? []) {
-        if (op.queueType === "Enqueue" && op.triggerType === "on_hit_received_count") {
-          const pid = ht.spec.passiveSkill?.skillId ?? "";
-          tryTriggerEnqueueOp(ht, op, 1, true, ht.spec.countTiming?.[countTimingKey(pid, op)]);
-        }
-      }
-    }
-  };
-
   const buildSkillMicroOps = (
     caster: UnitState,
     skill: CompiledSkillSpec,
@@ -2471,17 +2387,11 @@ export function runNvsNBattle(params: {
         onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
       }
 
-      // Generic DB Enqueue Counter Dispatcher (covers custom & newly added Enqueue Micro-Ops)
-      countHitReceived(hitTargets);
+      // 패시브 자기 행동 N회 발동 op: 감시표(op 공용 실행기)가 실행. 적중당할 시는 위 hit_action 으로
       if (reasonTag !== "passive") {
-        for (const op of caster.spec.passiveSkill?.microOps ?? []) {
-          if (op.queueType !== "Enqueue") continue;
-          if (op.triggerType === "on_attack_count") tryTriggerEnqueueOp(caster, op, 1);
-          else if (op.triggerType === "on_basic_count" && skill.slot === "basic") tryTriggerEnqueueOp(caster, op, 1);
-          else if (op.triggerType === "on_skill_count" && isActiveSkillCast) tryTriggerEnqueueOp(caster, op, 1);
-        }
-
+        watch?.emit({ type: "self_action", unit: caster, basic: skill.slot === "basic", active: isActiveSkillCast && !reasonTag });
       }
+      watch?.emit({ type: "hp_check" });
       // [엄호 N%] (하연, 사용자 확인 2026-12-05): 자신이 기본 공격 시 N% 확률로 아군 1명(무작위, 행동 제어·사망 제외)이
       // 하연이 친 대상 중 1명(무작위)을 기본 공격. 반격처럼 별도 행동(쿨·각성 게이지 영향 없음), 반격·연쇄로 한 기본 공격에는 안 나감
       if (!reasonTag && skill.slot === "basic" && hitTargets.length > 0 && caster.alive) {
@@ -4376,7 +4286,10 @@ export function runNvsNBattle(params: {
     const isActiveSkillCast =
       skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
     if (hitTargets.length > 0) watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
-    countHitReceived(hitTargets);
+    if (reasonTag !== "passive") {
+      watch?.emit({ type: "self_action", unit: caster, basic: skill.slot === "basic", active: isActiveSkillCast && !reasonTag });
+    }
+    watch?.emit({ type: "hp_check" });
     if (reasonTag !== "passive") {
       onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
     }

@@ -466,110 +466,7 @@ export function onSkillResolvedHeroHook(
 
   // 4. 클레미스 모든 아군 쿨타임 -10초는 원문에 없어 삭제 (사용자 결정 2026-12-05)
 
-  // 5. 윤건 마법형 3인 2회마다 3인 관통 (무효화 획득은 평타/스킬 선언 시 인터럽트로 선처리)
-  // 연쇄 스킬(_chain)은 앞선 스킬의 연장(하나의 스킬 사용)이므로 신지의 관료 2회 카운트에 추가 누적하지 않음
-  if (name === "윤건") {
-    if (caster.customCounters["yungun_magic3"] && !skill.skillId.includes("_chain") && !skill.skillId.includes("_yungun_aoe")) {
-      if (skill.slot !== "passive") {
-        const actCnt = (caster.customCounters["yungun_act_cnt"] || 0) + 1;
-        if (actCnt >= 2) {
-          caster.customCounters["yungun_act_cnt"] = 0;
-          const yungunBonus: CompiledSkillSpec = {
-            ...caster.spec.basicSkill,
-            skillId: `${caster.spec.heroId}_yungun_aoe`,
-            slot: "passive",
-            name: "신지의 관료(추격)",
-            targetKind: "enemies_n",
-            targetCount: 3,
-            hits: 1,
-            atkCoeffPerHit: caster.spec.form === "각성" ? 0.75 : 0.65,
-            defCoeffPerHit: 0,
-            casterMaxHpCoeffPerHit: 0,
-            targetMaxHpCoeffPerHit: caster.spec.form === "각성" ? 0.22 : 0.18,
-            targetMaxHpAtkCap: 3.0,
-            isPenetrate: true,
-            appliedModifiers: [],
-          };
-          rt.enqueuePostAction(() => {
-            if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
-            rt.triggerFreeSkill(caster, yungunBonus, "chain", "윤건 2회 행동 [신지의 관료] 3인 관통");
-          }, caster.spec.unitId, "윤건 [신지의 관료] 추격");
-        } else {
-          caster.customCounters["yungun_act_cnt"] = actCnt;
-        }
-      }
-    }
-  }
-
-  // 5-2. 겔리두스: 자신의 모든 공격(평타/스킬) 2회 발동 시 적군 3명 물리 60% + 방어 65% 피해 + 빙극 75% (2턴)
-  if (
-    name === "겔리두스" &&
-    !skill.skillId.includes("_chain") &&
-    !skill.skillId.includes("_gelidus_aoe") &&
-    skill.slot !== "passive"
-  ) {
-    const gCnt = (caster.customCounters["gelidus_act_cnt"] || 0) + 1;
-    if (gCnt >= 2) {
-      caster.customCounters["gelidus_act_cnt"] = 0;
-      const gelidusBonus: CompiledSkillSpec = {
-        ...caster.spec.basicSkill,
-        skillId: `${caster.spec.heroId}_gelidus_aoe`,
-        slot: "passive",
-        name: "얼음 여왕의 가호(추격)",
-        targetKind: "enemies_n",
-        targetCount: 3,
-        hits: 1,
-        atkCoeffPerHit: 0.6,
-        defCoeffPerHit: 0.65,
-        casterMaxHpCoeffPerHit: 0,
-        targetMaxHpCoeffPerHit: 0,
-        ignoreDefensePct: 0,
-        isPenetrate: false,
-        appliedModifiers: [
-          {
-            side: "enemy",
-            mod: {
-              key: "gelidus_passive_glacial",
-              label: "빙극",
-              kind: "cc",
-              stat: "glacial_freeze",
-              value: 1,
-              turns: 2,
-              baseChance: 75,
-            },
-          },
-        ],
-      };
-      rt.enqueuePostAction(() => {
-        if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
-        rt.triggerFreeSkill(caster, gelidusBonus, "chain", "겔리두스 2회 공격 [얼음 여왕의 가호] 3인 빙극");
-      }, caster.spec.unitId, "겔리두스 [얼음 여왕의 가호] 추격");
-    } else {
-      caster.customCounters["gelidus_act_cnt"] = gCnt;
-    }
-  }
-
-  // 5-3. 범용 DB micro_ops 기반 패시브 N회 발동 Enqueue 디스패처 (개별 훅이 없는 영웅용 경량 경로)
-  const handledActionProcHeroes = new Set(["윤건", "겔리두스", "여포", "선란", "태오", "카일", "프레이야", "브란즈&브란셀"]);
-  if (
-    !handledActionProcHeroes.has(name) &&
-    skill.slot !== "passive" &&
-    !skill.skillId.includes("_chain") &&
-    !skill.skillId.includes("_db_proc")
-  ) {
-    const pRaw = caster.spec.passiveRawText || "";
-    const mAct = pRaw.match(/자신의\s*(?:모든\s*공격|기본\s*공격|스킬)\s*(\d+)회\s*(?:발동\s*시|발동마다)/);
-    if (mAct) {
-      const reqN = Math.max(1, Number(mAct[1]));
-      const cKey = `db_passive_act_cnt_${caster.spec.heroId}`;
-      const cur = (caster.customCounters[cKey] || 0) + 1;
-      if (cur >= reqN) {
-        caster.customCounters[cKey] = 0;
-      } else {
-        caster.customCounters[cKey] = cur;
-      }
-    }
-  }
+  // 5. 윤건·겔리두스 '자신의 모든 공격 2회 발동 시' 추격, 그 밖의 패시브 N회 발동은 감시표(op 공용 실행기)가 DB op 로 실행 (2026-12-05)
 
   // 6. 동영 / 바엘 / 연희 / 스쿨드 / 프레이야: 추가 스택/게이지 보정
   if (name === "프레이야" && skill.slot !== "passive" && caster.alive) {
@@ -680,25 +577,7 @@ export function onPostActionInterruptHooks(
     return a.spec.slot - b.spec.slot;
   });
 
-  // A. Threshold passives (델론즈 강림, 오목/라드그리드/유이/하연 등 HP 50% 이하 1회)
-  for (const u of unitsBySpeedSlot) {
-    if (!u.alive || u.thresholdPassiveUsed) continue;
-    if (u.hp <= u.maxHp * 0.5) {
-      const name = u.spec.name;
-      // 델론즈 강림·유이 위기 회복은 원문에 없어 삭제 (사용자 결정 2026-12-05)
-      if (name === "하연") {
-        // 원문: 자신의 생명력이 50% 이하가 되면 모든 아군 시전자 최대 생명력 22%(6성 기본 19%) 회복, 2초월 모든 아군 보호막 25% [2턴] (전투당 1회)
-        u.thresholdPassiveUsed = true;
-        const healPct = 0.22; // 6성은 스킬 강화 시 22% (시뮬레이터는 강화 기준)
-        for (const a of rt.units.filter((x) => x.alive && x.spec.side === u.spec.side)) {
-          rt.applyHeal(u, a, Math.floor(u.maxHp * healPct), `${name} 위기 회복`);
-          if (u.spec.transcendence >= 2) {
-            rt.applyShield(a, Math.floor(u.maxHp * 0.25), 2, u.spec.unitId, `${name} 위기 보호막`);
-          }
-        }
-      }
-    }
-  }
+  // A. '생명력 N% 이하가 되면' 패시브는 감시표(self_hp_below op)가 실행 (하연 위기 회복 등, 2026-12-05)
 
   // B. 1/battle self-CC-cleanse passives (윤건, 겔리두스, 아리스, 루디, 토미오카 기유, 유이)
   for (const u of unitsBySpeedSlot) {
@@ -821,50 +700,7 @@ export function onPostActionInterruptHooks(
     // 라드그리드 "아군이 적의 공격에 5회 적중" 은 감시표(ally_hit_received_count, 자신 제외·행동당 1회)가 실행한다
   }
 
-  // D-2. 여포: 기본 공격 2회 혹은 스킬 1회 발동마다 적군 전체 물리 45% 피해
-  if (actor.alive && actor.spec.name === "여포" && !actor.fifoMods.some((m) => m.kind === "cc")) {
-    let shouldTriggerLubu = false;
-    if (wasSkill) {
-      shouldTriggerLubu = true;
-    } else {
-      const bCnt = (actor.customCounters["lubu_basic_cnt"] || 0) + 1;
-      if (bCnt >= 2) {
-        actor.customCounters["lubu_basic_cnt"] = 0;
-        shouldTriggerLubu = true;
-      } else {
-        actor.customCounters["lubu_basic_cnt"] = bCnt;
-      }
-    }
-    if (shouldTriggerLubu) {
-      const lubuAoE: CompiledSkillSpec = {
-        ...actor.spec.basicSkill,
-        skillId: `${actor.spec.heroId}_passive_aoe`,
-        slot: "passive",
-        name: "초인적인 힘",
-        targetKind: "all_enemies",
-        targetCount: 5,
-        hits: 1,
-        atkCoeffPerHit: 0.45,
-        defCoeffPerHit: 0,
-        casterMaxHpCoeffPerHit: 0,
-        targetMaxHpCoeffPerHit: 0,
-        // 같은 시점에 [표식: 방천화극의 분노] [100% 확률] 1중첩 [최대 2중첩] (공격형 3명 이상 편성 시)
-        appliedModifiers:
-          getEffectiveRoleCount(rt, actor, "공격") >= 3
-            ? [
-                {
-                  side: "enemy",
-                  mod: { key: "mark_방천화극의 분노", label: "표식: 방천화극의 분노", kind: "debuff", stat: "mark", value: 1, turns: 99, baseChance: 100, timing: "after_damage" },
-                },
-              ]
-            : [],
-      };
-      rt.enqueuePostAction(() => {
-        if (!actor.alive || actor.fifoMods.some((m) => m.kind === "cc")) return;
-        rt.triggerFreeSkill(actor, lubuAoE, "passive", "[패시브] 초인적인 힘 (전체 45%)");
-      }, actor.spec.unitId, "여포 [초인적인 힘]");
-    }
-  }
+  // D-2. 여포 '기본 공격 2회 혹은 스킬 1회 발동마다' 피해·표식은 감시표(self_basic_count + 혹은 스킬)가 DB op 로 실행 (2026-12-05)
 
   // D. 선란 스킬 2회 발동 시 우위 1턴 보충 / 시노부 연계
   if (wasSkill && actor.alive) {

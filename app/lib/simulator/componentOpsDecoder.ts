@@ -226,9 +226,17 @@ const TRIGGER_RULES: Rule[] = [
   { re: /버프의\s*본래\s*턴보다\s*초과/, apply: (_m, t) => t.notes.push("본래 턴 초과 불가") },
   // 실제 트리거 (먼저 맞는 것 하나)
   { re: /해당\s*스킬(?:의\s*직접\s*피해)?로\s*적군\s*처치\s*시/, apply: (_m, t) => (t.triggerType ??= "on_kill") },
-  { re: /자신(?:의|이)\s*기본\s*공격\s*(\d+)회\s*발동\s*(?:시|후)/, apply: (m, t) => setT(t, "on_basic_count", Number(m[1])) },
-  { re: /자신(?:의|이)\s*스킬\s*(\d+)회\s*발동\s*(?:시|후)/, apply: (m, t) => setT(t, "on_skill_count", Number(m[1])) },
-  { re: /자신의\s*(?:모든\s*)?공격\s*(\d+)회\s*발동\s*(?:시|후)/, apply: (m, t) => setT(t, "on_attack_count", Number(m[1])) },
+  {
+    // '자신의 기본 공격 2회 혹은 스킬 1회 발동마다' (여포·레긴레이프): 기본 공격 N회 또는 스킬 M회
+    re: /자신(?:의|이)\s*기본\s*공격\s*(\d+)회\s*(?:혹은|또는)\s*스킬\s*(\d+)회\s*발동\s*(?:시|후|마다)/,
+    apply: (m, t) => {
+      setT(t, "on_basic_count", Number(m[1]));
+      if (t.triggerType === "on_basic_count") t.triggerParam = `or_skill:${m[2]}`;
+    },
+  },
+  { re: /자신(?:의|이)\s*기본\s*공격\s*(\d+)회\s*발동\s*(?:시|후|마다)/, apply: (m, t) => setT(t, "on_basic_count", Number(m[1])) },
+  { re: /자신(?:의|이)\s*스킬\s*(\d+)회\s*발동\s*(?:시|후|마다)/, apply: (m, t) => setT(t, "on_skill_count", Number(m[1])) },
+  { re: /자신의\s*(?:모든\s*)?공격\s*(\d+)회\s*발동\s*(?:시|후|마다)/, apply: (m, t) => setT(t, "on_attack_count", Number(m[1])) },
   { re: /(?:자신\s*포함\s*)?아군(?:의|이)\s*스킬\s*(\d+)회\s*발동\s*시/, apply: (m, t) => setMissing(t, "ally_skill_count", Number(m[1])) },
   { re: /자신이\s*적의\s*공격(?:에)?\s*(?:(\d+)회(?:에)?\s*)?적중\s*당할\s*시/, apply: (m, t) => setT(t, "on_hit_received_count", Number(m[1] || 1)) },
   { re: /아군이\s*적의\s*공격에\s*(\d+)회\s*적중\s*당할/, apply: (m, t) => setMissing(t, "ally_hit_received_count", Number(m[1])) },
@@ -241,6 +249,7 @@ const TRIGGER_RULES: Rule[] = [
   { re: /자신이\s*행동\s*제어에\s*걸릴\s*시/, apply: (_m, t) => setMissing(t, "on_self_cc") },
   { re: /디버프\s*해제\s*시/, apply: (_m, t) => setMissing(t, "on_dispel") },
   { re: /아군,\s*적군\s*사망\s*시/, apply: (_m, t) => setMissing(t, "on_any_death") },
+  { re: /적(?:군)?\s*사망\s*후/, apply: (_m, t) => setMissing(t, "on_enemy_death", 1) },
   { re: /적(?:군)?\s*(\d+)명\s*사망\s*시/, apply: (m, t) => setMissing(t, "on_enemy_death", Number(m[1])) },
   { re: /적(?:군)?\s*사망\s*시/, apply: (_m, t) => setMissing(t, "on_enemy_death", 1) },
   { re: /아군\s*사망\s*시/, apply: (_m, t) => setMissing(t, "on_ally_death", 1) },
@@ -424,13 +433,30 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const tgtHead = (c.target_selector_text || "").match(/^((?:반격|협공)\s*발동\s*시)/);
     // "사망 시 생명력 80%로 부활"·"효과 추가 : 사망 시 …" 처럼 쉼표 없이 시작하는 자신 사망 조건
     const deathHead = text.match(/^(?:효과\s*(?:추가|상승)\s*[:：]\s*)?(?:자신\s*)?사망\s*시(?=\s|$)/) ? "사망 시" : "";
-    const all = [...conds, ...(head ? [head[1]] : []), ...(tgtHead ? [tgtHead[1]] : []), ...(deathHead ? [deathHead] : [])];
+    // '전투 시작 시 아군에 만능형 영웅이 3명 이상 있을 시, 자신의 생명력이 50% 이하가 되면 …' 처럼 편성 조건 뒤에 진짜 발동 조건이 오면 편성 조건은 트리거가 아님
+    const ROLE_START = /전투\s*시작\s*시\s*아군에\s*\S+형\s*영웅이?\s*\d+명\s*이상\s*있을\s*(?:시|경우)\s*,?\s*/;
+    const rest = text.replace(ROLE_START, "");
+    const roleStartOnly = rest !== text && /(?:발동\s*시|이하가\s*되면|적중\s*당할\s*시|사망\s*시)/.test(rest);
+    const all = [...conds, ...(head ? [head[1]] : []), ...(tgtHead ? [tgtHead[1]] : []), ...(deathHead ? [deathHead] : [])]
+      .map((x) => (roleStartOnly ? x.replace(ROLE_START, "") : x))
+      .filter(Boolean);
+    if (roleStartOnly) all.push(rest);
     const firstTrig = TRIGGER_RULES.findIndex((r) => String(r.re).includes("해당"));
     for (const [ri, r] of TRIGGER_RULES.entries()) {
       // 앞쪽 속성 규칙(대상 상태·제한·편성 등)은 원문 줄 전체에서도 찾는다
       const pool = ri < firstTrig ? [...all, text] : all;
       for (const cd of pool) {
         const m = cd.match(r.re);
+        if (m) {
+          r.apply(m, t);
+          break;
+        }
+      }
+    }
+    // 쉼표 없이 줄 앞에 붙은 발동 조건("자신의 스킬 1회 발동 시 보호막", "생명력이 50% 이하가 되면 면역")도 트리거로 (패시브만)
+    if (isPassive && !t.triggerType && !t.missing) {
+      for (const r of TRIGGER_RULES.slice(firstTrig, -1)) {
+        const m = text.match(r.re);
         if (m) {
           r.apply(m, t);
           break;

@@ -50,6 +50,22 @@ export const WATCH_LABEL: Record<string, string> = {
   on_dispel: "디버프 해제 시",
   ally_skill_count: "아군 스킬 N회 발동 시",
   ally_hit_received_count: "아군이 적의 공격에 N회 적중 시",
+  self_attack_count: "자신의 모든 공격 N회 발동 시",
+  self_basic_count: "자신의 기본 공격 N회 발동 시",
+  self_skill_count: "자신의 스킬 N회 발동 시",
+  self_hit_received_count: "자신이 적의 공격에 N회 적중당할 시",
+  self_hp_below: "자신의 생명력이 N% 이하가 되면",
+  self_death: "자신 사망 시",
+};
+
+/** 패시브 op 의 triggerType → 감시 코드 (op 공용 실행기) */
+export const SELF_TRIGGER_CODE: Record<string, WatchTriggerCode> = {
+  on_attack_count: "self_attack_count",
+  on_basic_count: "self_basic_count",
+  on_skill_count: "self_skill_count",
+  on_hit_received_count: "self_hit_received_count",
+  on_hp_below: "self_hp_below",
+  on_death: "self_death",
 };
 
 /** triggerParam("on_enemy_death:4 · callSkill:검은 밤의 탄식 · separateCast") 의 첫 칸을 읽는다 */
@@ -92,8 +108,14 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
   if (code === "on_indomitable" && heroName === "카마도 탄지로") return "내비치는 세계(heroHooks)";
   // 윤건 자신 행동 제어 시 해제·면역: heroHooks B 블록이 처리
   if ((code === "on_self_cc" || code === "on_dispel") && heroName === "윤건") return "윤건 상태이상 해제(heroHooks)";
-  // 연속 발동·스킬 호출은 아직 기존 경로(chainOnKill·heroHooks)
-  if (op.opKind === "passive_trigger") return "스킬 호출(다음 단계)";
+  // 윤건 기본 공격·스킬 시 무효화 증가: 선언 시 인터럽트(battleEngine Stage 0)가 처리
+  if ((code === "self_basic_count" || code === "self_skill_count") && heroName === "윤건" && /무효화/.test(name)) return "윤건 무효화(선언 시)";
+  // 프레이야 신성 중첩: heroHooks (고유 효과)
+  if (code === "self_attack_count" && heroName === "프레이야" && /신성/.test(op.coeffOrValue || "")) return "신성(heroHooks)";
+  // 자신 사망 시 부활·불사·불굴: survival 이 처리
+  if (code === "self_death" && (op.opKind === "revive" || (op.opKind === "survival" && /부활|불사|불굴/.test(op.coeffOrValue || "")))) return "사망 시 부활(survival)";
+  // 스킬 호출 op 는 callSkill 로 실행 (triggerParam 에 callSkill 이 없는 passive_trigger 는 처치 시 연속 발동 = chainOnKill)
+  if (op.opKind === "passive_trigger" && !/callSkill:/.test(op.triggerParam || "")) return "연속 발동(chainOnKill)";
   return null;
 }
 
@@ -130,7 +152,11 @@ export type WatchEvent =
   | { type: "dispel"; unit: UnitState; count: number }
   | { type: "death"; unit: UnitState }
   | { type: "skill_cast"; unit: UnitState }
-  | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[] };
+  | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[] }
+  /** 자기 행동 1회 (반격·연쇄 포함, 패시브 추격 제외). active = 스킬1·2·각성기 */
+  | { type: "self_action"; unit: UnitState; basic: boolean; active: boolean }
+  /** 행동이 끝난 뒤 생명력 N% 이하 진입 확인 */
+  | { type: "hp_check" };
 
 export interface WatchRuntime extends HookRuntime {
   /** 포털에서 고른 발동 시점에 실행 (battleEngine.runAtTiming) */
@@ -146,6 +172,7 @@ interface WatchState {
   firedBattle: number;
   roundIdx: number;
   firedRound: number;
+  altCount?: number;
 }
 
 export function createWatchTable(rt: WatchRuntime) {
@@ -180,6 +207,7 @@ export function createWatchTable(rt: WatchRuntime) {
       case "dispel":
         return t === "on_dispel" && ev.unit === o && ev.count > 0;
       case "death":
+        if (t === "self_death") return ev.unit === o;
         if (ev.unit === o) return false;
         if (t === "on_any_death") return true;
         if (t === "on_enemy_death") return ev.unit.spec.side !== o.spec.side;
@@ -187,7 +215,16 @@ export function createWatchTable(rt: WatchRuntime) {
         return false;
       case "skill_cast":
         return t === "ally_skill_count" && ev.unit.spec.side === o.spec.side;
+      case "self_action":
+        if (ev.unit !== o) return false;
+        if (t === "self_attack_count") return true;
+        if (t === "self_basic_count") return ev.basic;
+        if (t === "self_skill_count") return ev.active;
+        return false;
+      case "hp_check":
+        return false; // emit 에서 따로 처리
       case "hit_action":
+        if (t === "self_hit_received_count") return ev.attacker.spec.side !== o.spec.side && ev.hitUnits.includes(o);
         // 아군이 적의 공격에 N회 적중: 자신 제외, 한 행동이 아군 여러 명을 맞혀도 1회 (사용자 규칙 2026-12-05)
         return (
           t === "ally_hit_received_count" &&
@@ -197,10 +234,25 @@ export function createWatchTable(rt: WatchRuntime) {
     }
   };
 
+  const hpBelow = new Map<WatchState, boolean>();
   const emit = (ev: WatchEvent) => {
     for (const st of states) {
-      if (!st.owner.alive) continue;
-      if (!matches(st, ev)) continue;
+      let force = false;
+      if (st.group.trigger !== "self_death" && !st.owner.alive) continue;
+      if (ev.type === "hp_check") {
+        if (st.group.trigger !== "self_hp_below") continue;
+        // 생명력이 N% 위에서 N% 이하로 내려가는 순간 (다시 회복했다가 내려가면 또)
+        const below = st.owner.hp <= st.owner.maxHp * ((st.group.hpPct ?? 50) / 100);
+        const was = hpBelow.get(st) ?? false;
+        hpBelow.set(st, below);
+        if (!below || was) continue;
+      } else if (ev.type === "self_action" && st.group.altSkillNeed && st.group.trigger === "self_basic_count" && ev.unit === st.owner && ev.active) {
+        // '기본 공격 N회 혹은 스킬 M회 발동마다': 스킬 쪽 카운터
+        st.altCount = (st.altCount ?? 0) + 1;
+        if (st.altCount < st.group.altSkillNeed) continue;
+        st.altCount = 0;
+        force = true; // 기본 공격 카운터는 그대로 두고 발동
+      } else if (!matches(st, ev)) continue;
       if (!roleOk(st)) continue;
       const g = st.group;
       if (g.maxPerBattle && st.firedBattle >= g.maxPerBattle) continue;
@@ -210,14 +262,18 @@ export function createWatchTable(rt: WatchRuntime) {
         st.firedRound = 0;
       }
       if (g.maxPerRound && st.firedRound >= g.maxPerRound) continue;
-      st.count += 1;
-      if (st.count < g.need) continue;
-      st.count -= g.need;
+      if (!force) {
+        st.count += 1;
+        if (st.count < g.need) continue;
+        st.count -= g.need;
+      }
       st.firedBattle += 1;
       st.firedRound += 1;
       const run = () => runGroup(st.owner, g);
       // 포털 '발동 시점 검토' 에서 고른 시점이 있으면 그대로, 없으면 DB queueType
       if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, run, st.owner, g.label);
+      // '자신이 N회 적중당할 시' 는 그 공격이 끝난 뒤 바로 (사용자 확인 2026-12-05)
+      else if (g.trigger === "self_hit_received_count") run();
       else if (g.queueType === "Interrupt") rt.enqueueInterrupt(run, st.owner.spec.unitId, g.label);
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
     }
@@ -322,7 +378,12 @@ export function createWatchTable(rt: WatchRuntime) {
       case "survival": {
         for (const t of targets) {
           if (/피해 무효화/.test(name)) {
-            t.nullifyHitsRemaining = Math.max(t.nullifyHitsRemaining, op.payload?.value ?? 1);
+            const v = op.payload?.value ?? Number((op.coeffOrValue.match(/피격\s*(\d+)회/) || [])[1] ?? 1);
+            if (/증가/.test(op.coeffOrValue)) {
+              // '모든 피해 무효화 [피격 1회] 증가 (최대 6회)': 남은 횟수에 더함
+              const cap = Number((op.coeffOrValue.match(/최대\s*(\d+)회/) || [])[1] ?? 99);
+              t.nullifyHitsRemaining = Math.min(cap, t.nullifyHitsRemaining + v);
+            } else t.nullifyHitsRemaining = Math.max(t.nullifyHitsRemaining, v);
           } else if (/행동 제어 면역/.test(name)) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "cc_immunity", label: "행동 제어 면역", kind: "buff", stat: "cc_immunity", value: 1, turns, baseChance: 100 });
           } else if (/생명력 고정/.test(name)) {
@@ -331,6 +392,10 @@ export function createWatchTable(rt: WatchRuntime) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "superiority", label: "우위", kind: "buff", stat: "superiority", value: 1, turns, baseChance: 100, undispellable: true });
           } else if (/모든 피해 면역|피해 면역/.test(name)) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "all_immunity", label: "모든 피해 면역", kind: "buff", stat: "all_immunity", value: 1, turns, baseChance: 100 });
+          } else if (/^(.+?)\s*면역$/.test(name) && !/피해\s*면역|행동\s*제어/.test(name)) {
+            // 화상 면역·기절 면역 등 특정 상태이상 면역
+            const st = name.replace(/\s*면역$/, "").replace(/\s+/g, "");
+            rt.addFifoMod(t, owner.spec.unitId, { key: `immune_${st}`, label: name, kind: "buff", stat: "status_immunity", value: 1, turns, baseChance: 100 });
           } else if (/불굴/.test(name)) {
             // "불굴 효과의 피격 횟수 N회 증가": 불굴이 켜져 있을 때만
             const m = op.coeffOrValue.match(/(\d+)\s*회\s*증가/);
@@ -386,7 +451,7 @@ export function createWatchTable(rt: WatchRuntime) {
   };
 
   const runGroup = (owner: UnitState, g: CompiledWatchGroup) => {
-    if (!owner.alive) return;
+    if (!owner.alive && g.trigger !== "self_death") return;
     rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "조건 충족 → 발동", owner);
     // 생명력 교환이 있는 묶음은 교환 대상에게 나머지 효과(회복 불가·버프 차단)를 같이 건다
     const swapOp = g.directOps.find((o) => o.opKind === "hp_swap");
@@ -413,6 +478,11 @@ export function createWatchTable(rt: WatchRuntime) {
       if (op.opKind === "hp_swap") continue;
       const useShared = shared && op.targetSide === "enemy" && op.targetSelector === swapOp?.targetSelector;
       runDirectOp(owner, op, g, useShared ? shared : undefined);
+    }
+    if (g.callSkill) {
+      // 스킬 호출: 그 스킬 전체를 별개 행동으로 (쿨타임·각성 게이지·스킬 횟수 영향 없음)
+      if (!owner.alive || owner.fifoMods.some((m) => m.kind === "cc")) return;
+      rt.triggerFreeSkill(owner, g.callSkill, "passive", `${g.heroName} [${g.callSkill.name}] (${g.label})`);
     }
     if (g.skill) {
       const sk = g.skill as CompiledSkillSpec;

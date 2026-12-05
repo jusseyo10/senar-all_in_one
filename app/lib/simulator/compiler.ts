@@ -15,9 +15,9 @@ import {
 import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
-import { WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
+import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
-import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
+import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 
 /** 포털에서 고른 생존 후속·횟수 발동 시점을 유닛 스펙에 붙인다 (없으면 엔진 기본) */
@@ -1489,6 +1489,23 @@ function isCastTimeOp(op: import("./simTypes").EditableMicroOp): boolean {
  * 같은 스킬·같은 조건끼리 묶는다. 적에게 거는 피해·효과는 합성 스킬로 컴파일해 두고(기존 스킬 파이프라인 재사용),
  * 자신·아군 효과는 directOps 로 둔다.
  */
+/** op → 감시 코드 (조건 발동 condition + 패시브 자기 사건 on_*_count·on_hp_below·on_death) */
+function selfOrWatchTrigger(
+  op: import("./simTypes").EditableMicroOp,
+  slot: string
+): { code: string; count: number; callSkill?: string; hpPct?: number } | null {
+  const t = parseWatchTrigger(op);
+  if (t) return (WATCH_TRIGGERS as string[]).includes(t.code) ? t : null;
+  if (!/^passive/.test(slot)) return null;
+  const code = SELF_TRIGGER_CODE[String(op.triggerType)];
+  if (!code) return null;
+  if (code === "self_hp_below") {
+    const m = (op.triggerParam || op.condition || op.coeffOrValue || "").match(/(\d+)\s*%/);
+    return { code, count: 1, hpPct: m ? Number(m[1]) : 50 };
+  }
+  return { code, count: Math.max(1, Number(op.triggerCount ?? 1)) };
+}
+
 function buildWatchGroups(
   hero: SimHeroData,
   formSkills: SimHeroSkillData[],
@@ -1503,14 +1520,20 @@ function buildWatchGroups(
   compiledSkills.forEach((spec, idx) => {
     const sk = formSkills[idx];
     const ops = spec.microOps ?? [];
-    const groups = new Map<string, { code: string; count: number; ops: Op[] }>();
+    const groups = new Map<string, { code: string; count: number; ops: Op[]; callSkill?: string; hpPct?: number; timingKey: string }>();
     for (const op of ops) {
-      const t = parseWatchTrigger(op);
-      if (!t || t.callSkill) continue;
+      const t = selfOrWatchTrigger(op, sk.slot);
+      if (!t) continue;
       if (watchSkipReason(hero.name, t.code, op)) continue;
-      if (!(WATCH_TRIGGERS as string[]).includes(t.code)) continue;
-      const key = `${op.triggerParam}|${JSON.stringify(op.macroCondition ?? null)}${watchGroupSuffix(sk.raw_excerpt, op)}`;
-      const g = groups.get(key) ?? { code: t.code, count: t.count, ops: [] };
+      const key = `${t.code}:${t.count}|${op.triggerParam ?? ""}|${JSON.stringify(op.macroCondition ?? null)}${watchGroupSuffix(sk.raw_excerpt, op)}`;
+      const g = groups.get(key) ?? {
+        code: t.code,
+        count: t.count,
+        ops: [],
+        callSkill: t.callSkill,
+        hpPct: t.hpPct,
+        timingKey: opTimingKeyOf(sk.id, op, sk.raw_excerpt),
+      };
       g.ops.push(op);
       groups.set(key, g);
     }
@@ -1518,8 +1541,16 @@ function buildWatchGroups(
     for (const g of groups.values()) {
       n++;
       const hasSwap = g.ops.some((o) => o.opKind === "hp_swap");
-      const pipeOps = hasSwap ? [] : g.ops.filter((o) => o.targetSide === "enemy" && PIPE_KINDS.has(o.opKind));
-      const directOps = g.ops.filter((o) => !pipeOps.includes(o));
+      // 적에게 거는 피해·상태이상·디버프·[표식] 은 합성 스킬(스킬 파이프라인)로
+      const pipeOps = hasSwap
+        ? []
+        : g.ops.filter((o) => o.targetSide === "enemy" && (PIPE_KINDS.has(o.opKind) || /표식/.test(o.coeffOrValue || "")));
+      const directOps = g.ops.filter((o) => !pipeOps.includes(o) && o.opKind !== "passive_trigger");
+      // 스킬 호출 대상: 같은 형태의 스킬 이름 (원 스킬의 강화·초월 값)
+      const callIdx = g.callSkill ? formSkills.findIndex((f) => f.name.replace(/\s+/g, "") === g.callSkill!.replace(/\s+/g, "")) : -1;
+      const callSpec = callIdx >= 0 ? compiledSkills[callIdx] : undefined;
+      // '6초월부터 라운드당 2회' 같은 초월 단계 횟수
+      const t6Round = g.ops.map((o) => (o.triggerParam || "").match(/(\d+)초월부터\s*라운드당\s*(\d+)회/)).find(Boolean);
       const condTexts = g.ops
         .map((o) => (o.condition && o.condition !== "즉시" ? o.condition.split("·").pop()!.trim() : ""))
         .filter(Boolean);
@@ -1577,10 +1608,18 @@ function buildWatchGroups(
         trigger: g.code as import("./simTypes").WatchTriggerCode,
         need: g.count,
         maxPerBattle: g.ops.find((o) => o.maxPerBattle)?.maxPerBattle,
-        maxPerRound: g.ops.find((o) => o.maxPerRound)?.maxPerRound,
+        maxPerRound:
+          t6Round && transcendence >= Number(t6Round[1]) ? Number(t6Round[2]) : g.ops.find((o) => o.maxPerRound)?.maxPerRound,
         queueType: g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
+        hpPct: g.hpPct,
+        altSkillNeed: (() => {
+          const m = g.ops.map((o) => (o.triggerParam || "").match(/or_skill:(\d+)/)).find(Boolean);
+          return m ? Number(m[1]) : undefined;
+        })(),
+        callSkill: callSpec,
+        callSkillName: g.callSkill,
         timing: (() => {
-          const v = opTiming[watchTimingKey(sk.id, g.ops[0].triggerParam, g.ops[0].macroCondition) + watchGroupSuffix(sk.raw_excerpt, g.ops[0])];
+          const v = opTiming[g.timingKey];
           if (isOpTiming(v)) return v;
           // '~시 아래 효과 부여' 묶음은 기본 별개 enqueue (사용자 규칙)
           return isBelowEffectGroup(sk.raw_excerpt, g.ops) ? ("enqueue" as const) : undefined;
@@ -1734,7 +1773,11 @@ function compileHeroSurvivalAndPassives(params: {
     if (/모든\s*피해\s*면역\s*\[?해제\s*불가\]?/.test(ln)) {
       survival.startingAllImmunityUndispellable = true;
     }
-    if (/전투\s*시작\s*시.*보호막/.test(ln) || /^-\s*(?:시전자|자신).*보호막/.test(ln)) {
+    // 발동 조건이 붙은 보호막(스킬 N회 발동 시·생명력 N% 이하·적중당할 시·사망 시·권능 등)은 개전 보호막이 아님 → 감시표 op
+    if (
+      (/전투\s*시작\s*시.*보호막/.test(ln) || /^-\s*(?:시전자|자신).*보호막/.test(ln)) &&
+      !/발동\s*(?:시|마다)|이하가\s*되면|이하\s*시|적중\s*당할|사망\s*(?:시|후)|부활|권능|처치/.test(ln.replace(/전투당\s*\d+회\s*발동|라운드당\s*\d+회\s*발동/g, ""))
+    ) {
       const mMax = ln.match(/최대\s*생명력의\s*(\d+)%/);
       const mAtk = ln.match(/공격력의\s*(\d+)%/);
       const mDef = ln.match(/방어력의\s*(\d+)%/);
