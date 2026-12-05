@@ -451,8 +451,7 @@ export function createWatchTable(rt: WatchRuntime) {
       const run = () => runGroup(st.owner, g, blockedAttacker);
       // 포털 '발동 시점 검토' 에서 고른 시점이 있으면 그대로, 없으면 DB queueType
       if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, run, st.owner, g.label);
-      // '자신이 N회 적중당할 시' 는 그 공격이 끝난 뒤 바로 (사용자 확인 2026-12-05)
-      else if (g.trigger === "self_hit_received_count") run();
+      // '자신이 N회 적중당할 시' 도 별개 enqueue (스킬 전체 끝난 뒤 → enqueue 로 합침, 사용자 2026-12-05)
       else if (g.queueType === "Interrupt") rt.enqueueInterrupt(run, st.owner.spec.unitId, g.label);
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
     }

@@ -1943,7 +1943,9 @@ function selfOrWatchTrigger(
     const m = (op.triggerParam || op.condition || op.coeffOrValue || "").match(/(\d+)\s*%/);
     return { code, count: 1, hpPct: m ? Number(m[1]) : 50 };
   }
-  return { code, count: Math.max(1, Number(op.triggerCount ?? 1)) };
+  // triggerCount 가 비어 있으면 조건 글의 'N회' (쥬다스 6성 손으로 만든 op '자신의 공격 2회 발동 시')
+  const nTxt = String(op.condition || op.triggerParam || "").match(/(\d+)\s*회\s*(?:발동|적중)/);
+  return { code, count: Math.max(1, Number(op.triggerCount ?? nTxt?.[1] ?? 1)) };
 }
 
 /** 강화·초월 '턴 상승: X [N턴 지속]' / '턴 상승 : X 지속 N턴' 이 op 지속에 아직 안 들어간 경우 감시표 실행 값에 반영 */
@@ -2172,11 +2174,13 @@ function compileHeroSurvivalAndPassives(params: {
   const teamAuras: CompiledUnitSpec["passiveTeamAuras"] = [];
 
   // 1) Survival from Passive
-  if (/권능/.test(activeText)) {
-    const sm = activeText.match(/공격력의\s*(\d+)%만큼\s*보호막\s*\[?(\d+)턴/);
+  // 권능 보유 = '- 권능 (전투당 1회 발동)' 줄 (해제 설명·스킬 이름의 '권능' 은 아님).
+  // 보호막은 '권능 발동 시 … 공격력의 N% 만큼 보호막 [N턴' 줄이 있을 때만 (사용자 2026-12-05: 쥬다스·델론즈 등은 보호막 없음)
+  if (/(?:^|[-:]\s*)권능\s*\(/m.test(activeText)) {
+    const sm = activeText.match(/권능\s*발동\s*시.*?공격력의\s*(\d+)%\s*만큼\s*보호막\s*\[?(\d+)턴/);
     survival.authority = {
-      shieldAtkRatio: sm ? Number(sm[1]) / 100 : 1.0,
-      shieldTurns: sm ? Number(sm[2]) : 3,
+      shieldAtkRatio: sm ? Number(sm[1]) / 100 : 0,
+      shieldTurns: sm ? Number(sm[2]) : 0,
     };
   }
   if (/사망\s*시\s*생명력\s*(\d+)%로\s*부활/.test(activeText) || /부활\s*효과\s*상승.*생명력\s*(\d+)%/.test(activeText)) {
@@ -2735,7 +2739,7 @@ export function decodeSkillToMicroOps(params: {
           target: "자신",
           chancePct: 100,
           condition: "HP 1 미만 피해 시 (전투/라운드당 1회)",
-          coeffOrValue: `보호막 공 ${Math.round(pSurv.survival.authority.shieldAtkRatio * 100)}% (${pSurv.survival.authority.shieldTurns}턴)`,
+          coeffOrValue: pSurv.survival.authority.shieldAtkRatio > 0 ? `보호막 공 ${Math.round(pSurv.survival.authority.shieldAtkRatio * 100)}% (${pSurv.survival.authority.shieldTurns}턴)` : "보호막 없음",
         });
       }
       if (pSurv.survival.revive) {

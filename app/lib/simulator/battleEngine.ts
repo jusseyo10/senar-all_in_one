@@ -390,10 +390,7 @@ export function runNvsNBattle(params: {
     } else if (timing === "after_macro") {
       if (currentMacroEnd) currentMacroEnd.push(fn);
       else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
-    } else if (timing === "after_skill") {
-      if (currentSkillEnd) currentSkillEnd.push(fn);
-      else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
-    } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label);
+    } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // enqueue (예전 after_skill 도 여기, 사용자 2026-12-05)
   };
   /** 권능·부활·불사·불굴 후속: 설정이 없으면 권능은 macro op 끝난 뒤, 나머지는 피해 직후(스택 큐) */
   const scheduleSurvival = (u: UnitState, kind: SurvivalKind, emit: () => void) => {
@@ -1834,14 +1831,15 @@ export function runNvsNBattle(params: {
 
         const auth = defender.spec.survival.authority!;
         const snap = computeUnitCombatSnapshot(defender);
-        const shieldVal = Math.max(100, Math.floor(snap.atk * auth.shieldAtkRatio));
+        // 원문에 '권능 발동 시 … 보호막' 이 없으면 보호막 없음 (장신구 권능은 등급별 수치)
+        const shieldVal = auth.shieldAtkRatio > 0 ? Math.max(100, Math.floor(snap.atk * auth.shieldAtkRatio)) : 0;
         const emit = () => {
           defender.customCounters["authority_action_guard"] = 0;
-          applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막");
+          if (shieldVal > 0) applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막");
           pushLog(
             "survival",
             `${defender.spec.name} 권능 발동!`,
-            `생명력 1로 생존 + 보호막 ${shieldVal.toLocaleString()} 획득`,
+            shieldVal > 0 ? `생명력 1로 생존 + 보호막 ${shieldVal.toLocaleString()} 획득` : "생명력 1로 생존",
             defender
           );
           onSurvivalTriggeredHeroHook(hookRt, defender, "authority");

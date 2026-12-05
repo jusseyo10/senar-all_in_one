@@ -193,12 +193,9 @@ export function OpTimingSection() {
             적군 이면 ① 이 끝난 뒤
           </li>
           <li>
-            <b>{OP_TIMING_LABEL.after_skill}</b>: 상대 스킬의 모든 macro op 가 끝난 뒤 (위 예시면 ② 까지 끝난 뒤)
-          </li>
-          <li>
             <b>{OP_TIMING_LABEL.enqueue}</b>: 상대 행동이 다 끝난 뒤 덱 뒤에 따로 적재 (반격 등 다른 행동 뒤 반응과 같은 줄)
           </li>
-          <li>반격·연쇄·패시브 추격 공격은 macro op 하나짜리로 보고, 그 공격이 끝날 때 macro op 끝·스킬 끝 시점을 함께 처리</li>
+          <li>반격·연쇄·패시브 추격 공격은 macro op 하나짜리로 보고, 그 공격이 끝날 때 macro op 끝 시점을 함께 처리</li>
         </ul>
       </div>
       <div>

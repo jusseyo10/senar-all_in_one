@@ -269,7 +269,7 @@ export function engineSkillView(u: CompiledUnitSpec, slot: string, name: string,
     if (perm.length || aura.length) rows.push({ head: "상시·오라", items: [...perm, ...aura] });
     const sv = u.survival || {};
     const s: string[] = [];
-    if (sv.authority) s.push(`권능 (보호막 공격력 ${Math.round(sv.authority.shieldAtkRatio * 100)}% ${sv.authority.shieldTurns}턴)`);
+    if (sv.authority) s.push(sv.authority.shieldAtkRatio > 0 ? `권능 (보호막 공격력 ${Math.round(sv.authority.shieldAtkRatio * 100)}% ${sv.authority.shieldTurns}턴)` : "권능 (보호막 없음)");
     if (sv.revive) s.push(`부활 생명력 ${Math.round(sv.revive.hpRatio * 100)}%`);
     if (sv.immortality && !sv.immortality.fromRingOnly) s.push(`불사 ${sv.immortality.turns}턴`);
     if (sv.indomitable) s.push(`불굴 피격 ${sv.indomitable.hits}회`);

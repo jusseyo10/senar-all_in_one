@@ -15,20 +15,21 @@ import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watc
 
 export type OpTiming = "interrupt" | "after_damage" | "after_macro" | "after_skill" | "enqueue";
 
-export const OP_TIMINGS: OpTiming[] = ["interrupt", "after_damage", "after_macro", "after_skill", "enqueue"];
+/** after_skill(상대 스킬 전체 끝난 뒤)은 enqueue 와 합침 (사용자 2026-12-05). 예전 저장값은 enqueue 로 읽음 */
+export const OP_TIMINGS: OpTiming[] = ["interrupt", "after_damage", "after_macro", "enqueue"];
 
 export const OP_TIMING_LABEL: Record<OpTiming, string> = {
   interrupt: "즉시 (끼어들기)",
   after_damage: "피해 직후",
   after_macro: "그 macro op 끝난 뒤",
-  after_skill: "상대 스킬 전체 끝난 뒤",
+  after_skill: "별개 enqueue (행동 뒤 적재)",
   enqueue: "별개 enqueue (행동 뒤 적재)",
 };
 
 export const OP_TIMING_META_KEY = "op_timing_v1";
 
 export function isOpTiming(v: unknown): v is OpTiming {
-  return typeof v === "string" && (OP_TIMINGS as string[]).includes(v);
+  return typeof v === "string" && ([...OP_TIMINGS, "after_skill"] as string[]).includes(v);
 }
 
 export const SURVIVAL_KINDS = ["authority", "revive", "immortality", "indomitable"] as const;
@@ -279,7 +280,7 @@ export function listOpTimingItems(
         lineIdx: linesOfOps(cOps),
         trigger: cOps[0].condition || "자신이 적의 공격 N회 적중당할 시",
         effects: cOps.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
-        defaultLabel: OP_TIMING_LABEL.after_skill,
+        defaultLabel: "별개 enqueue (DB Enqueue)",
       });
     }
   }
