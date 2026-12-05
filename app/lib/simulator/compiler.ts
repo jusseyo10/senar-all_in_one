@@ -2122,7 +2122,7 @@ function buildWatchGroups(
         callSkillName: g.callSkill,
         stackName: g.stackName,
         selfStatus: g.selfStatus,
-        stackType: g.ops.some((o) => /\d+\s*중첩/.test(String(o.coeffOrValue || ""))),
+        stackType: g.ops.some((o) => /\d+\s*(?:중첩|레벨\s*증가)/.test(String(o.coeffOrValue || ""))), // 성진우 레벨도 스택형 (사용자 2026-12-05)
         timing: (() => {
           const v = opTiming[g.timingKey];
           if (isOpTiming(v)) return v;
