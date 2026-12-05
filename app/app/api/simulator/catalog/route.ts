@@ -37,7 +37,8 @@ export async function GET() {
         d1.prepare("SELECT * FROM gear_sets ORDER BY id").all(),
         d1.prepare("SELECT * FROM accessories ORDER BY category, base_name, grade DESC").all(),
         d1.prepare("SELECT * FROM pets ORDER BY rarity, name").all(),
-        d1.prepare("SELECT name, category, detail_template, aliases_json, ops_json, ops_dirty, sub_ops_json FROM effects").all(),
+        // SELECT * : sub_ops_json(0046) 이 아직 없는 DB 에서도 카탈로그가 죽지 않게
+        d1.prepare("SELECT * FROM effects").all(),
         d1.prepare("SELECT * FROM decks ORDER BY updated_at DESC").all(),
       ]);
 
