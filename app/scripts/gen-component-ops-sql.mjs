@@ -23,7 +23,7 @@ const outBase = path.basename(outFile);
 
 const db = new DatabaseSync(":memory:");
 for (const f of readdirSync(drizzleDir).filter((x) => x.endsWith(".sql")).sort()) {
-  if (f >= outBase) break;
+  if (f === outBase) continue; // 뒤 번호(원문 고침 0041 등)도 반영
   try {
     db.exec(readFileSync(path.join(drizzleDir, f), "utf8"));
   } catch (e) {

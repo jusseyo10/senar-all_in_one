@@ -298,7 +298,8 @@ const extraMigrations = [
   { marker: ".seeded-v34", file: "0037_namu_skill_icons.sql", msg: "나무위키 스킬 아이콘 24개를 연결합니다(v34)..." },
   { marker: ".seeded-v35", file: "0038_namu_skill_icons_sylvesta.sql", msg: "실베스타 각성 스킬 아이콘 2개를 연결합니다(v35)..." },
   { marker: ".seeded-v36", file: "0039_micro_ops_prev_column.sql", allowFail: true, msg: "Micro-Op 이전 값 칸(v36)을 추가합니다..." },
-  { marker: ".seeded-v38", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op 589개(v38, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
+  { marker: ".seeded-v39", file: "0041_namu_raw_fixes.sql", msg: "나무위키 대조로 스킬 원문 11개를 고칩니다(v39)..." },
+  { marker: ".seeded-v40", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op 589개(v40, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
