@@ -4480,8 +4480,24 @@ export function runNvsNBattle(params: {
       run: () => {
         applyPetTurnBasedStartMods(params.allyTeam);
         applyPetTurnBasedStartMods(params.enemyTeam);
+        // 편성 조건(예: 공격형 3명 이상 편성 시)이 붙은 상시 패시브·오라: 개전 시 같은 편 형 수로 판정 (역할 지원 보너스 포함)
+        const roleOkAtStart = (u: UnitState, req?: { role: string; minCount: number }) => {
+          if (!req) return true;
+          const allies = units.filter((x) => x.spec.side === u.spec.side);
+          const raw = allies.filter((a) => a.spec.role.includes(req.role)).length;
+          const sup = allies.some((a) => a.spec.hasRoleSupportBonus) && raw >= (allies.length <= 3 ? 2 : 3) ? 1 : 0;
+          return raw + sup >= req.minCount;
+        };
+        for (const u of initUnitsSorted) {
+          for (const pm of u.spec.passivePermanentMods) {
+            if (pm.requireAllyRole && !roleOkAtStart(u, pm.requireAllyRole)) {
+              u.permanentMods = u.permanentMods.filter((m) => m.key !== pm.key);
+            }
+          }
+        }
         for (const u of initUnitsSorted) {
           for (const aura of u.spec.passiveTeamAuras) {
+            if (aura.mod.requireAllyRole && !roleOkAtStart(u, aura.mod.requireAllyRole)) continue;
             const targets = units.filter((x) => {
               if (aura.target === "all_allies") return x.spec.side === u.spec.side;
               if (aura.target === "allies_front") return x.spec.side === u.spec.side && x.spec.row === "front";

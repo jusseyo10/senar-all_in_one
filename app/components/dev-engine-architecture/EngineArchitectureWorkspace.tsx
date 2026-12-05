@@ -972,7 +972,6 @@ const HARD: Hard[] = [
   { hero: "아일린", slot: "passive", what: "전투 시작: 모든 아군 물리 공격력 24%", text: "op 와 같은 칸(큰 값 25% 만 남음)", v: "ok" },
   { hero: "아일린", slot: "passive", what: "부활·불사 시 [청천벽력] 발동", text: "같음 (각성: 부활 시 청천벽력·진)", v: "ok" },
   { hero: "여포", slot: "passive", what: "공격형 3명 축복 25%, 기본 2회·스킬 1회마다 전체 45%", text: "같음", v: "ok" },
-  { hero: "아가츠마 젠이츠", slot: "passive", what: "전투 시작 모든 피해 무효화 2회", text: "원문에서 못 찾음 (생명력 45% 이하 +20% 는 삭제함)", v: "none" },
   { hero: "프레이야", slot: "passive", what: "무효화 3회, 2초월 신성 4중첩, 공격마다 신성 +1 (마공 5%/중첩)", text: "같음", v: "ok" },
   { hero: "스쿨드", slot: "skill2", what: "쿨타임 +10초 하드코딩은 삭제, op 의 '마법 취약일 경우' 조건이 아직 안 걸림", text: "마법 취약 대상 19초 [60%]", v: "diff" },
   { hero: "아리스", slot: "awakening", what: "각성 패시브: 적 받는 회복량 감소 52%", text: "같음", v: "ok" },

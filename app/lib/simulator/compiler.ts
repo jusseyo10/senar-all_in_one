@@ -1388,6 +1388,11 @@ function parseDamageAndEffectsFromText(
               if (activeOp.payload?.value !== undefined) matchedMod.mod.value = activeOp.payload.value;
               if (activeOp.payload?.durationValue !== undefined) matchedMod.mod.turns = activeOp.payload.durationValue;
               if (activeOp.targetSide) matchedMod.side = activeOp.targetSide;
+              // 편성 조건(마법형 5명 이상 편성 시 등)은 op 의 macroCondition 을 따른다 (원문 파싱이 놓친 경우 보충)
+              const mc = activeOp.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
+              if (mc?.type === "ally_role_min" && mc.role) {
+                matchedMod.mod.requireAllyRole = { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 };
+              }
               matchedMod.targetOverride = mappedTarget.kind;
               matchedMod.targetCount = mappedTarget.count;
               if (matchedMod.mod.timing !== "per_hit") {
@@ -1746,6 +1751,9 @@ function compileHeroSurvivalAndPassives(params: {
           baseChance: 100,
           undispellable: true,
         };
+        // '공격형 3명 이상 편성 시' 같은 편성 조건 (이브 6초월 등) → 엔진이 개전 시 아군 형 수로 확인
+        const roleM = ln.match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상\s*편성\s*시/);
+        if (roleM) tpl.requireAllyRole = { role: roleM[1], minCount: Number(roleM[2]) };
         if (curSide === "self") {
           permanentMods.push(tpl);
         } else {

@@ -364,7 +364,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       });
     }
   } else if (name === "아가츠마 젠이츠") {
-    unit.nullifyHitsRemaining = Math.max(unit.nullifyHitsRemaining, 2);
+    // 개전 무효화 2회는 원문에 없어 삭제 (사용자 확인 2026-12-05: 개전 보호막만 있음, op 가 처리)
   } else if (name === "프레이야") {
     unit.nullifyHitsRemaining = Math.max(unit.nullifyHitsRemaining, 3);
     if (unit.spec.transcendence >= 2) {
