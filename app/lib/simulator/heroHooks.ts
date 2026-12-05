@@ -737,7 +737,7 @@ export function onAnyUnitDiedHeroHook(
   }
   const foesOfDead = rt.units.filter((u) => u.alive && u.spec.side !== deadUnit.spec.side);
   for (const hero of foesOfDead) {
-    if (hero.spec.name === "카마도 탄지로" || hero.spec.name === "여포" || hero.spec.name === "동영") {
+    if (hero.spec.name === "카마도 탄지로" || hero.spec.name === "동영") {
       const maxHits = hero.initialIndomitableHits ?? 8;
       if (hero.indomitableHitsRemaining > 0 && hero.indomitableHitsRemaining < maxHits) {
         const gain = hero.spec.transcendence >= 2 ? 2 : 1;
