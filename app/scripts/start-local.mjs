@@ -296,6 +296,7 @@ const extraMigrations = [
   { marker: ".seeded-v32", file: "0035_fix_base_stats_by_role_standard.sql", msg: "루디 각성·바엘 6성 기본 스탯을 형별 표준값으로 맞춥니다(v32)..." },
   { marker: ".seeded-v33", file: "0036_fill_empty_skill_icons_from_other_form.sql", msg: "빈 스킬 아이콘을 같은 영웅 다른 형태의 같은 스킬 아이콘으로 채웁니다(v33)..." },
   { marker: ".seeded-v34", file: "0037_namu_skill_icons.sql", msg: "나무위키 스킬 아이콘 24개를 연결합니다(v34)..." },
+  { marker: ".seeded-v35", file: "0038_namu_skill_icons_sylvesta.sql", msg: "실베스타 각성 스킬 아이콘 2개를 연결합니다(v35)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
