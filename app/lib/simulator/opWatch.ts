@@ -84,18 +84,27 @@ const CONDITION_TEXT_TRIGGERS: Array<[RegExp, string]> = [
   [/^(?:자신\s*)?부활\s*시/, "on_revive"],
   [/^불사\s*발동\s*시/, "on_immortal"],
   [/^불굴\s*발동\s*시/, "on_indomitable"],
-  [/^적군?\s*사망\s*시/, "on_enemy_death"],
-  [/^아군\s*사망\s*시/, "on_ally_death"],
+  [/^적군?\s*(?:\d+\s*명\s*)?사망\s*시/, "on_enemy_death"],
+  [/^아군\s*(?:\d+\s*명\s*)?사망\s*시/, "on_ally_death"],
 ];
 
-export function parseWatchTrigger(op: EditableMicroOp): { code: string; count: number; callSkill?: string; stackName?: string } | null {
+export function parseWatchTrigger(op: EditableMicroOp): { code: string; count: number; callSkill?: string; stackName?: string; selfStatus?: string } | null {
   if (op.triggerType !== "condition") return null;
   const parts = String(op.triggerParam || "").split("·").map((s) => s.trim());
   const m = parts[0].match(/^([a-z_]+)(?::(\d+))?$/);
   if (!m) {
-    const c = String(op.condition || op.triggerParam || "").trim();
+    // 손으로 만든 op: 조건 글만 있음. '[변신] 상태에서, 적군 2명 사망 시' = 자신이 [변신] 상태일 때 적군 사망 2회마다
+    let c = String(op.condition || op.triggerParam || "").trim();
+    const stM = c.match(/^\[([^\]]+)\]\s*상태에서\s*,?\s*/);
+    if (stM) c = c.slice(stM[0].length);
     const hit = CONDITION_TEXT_TRIGGERS.find(([re]) => re.test(c));
-    return hit ? { code: hit[1], count: Math.max(1, Number(op.triggerCount ?? 1)) } : null;
+    if (!hit) return null;
+    const nM = c.match(/^(?:적군?|아군)\s*(\d+)\s*명\s*사망/);
+    return {
+      code: hit[1],
+      count: Math.max(1, Number(nM?.[1] ?? op.triggerCount ?? 1)),
+      ...(stM ? { selfStatus: stM[1].trim() } : {}),
+    };
   }
   const call = parts.find((p) => p.startsWith("callSkill:"));
   const stack = parts.find((p) => p.startsWith("stack:"));
@@ -324,6 +333,11 @@ function customCollectRule(raw: string | null | undefined, effect: string): { ne
   return { need: Number(m[1]), nullify: n ? Number(n[1]) : 0, cleanseCc: /행동\s*제어\s*해제/.test(body) };
 }
 
+const hasSelfStatus = (u: UnitState, name: string) => {
+  const k = name.replace(/\s+/g, "");
+  return [...u.permanentMods, ...u.fifoMods].some((m) => String(m.label || "").replace(/\s+/g, "") === k);
+};
+
 export function createWatchTable(rt: WatchRuntime) {
   const states: WatchState[] = [];
   for (const u of rt.units) {
@@ -427,6 +441,8 @@ export function createWatchTable(rt: WatchRuntime) {
       if (!force) {
         st.count += 1;
         if (st.count < g.need) continue;
+        // '[변신] 상태에서 …': 횟수는 그 상태가 아닐 때도 계속 세고, 발동만 그 상태일 때 (원문 'ㄴ 변신 전에도 카운트')
+        if (g.selfStatus && !hasSelfStatus(st.owner, g.selfStatus)) continue;
         st.count -= g.need;
       }
       st.firedBattle += 1;
@@ -643,6 +659,13 @@ export function createWatchTable(rt: WatchRuntime) {
         if (/버프 차단/.test(name)) {
           for (const t of targets)
             rt.addFifoMod(t, owner.spec.unitId, { key: "buff_block", label: "버프 차단", kind: "debuff", stat: "buff_block", value: -1, turns, baseChance: 100 });
+          return;
+        }
+        // 손으로 만든 '각성 게이지 증가 +N' (custom op, 델론즈 각성): resource_stack 과 같게
+        if (/각성\s*게이지/.test(name)) {
+          const amt = Number(p.amount ?? p.value ?? 0);
+          if (amt) for (const t of targets) rt.gainAwakening(t, amt);
+          rt.pushLog("passive_proc", label, `${name} +${amt}`, owner);
           return;
         }
         // 영웅 고유 효과: 원문 '부가효과 상세내용' 으로 실행

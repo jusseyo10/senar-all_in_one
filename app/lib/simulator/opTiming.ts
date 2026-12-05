@@ -51,7 +51,15 @@ export const COUNT_TIMING_TRIGGERS = ["on_hit_received_count"];
 
 /** 감시 묶음의 시점 저장 키 (조건 발동 = watchTimingKey, 적중당할 시 = countTimingKey, 그 밖의 패시브 자기 사건 = 트리거 이름) */
 export function opTimingKeyOf(skillId: string, op: EditableMicroOp, raw?: string | null): string {
-  if (op.triggerType === "condition") return watchTimingKey(skillId, op.triggerParam, op.macroCondition) + watchGroupSuffix(raw, op);
+  if (op.triggerType === "condition") {
+    // 손으로 만든 op 는 triggerParam 이 비어 조건 글만 있음 → 조건 글에서 읽은 발동 코드로 묶음 (권능 발동 시·아군 사망 시가 한 묶음이 되던 것)
+    let tp = op.triggerParam;
+    if (!tp) {
+      const t = parseWatchTrigger(op);
+      if (t) tp = `${t.code}:${t.count}${t.selfStatus ? `@${t.selfStatus}` : ""}`;
+    }
+    return watchTimingKey(skillId, tp, op.macroCondition) + watchGroupSuffix(raw, op);
+  }
   if (op.triggerType === "on_hit_received_count") return countTimingKey(skillId, op);
   return `${skillId}|${op.triggerType}:${op.triggerCount ?? op.triggerParam ?? ""}|${JSON.stringify(op.macroCondition ?? null)}`;
 }
@@ -68,6 +76,13 @@ export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pi
 /** 감시 묶음 키: 같은 발동 조건이라도 '아래 효과 부여' 머리줄 밑 op 는 따로 묶는다 (시점이 다름) */
 export const watchGroupSuffix = (raw: string | null | undefined, op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">) =>
   isBelowEffectOp(raw, op) ? "|아래 효과" : "";
+
+/** 조건 글 'A · B' 의 마지막 칸 (괄호 안 '청천벽력·진' 의 · 은 나누지 않음) */
+export const conditionTail = (c: string) => {
+  const parts = c.split(/·(?![^[\]]*\])(?![^()]*\))/).map((x) => x.trim()).filter(Boolean);
+  // '자신 부활 시 · 전투당 1회 발동' → 발동 조건이 든 칸
+  return [...parts].reverse().find((x) => /시\b|시\s|시$|마다|되면|이하|이상/.test(x)) ?? "";
+};
 
 export interface OpTimingItem {
   key: string;
@@ -116,6 +131,8 @@ function opLineIdx(lines: string[], op: EditableMicroOp): number[] {
   let i = n.findIndex((l) => l === v);
   if (i < 0) i = n.findIndex((l) => l.includes(v) && lines[i]?.startsWith("-") !== false);
   if (i < 0) i = n.findIndex((l) => l.length > 4 && v.includes(l));
+  // 손으로 만든 op(coeffOrValue 가 요약 글 '권능 발동 시 +25'): 효과 이름 낱말·조건 글·수치가 가장 많이 겹치는 원문 줄
+  if (i < 0) i = bestLineByWords(lines, op);
   if (i < 0) return [];
   const out = [i];
   // '~시 아래 효과 부여' 머리줄 밑이면 그 머리줄도
@@ -126,6 +143,33 @@ function opLineIdx(lines: string[], op: EditableMicroOp): number[] {
   }
   return out;
 }
+function bestLineByWords(lines: string[], op: EditableMicroOp): number {
+  const name = String(op.payload?.effectName || op.name || "").replace(/^-/, "").replace(/\(중첩\)/, "").trim();
+  const words = name.split(/\s+/).filter((w) => w.length > 0);
+  const cond = String(op.condition || "")
+    .replace(/\([^)]*\)/g, "")
+    .replace(/^자신(의)?\s*/, "")
+    .replace(/\s+/g, "")
+    .replace(/(시|마다)$/, "");
+  const nums = [...String(op.coeffOrValue || "").matchAll(/\d+(?:\.\d+)?/g)].map((m) => m[0]);
+  let best = -1;
+  let bestScore = 0;
+  lines.forEach((ln, k) => {
+    if (!ln.startsWith("-") && !/^[ㄴ\[]/.test(ln) && !/시\s*,?/.test(ln)) return;
+    const l = ln.replace(/\s+/g, "");
+    const wHit = words.filter((w) => l.includes(w)).length;
+    if (words.length && wHit < Math.ceil(words.length / 2)) return;
+    const cHit = cond && l.includes(cond.slice(0, Math.min(cond.length, 8))) ? 3 : 0;
+    const nHit = nums.filter((x) => new RegExp(`(^|[^\\d.])${x.replace(".", "\\.")}(?![\\d.])`).test(ln)).length;
+    const score = wHit * 2 + cHit + nHit;
+    if (score > bestScore) {
+      bestScore = score;
+      best = k;
+    }
+  });
+  return bestScore >= 3 ? best : -1;
+}
+
 const SURVIVAL_LINE_RE: Record<SurvivalKind, RegExp> = {
   authority: /권능/,
   revive: /부활/,
@@ -195,7 +239,7 @@ export function listOpTimingItems(
     }
     for (const [key, g] of groups) {
       const cond = g.ops
-        .map((o) => (o.condition && o.condition !== "즉시" ? o.condition.split("·").pop()!.trim() : ""))
+        .map((o) => (o.condition && o.condition !== "즉시" ? conditionTail(o.condition) : ""))
         .filter(Boolean)
         .sort((a, b) => b.length - a.length)[0];
       const isInt = g.ops.some((o) => o.queueType === "Interrupt");

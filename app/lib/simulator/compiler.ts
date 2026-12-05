@@ -18,7 +18,7 @@ import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } fr
 import { registerEffectDictionary } from "./effectSubOps";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
-import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
+import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 
 /** 포털에서 고른 생존 후속·횟수 발동 시점을 유닛 스펙에 붙인다 (없으면 엔진 기본) */
@@ -1922,7 +1922,7 @@ function parseGuardSpec(raw: string): import("./simTypes").GuardSpec | undefined
 function selfOrWatchTrigger(
   op: import("./simTypes").EditableMicroOp,
   slot: string
-): { code: string; count: number; callSkill?: string; hpPct?: number; stackName?: string } | null {
+): { code: string; count: number; callSkill?: string; hpPct?: number; stackName?: string; selfStatus?: string } | null {
   const t = parseWatchTrigger(op);
   if (t) return (WATCH_TRIGGERS as string[]).includes(t.code) ? t : null;
   if (!/^passive/.test(slot)) return null;
@@ -1977,7 +1977,7 @@ function buildWatchGroups(
   compiledSkills.forEach((spec, idx) => {
     const sk = formSkills[idx];
     const ops = spec.microOps ?? [];
-    const groups = new Map<string, { code: string; count: number; ops: Op[]; callSkill?: string; hpPct?: number; stackName?: string; timingKey: string }>();
+    const groups = new Map<string, { code: string; count: number; ops: Op[]; callSkill?: string; hpPct?: number; stackName?: string; selfStatus?: string; timingKey: string }>();
     for (const op0 of ops) {
       const t = selfOrWatchTrigger(op0, sk.slot);
       if (!t) continue;
@@ -1985,7 +1985,7 @@ function buildWatchGroups(
       let op = op0;
       const tu = op0.payload?.durationType === "turn" ? turnUpgradeOf(sk.raw_excerpt, String(op0.payload?.effectName || ""), transcendence) : null;
       if (tu && tu !== op0.payload?.durationValue) op = { ...op0, payload: { ...op0.payload, durationValue: tu } };
-      const key = `${t.code}:${t.count}|${op.triggerParam ?? ""}|${JSON.stringify(op.macroCondition ?? null)}${watchGroupSuffix(sk.raw_excerpt, op)}`;
+      const key = `${t.code}:${t.count}${t.selfStatus ? `@${t.selfStatus}` : ""}|${op.triggerParam ?? ""}|${JSON.stringify(op.macroCondition ?? null)}${watchGroupSuffix(sk.raw_excerpt, op)}`;
       const g = groups.get(key) ?? {
         code: t.code,
         count: t.count,
@@ -1993,6 +1993,7 @@ function buildWatchGroups(
         callSkill: t.callSkill,
         hpPct: t.hpPct,
         stackName: t.stackName,
+        selfStatus: t.selfStatus,
         timingKey: opTimingKeyOf(sk.id, op, sk.raw_excerpt),
       };
       g.ops.push(op);
@@ -2048,7 +2049,7 @@ function buildWatchGroups(
       // '6초월부터 라운드당 2회' 같은 초월 단계 횟수
       const t6Round = g.ops.map((o) => (o.triggerParam || "").match(/(\d+)초월부터\s*라운드당\s*(\d+)회/)).find(Boolean);
       const condTexts = g.ops
-        .map((o) => (o.condition && o.condition !== "즉시" ? o.condition.split("·").pop()!.trim() : ""))
+        .map((o) => (o.condition && o.condition !== "즉시" ? conditionTail(o.condition) : ""))
         .filter(Boolean);
       const condLabel = condTexts.sort((a, b) => b.length - a.length)[0] || WATCH_LABEL[g.code] || g.code;
       let skill: CompiledSkillSpec | undefined;
@@ -2117,6 +2118,7 @@ function buildWatchGroups(
         callSkill: callSpec,
         callSkillName: g.callSkill,
         stackName: g.stackName,
+        selfStatus: g.selfStatus,
         timing: (() => {
           const v = opTiming[g.timingKey];
           if (isOpTiming(v)) return v;

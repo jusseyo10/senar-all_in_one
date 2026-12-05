@@ -990,6 +990,8 @@ export interface CompiledWatchGroup {
   callSkillName?: string;
   /** on_stack_reached: 지켜보는 고유 효과 이름 */
   stackName?: string;
+  /** '[변신] 상태에서 …': 자신이 그 상태일 때만 발동 (횟수는 계속 셈) */
+  selfStatus?: string;
   /** on_revive 묶음이 불사 발동에도 반응 (아일린 '자신 부활 시 [청천벽력·진] 발동') */
   alsoOnImmortal?: boolean;
   /** 각성 패시브 스킬의 op: 각성 패시브가 켜져 있을 때만 (아리스 위태로운 공존) */
