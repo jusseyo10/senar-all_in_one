@@ -19,15 +19,27 @@ export async function GET() {
   try {
     const d1 = getRawD1();
     const [heroRes, formRes, skillRes] = await Promise.all([
-      d1.prepare("SELECT id, name FROM heroes ORDER BY rarity_code DESC, COALESCE(legendary_tier, 1) DESC, name").all(),
-      d1.prepare("SELECT id, hero_id, form FROM hero_forms ORDER BY hero_id, form").all(),
-      d1.prepare("SELECT id, form_id, hero_id, slot, name, raw_excerpt, micro_ops_json FROM hero_skills ORDER BY sort_order").all(),
+      d1.prepare("SELECT id, name, image_path FROM heroes ORDER BY rarity_code DESC, COALESCE(legendary_tier, 1) DESC, name").all(),
+      d1.prepare("SELECT id, hero_id, form, image_path FROM hero_forms ORDER BY hero_id, form").all(),
+      d1.prepare("SELECT id, form_id, hero_id, slot, name, icon_path, raw_excerpt, micro_ops_json FROM hero_skills ORDER BY sort_order").all(),
     ]);
     const items = listOpTimingItems(
       (heroRes.results ?? []) as Array<{ id: string; name: string }>,
       (formRes.results ?? []) as Array<{ id: string; hero_id: string; form: string }>,
       (skillRes.results ?? []) as Array<{ id: string; form_id: string; hero_id: string; slot: string; name: string; raw_excerpt: string | null; micro_ops_json: string | null }>
     );
+    // 15절 화면용 영웅 사진·스킬 아이콘
+    type R = Record<string, string | null>;
+    const heroImg = new Map(((heroRes.results ?? []) as R[]).map((h) => [h.id, h.image_path]));
+    const formImg = new Map(((formRes.results ?? []) as R[]).map((f) => [`${f.hero_id}|${f.form}`, f.image_path]));
+    const formOf = new Map(((formRes.results ?? []) as R[]).map((f) => [f.id, f.form]));
+    const iconOf = new Map(
+      ((skillRes.results ?? []) as R[]).map((k) => [`${k.hero_id}|${formOf.get(String(k.form_id))}|${k.slot}`, k.icon_path])
+    );
+    for (const it of items) {
+      it.heroImg = formImg.get(`${it.heroId}|${it.form}`) || heroImg.get(it.heroId) || undefined;
+      it.skillIcon = iconOf.get(`${it.heroId}|${it.form}|${it.slot}`) || undefined;
+    }
     const values = Object.fromEntries(Object.entries(await loadOpTimingMap()).filter(([, v]) => isOpTiming(v)));
     return NextResponse.json({ data: { items, values } });
   } catch (error) {

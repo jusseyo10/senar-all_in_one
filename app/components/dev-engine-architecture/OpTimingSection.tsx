@@ -20,6 +20,17 @@ export function OpTimingSection() {
   const [saving, setSaving] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [onlySet, setOnlySet] = useState(false);
+  const [portraits, setPortraits] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    fetch("/encyclopedia/portraits.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: unknown) => {
+        const hero = (j as { hero?: Record<string, string> } | null)?.hero;
+        if (hero) setPortraits(hero);
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     fetch("/api/op-timing", { cache: "no-store" })
@@ -63,6 +74,17 @@ export function OpTimingSection() {
         (!k || i.heroName.includes(k) || i.skillName.includes(k) || i.trigger.includes(k) || i.effects.some((e) => e.includes(k)))
     );
   }, [items, values, q, onlySet]);
+
+  // 13절처럼 영웅별로 묶음 (목록 순서 유지)
+  const groups = useMemo(() => {
+    const m = new Map<string, { heroId: string; heroName: string; rows: OpTimingItem[] }>();
+    for (const i of shown) {
+      const g = m.get(i.heroId) ?? { heroId: i.heroId, heroName: i.heroName, rows: [] };
+      g.rows.push(i);
+      m.set(i.heroId, g);
+    }
+    return [...m.values()];
+  }, [shown]);
 
   const setCount = items ? items.filter((i) => values[i.key]).length : 0;
 
@@ -115,49 +137,75 @@ export function OpTimingSection() {
 
       {items && (
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-[13px]">
+          <table className="w-full border-collapse text-[13.5px]">
             <thead>
               <tr>
-                {["영웅", "형태", "스킬", "종류", "조건", "효과", "기본값", "시점"].map((h) => (
-                  <th key={h} className="text-left font-bold text-[#17263d] border-b-2 border-[#d1d9e0] px-2 py-2 whitespace-nowrap">
+                {["형태", "스킬", "종류", "조건", "효과", "기본값", "시점"].map((h) => (
+                  <th key={h} className="text-left font-bold text-[#17263d] border-b-2 border-[#8c959f] px-2.5 py-2 whitespace-nowrap">
                     {h}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
-              {shown.map((i) => {
-                const v = values[i.key] || "";
-                return (
-                  <tr key={i.key} className="border-b border-[#eaeef2] align-top">
-                    <td className="px-2 py-1.5 font-semibold whitespace-nowrap">{i.heroName}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">{i.form}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">{i.skillName}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">{GROUP_LABEL[i.group]}</td>
-                    <td className="px-2 py-1.5 min-w-[160px]">{i.trigger}</td>
-                    <td className="px-2 py-1.5 min-w-[220px]">
-                      {i.effects.length ? i.effects.map((e, k) => <div key={k}>{e}</div>) : <span>보호막·영웅 후속 효과</span>}
-                    </td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">{i.defaultLabel}</td>
-                    <td className="px-2 py-1.5 whitespace-nowrap">
-                      <select
-                        value={v}
-                        disabled={saving === i.key}
-                        onChange={(e) => save(i.key, e.target.value)}
-                        className={`border rounded-md px-1.5 py-1 ${v ? "border-[#9dbcf2] bg-[#e4efff] font-semibold" : "border-[#d1d9e0] bg-white"}`}
-                      >
-                        <option value="">기본값</option>
-                        {OP_TIMINGS.map((t: OpTiming) => (
-                          <option key={t} value={t}>
-                            {OP_TIMING_LABEL[t]}
-                          </option>
-                        ))}
-                      </select>
+            {groups.map(({ heroId, heroName, rows }) => {
+              const img = portraits[heroId] || rows.find((r) => r.heroImg)?.heroImg;
+              return (
+                <tbody key={heroId}>
+                  <tr>
+                    <td colSpan={7} className="px-2.5 pt-4 pb-1.5 border-b-2 border-[#8c959f]">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-11 h-11 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
+                          {img && <img src={img} alt="" className="w-full h-full object-cover" loading="lazy" />}
+                        </div>
+                        <span className="text-[15.5px] font-bold text-[#17263d]">{heroName}</span>
+                      </div>
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
+                  {rows.map((i, n) => {
+                    const v = values[i.key] || "";
+                    return (
+                      <tr
+                        key={i.key}
+                        className={`align-top ${n === rows.length - 1 ? "border-b-[2.5px] border-[#57606a]" : "border-b border-[#e6ebf1]"}`}
+                      >
+                        <td className="px-2.5 py-2 whitespace-nowrap">{i.form}</td>
+                        <td className="px-2.5 py-2 min-w-[170px]">
+                          <div className="flex items-center gap-2">
+                            {i.skillIcon ? (
+                              <img src={i.skillIcon} alt="" className="w-9 h-9 rounded-lg object-cover bg-[#0f172a] border border-[#cbd5e1] flex-none" loading="lazy" />
+                            ) : (
+                              <div className="w-9 h-9 rounded-lg bg-[#eef2f7] border border-[#cbd5e1] flex-none" />
+                            )}
+                            <span className="font-semibold">{i.skillName}</span>
+                          </div>
+                        </td>
+                        <td className="px-2.5 py-2 whitespace-nowrap">{GROUP_LABEL[i.group]}</td>
+                        <td className="px-2.5 py-2 min-w-[160px]">{i.trigger}</td>
+                        <td className="px-2.5 py-2 min-w-[220px]">
+                          {i.effects.length ? i.effects.map((e, k) => <div key={k}>{e}</div>) : <span>보호막·영웅 후속 효과</span>}
+                        </td>
+                        <td className="px-2.5 py-2 whitespace-nowrap">{i.defaultLabel}</td>
+                        <td className="px-2.5 py-2 whitespace-nowrap">
+                          <select
+                            value={v}
+                            disabled={saving === i.key}
+                            onChange={(e) => save(i.key, e.target.value)}
+                            className={`border rounded-md px-1.5 py-1 ${v ? "border-[#9dbcf2] bg-[#e4efff] font-semibold" : "border-[#d1d9e0] bg-white"}`}
+                          >
+                            <option value="">기본값</option>
+                            {OP_TIMINGS.map((t: OpTiming) => (
+                              <option key={t} value={t}>
+                                {OP_TIMING_LABEL[t]}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              );
+            })}
           </table>
         </div>
       )}

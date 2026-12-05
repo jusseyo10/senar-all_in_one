@@ -76,6 +76,9 @@ export interface OpTimingItem {
   effects: string[];
   /** 설정이 없을 때 엔진 기본 동작 */
   defaultLabel: string;
+  /** 화면용 (API 가 채움) */
+  heroImg?: string;
+  skillIcon?: string;
 }
 
 interface SkillRowLike {
