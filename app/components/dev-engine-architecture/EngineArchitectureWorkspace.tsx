@@ -10,6 +10,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { loadHeroViews, SkillDetail, type HeroView, type SkillView, type ThirdCol } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 import type { Finding } from "@/components/dev-skill-ops/opsGapAnalyzer";
 import { AlertTriangle, Check, Minus } from "lucide-react";
+import { V3SkillDetail, decodeV3, v3Level } from "./V3SkillView";
 
 /* ---------- 공통 조각 ---------- */
 const ADD_BG = "#e4efff"; // 파스텔 파랑: 추가
@@ -408,15 +409,15 @@ function callInfo(s: SkillView, skillNames: string[]) {
 /* ---------- 스킬별 검토 완료 (DB portal_meta + 저장소 seed/skill-review.seed.json, /api/skill-review) ---------- */
 const OLD_REVIEW_KEY = "devEngineArch.skillReview.v1"; // 예전 브라우저 저장 위치(불러올 때 DB 로 옮김)
 type ReviewMap = Record<string, boolean>;
-function reviewKey(h: HeroView, form: string, s: SkillView) {
-  return `${h.id}|${form}|${s.row.slot}|${s.row.name}`;
+function reviewKey(h: HeroView, form: string, s: SkillView, v3 = false) {
+  return `${v3 ? "v3|" : ""}${h.id}|${form}|${s.row.slot}|${s.row.name}`;
 }
-function heroReviewState(h: HeroView, rv: ReviewMap): "done" | "partial" | "none" {
+function heroReviewState(h: HeroView, rv: ReviewMap, v3 = false): "done" | "partial" | "none" {
   let all = 0;
   let done = 0;
   for (const f of h.forms) for (const s of f.skills) {
     all++;
-    if (rv[reviewKey(h, f.form, s)]) done++;
+    if (rv[reviewKey(h, f.form, s, v3)]) done++;
   }
   if (all > 0 && done === all) return "done";
   return done > 0 ? "partial" : "none";
@@ -498,6 +499,8 @@ function AllSkillsView() {
   const [sel, setSel] = useState("");
   const [formIdx, setFormIdx] = useState(0);
   const [rv, setRv] = useState<ReviewMap>({});
+  const [mode, setMode] = useState<"v3" | "db">("v3");
+  const [diffOnly, setDiffOnly] = useState(false);
   const [rvErr, setRvErr] = useState("");
   useEffect(() => {
     (async () => {
@@ -563,17 +566,53 @@ function AllSkillsView() {
     }
     return c;
   }, [heroes]);
+  const stat3 = useMemo(() => {
+    const c = { ok: 0, data: 0, engine: 0, all: 0, same: 0 };
+    for (const h of heroes || []) for (const f of h.forms) for (const s of f.skills) {
+      const v = decodeV3(s, h.atk);
+      c.all++;
+      c[v3Level(v)]++;
+      if (v.ops.length && [...v.diff.res.values()].every((d) => d.st === "same") && !v.diff.gone.length) c.same++;
+    }
+    return c;
+  }, [heroes]);
   if (!heroes) return <p>{err ? `불러오기 실패: ${err}` : "스킬을 불러오는 중..."}</p>;
   const list = heroes.filter((h) => !q.trim() || h.name.includes(q.trim()));
   const hero = heroes.find((h) => h.id === sel) || null;
   const form = hero ? hero.forms[Math.min(formIdx, hero.forms.length - 1)] : null;
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <b>분해 보기</b>
+        {([["v3", "새 분해기"], ["db", "예전 분해 (DB)"]] as const).map(([k, l]) => (
+          <button
+            key={k}
+            onClick={() => setMode(k)}
+            className={`px-3 py-1 rounded-lg text-[14px] border ${mode === k ? "border-[#17263d] font-bold" : "border-[#d1d9e0]"}`}
+          >
+            {l}
+          </button>
+        ))}
+        {mode === "v3" && (
+          <label className="ml-3 flex items-center gap-1.5 cursor-pointer select-none">
+            <input type="checkbox" checked={diffOnly} onChange={(e) => setDiffOnly(e.target.checked)} className="w-4 h-4 cursor-pointer" />
+            DB와 다른 점만
+          </label>
+        )}
+      </div>
+      {mode === "v3" ? (
+        <p>
+          새 분해기(스킬 구성 데이터 기준)로 나눈 결과예요. 전체 {stat3.all}개 스킬 중 엔진에 이미 있는 칸만 쓰는 스킬 <b>{stat3.ok}</b>개, 원문에서 수치·효과를 못 찾아 확인이 필요한 스킬 <b>{stat3.data}</b>개,
+          새 엔진 요소(<Tag m="add" /> 또는 <Tag m="mod" />)가 필요한 스킬 <b>{stat3.engine}</b>개예요. DB에 저장된 op 와 완전히 같은 스킬은 {stat3.same}개예요.
+          왼쪽은 원문 한 줄, 오른쪽은 그 줄이 만든 op 이고, 같은 대상·조건 줄은 한 묶음으로 보여 줘요. 검토 완료 체크는 새 분해 기준으로 따로 저장돼요.
+        </p>
+      ) : (
       <p>
         전체 {stat.all}개 스킬의 모든 줄을 위 구조로 표현할 수 있어요. 지금 op 그대로 되는 스킬 <b>{stat.ok}</b>개, 데이터(op)만 고치면 되는 스킬{" "}
         <b>{stat.data}</b>개, 새 엔진 요소(<Tag m="add" /> 또는 <Tag m="mod" />)를 쓰는 스킬 <b>{stat.engine}</b>개이고, 표현할 수 없는 줄은 0개예요.
         아래 표는 Dev-스킬 ops 분리 탭과 같은 양식이고, 오른쪽 칸만 &quot;문제점&quot; 대신 &quot;새 엔진에서 무엇으로 표현하는지&quot;를 보여줘요.
       </p>
+      )}
       {rvErr && <p className="font-bold text-[#cf222e]">{rvErr}</p>}
       <div className="flex gap-4 items-start">
         <div className="w-[240px] flex-none sticky top-4 bg-white border border-[#d1d9e0] rounded-xl overflow-hidden">
@@ -599,7 +638,7 @@ function AllSkillsView() {
                   {h.img && <img src={h.img} alt="" className="w-full h-full object-cover" />}
                 </span>
                 <span className="min-w-0 flex-1 truncate text-[15.5px]">{h.name}</span>
-                <ReviewIcon st={heroReviewState(h, rv)} />
+                <ReviewIcon st={heroReviewState(h, rv, mode === "v3")} />
               </button>
             ))}
           </div>
@@ -618,7 +657,36 @@ function AllSkillsView() {
               ))}
             </div>
           )}
-          {form && (() => {
+          {form && hero && mode === "v3" &&
+            form.skills.map((s) => {
+              const k = reviewKey(hero, form.form, s, true);
+              const done = !!rv[k];
+              const oldDone = !!rv[reviewKey(hero, form.form, s)];
+              return (
+                <div key={s.row.id}>
+                  <V3SkillDetail
+                    s={s}
+                    attackType={hero.atk}
+                    diffOnly={diffOnly}
+                    badge={
+                      <span className="flex items-center gap-2">
+                        {oldDone && !done && <span>예전 분해에서 검토함</span>}
+                        <label
+                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer select-none text-[14px] font-bold ${
+                            done ? "border-[#1a7f37] text-[#1a7f37]" : "border-[#d1d9e0] text-[#17263d]"
+                          }`}
+                        >
+                          <input type="checkbox" checked={done} onChange={() => setReview(k, !done)} className="w-4 h-4 accent-[#1a7f37] cursor-pointer" />
+                          검토 완료
+                        </label>
+                      </span>
+                    }
+                  />
+                  <HardcodeBox hero={hero.name} slot={String((s.row as any).slot || "")} />
+                </div>
+              );
+            })}
+          {form && mode === "db" && (() => {
             const third = makeThird(
               form.skills.map((x) => String(x.row.name)),
               hero ? {
@@ -713,7 +781,7 @@ function GuardSection() {
 }
 
 /* ---------- 12. 엔진 검토 ---------- */
-type Q = { area: string; now: string; ask: string; m?: Mark };
+type Q = { area: string; now: string; ask: string; m?: Mark; ans?: string };
 const REVIEW: Array<{ group: string; items: Q[] }> = [
   {
     group: "A. 턴과 시간",
@@ -739,6 +807,7 @@ const REVIEW: Array<{ group: string; items: Q[] }> = [
       { area: "기본 공격 피해 증가", now: "기본 공격 피해 증가는 대상이 버프를 가지고 있을 때만 적용", ask: "조건 없이 적용인가요, 일부 영웅 효과만 그런가요?" },
       { area: "곱하는 순서", now: "방어 × 주는 피해 × 취약 × 증폭 × 받는 피해 감소 × 조건부 × 적중 결과", ask: "주는 피해 증가와 취약이 서로 곱인가요, 더함인가요?" },
       { area: "축복", now: "한 번에 받는 피해를 최대 생명력의 비율로 자름", ask: "축복 상한이 한 타격 단위인가요, 한 스킬 단위인가요?" },
+      { area: "관통", now: "관통이면 피해 면역과 피해 무효화를 모두 건너뜀", ask: "관통이 무효화도 뚫나요?", m: "mod", ans: "관통은 피해 면역만 무시, 피해 무효화는 못 뚫음(동영 2스 관통 예). 무효화가 면역보다 먼저 차감" },
     ],
   },
   {
@@ -765,8 +834,8 @@ const REVIEW: Array<{ group: string; items: Q[] }> = [
   {
     group: "E. 링크와 반격",
     items: [
-      { area: "링크", now: "피해의 80% 를 링크된 아군 수로 나눠 받고, 주 대상도 한 몫만 받음", ask: "80% 와 나누는 방식이 맞나요?" },
-      { area: "무효화와 방호", now: "주 대상이 무효화·면역으로 막으면 방호자에게도 안 넘어감", ask: "이때 방호자는 피해를 안 받나요?" },
+      { area: "링크", now: "피해의 80% 를 링크된 아군 수로 나눠 받고, 주 대상도 한 몫만 받음", ask: "80% 와 나누는 방식이 맞나요?", ans: "타수마다 나눔. 링크 피해도 적중·피격 판정(오라·감전 발동). 상태이상 피해는 안 나눔, 링크로 받은 피해는 다시 안 나눔, 관통 아님(피해 면역 대상은 안 받음). 80% 수치는 아직 미확인" },
+      { area: "무효화와 방호", now: "주 대상이 무효화·면역으로 막으면 방호자에게도 안 넘어감", ask: "이때 방호자는 피해를 안 받나요?", ans: "무효화로 막힌 피해는 0 이라 방호·링크로 넘길 피해가 없음. 링크 대상에는 적중·피격 판정 자체가 없고(오라·무효화 차감 없음), 무효화는 각자 자기가 피격될 때만 줄어듦. 엔진과 같음" },
       { area: "반격 확률", now: "기본 0%. 행동 제어 중이면 반격 못 함. 공격자가 위장 중이면 반격 안 됨", ask: "반격 규칙이 맞나요?" },
       { area: "반격 수", now: "여러 명이 터지면 무작위 1명, 한 행동에 편당 1번, 행동이 끝난 뒤", ask: "여러 명 동시에 반격하나요?" },
     ],
@@ -778,7 +847,7 @@ const REVIEW: Array<{ group: string; items: Q[] }> = [
       { area: "도발·위장", now: "도발·집중 대상 먼저. 위장은 대상에서 빠지고, 모두 위장이면 다시 들어감", ask: "맞나요?" },
       { area: "생명력 낮은 대상", now: "불사·면역 중인 대상은 '생명력 가장 낮은' 고르기에서 뺌", ask: "인게임도 빼나요?" },
       { area: "우위", now: "공격자 공격력이 대상보다 낮으면 빗나감", ask: "우위 판정 기준이 공격력 비교인가요?" },
-      { area: "적중 횟수 셈", now: "'N회 적중당할 시'를 행동 1번에 1회로 셈 (타격 수 아님)", ask: "여러 번 때리는 스킬은 타격 수만큼 세나요?" },
+      { area: "적중 횟수 셈", now: "'N회 적중당할 시'를 행동 1번에 1회로 셈 (타격 수 아님)", ask: "여러 번 때리는 스킬은 타격 수만큼 세나요?", m: "mod", ans: "적중 = 행동 1번에 1회(5타 스킬도 1회), 피격 = 타수마다. 엔진의 행동 단위 셈은 맞음. 라드그리드 카운터(맞은 아군마다 +1, 자신 포함)는 자신 제외·행동당 1회로 수정" },
     ],
   },
   {
@@ -797,8 +866,8 @@ const REVIEW: Array<{ group: string; items: Q[] }> = [
   {
     group: "I. 하드코딩·미구현",
     items: [
-      { area: "방호", now: "리·헬레니아 없음, 기유 2명 제한 없음 (11절)", ask: "11절 규칙으로 고치면 되나요?", m: "mod" },
-      { area: "위기 회복", now: "유이·하연·라드그리드 모두 자신만 25% 회복 + 보호막 20% 로 같은 코드", ask: "세 영웅 원문이 서로 다른데 따로 처리해야 하죠?", m: "mod" },
+      { area: "방호", now: "리·헬레니아 없음, 기유 2명 제한 없음 (11절)", ask: "11절 규칙으로 고치면 되나요?", m: "mod", ans: "11절 규칙대로: 진형 번호 순, 한 대상당 방호자 1명, 리 후열 무작위 2명, 기유 남은 후열 만능형 최대 2명. 방호도 타수마다 적중·피격 판정, 상태이상 피해는 대신 안 받음, 방호로 받은 피해는 다시 방호 안 됨" },
+      { area: "위기 회복", now: "유이·하연·라드그리드 모두 자신만 25% 회복 + 보호막 20% 로 같은 코드", ask: "세 영웅 원문이 서로 다른데 따로 처리해야 하죠?", m: "mod", ans: "하연: 자신 생명력 50% 이하로 내려갈 때 패시브 전체가 전투당 1회, 대상은 모든 아군(하연 최대 생명력 기준 회복, 2초월 보호막). 유이·라드그리드는 아직" },
       { area: "행동 제어 즉시 해제", now: "윤건·겔리두스·아리스·루디·기유·유이: 전투당 1회, 행동 제어를 받은 행동이 끝날 때 해제", ask: "해제 시점이 걸리는 즉시인가요, 자기 차례인가요?" },
       { area: "라드그리드 고정 피해", now: "아군이 5회 적중당하면 적 3명에게 1,485 관통 고정 피해", ask: "고정 피해 수치가 성장에 따라 바뀌나요?" },
       { area: "여포·젠이츠", now: "대상 생명력 45% 이하일 때 추가 효과", ask: "45% 기준이 맞나요?" },
@@ -820,7 +889,21 @@ function ReviewSection() {
           <h3 className="text-[15.5px] font-bold text-[#17263d] mt-4 mb-1.5">{g.group}</h3>
           <Table
             head={["항목", "지금 엔진", "확인할 점", "내 코멘트"]}
-            rows={g.items.map((q) => ({ m: q.m, cells: [<b key="a">{q.area}</b>, q.now, q.ask, <CommentBox key="c" k={qKey(g.group, q.area)} />] }))}
+            rows={g.items.map((q) => ({
+              m: q.m,
+              cells: [
+                <b key="a">{q.area}</b>,
+                q.now,
+                q.ans ? (
+                  <span key="q">
+                    <b>답 받음</b> {q.ans}
+                  </span>
+                ) : (
+                  q.ask
+                ),
+                <CommentBox key="c" k={qKey(g.group, q.area)} />,
+              ],
+            }))}
           />
         </div>
       ))}

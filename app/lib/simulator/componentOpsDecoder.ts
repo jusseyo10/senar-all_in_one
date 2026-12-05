@@ -56,9 +56,22 @@ export interface DecodeInput {
   effects: DecodeEffectDef[];
 }
 
+/** 원문 구성요소 한 줄과 그 줄이 만든(또는 바꾼) op (화면 표시용) */
+export interface DecodeLine {
+  section: "base" | "upgrade" | "transcendence";
+  level: 0 | 2 | 6 | 12;
+  header: string;
+  conditions: string[];
+  text: string;
+  /** base: 새 op · add: 강화/초월로 더한 op · change: 값을 바꾼 op · skill: 스킬 칸(쿨타임) · none: 못 붙임 */
+  mode: "base" | "add" | "change" | "skill" | "none";
+  opIds: string[];
+}
+
 export interface DecodeResult {
   ops: EditableMicroOp[];
   issues: DecodeIssue[];
+  lines: DecodeLine[];
 }
 
 /* ---------------- 구성요소 원형 ---------------- */
@@ -340,7 +353,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   } catch {
     comps = [];
   }
-  if (!Array.isArray(comps) || comps.length === 0) return { ops: [], issues: [{ kind: "no_effect", text: "구성요소 없음" }] };
+  if (!Array.isArray(comps) || comps.length === 0) return { ops: [], issues: [{ kind: "no_effect", text: "구성요소 없음" }], lines: [] };
 
   const isPassive = /^passive/.test(skill.slot);
   const detail = parseDetailMap(raw);
@@ -348,6 +361,16 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   const hasDamage = comps.some((c) => c.section === "base" && c.damage_spec && !c.damage_spec.is_additional);
 
   const ops: EditableMicroOp[] = [];
+  const lines: DecodeLine[] = [];
+  const lineOf = (c: RawComp, mode: DecodeLine["mode"], opIds: string[]): DecodeLine => ({
+    section: c.section === "upgrade" ? "upgrade" : c.section === "transcendence" ? "transcendence" : "base",
+    level: (c.section === "transcendence" ? Number(c.section_level) || 0 : 0) as DecodeLine["level"],
+    header: (c.target_selector_text || "").trim(),
+    conditions: (c.conditions || []).map((x) => x.replace(/^[-*\s]+/, "").trim()).filter(Boolean),
+    text: fixTypos(c.source_text || "").trim(),
+    mode,
+    opIds,
+  });
   let seq = 1;
   const mkId = () => `${skill.id}_v3_op_${seq++}`;
   const macroIds = new Map<string, string>();
@@ -626,7 +649,14 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   };
 
   /* 1) 기본 구성요소 */
-  for (const c of comps.filter((x) => x.section === "base" || !x.section)) ops.push(...opsOfComponent(c));
+  for (const c of comps.filter((x) => x.section === "base" || !x.section)) {
+    const before = ops.map((o) => JSON.stringify(o.payload));
+    const added = opsOfComponent(c);
+    // 새 op 없이 앞 op 칸만 바꾼 줄(방어 무시 등)은 바뀐 op 를 가리킴
+    const changed = added.length ? [] : ops.filter((o, i) => before[i] !== JSON.stringify(o.payload)).map((o) => o.id);
+    ops.push(...added);
+    lines.push(lineOf(c, added.length ? "base" : changed.length ? "change" : "none", added.length ? added.map((o) => o.id) : changed));
+  }
 
   /* 2) 강화(upgrade) = 항상 적용, 초월(transcendence N) = N초월부터 */
   /**
@@ -685,6 +715,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       const added = opsOfComponent(c, body);
       for (const op of added) op.transcendenceTag = level === 0 ? "upgrade" : (`t${level}_add` as EditableMicroOp["transcendenceTag"]);
       ops.push(...added);
+      lines.push(lineOf(c, "add", added.map((o) => o.id)));
       return;
     }
     // 값 바꾸기: 대상 op 찾기 (효과 이름 → 같은 이름 op, 피해량 → damage op)
@@ -705,6 +736,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         const n = Number(body.match(/라운드당\s*발동\s*최대\s*횟수\s*(\d+)회/)![1]);
         if (level === 0) call.maxPerRound = n;
         else call.triggerParam = `${call.triggerParam || ""} · ${level}초월부터 라운드당 ${n}회`;
+        lines.push(lineOf(c, "change", [call.id]));
         return;
       }
     } else if (effs.length) {
@@ -713,10 +745,12 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     } else if (/대상\s*수/.test(head)) {
       target = pick((o) => o.targetSide === "enemy" || o.targetSide === "ally");
     } else if (/쿨타임\s*감소/.test(head)) {
+      lines.push(lineOf(c, "skill", []));
       return; // 스킬 쿨타임은 op 가 아니라 스킬 칸
     }
     if (!target) {
       issues.push({ kind: "unmapped_upgrade", text, note: head || undefined });
+      lines.push(lineOf(c, "none", []));
       return;
     }
     const v: Partial<MicroOpVariant> = {};
@@ -792,6 +826,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       } else pay.value = Number(pct[1]);
     } else if (!probInBody && !turnInBody) {
       issues.push({ kind: "unmapped_upgrade", text, note: head });
+      lines.push(lineOf(c, "none", []));
       return;
     }
     if (level === 0) {
@@ -804,6 +839,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         target.targetCount = v.targetCount;
       }
       target.payload = pay;
+      lines.push(lineOf(c, "change", [target.id]));
       return;
     }
     const prev = target.variants?.length ? target.variants[target.variants.length - 1] : undefined;
@@ -825,10 +861,11 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     };
     target.variants = [...(target.variants || []), variant];
     target.transcendenceTag = "t_variant";
+    lines.push(lineOf(c, "change", [target.id]));
   };
   applyCountBurst();
   for (const c of comps.filter((x) => x.section === "upgrade")) applyMod(c, 0);
   for (const lv of [2, 6, 12] as const) for (const c of comps.filter((x) => x.section === "transcendence" && Number(x.section_level) === lv)) applyMod(c, lv);
 
-  return { ops, issues };
+  return { ops, issues, lines };
 }

@@ -30,7 +30,7 @@ import {
 type Row = Record<string, any>;
 
 const SLOT_ORDER = ["basic", "skill1", "skill2", "skill3", "skill4", "passive", "passive_2", "awakening"];
-const SLOT_LABEL: Record<string, string> = {
+export const SLOT_LABEL: Record<string, string> = {
   basic: "기본 공격",
   skill1: "스킬 1",
   skill2: "스킬 2",
@@ -58,8 +58,8 @@ const TR_TAG: Record<string, string> = {
   t12_add: "12초월 추가",
   t_variant: "초월별 값",
 };
-const TRIGGER_LABEL: Record<string, string> = Object.fromEntries(TRIGGER_TYPE_OPTIONS.map((t) => [t.value, t.label]));
-const KIND_COLOR: Record<string, string> = {
+export const TRIGGER_LABEL: Record<string, string> = Object.fromEntries(TRIGGER_TYPE_OPTIONS.map((t) => [t.value, t.label]));
+export const KIND_COLOR: Record<string, string> = {
   damage: "#e03131",
   conditional_bonus_damage: "#c2255c",
   execute: "#862e9c",
@@ -225,6 +225,10 @@ function opValueText(op: OpLike): string {
   return String(op.coeffOrValue || "").replace(/^-/, "");
 }
 
+/** loadHeroViews 가 마지막으로 읽은 효과 사전 (새 분해기 입력용) */
+let lastCatalogEffects: Array<{ name: string; category: string; aliases: string[] }> = [];
+export const getCatalogEffects = () => lastCatalogEffects;
+
 /** 다른 Dev 탭(engine architecture)도 같은 데이터를 쓰도록 분리한 불러오기 */
 export async function loadHeroViews(): Promise<HeroView[]> {
   const [cat, mo, por] = (await Promise.all([
@@ -237,6 +241,7 @@ export async function loadHeroViews(): Promise<HeroView[]> {
       .catch(() => ({})),
   ])) as Row[];
   if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
+  lastCatalogEffects = ((cat.effects as Row[]) || []).map((e) => ({ name: String(e.name), category: String(e.category || ""), aliases: parse<string[]>(e.aliases_json, []) }));
   return buildHeroes(cat, (mo?.overrides as Record<string, HeroSkillMicroOpsOverride>) || {}, por);
 }
 
@@ -686,7 +691,7 @@ const COLS = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,0.7fr)] gap
 /** 엔진 구조 탭(넓은 화면): 분해 칸을 더 넓게 */
 const COLS_WIDE = "grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.1fr)_minmax(0,0.85fr)] gap-x-3";
 
-function TargetIcon({ t }: { t: string }) {
+export function TargetIcon({ t }: { t: string }) {
   const enemy = /적/.test(t);
   const self = !enemy && /자신|본인/.test(t) && !/아군/.test(t);
   if (self)
@@ -800,7 +805,7 @@ function OpLine({ op, i, hm, sev }: { op: OpLike; i: number; hm: boolean; sev: S
 
 /** 도감·스탯 DB 스킬 글씨 양식: 숫자 주황 굵게, [효과] 보라 굵게, [확률·지속 등] 묶음은 회색 + 안 숫자 주황 */
 const HL_NUM = "(?<![\\w가-힣.])[-+]?\\d[\\d,]*(?:\\.\\d+)?\\s*(?:%|회|턴|중첩|명|개|초|단계|배)?";
-function SkillText({ text, numOnly }: { text: string; numOnly?: boolean }) {
+export function SkillText({ text, numOnly }: { text: string; numOnly?: boolean }) {
   const re = numOnly ? new RegExp(`()(${HL_NUM})`, "g") : new RegExp(`(\\[[^\\]]+\\])|(${HL_NUM})`, "g");
   const out: React.ReactNode[] = [];
   let last = 0;

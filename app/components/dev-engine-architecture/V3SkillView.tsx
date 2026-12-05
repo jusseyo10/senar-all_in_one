@@ -1,0 +1,394 @@
+"use client";
+
+/**
+ * 14절 '모든 스킬을 새 엔진으로' — 새 분해기(componentOpsDecoder) 결과 보기.
+ * 원문 구성요소 한 줄 = 왼쪽, 그 줄이 만든 op = 오른쪽.
+ * 같은 대상·조건 줄은 한 묶음(머리줄 한 번), 딸린 op(횟수 소진 시 등)는 들여 쓰기,
+ * 엔진에 아직 없는 칸은 op 아래에 [추가]/[수정] 으로, DB 와 다른 점은 'DB:' 로 보여 준다.
+ */
+import React, { useMemo } from "react";
+import { decodeComponentsToMicroOps, type DecodeIssue, type DecodeLine } from "@/lib/simulator/componentOpsDecoder";
+import { formatPayloadSummary, OP_KIND_META } from "@/lib/simulator/microOpsV2";
+import type { EditableMicroOp, MicroOpPayload } from "@/lib/simulator/simTypes";
+import { KIND_COLOR, SkillText, SLOT_LABEL, TargetIcon, TRIGGER_LABEL, getCatalogEffects, type SkillView } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
+
+const ADD_BG = "#e4efff";
+const ADD_BD = "#9dbcf2";
+const MOD_BG = "#fff3c9";
+const MOD_BD = "#e7c96a";
+function Tag({ m }: { m: "add" | "mod" }) {
+  const add = m === "add";
+  return (
+    <span
+      className="inline-block align-middle px-1.5 rounded text-[11px] font-bold"
+      style={{ background: add ? ADD_BG : MOD_BG, border: `1px solid ${add ? ADD_BD : MOD_BD}`, color: "#1f2328" }}
+    >
+      {add ? "추가" : "수정"}
+    </span>
+  );
+}
+
+/* ---------- 글로 바꾸기 ---------- */
+const CODE_KO: Record<string, string> = {
+  on_counter: "반격 발동 시",
+  on_coop: "협공 발동 시",
+  ally_skill_count: "아군 스킬 N회 발동 시",
+  ally_hit_received_count: "아군 피격 N회 시",
+  on_authority: "권능 발동 시",
+  on_indomitable: "불굴 발동 시",
+  on_immortal: "불사 발동 시",
+  on_revive: "부활 시",
+  on_self_cc: "자신 행동 제어 시",
+  on_dispel: "디버프 해제 시",
+  on_any_death: "아군·적군 사망 시",
+  on_enemy_death: "적 N명 사망 시",
+  on_ally_death: "아군 사망 시",
+};
+const SEL_KO: Record<string, string> = {
+  all: "모두",
+  single: "1명",
+  self: "자신",
+  n_random: "N명 무작위",
+  highest_atk: "공격력 높은 N명",
+  highest_def: "방어력 높은 N명",
+  highest_max_hp: "최대 생명력 높은 N명",
+  highest_hp: "현재 생명력 높은 N명",
+  lowest_hp: "생명력 낮은 N명",
+  back_row: "후열",
+  front_row: "전열",
+  dead_ally: "사망한 아군",
+  most_buffs: "버프 많은 순 N명",
+  attacker: "공격자",
+};
+const triggerCode = (op: EditableMicroOp) => (op.triggerType === "condition" ? String(op.triggerParam || "").split(":")[0] : "");
+function trigText(op: EditableMicroOp): string {
+  let t: string;
+  if (op.triggerType === "condition") {
+    const code = triggerCode(op);
+    t = (CODE_KO[code] || code || "기타 조건").replace("N", String(op.triggerCount ?? "N"));
+  } else if (op.triggerType === "on_hp_below") t = `생명력 ${String(op.triggerParam || "").replace(/^hp<=/, "")} 이하 시`;
+  else t = (TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "-").replace("N", String(op.triggerCount ?? "N"));
+  const lim = [op.maxPerBattle ? `전투당 ${op.maxPerBattle}회` : "", op.maxPerRound ? `라운드당 ${op.maxPerRound}회` : ""].filter(Boolean);
+  return lim.length ? `${t} · ${lim.join(" · ")}` : t;
+}
+function targetText(op: EditableMicroOp): string {
+  if (op.targetSelector === "self") return "자신";
+  const side = op.targetSide === "enemy" ? "적군" : op.targetSide === "self" ? "자신" : "아군";
+  const sel = (SEL_KO[op.targetSelector || ""] || op.targetSelector || "").replace("N", String(op.targetCount ?? ""));
+  return `${side} ${sel}${op.targetFilter ? ` (${op.targetFilter})` : ""}`;
+}
+function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload || {}): string {
+  if (p.effectName === "callSkill") {
+    const nm = String(op.triggerParam || "").match(/callSkill:([^·]+)/)?.[1]?.trim() || "";
+    return [`[${nm}] 실행`, p.value ? `위력 ${p.value}%` : "", p.amount ? `최대 ${p.amount}회` : "", /separateCast/.test(String(op.triggerParam)) ? "별개 취급" : ""]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (p.durationType === "count" && p.onExpireOps) return `피격 ${p.durationValue}회 뒤 터짐`;
+  if (p.requireTargetStatus && p.valueUnit === "count") return `[${p.requireTargetStatus}] 남은 횟수 −${p.amount}`;
+  let v = formatPayloadSummary(op.opKind, p);
+  if (p.requireTargetStatus && op.opKind !== "conditional_bonus_damage") v = `대상 [${p.requireTargetStatus}] 시 · ${v}`;
+  if (p.stacksPerApply && p.stacksPerApply > 1) v += ` · ${p.stacksPerApply}중첩씩`;
+  return v;
+}
+
+/* ---------- 엔진에 없는 칸 ---------- */
+function engineGaps(op: EditableMicroOp, issues: DecodeIssue[]): Array<{ m: "add" | "mod"; label: string }> {
+  const out: Array<{ m: "add" | "mod"; label: string }> = [];
+  const p = op.payload || {};
+  if (op.triggerType === "condition") out.push({ m: "add", label: `트리거 ${triggerCode(op) || "조건"}` });
+  if (p.effectName === "callSkill") out.push({ m: "add", label: "다른 스킬 호출(callSkill)" });
+  if (p.onExpireOps) out.push({ m: "add", label: "횟수 소진 시 실행(onExpireOps)" });
+  if (p.requireTargetStatus && p.valueUnit === "count") out.push({ m: "add", label: "남은 횟수 감소" });
+  else if (p.requireTargetStatus) out.push({ m: "mod", label: "requireTargetStatus 읽기" });
+  if (op.opKind === "conditional_bonus_damage") out.push({ m: "mod", label: "조건부 추가 피해 실행" });
+  if (op.targetFilter) out.push({ m: "mod", label: "대상 필터 읽기" });
+  if (op.maxPerRound) out.push({ m: "mod", label: "라운드당 횟수" });
+  for (const i of issues)
+    if (i.kind === "engine_missing_field" && i.note === op.coeffOrValue && !/onExpireOps|남은 피격 횟수/.test(i.text)) out.push({ m: "add", label: i.text });
+  const seen = new Set<string>();
+  return out.filter((x) => (seen.has(x.label) ? false : (seen.add(x.label), true)));
+}
+
+/* ---------- DB 비교 ---------- */
+type OldOp = { name?: string; opKind: string; payload?: MicroOpPayload; triggerType?: string; triggerCount?: number; chancePct?: number; targetSide?: string; targetSelector?: string; targetCount?: number; triggerParam?: string; maxPerBattle?: number; maxPerRound?: number; targetFilter?: string };
+const nName = (x?: string) => String(x || "").replace(/^-/, "").replace(/\s+/g, "").replace(/데미지/g, "피해");
+type Diff = { st: "same" | "changed" | "new"; db?: string[] };
+function diffOps(news: EditableMicroOp[], olds: OldOp[]) {
+  const used = new Set<number>();
+  const res = new Map<string, Diff>();
+  for (const op of news) {
+    let idx = olds.findIndex((o, i) => !used.has(i) && nName(o.name) === nName(op.name) && o.opKind === op.opKind);
+    if (idx < 0) idx = olds.findIndex((o, i) => !used.has(i) && nName(o.name) === nName(op.name));
+    // 피해 op 는 이름이 제각각(피해·추가 피해 등) → 같은 종류끼리
+    if (idx < 0 && /damage/.test(op.opKind)) idx = olds.findIndex((o, i) => !used.has(i) && o.opKind === op.opKind && /피해|공격/.test(nName(o.name)));
+    if (idx < 0) {
+      res.set(op.id, { st: "new" });
+      continue;
+    }
+    used.add(idx);
+    const o = olds[idx] as EditableMicroOp;
+    const db: string[] = [];
+    const ov = valueText(o, o.payload || {});
+    const nv = valueText(op);
+    if (o.opKind !== op.opKind) db.push(`종류 ${OP_KIND_META[o.opKind as keyof typeof OP_KIND_META]?.label || o.opKind}`);
+    // 공/물공/마공 같은 기준 이름과 감소 효과의 부호는 같은 값으로 봄
+    const norm = (x: string) => x.replace(/[물마]공/g, "공").replace(/-(?=\d)/g, "");
+    if (norm(ov) !== norm(nv)) db.push(`수치 ${ov}`);
+    if (trigText(o) !== trigText(op)) db.push(`발동 ${trigText(o)}`);
+    if (targetText(o) !== targetText(op)) db.push(`대상 ${targetText(o)}`);
+    if ((o.chancePct ?? 100) !== (op.chancePct ?? 100)) db.push(`확률 ${o.chancePct ?? 100}%`);
+    res.set(op.id, db.length ? { st: "changed", db } : { st: "same" });
+  }
+  const gone = olds.filter((_, i) => !used.has(i));
+  return { res, gone };
+}
+
+/* ---------- 한 스킬 분해 ---------- */
+export interface V3Result {
+  ops: EditableMicroOp[];
+  issues: DecodeIssue[];
+  lines: DecodeLine[];
+  diff: ReturnType<typeof diffOps>;
+  gaps: Map<string, Array<{ m: "add" | "mod"; label: string }>>;
+}
+const cache = new Map<string, V3Result>();
+export function decodeV3(s: SkillView, attackType: string): V3Result {
+  const k = String(s.row.id);
+  const hit = cache.get(k);
+  if (hit) return hit;
+  let r: { ops: EditableMicroOp[]; issues: DecodeIssue[]; lines: DecodeLine[] };
+  try {
+    r = decodeComponentsToMicroOps({ skill: s.row as any, effects: getCatalogEffects(), attackType: /마법|magic/.test(attackType) ? "magic" : "physical" });
+  } catch (e) {
+    r = { ops: [], issues: [{ kind: "no_effect", text: `분해 오류: ${String((e as Error)?.message || e)}` }], lines: [] };
+  }
+  const olds = s.opsSource === "db" || s.opsSource === "handmade_db" ? (s.ops as unknown as OldOp[]) : [];
+  const gaps = new Map(r.ops.map((op) => [op.id, engineGaps(op, r.issues)]));
+  const out = { ...r, diff: diffOps(r.ops, olds), gaps };
+  cache.set(k, out);
+  return out;
+}
+export function v3Level(v: V3Result): "ok" | "data" | "engine" {
+  if ([...v.gaps.values()].some((g) => g.length)) return "engine";
+  if (v.issues.some((i) => i.kind !== "engine_missing_field" && i.kind !== "engine_missing_trigger")) return "data";
+  return "ok";
+}
+
+const OP_COLS = "grid grid-cols-[22px_74px_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
+function OpHead() {
+  return (
+    <div className={`${OP_COLS} text-[11px] font-bold text-[#57606a] px-3 pb-1`}>
+      <span>#</span>
+      <span>종류</span>
+      <span>효과</span>
+      <span>수치</span>
+      <span>대상</span>
+      <span>발동</span>
+      <span className="text-right">확률</span>
+    </div>
+  );
+}
+
+function OpRow({ op, no, v, sub, subLabel }: { op: EditableMicroOp; no: string; v: V3Result; sub?: boolean; subLabel?: string }) {
+  const kind = OP_KIND_META[op.opKind as keyof typeof OP_KIND_META]?.label || op.opKind;
+  const d = v.diff.res.get(op.id);
+  const gaps = sub ? [] : v.gaps.get(op.id) || [];
+  const variants = op.variants || [];
+  const enemy = op.targetSide === "enemy";
+  return (
+    <div className={`py-1 ${sub ? "ml-6 border-l-2 border-[#d0d7de] pl-2" : ""}`}>
+      <div className={`${OP_COLS} text-[12.5px] leading-snug`}>
+        <span className="font-mono text-[11px] text-[#57606a]">{no}</span>
+        <span>
+          <span className="px-1 rounded text-[10.5px] font-bold text-white whitespace-nowrap" style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}>
+            {kind}
+          </span>
+        </span>
+        <b className="text-[#0f172a] break-keep">{String(op.name || "").replace(/^-/, "")}</b>
+        <span className="text-[#1d4ed8] break-keep">{valueText(op)}</span>
+        <span className={`font-semibold break-keep ${sub ? "text-[#1f2328]" : enemy ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{sub ? "효과를 받은 대상" : targetText(op)}</span>
+        <span className="text-[#1f2328] break-keep">{subLabel || trigText(op)}</span>
+        <span className="text-right tabular-nums">{op.chancePct != null ? `${op.chancePct}%` : "-"}</span>
+      </div>
+      {(variants.length > 0 || gaps.length > 0 || (d && d.st !== "same")) && (
+        <div className="ml-[30px] mt-0.5 space-y-0.5 text-[12px] leading-snug">
+          {variants.map((vr, i) => (
+            <div key={i}>
+              <b>{vr.minTranscendence}초월부터</b> {valueText({ ...op, ...vr, opKind: op.opKind } as EditableMicroOp, vr.payload)}
+              {vr.chancePct !== op.chancePct ? ` · 확률 ${vr.chancePct}%` : ""}
+            </div>
+          ))}
+          {gaps.length > 0 && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <b>엔진</b>
+              {gaps.map((g, i) => (
+                <span key={i} className="flex items-center gap-1">
+                  <Tag m={g.m} /> {g.label}
+                </span>
+              ))}
+            </div>
+          )}
+          {d?.st === "new" && <div><b>DB</b> 없음 (새로 생긴 op)</div>}
+          {d?.st === "changed" && (
+            <div>
+              <b>DB</b> {d.db!.join(" · ")}
+            </div>
+          )}
+        </div>
+      )}
+      {(op.payload?.onExpireOps || []).map((x, i) => (
+        <OpRow key={x.id} op={x} no={`${no}.${i + 1}`} v={v} sub subLabel={`${String(op.name).replace(/^-/, "")} 터질 때`} />
+      ))}
+    </div>
+  );
+}
+
+function lineIssues(l: DecodeLine, v: V3Result): string[] {
+  const out: string[] = [];
+  for (const i of v.issues) {
+    if (i.kind === "engine_missing_field" || i.kind === "engine_missing_trigger") continue;
+    const hit = i.note === l.text || i.text === l.text || (i.text.length > 6 && l.text.includes(i.text)) || (i.kind === "no_value" && i.text.endsWith(l.text));
+    if (!hit) continue;
+    if (i.kind === "no_value") out.push(`수치를 원문에서 못 찾음 (${i.text.split(":")[0]})`);
+    else if (i.kind === "no_effect") out.push("효과 이름을 효과 사전에서 못 찾음");
+    else if (i.kind === "unmapped_upgrade") out.push("강화·초월 줄을 붙일 op 를 못 찾음");
+    else if (i.kind === "unmapped_condition") out.push(`조건을 트리거로 못 바꿈: ${i.text}`);
+  }
+  return [...new Set(out)];
+}
+
+type Block = { key: string; section: DecodeLine["section"]; level: number; header: string; conds: string[]; lines: DecodeLine[] };
+function SectionBand({ b }: { b: Block }) {
+  if (b.section === "upgrade") return <div className="px-3 py-1.5 bg-[rgba(209,250,229,.7)] text-[#064e3b] text-[12.5px] font-semibold">스킬 강화 효과</div>;
+  if (b.section === "transcendence") return <div className="px-3 py-1.5 bg-[#6741d9] text-white text-[12.5px] font-semibold">✦ {b.level}초월 효과</div>;
+  return null;
+}
+
+export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView; attackType: string; diffOnly: boolean; badge?: React.ReactNode }) {
+  const v = useMemo(() => decodeV3(s, attackType), [s, attackType]);
+  const sk = s.row;
+  const opNo = new Map(v.ops.map((o, i) => [o.id, String(i + 1)]));
+  const byId = new Map(v.ops.map((o) => [o.id, o]));
+  const blocks: Block[] = [];
+  for (const l of v.lines) {
+    const key = `${l.section}|${l.level}|${l.header}|${l.conditions.join("|")}`;
+    const last = blocks[blocks.length - 1];
+    if (last && last.key === key) last.lines.push(l);
+    else blocks.push({ key, section: l.section, level: l.level, header: l.header, conds: l.conditions, lines: [l] });
+  }
+  const nGap = [...v.gaps.values()].filter((g) => g.length).length;
+  const nIssue = v.lines.filter((l) => lineIssues(l, v).length).length;
+  const nDiff = [...v.diff.res.values()].filter((d) => d.st !== "same").length + v.diff.gone.length;
+  const showOp = (id: string) => !diffOnly || v.diff.res.get(id)?.st !== "same";
+
+  return (
+    <section className="bg-white border border-[#d1d9e0] rounded-[14px] p-4">
+      <header className="flex items-start gap-3">
+        {sk.icon_path && <img src={sk.icon_path} alt="" className="w-[52px] h-[52px] rounded-xl object-cover bg-[#0f172a] border border-[#cbd5e1] flex-none" />}
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="px-2 py-0.5 rounded bg-[#f1f5f9] text-[#334155] text-[11px] font-bold">{SLOT_LABEL[sk.slot] || sk.slot}</span>
+            {sk.cooldown_seconds != null && <span className="px-2 py-0.5 rounded bg-[#f1f5f9] text-[#1e293b] text-[11px] font-semibold">⏱ {sk.cooldown_seconds}초</span>}
+            {sk.awakening_gauge_cost != null && <span className="px-2 py-0.5 rounded bg-[#f3e8ff] text-[#6b21a8] text-[11px] font-semibold">⚡ 각성 게이지 {sk.awakening_gauge_cost}</span>}
+          </div>
+          <h4 className="mt-0.5 text-[16px] font-semibold text-[#0f172a]">{sk.name}</h4>
+        </div>
+        <div className="ml-auto flex items-center gap-3 text-[13px]">
+          <span>
+            엔진 없는 칸 <b>{nGap}</b> · 확인 필요 줄 <b>{nIssue}</b> · DB와 다름 <b>{nDiff}</b>
+          </span>
+          {badge}
+        </div>
+      </header>
+
+      {v.lines.length === 0 && <p className="mt-3 text-[13px]">스킬 구성 데이터가 없어 새 분해기로 나눌 수 없어요.</p>}
+
+      <div className="mt-3 space-y-2.5">
+        {blocks.map((b, bi) => {
+          const enemy = /적/.test(b.header);
+          const rows = b.lines
+            .map((l) => {
+              const iss = lineIssues(l, v);
+              const ids = l.opIds.filter((id) => byId.has(id));
+              const visible = l.mode === "change" ? (diffOnly ? [] : ids) : ids.filter(showOp);
+              return { l, iss, ids, visible };
+            })
+            .filter((r) => !diffOnly || r.visible.length || r.iss.length);
+          if (!rows.length) return null;
+          return (
+            <div key={`${bi}|${b.key}`} className="border border-[#d0d7de] rounded-xl overflow-hidden">
+              <SectionBand b={b} />
+              <div className={`flex flex-wrap items-center gap-x-2 px-3 py-1.5 text-[13px] font-semibold ${enemy ? "bg-[#fdf1f1] text-[#b42318]" : "bg-[#eef4fc] text-[#1d5fae]"}`}>
+                <span className="flex items-center">
+                  <TargetIcon t={b.header || "자신"} />
+                  {b.header || "대상 없음"}
+                </span>
+                {b.conds.length > 0 && <span className="text-[#1f2328] font-normal">조건: {b.conds.join(" · ")}</span>}
+              </div>
+              <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,2.4fr)]">
+                <div className="px-3 pt-1.5 pb-1 text-[11px] font-bold text-[#57606a] border-b border-[#eaeef2]">원문 줄</div>
+                <div className="pt-1.5 border-b border-[#eaeef2] bg-[#f8fafc]">
+                  {rows.some((r) => r.l.mode === "base" || r.l.mode === "add") ? <OpHead /> : <div className="px-3 pb-1 text-[11px] font-bold text-[#57606a]">반영되는 op</div>}
+                </div>
+                {rows.map(({ l, iss, visible }, ri) => (
+                  <React.Fragment key={ri}>
+                    <div className={`px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""}`}>
+                      <span className="mr-1.5 text-[#94a3b8]">-</span>
+                      <SkillText text={l.text} />
+                    </div>
+                    <div className={`px-0 py-0.5 bg-[#f8fafc] ${ri ? "border-t border-[#eaeef2]" : ""}`}>
+                      <div className="px-3">
+                        {l.mode === "change" &&
+                          visible.map((id) => {
+                            const op = byId.get(id)!;
+                            const vr = l.level ? (op.variants || []).find((x) => x.minTranscendence === l.level) : undefined;
+                            return (
+                              <div key={id} className="py-1 text-[12.5px]">
+                                → <b>#{opNo.get(id)} {String(op.name).replace(/^-/, "")}</b>{" "}
+                                {l.level === 0
+                                  ? "에 강화 값으로 반영 (위 수치가 강화 후 값)"
+                                  : vr
+                                  ? `${l.level}초월부터 ${valueText({ ...op, ...vr, opKind: op.opKind } as EditableMicroOp, vr.payload)}`
+                                  : "에 반영"}
+                              </div>
+                            );
+                          })}
+                        {l.mode === "skill" && <div className="py-1 text-[12.5px]">스킬 쿨타임 칸 (op 아님)</div>}
+                      </div>
+                      {(l.mode === "base" || l.mode === "add") &&
+                        visible.map((id) => <OpRow key={id} op={byId.get(id)!} no={opNo.get(id)!} v={v} />)}
+                      {l.mode === "add" && visible.length > 0 && (
+                        <div className="px-3 pb-1 text-[12px]">
+                          <b>{l.section === "upgrade" ? "스킬 강화로 추가" : `${l.level}초월부터 추가`}</b>
+                        </div>
+                      )}
+                      {iss.map((t, i) => (
+                        <div key={i} className="px-3 py-1 text-[12.5px]">
+                          <b>확인 필요</b> {t}
+                        </div>
+                      ))}
+                      {l.mode === "none" && !iss.length && <div className="px-3 py-1 text-[12.5px]"><b>확인 필요</b> 만든 op 없음</div>}
+                    </div>
+                  </React.Fragment>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+        {v.diff.gone.length > 0 && (
+          <div className="border border-[#d0d7de] rounded-xl px-3 py-2 text-[12.5px]">
+            <b>DB 에만 있던 op ({v.diff.gone.length})</b> — 새 분해에는 없음
+            <div className="mt-1 space-y-0.5">
+              {v.diff.gone.map((o, i) => (
+                <div key={i}>
+                  - {OP_KIND_META[o.opKind as keyof typeof OP_KIND_META]?.label || o.opKind} <b>{String(o.name || "").replace(/^-/, "")}</b> {valueText(o as EditableMicroOp, o.payload || {})} · {targetText(o as EditableMicroOp)} · {trigText(o as EditableMicroOp)}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
