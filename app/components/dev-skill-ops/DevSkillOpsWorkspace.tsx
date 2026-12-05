@@ -92,7 +92,7 @@ function parse<T>(raw: unknown, fallback: T): T {
   }
 }
 
-interface SkillView {
+export interface SkillView {
   row: Row;
   ops: OpLike[];
   opsSource: "db" | "handmade" | "handmade_db" | "auto";
@@ -100,13 +100,13 @@ interface SkillView {
   textFromComponents: boolean;
   ana: SkillAnalysis;
 }
-interface FormView {
+export interface FormView {
   id: string;
   form: string;
   img: string;
   skills: SkillView[];
 }
-interface HeroView {
+export interface HeroView {
   id: string;
   name: string;
   rar: string;
@@ -225,6 +225,29 @@ function opValueText(op: OpLike): string {
   return String(op.coeffOrValue || "").replace(/^-/, "");
 }
 
+/** 다른 Dev 탭(engine architecture)도 같은 데이터를 쓰도록 분리한 불러오기 */
+export async function loadHeroViews(): Promise<HeroView[]> {
+  const [cat, mo, por] = (await Promise.all([
+    fetch("/api/simulator/catalog").then((r) => r.json()),
+    fetch("/api/heroes/micro-ops")
+      .then((r) => r.json())
+      .catch(() => ({})),
+    fetch("/encyclopedia/portraits.json")
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({})),
+  ])) as Row[];
+  if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
+  return buildHeroes(cat, (mo?.overrides as Record<string, HeroSkillMicroOpsOverride>) || {}, por);
+}
+
+/** 오른쪽 셋째 칸을 바꿔 끼우기 위한 설정 (engine architecture 탭: 문제점 대신 '새 엔진 표현') */
+export interface ThirdCol {
+  title: string;
+  /** line: 원문 줄 (머리줄이면 isHeader, 못 맞춘 op 칸이면 undefined) */
+  render: (fs: Finding[], line: SkillAnalysis["lines"][number] | undefined, s: SkillView) => React.ReactNode;
+  badge?: (s: SkillView) => React.ReactNode;
+}
+
 export default function DevSkillOpsWorkspace() {
   const [heroes, setHeroes] = useState<HeroView[] | null>(null);
   const [error, setError] = useState("");
@@ -239,17 +262,7 @@ export default function DevSkillOpsWorkspace() {
   useEffect(() => {
     (async () => {
       try {
-        const [cat, mo, por] = (await Promise.all([
-          fetch("/api/simulator/catalog").then((r) => r.json()),
-          fetch("/api/heroes/micro-ops")
-            .then((r) => r.json())
-            .catch(() => ({})),
-          fetch("/encyclopedia/portraits.json")
-            .then((r) => (r.ok ? r.json() : {}))
-            .catch(() => ({})),
-        ])) as Row[];
-        if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
-        const hs = buildHeroes(cat, (mo?.overrides as Record<string, HeroSkillMicroOpsOverride>) || {}, por);
+        const hs = await loadHeroViews();
         setHeroes(hs);
         const eve = hs.find((h) => h.name === "이브");
         setSel((eve || hs[0])?.id || "");
@@ -583,7 +596,7 @@ function GapCatalog({
   );
 }
 
-function SkillDetail({ s }: { s: SkillView }) {
+export function SkillDetail({ s, third }: { s: SkillView; third?: ThirdCol }) {
   const sk = s.row;
   const gaps = s.ana.gapIds.map((id) => GAP_KINDS[id]).filter(Boolean);
   const hasIssue = SEVS.some((sv) => s.ana.counts[sv]);
@@ -619,8 +632,12 @@ function SkillDetail({ s }: { s: SkillView }) {
         </div>
         <div className="ml-auto flex flex-col items-end gap-1">
           <div className="flex items-center gap-1.5">
-            {SEVS.map((sv) => (s.ana.counts[sv] ? <SevBadge key={sv} sev={sv} n={s.ana.counts[sv]} /> : null))}
-            {!hasIssue && <span className="text-[11px] font-bold text-emerald-600">문제 없음</span>}
+            {third?.badge ? third.badge(s) : (
+              <>
+                {SEVS.map((sv) => (s.ana.counts[sv] ? <SevBadge key={sv} sev={sv} n={s.ana.counts[sv]} /> : null))}
+                {!hasIssue && <span className="text-[11px] font-bold text-emerald-600">문제 없음</span>}
+              </>
+            )}
           </div>
           <span className="text-[10.5px] text-slate-400">
             op 출처: {s.opsSource === "db" ? "DB 저장값" : s.opsSource === "handmade_db" ? "Claude 직접 작성 (DB 저장됨)" : s.opsSource === "handmade" ? "Claude 직접 작성 (DB 아님)" : "자동 분해 (DB 아님)"}
@@ -629,7 +646,7 @@ function SkillDetail({ s }: { s: SkillView }) {
         </div>
       </header>
 
-      {gaps.length > 0 && (
+      {!third && gaps.length > 0 && (
         <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50/60 px-3 py-2 text-[11.5px] space-y-1">
           <div className="font-bold text-rose-700">필요한 수정</div>
           {gaps.map((g) => (
@@ -647,7 +664,7 @@ function SkillDetail({ s }: { s: SkillView }) {
         </div>
       )}
 
-      <AlignedTable s={s} />
+      <AlignedTable s={s} third={third} />
     </section>
   );
 }
@@ -879,7 +896,9 @@ function SectionBar({ section, header }: { section: string; header: string }) {
   );
 }
 
-function AlignedTable({ s }: { s: SkillView }) {
+function AlignedTable({ s, third }: { s: SkillView; third?: ThirdCol }) {
+  const Prob = ({ fs, line }: { fs: Finding[]; line?: SkillAnalysis["lines"][number] }) =>
+    third ? <>{third.render(fs, line, s)}</> : <ProblemList fs={fs} />;
   const hm = isHM(s);
   const { lineOps, unmatched } = useMemo(() => alignOpsToLines(s.ana.lines, s.ops), [s]);
   // macro op = 같은 구역·같은 대상 줄 아래 줄들
@@ -904,7 +923,7 @@ function AlignedTable({ s }: { s: SkillView }) {
         <div className={colHead}>
           분해 <span className="font-semibold text-slate-400 text-[11px]">위 줄 = 엔진이 읽는 칸 · 점선 노란 칸 = 엔진이 안 읽는 글</span>
         </div>
-        <div className={colHead}>문제점</div>
+        <div className={colHead}>{third ? third.title : "문제점"}</div>
       </div>
 
       <div className="space-y-2.5">
@@ -927,7 +946,7 @@ function AlignedTable({ s }: { s: SkillView }) {
                     <OpHead />
                   </div>
                   <div className={`${cellCls(2, true, n === 0)} px-3 py-1.5`}>
-                    <ProblemList fs={b.lines.filter((l) => l.isHeader).flatMap((l) => l.findings)} />
+                    <Prob fs={b.lines.filter((l) => l.isHeader).flatMap((l) => l.findings)} line={b.lines.find((l) => l.isHeader) || { idx: -1, section: b.section as any, header: b.header, text: b.header, isHeader: true, findings: [] }} />
                   </div>
                 </>
               )}
@@ -944,7 +963,7 @@ function AlignedTable({ s }: { s: SkillView }) {
                         <span className="text-[12px] text-[#64748b] pl-2"><SkillText text={l.text} /></span>
                       ) : (
                         <>
-                          {w ? (
+                          {w && !third ? (
                             <span title={SEVERITY_META[w].label} className={`mr-1.5 mt-[0.6em] flex-none w-[7px] h-[7px] rounded-full ${SEV_DOT[w]}`} />
                           ) : (
                             <span className="mr-1.5 flex-none text-[#94a3b8]">-</span>
@@ -961,7 +980,7 @@ function AlignedTable({ s }: { s: SkillView }) {
                       )}
                     </div>
                     <div className={`${cellCls(2, first, last)} px-3 py-1.5`}>
-                      <ProblemList fs={fs} />
+                      <Prob fs={fs} line={l} />
                     </div>
                   </React.Fragment>
                 );
@@ -985,7 +1004,7 @@ function AlignedTable({ s }: { s: SkillView }) {
                     <OpLine op={s.ops[i]} i={i} hm={hm} sev={worst(fs)} />
                   </div>
                   <div className={`${cellCls(2, false, last)} px-3 py-1.5`}>
-                    <ProblemList fs={fs} />
+                    <Prob fs={fs} />
                   </div>
                 </React.Fragment>
               );
@@ -995,7 +1014,7 @@ function AlignedTable({ s }: { s: SkillView }) {
       </div>
 
       {!s.ops.length && <div className="mt-2 text-[12px] text-slate-400">저장된 op 가 없습니다.</div>}
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-slate-500">
+      <div className={`mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-slate-500 ${third ? "hidden" : ""}`}>
         {SEV_ORDER.map((sv) => (
           <span key={sv} className="flex items-center gap-1">
             <span className={`inline-block w-1.5 h-1.5 rounded-full ${SEV_DOT[sv]}`} />

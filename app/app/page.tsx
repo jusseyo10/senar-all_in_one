@@ -5,6 +5,7 @@ import {
   BookOpen,
   Compass,
   FlaskConical,
+  Network,
   Download,
   Gem,
   Layers,
@@ -18,6 +19,7 @@ import {
 import EffectsWorkspace from "@/components/effects/EffectsWorkspace";
 import EncyclopediaWorkspace from "@/components/encyclopedia/EncyclopediaWorkspace";
 import DevSkillOpsWorkspace from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
+import EngineArchitectureWorkspace from "@/components/dev-engine-architecture/EngineArchitectureWorkspace";
 import HeroesWorkspace, { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import DecksWorkspace from "@/components/decks/DecksWorkspace";
 import GearPetsWorkspace from "@/components/gear-pets/GearPetsWorkspace";
@@ -29,7 +31,7 @@ import { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/gro
 // 예전 영웅 DB 탭(다른 개발자 작업)을 메뉴에 다시 보이게 하려면 true
 const SHOW_LEGACY_HERO_TAB = false;
 
-type TabKey = "overview" | "effects" | "encyclopedia" | "devops" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
+type TabKey = "overview" | "effects" | "encyclopedia" | "devops" | "devarch" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
 
 interface OverviewStats {
   heroes: number;
@@ -198,6 +200,15 @@ export default function ChueokGuildPortalPage() {
           >
             <span className="flex items-center gap-2.5">
               <FlaskConical className="w-4 h-4" /> Dev-스킬 ops 분리
+            </span>
+          </button>
+
+          <button
+            onClick={() => setTab("devarch")}
+            className={`nav-btn ${tab === "devarch" ? "active" : ""}`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Network className="w-4 h-4" /> Dev-engine architecture
             </span>
           </button>
 
@@ -432,6 +443,7 @@ export default function ChueokGuildPortalPage() {
         )}
 
         {tab === "devops" && <DevSkillOpsWorkspace />}
+        {tab === "devarch" && <EngineArchitectureWorkspace />}
 
         {tab === "heroes" && (
           <HeroesWorkspace
