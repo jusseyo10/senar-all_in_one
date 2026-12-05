@@ -180,7 +180,7 @@ function parseTarget(text: string, sideHint?: string): Tgt {
   if (/버프가\s*많은\s*순/.test(t)) return { side, selector: "most_buffs", count: n ?? 1, filter: filter?.replace(/버프가\s*많은\s*순,?\s*/, "") || undefined };
   if (/후열/.test(base) && !n) return { side, selector: "back_row", count: 5, filter };
   if (/전열/.test(base) && !n) return { side, selector: "front_row", count: 5, filter };
-  if (/^모든/.test(base) || base === "아군" || base === "적군" || (/아군|적군/.test(base) && !n && !/단일/.test(base) && filters.length > 0)) return { side, selector: "all", count: 5, filter };
+  if (/^모든/.test(base) || /전체/.test(base) || base === "아군" || base === "적군" || (/아군|적군/.test(base) && !n && !/단일/.test(base) && filters.length > 0)) return { side, selector: "all", count: 5, filter };
   if (/단일/.test(base) || n === 1) return { side, selector: "single", count: 1, filter };
   if (n) return { side, selector: "n_random", count: n, filter };
   return { side, selector: side === "enemy" ? "single" : "all", count: side === "enemy" ? 1 : 5, filter };
@@ -383,7 +383,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const t: Trig = { notes: [] };
     const conds = (c.conditions || []).map((x) => x.replace(/^[-*\s]+/, "").replace(/^효과\s*(?:상승|추가)\s*[:：]\s*/, "").trim()).filter(Boolean);
     // 원문 줄 앞머리의 조건("… 시, …")도 같이 본다
-    const head = text.match(/^(.*?(?:시|경우|되면))[,，]\s*/);
+    const head = text.match(/^(.*?(?:시|경우|되면))[,，]\s*/) || text.match(/^(.*?처치\s*시)\s+/);
     // 대상 머리줄의 "반격 발동 시 적군 2명" 같은 앞 조건도 트리거로 본다
     const tgtHead = (c.target_selector_text || "").match(/^((?:반격|협공)\s*발동\s*시)/);
     const all = [...conds, ...(head ? [head[1]] : []), ...(tgtHead ? [tgtHead[1]] : [])];
@@ -438,6 +438,13 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const payload: MicroOpPayload = { ...opts.payload };
     if (t.requireTargetStatus) payload.requireTargetStatus = t.requireTargetStatus;
     if (t.atkCapPct && payload.scalings) payload.scalings = payload.scalings.map((s) => (/max_hp|cur_hp/.test(s.basis) ? { ...s, atkCapPct: t.atkCapPct } : s));
+    // 자기 스킬 쿨타임 감소·초기화는 대상이 자신 ("… 처치 시 [이 스킬] 쿨타임 초기화")
+    if (opts.kind === "cd_shift" && (opts.text.includes(`[${skill.name}]`) || /자신의?\s*(?:모든\s*)?스킬\s*쿨타임/.test(opts.text))) {
+      tgt.side = "self";
+      tgt.selector = "self";
+      tgt.count = 1;
+      tgt.filter = undefined;
+    }
     const macroKey = `${c.target_selector_text}|${(c.conditions || []).join("|")}|${c.section}${c.section_level ?? ""}`;
     return {
       id: mkId(),
@@ -447,7 +454,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       opKind: opts.kind,
       transcendenceTag: "base",
       name: opts.name,
-      target: c.target_selector_text || "",
+      target: tgt.selector === "self" && c.target_side !== "self" && opts.kind === "cd_shift" ? "자신" : c.target_selector_text || "",
       chancePct: opts.chance ?? 100,
       condition: [condLabel(c, t, trig), ...t.notes].filter(Boolean).join(" · "),
       coeffOrValue: opts.text,
@@ -537,7 +544,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
           terms: tms.map((m) => ({ stat: basisOf(m[1]) === "phys_atk" ? "physical_attack" : basisOf(m[1]) === "magic_atk" ? "magic_attack" : basisOf(m[1]) === "def" ? "defense" : basisOf(m[1]) === "caster_max_hp" ? "max_hp" : "attack", percent: Number(m[2]) })),
           hits: Number(tms[0][3] || 1),
           traits: /관통/.test(effText) ? ["관통"] : [],
-          is_additional: /추가\s*피해/.test(effText),
+          is_additional: /추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(effText),
         };
     }
     if (ds && ds.terms && ds.terms.length) {
@@ -546,8 +553,8 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       );
       const traits = ds.traits || [];
       const ignM = text.match(/방어(?:력)?\s*무시\s*(\d+)%|(\d+)%\s*방어\s*무시/);
-      const otherMain = comps.some((x) => x !== c && x.section === "base" && x.damage_spec && !x.damage_spec.is_additional && !/추가\s*피해/.test(x.source_text || ""));
-      const kind: MicroOpKind = (ds.is_additional || /추가\s*피해/.test(effText)) && otherMain ? "conditional_bonus_damage" : "damage";
+      const otherMain = comps.some((x) => x !== c && x.section === "base" && x.damage_spec && !x.damage_spec.is_additional && !/추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(x.source_text || ""));
+      const kind: MicroOpKind = (ds.is_additional || /추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(effText)) && otherMain ? "conditional_bonus_damage" : "damage";
       out.push(
         buildOp(c, {
           kind,
@@ -737,6 +744,53 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       return best;
     };
     let target: EditableMicroOp | undefined;
+    // 대상 수 변경: 같은 대상 줄의 op 전부에 적용 (주 피해와 그 디버프가 함께 바뀜)
+    if (/대상\s*수/.test(head)) {
+      const hdr = (c.target_selector_text || "").trim();
+      const main = ops.find((o) => o.opKind === "damage") ?? ops.find((o) => o.targetSide === "enemy") ?? ops[0];
+      const bodySide = parseTarget(body).side;
+      const sideOk = (o: EditableMicroOp) => o.targetSelector !== "self" && (!/적군|아군/.test(body) || o.targetSide === bodySide);
+      let pool = ops.filter((o) => o.target === hdr && o.transcendenceTag !== "upgrade" && sideOk(o));
+      if (!pool.length) pool = ops.filter((o) => o.target === main?.target && sideOk(o));
+      if (!pool.length) {
+        issues.push({ kind: "unmapped_upgrade", text, note: head });
+        lines.push(lineOf(c, "none", []));
+        return;
+      }
+      const tg = parseTarget(body, pool[0].targetSide);
+      for (const o of pool) {
+        if (level === 0) {
+          o.target = body;
+          o.targetSide = tg.side;
+          o.targetSelector = tg.selector;
+          o.targetCount = tg.count;
+          continue;
+        }
+        const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+        o.variants = [
+          ...(o.variants || []),
+          {
+            minTranscendence: level,
+            name: o.name,
+            target: body,
+            chancePct: prev?.chancePct ?? o.chancePct,
+            condition: o.condition,
+            coeffOrValue: text,
+            targetSide: tg.side,
+            targetSelector: tg.selector,
+            targetCount: tg.count,
+            triggerType: o.triggerType,
+            triggerCount: o.triggerCount,
+            triggerParam: o.triggerParam,
+            maxPerBattle: o.maxPerBattle,
+            payload: { ...(prev?.payload || o.payload || {}) },
+          },
+        ];
+        if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+      }
+      lines.push(lineOf(c, "change", pool.map((o) => o.id)));
+      return;
+    }
     if (/^(치명타|약점\s*공격)\s*확률\s*100%\s*추가\s*적용|^치명타\s*피해\s*\d+%\s*추가\s*적용/.test(body)) {
       target = pick((o) => o.opKind === "damage");
     } else if (/피해량|회복량/.test(head) || /피해량\s*추가/.test(head)) {
@@ -749,7 +803,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       const condLike = /경우|중첩당|\[[^\]]+\]\s*상태|이하일|이상일|발생\s*시|시\s*각\s*공격/.test(body);
       const main = dmgAll.find((o) => o.opKind === "damage" && o.triggerType === "immediate") ?? dmgAll[0];
       target = /회복량/.test(head) || /^생명력\s*회복량/.test(body)
-        ? pick((o) => o.opKind === "heal")
+        ? (/지속\s*회복/.test(body) ? pick((o) => o.payload?.effectName === "지속 회복") : pick((o) => o.opKind === "heal" && o.payload?.effectName !== "지속 회복")) ?? pick((o) => o.opKind === "heal")
         : scoped
         ? scoped[scoped.length - 1]
         : condLike && dmgAll.some((o) => o !== main)
