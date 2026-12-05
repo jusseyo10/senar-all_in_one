@@ -15,6 +15,7 @@ import {
 import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
+import { WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import type {
   CastPrecondition,
   CompiledModifierTemplate,
@@ -1236,6 +1237,8 @@ function parseDamageAndEffectsFromText(
       if (Array.isArray(rawOps) && rawOps.length > 0) {
         const activeOps: import("./simTypes").EditableMicroOp[] = [];
         let seenDamage = false;
+        // 주 피해 op(스킬 시전에 바로 실행되는 첫 적군 피해 op). 같은 대상의 피해 op 는 수치를 합친다 (예: 공격력 % + 고정 피해가 두 op 로 나뉜 경우)
+        let mainDamageOp: import("./simTypes").EditableMicroOp | null = null;
         for (const rawOp of rawOps) {
           if (rawOp.transcendenceTag === "t2_add" && transcendence < 2) continue;
           if (rawOp.transcendenceTag === "t6_add" && transcendence < 6) continue;
@@ -1246,10 +1249,15 @@ function parseDamageAndEffectsFromText(
               .filter((v) => transcendence >= v.minTranscendence)
               .sort((a, b) => b.minTranscendence - a.minTranscendence)[0];
             if (matchedVar) {
-              activeOp = hydrateMicroOpV2({ ...activeOp, ...matchedVar });
+              // 조건부 추가 피해는 조건 글(대상이 [X] 상태일 경우, 각 공격마다 …)을 원래 줄에서 읽으므로 글은 원래 것을 유지
+              const keepText = activeOp.opKind === "conditional_bonus_damage" ? { coeffOrValue: activeOp.coeffOrValue } : {};
+              activeOp = hydrateMicroOpV2({ ...activeOp, ...matchedVar, ...keepText });
             }
           }
           activeOps.push(activeOp);
+          // 옛 컴파일 칸(피해 계수·대상·회복 계수·효과 수치)은 '스킬 시전 시 바로 실행되는 op' 로만 덮는다.
+          // 트리거 op(권능 발동 시, 반격 시 등)·조건부 추가 피해·대상 상태 조건 op 는 감시표/추가 피해 실행기가 따로 처리한다.
+          if (!isCastTimeOp(activeOp)) continue;
 
           const mappedTarget = v2TargetToSelectorKind(
             activeOp.targetSide,
@@ -1259,7 +1267,14 @@ function parseDamageAndEffectsFromText(
 
           if (activeOp.opKind === "damage") {
             seenDamage = true;
-            if (activeOp.targetSide === "enemy") {
+            if (activeOp.targetSide !== "enemy") continue;
+            if (mainDamageOp) {
+              const sameTarget =
+                mainDamageOp.targetSelector === activeOp.targetSelector &&
+                mainDamageOp.targetCount === activeOp.targetCount;
+              if (!sameTarget) continue; // 주 대상이 아닌 피해(동일열 등)는 주 피해 칸을 덮지 않는다
+            } else {
+              mainDamageOp = activeOp;
               compiledSpec.targetKind = mappedTarget.kind;
               compiledSpec.targetCount = mappedTarget.count;
             }
@@ -1350,6 +1365,118 @@ function parseDamageAndEffectsFromText(
   }
 
   return compiledSpec;
+}
+
+/** 스킬 시전 시 바로 실행되는 op 인가 (트리거·조건부·호출 op 가 아님) */
+function isCastTimeOp(op: import("./simTypes").EditableMicroOp): boolean {
+  const t = op.triggerType ?? "immediate";
+  if (t !== "immediate" && t !== "on_hit") return false;
+  if (op.opKind === "conditional_bonus_damage" || op.opKind === "passive_trigger") return false;
+  if (op.payload?.requireTargetStatus) return false;
+  return true;
+}
+
+/**
+ * 감시표 항목 만들기: 스킬 op 중 엔진의 스킬 시전 흐름 밖에서 발동하는 트리거 op(권능 발동 시, 적군 사망 시 …)를
+ * 같은 스킬·같은 조건끼리 묶는다. 적에게 거는 피해·효과는 합성 스킬로 컴파일해 두고(기존 스킬 파이프라인 재사용),
+ * 자신·아군 효과는 directOps 로 둔다.
+ */
+function buildWatchGroups(
+  hero: SimHeroData,
+  formSkills: SimHeroSkillData[],
+  compiledSkills: CompiledSkillSpec[],
+  transcendence: number,
+  attackType: SimAttackType
+): import("./simTypes").CompiledWatchGroup[] {
+  type Op = import("./simTypes").EditableMicroOp;
+  const out: import("./simTypes").CompiledWatchGroup[] = [];
+  const PIPE_KINDS = new Set(["damage", "status_dot", "status_cc", "stat_mod", "buff_dispel", "turn_reduce"]);
+  compiledSkills.forEach((spec, idx) => {
+    const sk = formSkills[idx];
+    const ops = spec.microOps ?? [];
+    const groups = new Map<string, { code: string; count: number; ops: Op[] }>();
+    for (const op of ops) {
+      const t = parseWatchTrigger(op);
+      if (!t || t.callSkill) continue;
+      if (watchSkipReason(hero.name, t.code, op)) continue;
+      if (!(WATCH_TRIGGERS as string[]).includes(t.code)) continue;
+      const key = `${op.triggerParam}|${JSON.stringify(op.macroCondition ?? null)}`;
+      const g = groups.get(key) ?? { code: t.code, count: t.count, ops: [] };
+      g.ops.push(op);
+      groups.set(key, g);
+    }
+    let n = 0;
+    for (const g of groups.values()) {
+      n++;
+      const hasSwap = g.ops.some((o) => o.opKind === "hp_swap");
+      const pipeOps = hasSwap ? [] : g.ops.filter((o) => o.targetSide === "enemy" && PIPE_KINDS.has(o.opKind));
+      const directOps = g.ops.filter((o) => !pipeOps.includes(o));
+      const condTexts = g.ops
+        .map((o) => (o.condition && o.condition !== "즉시" ? o.condition.split("·").pop()!.trim() : ""))
+        .filter(Boolean);
+      const condLabel = condTexts.sort((a, b) => b.length - a.length)[0] || WATCH_LABEL[g.code] || g.code;
+      let skill: CompiledSkillSpec | undefined;
+      if (pipeOps.length > 0) {
+        const strip = (txt: string, cond: string) => {
+          let r = txt || "";
+          for (const c of (cond || "").split("·").map((x) => x.trim()).filter(Boolean)) r = r.replace(c, "");
+          return r.replace(/^[\s,·]+/, "").trim();
+        };
+        const lines: string[] = [];
+        let lastHeader = "";
+        for (const o of pipeOps) {
+          const header = strip(o.target, o.condition) || "적군";
+          if (header !== lastHeader) {
+            lines.push(header);
+            lastHeader = header;
+          }
+          lines.push(`- ${strip(o.coeffOrValue, o.condition)}`);
+        }
+        const rawTail = (sk.raw_excerpt || "").split(/(?=부가효과\s*상세내용|추가효과\s*상세내용)/).slice(1).join("");
+        const synthOps = pipeOps.map((o) => ({
+          ...o,
+          triggerType: "immediate" as const,
+          triggerParam: undefined,
+          triggerCount: undefined,
+          condition: "즉시",
+          queueType: "Pre" as const,
+          transcendenceTag: "base" as const,
+          variants: undefined,
+          macroCondition: undefined,
+        }));
+        const synth: SimHeroSkillData = {
+          id: `${sk.id}_watch${n}`,
+          hero_id: hero.id,
+          form_id: sk.form_id,
+          slot: "passive",
+          name: `${sk.name}(${condLabel})`,
+          kind: "패시브",
+          cooldown_seconds: 0,
+          awakening_gauge_cost: 0,
+          icon_path: null,
+          raw_excerpt: [`${sk.name}(${condLabel})`, ...lines, rawTail].join("\n"),
+          components_json: "[]",
+          micro_ops_json: JSON.stringify(synthOps),
+        };
+        skill = parseDamageAndEffectsFromText(hero, synth, transcendence, attackType);
+      }
+      out.push({
+        id: `${sk.id}_w${n}`,
+        heroName: hero.name,
+        skillName: sk.name,
+        label: condLabel,
+        trigger: g.code as import("./simTypes").WatchTriggerCode,
+        need: g.count,
+        maxPerBattle: g.ops.find((o) => o.maxPerBattle)?.maxPerBattle,
+        maxPerRound: g.ops.find((o) => o.maxPerRound)?.maxPerRound,
+        queueType: g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
+        macroCondition: g.ops.find((o) => o.macroCondition)?.macroCondition,
+        skill,
+        directOps,
+      });
+    }
+  });
+  return out;
 }
 
 function compileHeroSurvivalAndPassives(params: {
@@ -3050,6 +3177,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       passiveSkill,
       passiveRawText,
       passivePermanentMods: passiveInfo.permanentMods,
+      watchGroups: buildWatchGroups(hero, formSkills, compiledSkills, sl.transcendence, attackType),
       passiveTeamAuras: passiveInfo.teamAuras,
       hasRoleSupportBonus: passiveInfo.hasRoleSupportBonus,
       ringEffects: {

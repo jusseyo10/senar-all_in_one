@@ -301,6 +301,10 @@ export function computeSingleHitDamage(params: {
   precomputedMiss?: boolean;
   isBasicOrCounter?: boolean;
   aoeTargetCount?: number;
+  /** 치명타가 터진 타에만 더하는 공격력 계수 (조건부 추가 피해 "치명타 발생 시") */
+  onCritAtkCoeff?: number;
+  /** 약점 공격이 터진 타에만 더하는 공격력 계수 (조건부 추가 피해 "약점 공격 발생 시") */
+  onWeakAtkCoeff?: number;
 }): {
   damage: number;
   isCrit: boolean;
@@ -332,13 +336,15 @@ export function computeSingleHitDamage(params: {
     precomputedMiss,
     isBasicOrCounter = false,
     aoeTargetCount = 0,
+    onCritAtkCoeff = 0,
+    onWeakAtkCoeff = 0,
   } = params;
 
   const hpPortion =
     targetMaxHpCoeff > 0
       ? Math.min(defender.maxHp * targetMaxHpCoeff, atkSnap.atk * targetMaxHpAtkCap)
       : 0;
-  const baseDamage =
+  let baseDamage =
     atkSnap.atk * atkCoeff +
     atkSnap.def * defCoeff +
     defSnap.def * targetDefCoeff +
@@ -443,6 +449,9 @@ export function computeSingleHitDamage(params: {
     else if (isWeak) hitTag = "WEAK";
     else if (isBlock) hitTag = "BLOCK";
   }
+
+  if (isCrit && onCritAtkCoeff > 0) baseDamage += atkSnap.atk * onCritAtkCoeff;
+  if (isWeak && onWeakAtkCoeff > 0) baseDamage += atkSnap.atk * onWeakAtkCoeff;
 
   const totalMult = defMult * dmgUpMult * vulnMult * ampMult * drMult * condMult * hitMult;
   let dmg = Math.floor(baseDamage * totalMult);

@@ -1,0 +1,113 @@
+/**
+ * 조건부 추가 피해(conditional_bonus_damage op) 판정.
+ *
+ * 스킬의 주 피해 한 타마다 불러서, 조건이 맞는 추가 피해 op 의 계수를 그 타의 계수에 더한다.
+ *  - 치명타 발생 시 / 약점 공격 발생 시: 판정 뒤에 정해지므로 onCrit/onWeak 계수로 따로 돌려주고 computeSingleHitDamage 가 판정 후 더한다
+ *  - "각 공격마다" 가 없으면 첫 타에만 붙인다
+ *  - 탑 한정·자원 소모(인고·마력 정화) 줄은 실행하지 않는다
+ * 추가 피해 부분의 관통·방어 무시는 주 피해 판정을 같이 쓴다(따로 계산하지 않음).
+ */
+import type { CompiledSkillSpec, EditableMicroOp, UnitState } from "./simTypes";
+import { computeUnitCombatSnapshot } from "./formulas";
+
+export interface BonusDamageResult {
+  extraAtkCoeff: number;
+  extraDefCoeff: number;
+  extraTargetMaxHpCoeff: number;
+  onCritAtkCoeff: number;
+  onWeakAtkCoeff: number;
+}
+
+const ZERO: BonusDamageResult = { extraAtkCoeff: 0, extraDefCoeff: 0, extraTargetMaxHpCoeff: 0, onCritAtkCoeff: 0, onWeakAtkCoeff: 0 };
+
+function hasStatus(u: UnitState, name: string): boolean {
+  if (name === "화상") return u.fifoMods.some((m) => m.stat === "burn" || m.stat === "flame" || m.label.includes("화상"));
+  return u.fifoMods.some((m) => m.label.includes(name)) || u.permanentMods.some((m) => m.label.includes(name));
+}
+
+/** op 하나의 조건 배수(0 이면 이번 타에 안 붙음). 치명·약점 조건은 kind 로 따로 알림 */
+function evalCondition(
+  op: EditableMicroOp,
+  caster: UnitState,
+  target: UnitState,
+  units: UnitState[]
+): { mult: number; when: "always" | "crit" | "weak" } | null {
+  const txt = op.coeffOrValue || "";
+  const req = op.payload?.requireTargetStatus;
+  if (/무한의\s*탑|시련의\s*탑/.test(txt + op.condition)) return null;
+  if (/소모하여/.test(txt)) return null;
+  let mult = 1;
+  let when: "always" | "crit" | "weak" = "always";
+
+  if (req && !hasStatus(target, req)) return null;
+  const selfM = txt.match(/자신이\s*\[([^\]]+)\]\s*상태일/);
+  if (selfM && !hasStatus(caster, selfM[1])) return null;
+  if (/치명타\s*발생\s*시/.test(txt)) when = "crit";
+  if (/약점\s*공격\s*(?:피해\s*)?발생\s*시/.test(txt)) when = "weak";
+
+  const hpLe = txt.match(/현재\s*생명력이\s*(\d+)%\s*이하일/);
+  if (hpLe && target.hp / Math.max(1, target.maxHp) > Number(hpLe[1]) / 100) return null;
+  const hpGe = txt.match(/현재\s*생명력이\s*(\d+)%\s*이상일/);
+  if (hpGe && target.hp / Math.max(1, target.maxHp) < Number(hpGe[1]) / 100) return null;
+
+  if (/대상의\s*공격력이\s*자신의\s*공격력보다\s*낮을/.test(txt)) {
+    if (computeUnitCombatSnapshot(target).atk >= computeUnitCombatSnapshot(caster).atk) return null;
+  }
+  if (/대상의\s*속공이\s*자신의\s*속공보다\s*낮을/.test(txt)) {
+    if (computeUnitCombatSnapshot(target).speed >= computeUnitCombatSnapshot(caster).speed) return null;
+  }
+  if (/최대\s*생명력이\s*가장\s*높은\s*적군일/.test(txt)) {
+    const foes = units.filter((u) => u.alive && u.spec.side === target.spec.side);
+    const top = foes.reduce((a, b) => (b.maxHp > a.maxHp ? b : a), target);
+    if (top !== target) return null;
+  }
+  if (/보유하고\s*있는\s*디버프\s*1개당/.test(txt)) {
+    const cap = Number(txt.match(/\[최대\s*(\d+)개\]/)?.[1] ?? 99);
+    const n = target.fifoMods.filter((m) => m.kind === "debuff" || m.kind === "dot" || m.kind === "cc").length;
+    mult = Math.min(cap, n);
+  } else if (/보유하고\s*있는\s*버프\s*1개당/.test(txt)) {
+    const cap = Number(txt.match(/\[최대\s*(\d+)개\]/)?.[1] ?? 99);
+    const n = target.fifoMods.filter((m) => m.kind === "buff" || m.kind === "hot" || m.kind === "shield").length;
+    mult = Math.min(cap, n);
+  }
+  const stackM = txt.match(/\[귀면\]\s*(\d+)중첩당/);
+  if (stackM) {
+    mult = Math.floor((caster.customCounters["gwimyeon_stacks"] ?? 0) / Number(stackM[1]));
+  }
+  const tf = op.targetFilter;
+  if (tf && /강자\s*주시/.test(tf) && !hasStatus(target, "강자 주시")) return null;
+  if (mult <= 0) return null;
+  return { mult, when };
+}
+
+export function evalBonusDamage(
+  caster: UnitState,
+  target: UnitState,
+  skill: CompiledSkillSpec,
+  hitIndex: number,
+  units: UnitState[]
+): BonusDamageResult {
+  const ops = skill.microOps;
+  if (!ops || ops.length === 0) return ZERO;
+  let out: BonusDamageResult | null = null;
+  for (const op of ops) {
+    if (op.opKind !== "conditional_bonus_damage") continue;
+    if (op.triggerType && op.triggerType !== "immediate" && op.triggerType !== "on_hit") continue;
+    const everyHit = /각\s*공격\s*마다|각\s*공격마다/.test(op.coeffOrValue || "");
+    if (!everyHit && hitIndex > 0) continue;
+    const c = evalCondition(op, caster, target, units);
+    if (!c) continue;
+    out = out ?? { ...ZERO };
+    for (const sc of op.payload?.scalings ?? []) {
+      const v = (sc.coeffPct / 100) * c.mult;
+      if (sc.basis === "def") out.extraDefCoeff += v;
+      else if (sc.basis === "target_max_hp") out.extraTargetMaxHpCoeff += v;
+      else if (sc.basis === "atk" || sc.basis === "phys_atk" || sc.basis === "magic_atk") {
+        if (c.when === "crit") out.onCritAtkCoeff += v;
+        else if (c.when === "weak") out.onWeakAtkCoeff += v;
+        else out.extraAtkCoeff += v;
+      }
+    }
+  }
+  return out ?? ZERO;
+}

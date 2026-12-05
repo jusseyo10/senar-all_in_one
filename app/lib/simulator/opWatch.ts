@@ -1,0 +1,421 @@
+/**
+ * 감시표(CAM) — 트리거가 붙은 Micro-Op 묶음을 사건이 일어날 때 실행한다.
+ *
+ * 컴파일 단계(compiler.ts)가 각 유닛의 스킬 op 중 엔진의 스킬 시전 흐름 밖에서 발동하는 것
+ * (권능 발동 시, 부활 시, 적군 사망 시, 아군 스킬 N회 등)을 묶음(CompiledWatchGroup)으로 만들어 두고,
+ * 전투 엔진은 사건이 일어날 때 emit() 으로 알린다. 감시표는 횟수·전투당/라운드당 제한·편성 조건을 보고
+ * 묶음을 행동 덱(Interrupt/Enqueue)에 넣는다.
+ *
+ * 묶음 실행:
+ *  - skill: 적에게 거는 피해·상태이상·효과는 합성 스킬로 만들어 기존 스킬 파이프라인(방어·치명·링크·방호·효과 적중)으로 실행
+ *  - directOps: 자신·아군에게 바로 적용하는 op (각성 게이지, 쿨타임, 회복, 보호막, 무효화, 면역, 스탯 버프, 생명력 교환 등)
+ *
+ * 엔진이 이미 다른 경로로 처리하는 op(권능 보호막, 부활 체력·무효화, 반격 스킬 등)는 컴파일 단계에서 빼서
+ * 두 번 적용되지 않게 한다 (watchSkipReason).
+ */
+import type {
+  CompiledModifierTemplate,
+  CompiledSkillSpec,
+  CompiledWatchGroup,
+  EditableMicroOp,
+  UnitState,
+  WatchTriggerCode,
+} from "./simTypes";
+import type { HookRuntime } from "./heroHooks";
+import { computeUnitCombatSnapshot } from "./formulas";
+
+export const WATCH_TRIGGERS: WatchTriggerCode[] = [
+  "on_authority",
+  "on_revive",
+  "on_immortal",
+  "on_indomitable",
+  "on_enemy_death",
+  "on_ally_death",
+  "on_any_death",
+  "on_self_cc",
+  "on_dispel",
+  "ally_skill_count",
+  "ally_hit_received_count",
+];
+
+export const WATCH_LABEL: Record<string, string> = {
+  on_authority: "권능 발동 시",
+  on_revive: "부활 시",
+  on_immortal: "불사 발동 시",
+  on_indomitable: "불굴 발동 시",
+  on_enemy_death: "적군 사망 시",
+  on_ally_death: "아군 사망 시",
+  on_any_death: "아군·적군 사망 시",
+  on_self_cc: "자신이 행동 제어에 걸릴 시",
+  on_dispel: "디버프 해제 시",
+  ally_skill_count: "아군 스킬 N회 발동 시",
+  ally_hit_received_count: "아군이 적의 공격에 N회 적중 시",
+};
+
+/** triggerParam("on_enemy_death:4 · callSkill:검은 밤의 탄식 · separateCast") 의 첫 칸을 읽는다 */
+export function parseWatchTrigger(op: EditableMicroOp): { code: string; count: number; callSkill?: string } | null {
+  if (op.triggerType !== "condition" || !op.triggerParam) return null;
+  const parts = op.triggerParam.split("·").map((s) => s.trim());
+  const m = parts[0].match(/^([a-z_]+)(?::(\d+))?$/);
+  if (!m) return null;
+  const call = parts.find((p) => p.startsWith("callSkill:"));
+  return {
+    code: m[1],
+    count: Math.max(1, Number(m[2] ?? op.triggerCount ?? 1)),
+    callSkill: call ? call.slice("callSkill:".length) : undefined,
+  };
+}
+
+const effName = (op: EditableMicroOp) => (op.payload?.effectName || op.name.replace(/^-/, "")).trim();
+
+/**
+ * 엔진이 이미 다른 경로로 처리해서 감시표에 넣으면 두 번 적용되는 op 이면 그 이유를 돌려준다.
+ * (원문과 같은 동작을 하는 기존 경로가 있을 때만. 원문과 다른 하드코딩은 heroHooks 에서 지우고 op 를 쓴다)
+ */
+export function watchSkipReason(heroName: string, code: string, op: EditableMicroOp): string | null {
+  const name = effName(op);
+  // 반격 발동 시 … : 컴파일러가 패시브의 반격 줄로 반격 스킬(counterSkill)을 만들어 실행한다
+  if (code === "on_counter") return "반격 스킬(counterSkill)로 실행";
+  // 협공은 엔진에 아직 없는 메커니즘
+  if (code === "on_coop") return "협공 메커니즘 없음";
+  // 권능 발동 시 자신 보호막: survival.authority 가 처리
+  if (code === "on_authority" && op.opKind === "shield" && op.targetSide === "self") return "권능 보호막(survival.authority)";
+  if (code === "on_revive") {
+    // 부활 자체·부활 시 생명력·무효화·위장·각성 게이지: survival.revive 가 처리
+    if (op.opKind === "revive") return "부활(survival.revive)";
+    if (op.opKind === "survival" && /피해 무효화|위장/.test(name)) return "부활 시 무효화·위장(survival.revive)";
+    if (op.opKind === "resource_stack") return "부활 시 각성 게이지(survival.revive)";
+  }
+  // 불굴 발동 시 회복: survival.indomitable.healAtkCoeff 가 처리
+  if (code === "on_indomitable" && op.opKind === "heal" && heroName === "동영") return "불굴 회복(survival.indomitable)";
+  // 카마도 탄지로 불굴 → 내비치는 세계: heroHooks 가 처리 (custom 효과라 op 로 표현 못 함)
+  if (code === "on_indomitable" && heroName === "카마도 탄지로") return "내비치는 세계(heroHooks)";
+  // 윤건 자신 행동 제어 시 해제·면역: heroHooks B 블록이 처리
+  if ((code === "on_self_cc" || code === "on_dispel") && heroName === "윤건") return "윤건 상태이상 해제(heroHooks)";
+  // 연속 발동·스킬 호출은 아직 기존 경로(chainOnKill·heroHooks)
+  if (op.opKind === "passive_trigger") return "스킬 호출(다음 단계)";
+  return null;
+}
+
+/* ---------------- 스탯 버프 이름 → 엔진 스탯 ---------------- */
+const STAT_EFFECTS: Array<[string, string, number]> = [
+  ["모든 공격력 증가", "all_atk_pct", 20],
+  ["물리 공격력 증가", "phys_atk_pct", 25],
+  ["마법 공격력 증가", "magic_atk_pct", 25],
+  ["방어력 증가", "def_pct", 22],
+  ["물리 피해량 증가", "phys_dmg_up_pct", 20],
+  ["마법 피해량 증가", "magic_dmg_up_pct", 20],
+  ["모든 피해량 증가", "dmg_up_pct", 20],
+  ["피해량 증가", "dmg_up_pct", 20],
+  ["치명타 확률 증가", "crit_rate_pct", 20],
+  ["치명타 피해 증가", "crit_dmg_pct", 35],
+  ["약점 공격 확률 증가", "weak_rate_pct", 25],
+  ["막기 확률 증가", "block_rate_pct", 20],
+  ["효과 적중 증가", "effect_hit_pct", 25],
+  ["효과 저항 증가", "effect_resist_pct", 25],
+  ["받는 피해 감소", "dr_pct", 18],
+  ["반격 확률 증가", "counter_rate_pct", 34],
+  ["받는 회복량 증가", "incoming_heal_pct", 30],
+];
+
+function statOfEffect(name: string): { stat: string; fallback: number } | null {
+  for (const [k, stat, fb] of STAT_EFFECTS) if (name.includes(k)) return { stat, fallback: fb };
+  return null;
+}
+
+/* ---------------- 실행 런타임 ---------------- */
+export type WatchEvent =
+  | { type: "authority" | "revive" | "immortal" | "indomitable" | "self_cc"; unit: UnitState }
+  | { type: "dispel"; unit: UnitState; count: number }
+  | { type: "death"; unit: UnitState }
+  | { type: "skill_cast"; unit: UnitState }
+  | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[] };
+
+export interface WatchRuntime extends HookRuntime {
+  getTurn: () => number;
+  dispelAllyDebuffs: (target: UnitState, count: number) => number;
+}
+
+interface WatchState {
+  owner: UnitState;
+  group: CompiledWatchGroup;
+  count: number;
+  firedBattle: number;
+  roundIdx: number;
+  firedRound: number;
+}
+
+export function createWatchTable(rt: WatchRuntime) {
+  const states: WatchState[] = [];
+  for (const u of rt.units) {
+    for (const g of u.spec.watchGroups ?? []) {
+      states.push({ owner: u, group: g, count: 0, firedBattle: 0, roundIdx: -1, firedRound: 0 });
+    }
+  }
+
+  const roleOk = (st: WatchState) => {
+    const c = st.group.macroCondition;
+    if (!c || c.type !== "ally_role_min" || !c.role) return true;
+    const roleShort = c.role.replace(/형$/, "");
+    return (st.owner.customCounters[`start_role_${roleShort}`] ?? 0) >= (c.minCount ?? 3);
+  };
+
+  const matches = (st: WatchState, ev: WatchEvent): boolean => {
+    const o = st.owner;
+    const t = st.group.trigger;
+    switch (ev.type) {
+      case "authority":
+        return t === "on_authority" && ev.unit === o;
+      case "revive":
+        return t === "on_revive" && ev.unit === o;
+      case "immortal":
+        return t === "on_immortal" && ev.unit === o;
+      case "indomitable":
+        return t === "on_indomitable" && ev.unit === o;
+      case "self_cc":
+        return t === "on_self_cc" && ev.unit === o;
+      case "dispel":
+        return t === "on_dispel" && ev.unit === o && ev.count > 0;
+      case "death":
+        if (ev.unit === o) return false;
+        if (t === "on_any_death") return true;
+        if (t === "on_enemy_death") return ev.unit.spec.side !== o.spec.side;
+        if (t === "on_ally_death") return ev.unit.spec.side === o.spec.side;
+        return false;
+      case "skill_cast":
+        return t === "ally_skill_count" && ev.unit.spec.side === o.spec.side;
+      case "hit_action":
+        // 아군이 적의 공격에 N회 적중: 자신 제외, 한 행동이 아군 여러 명을 맞혀도 1회 (사용자 규칙 2026-12-05)
+        return (
+          t === "ally_hit_received_count" &&
+          ev.attacker.spec.side !== o.spec.side &&
+          ev.hitUnits.some((u) => u !== o && u.spec.side === o.spec.side)
+        );
+    }
+  };
+
+  const emit = (ev: WatchEvent) => {
+    for (const st of states) {
+      if (!st.owner.alive) continue;
+      if (!matches(st, ev)) continue;
+      if (!roleOk(st)) continue;
+      const g = st.group;
+      if (g.maxPerBattle && st.firedBattle >= g.maxPerBattle) continue;
+      const turn = rt.getTurn();
+      if (st.roundIdx !== turn) {
+        st.roundIdx = turn;
+        st.firedRound = 0;
+      }
+      if (g.maxPerRound && st.firedRound >= g.maxPerRound) continue;
+      st.count += 1;
+      if (st.count < g.need) continue;
+      st.count -= g.need;
+      st.firedBattle += 1;
+      st.firedRound += 1;
+      const run = () => runGroup(st.owner, g);
+      if (g.queueType === "Interrupt") rt.enqueueInterrupt(run, st.owner.spec.unitId, g.label);
+      else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
+    }
+  };
+
+  const pickTargets = (owner: UnitState, op: EditableMicroOp): UnitState[] => {
+    const side = op.targetSide ?? "self";
+    if (side === "self" || op.targetSelector === "self") return owner.alive ? [owner] : [];
+    const pool = rt.units.filter(
+      (u) => u.alive && (side === "ally" ? u.spec.side === owner.spec.side : u.spec.side !== owner.spec.side)
+    );
+    const n = Math.max(1, op.targetCount ?? 1);
+    const sel = op.targetSelector ?? "all";
+    const sorted = (key: (u: UnitState) => number, desc: boolean) =>
+      [...pool].sort((a, b) => (desc ? key(b) - key(a) : key(a) - key(b))).slice(0, n);
+    switch (sel) {
+      case "all":
+        return pool;
+      case "lowest_hp":
+        return sorted((u) => u.hp / Math.max(1, u.maxHp), false);
+      case "highest_hp":
+        return sorted((u) => u.hp, true);
+      case "highest_atk":
+        return sorted((u) => computeUnitCombatSnapshot(u).atk, true);
+      default: {
+        const shuffled = [...pool];
+        for (let i = shuffled.length - 1; i > 0; i--) {
+          const j = Math.floor(rt.rng.next() * (i + 1));
+          [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+        return shuffled.slice(0, n);
+      }
+    }
+  };
+
+  const basisValue = (owner: UnitState, basis: string | undefined) => {
+    const snap = computeUnitCombatSnapshot(owner);
+    if (basis === "def") return snap.def;
+    if (basis === "caster_max_hp") return owner.maxHp;
+    return snap.atk;
+  };
+
+  const runDirectOp = (owner: UnitState, op: EditableMicroOp, g: CompiledWatchGroup, shared?: UnitState[]) => {
+    const name = effName(op);
+    const p = op.payload ?? {};
+    const targets = shared ?? pickTargets(owner, op);
+    const turns = p.durationValue ?? 2;
+    const label = `${g.heroName} ${g.label}`;
+    switch (op.opKind) {
+      case "resource_stack":
+        if (/각성\s*게이지/.test(name) && p.amount) for (const t of targets) rt.gainAwakening(t, p.amount);
+        return;
+      case "cd_shift": {
+        const amt = p.amount ?? 0;
+        for (const t of targets) {
+          if (amt <= -999) rt.reduceCooldowns(t, 99999);
+          else if (amt < 0) rt.reduceCooldowns(t, -amt);
+          else if (amt > 0) rt.increaseCooldowns(t, amt);
+        }
+        rt.pushLog("passive_proc", label, `${name} ${amt <= -999 ? "초기화" : `${Math.abs(amt)}초`}`, owner);
+        return;
+      }
+      case "heal": {
+        const base = basisValue(owner, p.basis);
+        const pct = p.value ?? 0;
+        for (const t of targets) {
+          if (p.durationType === "turn") {
+            rt.addFifoMod(t, owner.spec.unitId, {
+              key: `watch_hot_${g.id}`,
+              label: name || "지속 회복",
+              kind: "hot",
+              stat: "continuous_heal",
+              value: pct,
+              turns,
+              baseChance: 100,
+            });
+          } else {
+            const tSnap = computeUnitCombatSnapshot(t);
+            const amount = Math.max(
+              0,
+              Math.floor(base * (pct / 100) * Math.max(0, 1 + (tSnap.incomingHealPct + tSnap.regeneration - tSnap.healDownPct) / 100))
+            );
+            rt.applyHeal(owner, t, amount, label);
+          }
+        }
+        return;
+      }
+      case "shield": {
+        const amount = Math.floor(basisValue(owner, p.basis) * ((p.value ?? 0) / 100));
+        for (const t of targets) rt.applyShield(t, amount, turns, owner.spec.unitId, label);
+        return;
+      }
+      case "debuff_dispel": {
+        let removed = 0;
+        // "모든 디버프(행동 제어) 해제" 처럼 행동 제어만 푸는 줄은 행동 제어만 해제
+        const ccOnly = /행동\s*제어\)?\s*해제|\(행동\s*제어\)/.test(op.coeffOrValue || "");
+        for (const t of targets) removed += ccOnly ? rt.cleanseCC(t, p.amount ?? 99) : rt.dispelAllyDebuffs(t, p.amount ?? 99);
+        rt.pushLog("passive_proc", label, `디버프 해제 ${removed}개`, owner);
+        if (removed > 0) emit({ type: "dispel", unit: owner, count: removed });
+        return;
+      }
+      case "survival": {
+        for (const t of targets) {
+          if (/피해 무효화/.test(name)) {
+            t.nullifyHitsRemaining = Math.max(t.nullifyHitsRemaining, op.payload?.value ?? 1);
+          } else if (/행동 제어 면역/.test(name)) {
+            rt.addFifoMod(t, owner.spec.unitId, { key: "cc_immunity", label: "행동 제어 면역", kind: "buff", stat: "cc_immunity", value: 1, turns, baseChance: 100 });
+          } else if (/생명력 고정/.test(name)) {
+            rt.addFifoMod(t, owner.spec.unitId, { key: "hp_lock", label: "생명력 고정", kind: "buff", stat: "hp_lock", value: 1, turns, baseChance: 100 });
+          } else if (/우위/.test(name)) {
+            rt.addFifoMod(t, owner.spec.unitId, { key: "superiority", label: "우위", kind: "buff", stat: "superiority", value: 1, turns, baseChance: 100, undispellable: true });
+          } else if (/모든 피해 면역|피해 면역/.test(name)) {
+            rt.addFifoMod(t, owner.spec.unitId, { key: "all_immunity", label: "모든 피해 면역", kind: "buff", stat: "all_immunity", value: 1, turns, baseChance: 100 });
+          } else if (/불굴/.test(name)) {
+            // "불굴 효과의 피격 횟수 N회 증가": 불굴이 켜져 있을 때만
+            const m = op.coeffOrValue.match(/(\d+)\s*회\s*증가/);
+            const gain = m ? Number(m[1]) : 1;
+            const maxHits = t.initialIndomitableHits ?? 8;
+            if (t.indomitableHitsRemaining > 0 && t.indomitableHitsRemaining < maxHits) {
+              t.indomitableHitsRemaining = Math.min(maxHits, t.indomitableHitsRemaining + gain);
+            } else continue;
+          } else {
+            rt.pushLog("passive_proc", label, `${name}: 엔진에 아직 없는 생존 효과라 건너뜀`, owner);
+            continue;
+          }
+          rt.pushLog("survival", label, `${t.spec.name} ${name}`, owner);
+        }
+        return;
+      }
+      case "stat_mod": {
+        const st = statOfEffect(name);
+        if (/회복 불가/.test(name)) {
+          for (const t of targets)
+            rt.addFifoMod(t, owner.spec.unitId, { key: "heal_block", label: "회복 불가", kind: "debuff", stat: "heal_block", value: -1, turns, baseChance: 100 });
+          return;
+        }
+        if (!st) {
+          rt.pushLog("passive_proc", label, `${name}: 엔진 스탯을 몰라 건너뜀`, owner);
+          return;
+        }
+        const tpl: CompiledModifierTemplate = {
+          key: `watch_${g.id}_${st.stat}`,
+          label: name,
+          kind: "buff",
+          stat: st.stat,
+          value: p.value ?? st.fallback,
+          turns: p.durationType === "always" || !p.durationValue ? 99 : p.durationValue,
+          baseChance: 100,
+          ...(p.maxStacks ? { maxStacks: p.maxStacks } : {}),
+        };
+        for (const t of targets) rt.addFifoMod(t, owner.spec.unitId, tpl);
+        return;
+      }
+      case "custom": {
+        if (/버프 차단/.test(name)) {
+          for (const t of targets)
+            rt.addFifoMod(t, owner.spec.unitId, { key: "buff_block", label: "버프 차단", kind: "debuff", stat: "buff_block", value: -1, turns, baseChance: 100 });
+          return;
+        }
+        rt.pushLog("passive_proc", label, `${name}: 영웅 고유 효과라 아직 실행 안 함`, owner);
+        return;
+      }
+      default:
+        rt.pushLog("passive_proc", label, `${op.opKind} ${name}: 감시표 실행기에 아직 없음`, owner);
+    }
+  };
+
+  const runGroup = (owner: UnitState, g: CompiledWatchGroup) => {
+    if (!owner.alive) return;
+    rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "조건 충족 → 발동", owner);
+    // 생명력 교환이 있는 묶음은 교환 대상에게 나머지 효과(회복 불가·버프 차단)를 같이 건다
+    const swapOp = g.directOps.find((o) => o.opKind === "hp_swap");
+    let shared: UnitState[] | undefined;
+    if (swapOp) {
+      shared = pickTargets(owner, swapOp).slice(0, 1);
+      const enemy = shared[0];
+      if (enemy) {
+        const ownPct = owner.hp / Math.max(1, owner.maxHp);
+        const enemyPct = enemy.hp / Math.max(1, enemy.maxHp);
+        if (enemyPct > ownPct) {
+          owner.hp = Math.max(1, Math.min(owner.maxHp, Math.floor(owner.maxHp * enemyPct)));
+          enemy.hp = Math.max(1, Math.min(enemy.maxHp, Math.floor(enemy.maxHp * ownPct)));
+          rt.pushLog(
+            "survival",
+            `${g.heroName} 생명력 교환`,
+            `${enemy.spec.name}(${Math.round(enemyPct * 100)}%→${Math.round(ownPct * 100)}%) ↔ ${owner.spec.name}(${Math.round(enemyPct * 100)}%)`,
+            owner
+          );
+        }
+      }
+    }
+    for (const op of g.directOps) {
+      if (op.opKind === "hp_swap") continue;
+      const useShared = shared && op.targetSide === "enemy" && op.targetSelector === swapOp?.targetSelector;
+      runDirectOp(owner, op, g, useShared ? shared : undefined);
+    }
+    if (g.skill) {
+      const sk = g.skill as CompiledSkillSpec;
+      const attacks = sk.hits > 0 && (sk.atkCoeffPerHit > 0 || sk.defCoeffPerHit > 0 || (sk.fixedDamagePerHit ?? 0) > 0 || sk.targetMaxHpCoeffPerHit > 0);
+      if (attacks && owner.fifoMods.some((m) => m.kind === "cc")) return;
+      rt.triggerFreeSkill(owner, sk, "passive", `${g.heroName} [${g.skillName}] ${g.label}`);
+    }
+  };
+
+  return { emit, size: states.length };
+}

@@ -435,20 +435,8 @@ export function getPreHitConditionalMult(
   let extraIgnoreDefPct = 0;
   let extraAtkCoeff = 0;
 
-  // 선란 [연환참]: 귀면 3중첩당 타격 계수 +19% (예: 기본 51% + 3중첩당 19%)
-  if (name === "선란" && skill.name.includes("연환참")) {
-    const gwimyeon = attacker.customCounters["gwimyeon_stacks"] ?? 0;
-    extraAtkCoeff += Math.floor(gwimyeon / 3) * 0.19;
-  }
-
-  // 카마도 탄지로: 원무일섬(skill2) 디버프 1개당 4% 추가 피해(최대 8개 = +32%)
-  if (name === "카마도 탄지로" && skill.slot === "skill2") {
-    const debuffStacks = Math.min(
-      8,
-      defender.fifoMods.filter((m) => m.kind === "debuff" || m.kind === "dot" || m.kind === "cc").length
-    );
-    condMult += debuffStacks * 0.04;
-  }
+  // 선란 [연환참] 귀면 3중첩당 추가 피해 · 카마도 탄지로 원무일섬 디버프 1개당 추가 피해 는
+  // 조건부 추가 피해 op(bonusDamage.ts)가 원문 계수로 실행한다
 
   // 코쵸우 시노부: 중독 걸린 적 대상 추가 피해
   if (name === "코쵸우 시노부") {
@@ -460,8 +448,8 @@ export function getPreHitConditionalMult(
     }
   }
 
-  // 파이 / 이브: 화상/작열 대상 추가 피해
-  if (name === "파이" || name === "이브") {
+  // 이브: 화상/작열 대상 +25% (원문에 없음, 사용자 결정 대기로 유지). 파이는 원문 '대상이 [화상] 상태일 경우 추가 피해' op 를 bonusDamage.ts 가 실행
+  if (name === "이브") {
     const hasBurn = defender.fifoMods.some((m) => m.stat === "burn" || m.stat === "flame");
     if (hasBurn) condMult += 0.25;
   }
@@ -729,15 +717,11 @@ export function onAnyUnitDiedHeroHook(
   rt: HookRuntime,
   deadUnit: UnitState
 ): void {
-  for (const u of rt.units) {
-    if (!u.alive) continue;
-    if (u.spec.name === "하연") {
-      rt.gainAwakening(u, 11);
-    }
-  }
+  // 하연 아군/적군 사망 시 각성 게이지 11 은 감시표(opWatch)가 DB op 로 실행한다
   const foesOfDead = rt.units.filter((u) => u.alive && u.spec.side !== deadUnit.spec.side);
   for (const hero of foesOfDead) {
-    if (hero.spec.name === "카마도 탄지로" || hero.spec.name === "동영") {
+    // 동영은 원문이 "아군 사망 시 불굴 피격 횟수 1회 증가"(6초월) → 감시표가 실행
+    if (hero.spec.name === "카마도 탄지로") {
       const maxHits = hero.initialIndomitableHits ?? 8;
       if (hero.indomitableHitsRemaining > 0 && hero.indomitableHitsRemaining < maxHits) {
         const gain = hero.spec.transcendence >= 2 ? 2 : 1;
@@ -775,118 +759,7 @@ export function onSurvivalTriggeredHeroHook(
         );
       }, unit.spec.unitId, `${unit.spec.name} [${s2.name}]`);
     }
-  } else if (name === "선란" && kind === "revive") {
-    rt.addFifoMod(unit, unit.spec.unitId, {
-      key: "seonran_superiority",
-      label: "우위",
-      kind: "buff",
-      stat: "superiority",
-      value: 1,
-      turns: 2,
-      baseChance: 100,
-      undispellable: true,
-    });
-    rt.addEffectNote?.("survival", "선란 부활 시 우위 [2턴 지속] 획득");
-  } else if (name === "여포" && kind === "revive") {
-    rt.reduceCooldowns(unit, 999);
-    rt.addEffectNote?.("survival", "여포 부활 시 스킬 쿨타임 초기화");
-  } else if (name === "이브" && kind === "authority") {
-    // 원문 순서: 1. 모든 디버프 해제 -> 2. 시전자 물리 공격력 40%만큼 생명력 회복 -> 3. 생명력 고정 [2턴 지속]
-    rt.enqueuePostAction(() => {
-      if (!unit.alive) return;
-      let cleansed = 0;
-      for (const a of getAllies(rt, unit, true)) {
-        cleansed += rt.cleanseCC(a, 99);
-      }
-      rt.pushLog(
-        "passive_proc",
-        `${unit.spec.name} 권능 후속 [모든 디버프 해제]`,
-        `아군 전체 디버프 해제 처리 (${cleansed}건)`,
-        unit
-      );
-    }, unit.spec.unitId, `${unit.spec.name} [모든 디버프 해제]`);
-    rt.enqueuePostAction(() => {
-      if (!unit.alive) return;
-      const uSnap = computeUnitCombatSnapshot(unit);
-      for (const a of getAllies(rt, unit, true)) {
-        const aSnap = computeUnitCombatSnapshot(a);
-        const healAmt = Math.max(
-          0,
-          Math.floor(
-            uSnap.atk *
-              0.4 *
-              Math.max(0, 1 + (aSnap.incomingHealPct + aSnap.regeneration - aSnap.healDownPct) / 100)
-          )
-        );
-        rt.applyHeal(unit, a, healAmt, "생명의 기원(권능)");
-      }
-    }, unit.spec.unitId, `${unit.spec.name} [생명력 40% 회복]`);
-    rt.enqueuePostAction(() => {
-      if (!unit.alive) return;
-      for (const a of getAllies(rt, unit, true)) {
-        rt.addFifoMod(a, unit.spec.unitId, {
-          key: "eve_auth_hp_lock",
-          label: "생명력 고정",
-          kind: "buff",
-          stat: "hp_lock",
-          value: 1,
-          turns: 2,
-          baseChance: 100,
-        });
-      }
-      rt.pushLog(
-        "passive_proc",
-        `${unit.spec.name} 권능 후속 [생명력 고정]`,
-        `아군 전체 생명력 고정 [2턴 지속] 부여`,
-        unit
-      );
-    }, unit.spec.unitId, `${unit.spec.name} [생명력 고정 2턴]`);
-  } else if (name === "하연" && kind === "authority") {
-    const enemies = getEnemies(rt, unit, true);
-    if (enemies.length > 0) {
-      const topEnemy = [...enemies].sort((a, b) => b.hp - a.hp)[0];
-      const hayeonPct = unit.hp / Math.max(1, unit.maxHp);
-      const enemyPct = topEnemy.hp / Math.max(1, topEnemy.maxHp);
-      if (enemyPct > hayeonPct) {
-        const nextHayeonHp = Math.max(1, Math.min(unit.maxHp, Math.floor(unit.maxHp * enemyPct)));
-        const nextEnemyHp = Math.max(1, Math.min(topEnemy.maxHp, Math.floor(topEnemy.maxHp * hayeonPct)));
-        unit.hp = nextHayeonHp;
-        topEnemy.hp = nextEnemyHp;
-        const canApplyDebuff = (() => {
-          const cSnap = computeUnitCombatSnapshot(unit);
-          if (cSnap.missRate > 0 && rt.rng.chance(Math.max(0, Math.min(100, cSnap.missRate)))) {
-            if (cSnap.weakRate > 0 && rt.rng.chance(Math.max(0, Math.min(100, cSnap.weakRate)))) {
-              return true;
-            }
-            return false;
-          }
-          return true;
-        })();
-        if (canApplyDebuff) {
-          rt.addFifoMod(topEnemy, unit.spec.unitId, {
-            key: "hayeon_auth_heal_block",
-            label: "회복 불가",
-            kind: "debuff",
-            stat: "heal_block",
-            value: -1,
-            turns: 2,
-            baseChance: 100,
-          });
-          rt.addFifoMod(topEnemy, unit.spec.unitId, {
-            key: "hayeon_auth_buff_block",
-            label: "버프 차단",
-            kind: "debuff",
-            stat: "buff_block",
-            value: -1,
-            turns: 2,
-            baseChance: 100,
-          });
-        }
-        const msg = `하연 권능 생명력 교환! ${topEnemy.spec.name}(${Math.round(enemyPct * 100)}%→${Math.round(hayeonPct * 100)}%) ↔ 하연(${Math.round(enemyPct * 100)}%) + 회복불가/버프차단 2턴`;
-        rt.addEffectNote?.("survival", msg);
-        rt.pushLog("survival", "하연 권능 생명력 교환", msg, unit);
-      }
-    }
+  // 선란 부활 시 우위·여포 부활 시 쿨타임 초기화·이브/하연 권능 후속은 감시표(opWatch)가 DB op 로 실행한다
   } else if (name === "카마도 탄지로" && kind === "indomitable") {
     (unit as UnitState & { _alwaysPenetrate?: boolean })._alwaysPenetrate = true;
     rt.addPermMod(unit, {
@@ -1074,51 +947,7 @@ export function onPostActionInterruptHooks(
       }
     }
 
-    // 라드그리드: 아군이 적의 공격에 5회 적중당할 경우 적군 3명에게 1,485 관통 고정 피해 + 화상
-    for (const rad of rt.units.filter((x) => x.alive && x.spec.side === def.spec.side && x.spec.name === "라드그리드")) {
-      const teamHitCnt = (rad.customCounters["radgrid_ally_hit_cnt"] || 0) + 1;
-      if (teamHitCnt >= 5) {
-        rad.customCounters["radgrid_ally_hit_cnt"] = 0;
-        const radFixedSkill: CompiledSkillSpec = {
-          ...rad.spec.basicSkill,
-          skillId: `${rad.spec.heroId}_passive_fixed`,
-          slot: "passive",
-          name: "준비된 병략(고정피해)",
-          targetKind: "enemies_n",
-          targetCount: 3,
-          hits: 1,
-          atkCoeffPerHit: 0,
-          defCoeffPerHit: 0,
-          casterMaxHpCoeffPerHit: 0,
-          targetMaxHpCoeffPerHit: 0,
-          fixedDamagePerHit: 1485,
-          isPenetrate: true,
-          appliedModifiers: [
-            {
-              side: "enemy",
-              mod: {
-                key: "burn",
-                label: "화상",
-                kind: "dot",
-                stat: "burn",
-                value: 80,
-                turns: 2,
-                baseChance: 35,
-                timing: "after_damage",
-                dotBasis: "atk_pct",
-                dotAttackType: rad.spec.attackType,
-              },
-            },
-          ],
-        };
-        rt.enqueuePostAction(() => {
-          if (!rad.alive || rad.fifoMods.some((m) => m.kind === "cc")) return;
-          rt.triggerFreeSkill(rad, radFixedSkill, "chain", "[패시브] 라드그리드 준비된 병략 고정피해");
-        }, rad.spec.unitId, "라드그리드 [준비된 병략]");
-      } else {
-        rad.customCounters["radgrid_ally_hit_cnt"] = teamHitCnt;
-      }
-    }
+    // 라드그리드 "아군이 적의 공격에 5회 적중" 은 감시표(ally_hit_received_count, 자신 제외·행동당 1회)가 실행한다
   }
 
   // D-2. 여포: 기본 공격 2회 혹은 스킬 1회 발동마다 적군 전체 물리 45% 피해

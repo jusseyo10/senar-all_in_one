@@ -297,6 +297,8 @@ const extraMigrations = [
   { marker: ".seeded-v33", file: "0036_fill_empty_skill_icons_from_other_form.sql", msg: "빈 스킬 아이콘을 같은 영웅 다른 형태의 같은 스킬 아이콘으로 채웁니다(v33)..." },
   { marker: ".seeded-v34", file: "0037_namu_skill_icons.sql", msg: "나무위키 스킬 아이콘 24개를 연결합니다(v34)..." },
   { marker: ".seeded-v35", file: "0038_namu_skill_icons_sylvesta.sql", msg: "실베스타 각성 스킬 아이콘 2개를 연결합니다(v35)..." },
+  { marker: ".seeded-v36", file: "0039_micro_ops_prev_column.sql", allowFail: true, msg: "Micro-Op 이전 값 칸(v36)을 추가합니다..." },
+  { marker: ".seeded-v37", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op 589개(v37)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);

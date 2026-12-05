@@ -20,6 +20,8 @@ import {
   pickCounterattacker,
   getPreHitConditionalMult,
 } from "./heroHooks";
+import { createWatchTable } from "./opWatch";
+import { evalBonusDamage } from "./bonusDamage";
 import { SeededRng } from "./prng";
 import {
   BattleEffectNote,
@@ -349,6 +351,8 @@ export function runNvsNBattle(params: {
 
   const logs: BattleEventLog[] = [];
   let turn = 0;
+  // 감시표(CAM): hookRt 를 만든 뒤 채운다. 사건 지점에서 watch?.emit(...) 으로 알린다
+  let watch: ReturnType<typeof createWatchTable> | null = null;
   let elapsedSec = 0;
   let stepIdx = 0;
   let reactionDepth = 0;
@@ -772,6 +776,7 @@ export function runNvsNBattle(params: {
         const task = () => cancelReservedForUnitIfCCed(target);
         pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
       }
+      if (tpl.kind === "cc") watch?.emit({ type: "self_cc", unit: target });
       return true;
     }
 
@@ -803,6 +808,7 @@ export function runNvsNBattle(params: {
       const task = () => cancelReservedForUnitIfCCed(target);
       pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
     }
+    if (tpl.kind === "cc") watch?.emit({ type: "self_cc", unit: target });
     return true;
   };
 
@@ -864,6 +870,7 @@ export function runNvsNBattle(params: {
       pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
       checkSurvivorCamouflageStrip(target.spec.side);
       onAnyUnitDiedHeroHook(hookRt, target);
+      watch?.emit({ type: "death", unit: target });
     };
     if (activeStackQueue) activeStackQueue.push({ unit: target, run: emit });
     else emit();
@@ -1356,7 +1363,8 @@ export function runNvsNBattle(params: {
     painBatch?: Map<string, number>
   ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
     if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0 };
-    if (!isPenetrate && target.nullifyHitsRemaining > 0) {
+    // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
+    if (target.nullifyHitsRemaining > 0) {
       target.nullifyHitsRemaining -= 1;
       return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
     }
@@ -1436,7 +1444,8 @@ export function runNvsNBattle(params: {
     defender.hitTakenCount += 1;
 
     // 1. Primary target nullify / immunity BEFORE Guard / Link (방호·링크 대상이 무효화/면역으로 씹으면 전이 X)
-    if (!isPenetrate && defender.nullifyHitsRemaining > 0) {
+    // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
+    if (defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
       if (!baseBreakdown) return null;
       return {
@@ -1562,8 +1571,8 @@ export function runNvsNBattle(params: {
       return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "생명력 고정" };
     }
 
-    // All damage nullify (hit-based, ignored by penetrate!)
-    if (!isPenetrate && defender.nullifyHitsRemaining > 0) {
+    // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
+    if (defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
       return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
     }
@@ -1688,6 +1697,7 @@ export function runNvsNBattle(params: {
             defender
           );
           onSurvivalTriggeredHeroHook(hookRt, defender, "authority");
+          watch?.emit({ type: "authority", unit: defender });
         };
         if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
         else emit();
@@ -1740,6 +1750,7 @@ export function runNvsNBattle(params: {
             });
           }
           onSurvivalTriggeredHeroHook(hookRt, defender, "revive");
+          watch?.emit({ type: "revive", unit: defender });
           pushLog(
             "survival",
             `${defender.spec.name} 부활 발동!`,
@@ -1766,6 +1777,7 @@ export function runNvsNBattle(params: {
           checkSleepWakeup(hpLoss);
           const emit = () => {
             onSurvivalTriggeredHeroHook(hookRt, defender, "immortality");
+          watch?.emit({ type: "immortal", unit: defender });
             pushLog(
               "survival",
               `${defender.spec.name} 불사 발동!`,
@@ -1807,6 +1819,7 @@ export function runNvsNBattle(params: {
         defender.totalDamageTaken += hpLoss;
         const emit = () => {
           onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
+          watch?.emit({ type: "indomitable", unit: defender });
           pushLog(
             "survival",
             `${defender.spec.name} 불굴 발동!`,
@@ -1853,6 +1866,7 @@ export function runNvsNBattle(params: {
         pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         checkSurvivorCamouflageStrip(defender.spec.side);
         onAnyUnitDiedHeroHook(hookRt, defender);
+        watch?.emit({ type: "death", unit: defender });
       };
       if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
       else emit();
@@ -2155,10 +2169,12 @@ export function runNvsNBattle(params: {
         if (skill.slot === "awakening") {
           caster.awakeningGauge = 0;
           caster.awakeningUsed = true;
+          watch?.emit({ type: "skill_cast", unit: caster });
         } else if (skill.slot !== "basic") {
           const hastePct = computeUnitCombatSnapshot(caster).hastePct;
           caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
           caster.skillCount += 1;
+          watch?.emit({ type: "skill_cast", unit: caster });
         } else {
           caster.basicCount += 1;
         }
@@ -2221,6 +2237,7 @@ export function runNvsNBattle(params: {
             const deadAllies = units.filter((u) => !u.alive && u.spec.side === caster.spec.side);
             for (const dead of deadAllies.slice(0, rok.count)) {
               dead.alive = true;
+              watch?.emit({ type: "revive", unit: dead });
               dead.fifoMods = [];
               dead.permanentMods = dead.permanentMods.filter(
                 (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
@@ -2251,6 +2268,7 @@ export function runNvsNBattle(params: {
       onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
       const isActiveSkillCast =
         skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
+      if (hitTargets.length > 0) watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
       if (reasonTag !== "passive") {
         onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
       }
@@ -2413,6 +2431,7 @@ export function runNvsNBattle(params: {
           const revivedNames: string[] = [];
           for (const dead of deadPool.slice(0, count)) {
             dead.alive = true;
+            watch?.emit({ type: "revive", unit: dead });
             dead.fifoMods = [];
             dead.permanentMods = dead.permanentMods.filter(
               (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
@@ -2879,6 +2898,7 @@ export function runNvsNBattle(params: {
               const hitIsMiss = targetHadCamouflage || (hitDecision ? !hitDecision.hit : false);
               const defSnap = computeUnitCombatSnapshot(target);
               const hookCond = getPreHitConditionalMult(caster, target, skill);
+              const bonus = evalBonusDamage(caster, target, skill, h, units);
 
               let rawHitDmg = 0;
               let singleMiss = hitIsMiss;
@@ -2920,11 +2940,13 @@ export function runNvsNBattle(params: {
                   atkSnap: casterSnap,
                   defSnap,
                   rng,
-                  atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff) * powerScale,
-                  defCoeff: skill.defCoeffPerHit * powerScale,
+                  atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff + bonus.extraAtkCoeff) * powerScale,
+                  onCritAtkCoeff: bonus.onCritAtkCoeff * powerScale,
+                  onWeakAtkCoeff: bonus.onWeakAtkCoeff * powerScale,
+                  defCoeff: (skill.defCoeffPerHit + bonus.extraDefCoeff) * powerScale,
                   targetDefCoeff: (skill.targetDefCoeffPerHit ?? 0) * powerScale,
                   casterMaxHpCoeff: skill.casterMaxHpCoeffPerHit * powerScale,
-                  targetMaxHpCoeff: skill.targetMaxHpCoeffPerHit * powerScale,
+                  targetMaxHpCoeff: (skill.targetMaxHpCoeffPerHit + bonus.extraTargetMaxHpCoeff) * powerScale,
                   targetMaxHpAtkCap: skill.targetMaxHpAtkCap,
                   skillDefIgnorePct: skill.ignoreDefensePct + hookCond.extraIgnoreDefPct,
                   condMult: hookCond.condMult,
@@ -3423,10 +3445,12 @@ export function runNvsNBattle(params: {
       if (skill.slot === "awakening") {
         caster.awakeningGauge = 0;
         caster.awakeningUsed = true;
+        watch?.emit({ type: "skill_cast", unit: caster });
       } else if (skill.slot !== "basic") {
         const hastePct = computeUnitCombatSnapshot(caster).hastePct;
         caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
         caster.skillCount += 1;
+        watch?.emit({ type: "skill_cast", unit: caster });
       } else {
         caster.basicCount += 1;
       }
@@ -3480,6 +3504,7 @@ export function runNvsNBattle(params: {
       const count = skill.reviveMaxCount ?? 1;
       for (const dead of deadPool.slice(0, count)) {
         dead.alive = true;
+        watch?.emit({ type: "revive", unit: dead });
         dead.fifoMods = [];
         dead.permanentMods = dead.permanentMods.filter(
           (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
@@ -3831,6 +3856,7 @@ export function runNvsNBattle(params: {
           const hitIsMiss = !isSingleTargetSkill && targetHadCamouflage;
           const defSnap = computeUnitCombatSnapshot(target);
           const hookCond = getPreHitConditionalMult(caster, target, skill);
+          const bonus = evalBonusDamage(caster, target, skill, h, units);
 
           let rawHitDmg = 0;
           let singleMiss = false;
@@ -3869,10 +3895,12 @@ export function runNvsNBattle(params: {
               atkSnap: casterSnap,
               defSnap,
               rng,
-              atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff) * powerScale,
-              defCoeff: skill.defCoeffPerHit * powerScale,
+              atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff + bonus.extraAtkCoeff) * powerScale,
+                  onCritAtkCoeff: bonus.onCritAtkCoeff * powerScale,
+                  onWeakAtkCoeff: bonus.onWeakAtkCoeff * powerScale,
+              defCoeff: (skill.defCoeffPerHit + bonus.extraDefCoeff) * powerScale,
               casterMaxHpCoeff: skill.casterMaxHpCoeffPerHit * powerScale,
-              targetMaxHpCoeff: skill.targetMaxHpCoeffPerHit * powerScale,
+              targetMaxHpCoeff: (skill.targetMaxHpCoeffPerHit + bonus.extraTargetMaxHpCoeff) * powerScale,
               targetMaxHpAtkCap: skill.targetMaxHpAtkCap,
               skillDefIgnorePct: skill.ignoreDefensePct + hookCond.extraIgnoreDefPct,
               condMult: hookCond.condMult,
@@ -4178,6 +4206,7 @@ export function runNvsNBattle(params: {
     // Interrupt & Post-action reactions (CC해제 -> unshift, 카운터/여포패시브/반격 -> push)
     const isActiveSkillCast =
       skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
+    if (hitTargets.length > 0) watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
     if (reasonTag !== "passive") {
       onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
     }
@@ -4242,6 +4271,11 @@ export function runNvsNBattle(params: {
       activeEffectNotes?.push({ kind, text });
     },
   };
+  watch = createWatchTable({
+    ...hookRt,
+    getTurn: () => turn,
+    dispelAllyDebuffs,
+  });
 
   // =========================================================
   // STAGE 0: Game Start Passives -> Starting Turn Buffs -> First Turn Coin

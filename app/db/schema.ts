@@ -51,6 +51,8 @@ export const heroSkills = sqliteTable("hero_skills", {
   microOpsJson: text("micro_ops_json").notNull().default("[]"),
   microOpsDirty: integer("micro_ops_dirty").notNull().default(0),
   microOpsComment: text("micro_ops_comment").notNull().default(""),
+  /** 새 분해기 op 로 바꾸기 전 micro_ops_json (0039/0040) */
+  microOpsPrevJson: text("micro_ops_prev_json"),
   reviewStatus: text("review_status").notNull().default(""),
   updatedAt: text("updated_at").notNull(),
 });

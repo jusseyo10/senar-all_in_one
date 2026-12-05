@@ -320,6 +320,8 @@ export interface CompiledUnitSpec {
   passiveSkill?: CompiledSkillSpec | null;
   passiveRawText: string;
   passivePermanentMods: CompiledModifierTemplate[];
+  /** 감시표(CAM) 항목: 트리거로 발동하는 op 묶음 (opWatch.ts) */
+  watchGroups?: CompiledWatchGroup[];
   passiveTeamAuras: Array<{
     target:
       | "all_allies"
@@ -818,4 +820,38 @@ export interface EffectMicroOp {
   chancePct: number;
   condition: string;
   coeffOrValue: string;
+}
+
+/** 감시표가 기다리는 사건 (opWatch.ts) */
+export type WatchTriggerCode =
+  | "on_authority"
+  | "on_revive"
+  | "on_immortal"
+  | "on_indomitable"
+  | "on_enemy_death"
+  | "on_ally_death"
+  | "on_any_death"
+  | "on_self_cc"
+  | "on_dispel"
+  | "ally_skill_count"
+  | "ally_hit_received_count";
+
+/** 트리거 하나에 묶인 op 들 (같은 스킬·같은 조건 머리줄) */
+export interface CompiledWatchGroup {
+  id: string;
+  heroName: string;
+  skillName: string;
+  /** 화면·로그용 조건 글 (예: "권능 발동 시") */
+  label: string;
+  trigger: WatchTriggerCode;
+  /** 사건 N회마다 발동 */
+  need: number;
+  maxPerBattle?: number;
+  maxPerRound?: number;
+  queueType: "Interrupt" | "Enqueue";
+  macroCondition?: MacroStartCondition;
+  /** 적에게 거는 피해·상태이상은 합성 스킬로 기존 스킬 파이프라인에서 실행 */
+  skill?: CompiledSkillSpec;
+  /** 자신·아군에게 바로 적용하는 op */
+  directOps: EditableMicroOp[];
 }
