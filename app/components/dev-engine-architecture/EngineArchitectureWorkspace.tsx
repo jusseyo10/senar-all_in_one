@@ -405,8 +405,8 @@ function callInfo(s: SkillView, skillNames: string[]) {
   }
   return { callLine, covered };
 }
-/* ---------- 스킬별 검토 완료 (브라우저 localStorage 에 저장) ---------- */
-const REVIEW_KEY = "devEngineArch.skillReview.v1";
+/* ---------- 스킬별 검토 완료 (DB portal_meta + 저장소 seed/skill-review.seed.json, /api/skill-review) ---------- */
+const OLD_REVIEW_KEY = "devEngineArch.skillReview.v1"; // 예전 브라우저 저장 위치(불러올 때 DB 로 옮김)
 type ReviewMap = Record<string, boolean>;
 function reviewKey(h: HeroView, form: string, s: SkillView) {
   return `${h.id}|${form}|${s.row.slot}|${s.row.name}`;
@@ -498,25 +498,55 @@ function AllSkillsView() {
   const [sel, setSel] = useState("");
   const [formIdx, setFormIdx] = useState(0);
   const [rv, setRv] = useState<ReviewMap>({});
+  const [rvErr, setRvErr] = useState("");
   useEffect(() => {
-    try {
-      setRv(JSON.parse(localStorage.getItem(REVIEW_KEY) || "{}") || {});
-    } catch {
-      /* 저장값이 깨졌으면 빈 상태로 */
-    }
-  }, []);
-  const setReview = (k: string, v: boolean) =>
-    setRv((prev) => {
-      const next = { ...prev };
-      if (v) next[k] = true;
-      else delete next[k];
+    (async () => {
       try {
-        localStorage.setItem(REVIEW_KEY, JSON.stringify(next));
+        const res = await fetch("/api/skill-review", { cache: "no-store" });
+        const j = (await res.json()) as { data?: ReviewMap; db?: ReviewMap };
+        if (!res.ok || !j.data) throw new Error("load");
+        let map = j.data;
+        // 예전(브라우저 저장) 체크 기록이 있으면 DB 로 한 번 옮김
+        let old: ReviewMap = {};
+        try {
+          old = JSON.parse(localStorage.getItem(OLD_REVIEW_KEY) || "{}") || {};
+        } catch {
+          old = {};
+        }
+        const move = Object.fromEntries(Object.entries(old).filter(([k, v]) => v === true && !(k in (j.db || {}))));
+        if (Object.keys(move).length) {
+          const r = await fetch("/api/skill-review", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ set: move }),
+          });
+          if (r.ok) {
+            map = { ...map, ...move };
+            localStorage.removeItem(OLD_REVIEW_KEY);
+          }
+        }
+        setRv(map);
       } catch {
-        /* 저장 실패는 무시 */
+        setRvErr("검토 기록을 불러오지 못했어요");
       }
-      return next;
-    });
+    })();
+  }, []);
+  const setReview = (k: string, v: boolean) => {
+    setRv((prev) => ({ ...prev, [k]: v }));
+    fetch("/api/skill-review", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ set: { [k]: v } }),
+    })
+      .then((r) => {
+        if (!r.ok) throw new Error("save");
+        setRvErr("");
+      })
+      .catch(() => {
+        setRv((prev) => ({ ...prev, [k]: !v }));
+        setRvErr("검토 기록 저장 실패");
+      });
+  };
   useEffect(() => {
     loadHeroViews()
       .then((hs) => {
@@ -544,6 +574,7 @@ function AllSkillsView() {
         <b>{stat.data}</b>개, 새 엔진 요소(<Tag m="add" /> 또는 <Tag m="mod" />)를 쓰는 스킬 <b>{stat.engine}</b>개이고, 표현할 수 없는 줄은 0개예요.
         아래 표는 Dev-스킬 ops 분리 탭과 같은 양식이고, 오른쪽 칸만 &quot;문제점&quot; 대신 &quot;새 엔진에서 무엇으로 표현하는지&quot;를 보여줘요.
       </p>
+      {rvErr && <p className="font-bold text-[#cf222e]">{rvErr}</p>}
       <div className="flex gap-4 items-start">
         <div className="w-[240px] flex-none sticky top-4 bg-white border border-[#d1d9e0] rounded-xl overflow-hidden">
           <input
