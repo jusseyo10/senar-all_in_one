@@ -78,19 +78,20 @@ function progressiveGradientStyle(pts: number): {
       valueClass: "text-slate-900 font-black",
     };
   }
-  // Normalize pts from 1..22 into t in [0.14, 1.0]
-  const t = Math.min(1, 0.14 + (Math.min(22, pts) / 22) * 0.86);
-  const aLeft = (0.08 + t * 0.34).toFixed(3);
-  const aRight = (0.03 + t * 0.2).toFixed(3);
-  const aBorder = (0.22 + t * 0.58).toFixed(3);
+  // Normalize pts from 1..36 with a smooth power curve so low/mid/high/peak investments are clearly distinct
+  const t = Math.min(1, Math.pow(Math.min(36, pts) / 36, 0.82));
+  const aLeft = (0.04 + t * 0.46).toFixed(3);
+  const aMid = (0.02 + t * 0.32).toFixed(3);
+  const aRight = (0.01 + t * 0.16).toFixed(3);
+  const aBorder = (0.16 + t * 0.72).toFixed(3);
 
   return {
     style: {
-      backgroundImage: `linear-gradient(90deg, rgba(79, 70, 229, ${aLeft}) 0%, rgba(99, 102, 241, ${aRight}) 100%)`,
+      backgroundImage: `linear-gradient(90deg, rgba(79, 70, 229, ${aLeft}) 0%, rgba(99, 102, 241, ${aMid}) 55%, rgba(129, 140, 248, ${aRight}) 100%)`,
       borderColor: `rgba(79, 70, 229, ${aBorder})`,
     },
     className: "border",
-    labelClass: t >= 0.55 ? "text-indigo-950 font-extrabold" : "text-slate-800 font-bold",
+    labelClass: t >= 0.45 ? "text-indigo-950 font-extrabold" : "text-slate-800 font-bold",
     valueClass: "text-indigo-950 font-black",
   };
 }

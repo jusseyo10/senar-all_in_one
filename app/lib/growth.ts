@@ -35,9 +35,31 @@ export function applyPercentAndFloor(baseValue: number, percent: number): number
 }
 
 /**
+ * Exact (lv30p0, optional lv1p0) lookup keyed by Lv.30+5 `"atk,def,hp"` signature.
+ * Verified against Namuwiki Lv.30+0 data and in-game Lv.1+0 / Lv.30+0..+4 screenshots.
+ */
+const GROWTH_PROFILE_TABLE: Record<
+  string,
+  { lv30p0: [number, number, number]; lv1p0?: [number, number, number] }
+> = {
+  // 전설/전설 스페셜/구세나
+  "1500,571,3326": { lv30p0: [1080, 411, 2391], lv1p0: [239, 92, 535] }, // 공/마 6성 (오목/선란 등)
+  "1712,668,3836": { lv30p0: [1232, 483, 2761], lv1p0: [275, 106, 615] }, // 공/마 각성 (바엘/파이 등)
+  "1306,659,3693": { lv30p0: [936, 479, 2653], lv1p0: [211, 102, 594] }, // 만능 6성 (겔리두스 등)
+  "1457,728,4565": { lv30p0: [1047, 523, 3210] }, // 만능 각성
+  "727,892,4825": { lv30p0: [522, 657, 3470] }, // 방어 6성
+  "1095,675,4458": { lv30p0: [785, 485, 3208] }, // 지원 6성
+  "1253,774,5127": { lv30p0: [898, 559, 3692] }, // 지원 각성 (하연 등)
+  // 희귀
+  "1389,533,3174": { lv30p0: [1004, 378, 2279] }, // 희귀 공/마 6성
+  "1238,616,3529": { lv30p0: [893, 446, 2539] }, // 희귀 만능 6성
+  "1035,632,4248": { lv30p0: [745, 452, 3058] }, // 희귀 지원 6성
+};
+
+/**
  * Scale Lv.30 +5 base stats to arbitrary (level 1..30, enhancement 0..5).
- * Uses exact `growth_formula` when present on `baseStats`, otherwise falls back to
- * the standard linear growth ratio (per_level ≈ 0.121 * lv1_p0, per_enh ≈ 0.35 * lv1_p0).
+ * Uses exact `growth_formula` when present, then `GROWTH_PROFILE_TABLE`,
+ * otherwise falls back to standard linear growth ratio (`per_enh ≈ round(v * 0.05616)`).
  */
 export function scaleBaseStatsForLevelAndEnh(
   baseStats: Record<string, any>,
@@ -53,17 +75,29 @@ export function scaleBaseStatsForLevelAndEnh(
   const gf = baseStats?.growth_formula as
     | Record<string, { lv1_p0: number; per_level: number; per_enh: number }>
     | undefined;
-  const maxDenom = 1 + 29 * 0.121 + 5 * 0.35; // 6.259
-  const curNum = 1 + (lv - 1) * 0.121 + eh * 0.35;
-  for (const k of [atkField, "defense", "hp"] as const) {
+  const sig = `${Number(baseStats?.[atkField] ?? 0)},${Number(baseStats?.defense ?? 0)},${Number(
+    baseStats?.hp ?? 0
+  )}`;
+  const prof = GROWTH_PROFILE_TABLE[sig];
+  const keys = [atkField, "defense", "hp"] as const;
+  keys.forEach((k, idx) => {
     const v = Number(baseStats?.[k] ?? 0);
-    if (!v) continue;
+    if (!v) return;
     if (gf && gf[k]) {
       out[k] = Math.round(gf[k].lv1_p0 + (lv - 1) * gf[k].per_level + eh * gf[k].per_enh);
-    } else {
-      out[k] = Math.round((v * curNum) / maxDenom);
+      return;
     }
-  }
+    const lv30p0 = prof ? prof.lv30p0[idx] : v - 5 * Math.round(v * 0.05616);
+    const perEnh = (v - lv30p0) / 5;
+    if (lv === 30) {
+      out[k] = Math.round(lv30p0 + eh * perEnh);
+    } else {
+      const lv1p0 = prof?.lv1p0
+        ? prof.lv1p0[idx]
+        : lv30p0 - 29 * Math.round((lv30p0 - Math.round(v / 6.259)) / 29);
+      out[k] = Math.round(lv1p0 + ((lv - 1) / 29) * (lv30p0 - lv1p0) + eh * perEnh);
+    }
+  });
   return out;
 }
 

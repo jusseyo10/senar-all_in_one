@@ -52,6 +52,14 @@ const listeners = [];
 const on = (t, type, fn, opt) => { t.addEventListener(type, fn, opt); listeners.push(() => t.removeEventListener(type, fn, opt)); };
 const moHosts = new Map();
 let DIRTY = new Set(D.dirtyHeroIds || []);
+const PRIORITY_OPT_HERO_IDS = new Set([
+  "101196", "101226", "101206", "101256", "101216",
+  "100586", "101896", "101696", "100566", "kr-bael",
+  "101876", "101476", "101686", "kr-zenitsu", "101826",
+  "100596", "101486", "100536", "101776", "101906",
+  "kr-eve", "kr-judas", "kr-tanjiro", "101786", "kr-shinobu",
+  "101796", "kr-giyu", "101886",
+]);
 const slotHosts = new Map();
 function attachSlot(container, key) {
   const slot = container.querySelector(`.r-slot[data-key="${CSS.escape(key)}"]`);
@@ -254,6 +262,7 @@ function matchHero(h){
   if(S.q&&!h.name.includes(S.q)&&!(h.fac||'').includes(S.q))return false;
   for(const k of S.filter)if(!h.kws.has(k))return false;
   if(S.dirtyOnly&&!DIRTY.has(h.id))return false;
+  if(S.prioOnly&&!PRIORITY_OPT_HERO_IDS.has(h.id))return false;
   return true;
 }
 function renderKwFilter(){
@@ -284,10 +293,11 @@ function afterFilter(){
 }
 function renderList(){
   const hs=D.heroes.filter(matchHero);
-  $('count').innerHTML=`<span>${esc(`영웅 ${hs.length}명`+(S.filter.size?` · 키워드 ${S.filter.size}개 모두 가진 영웅`:''))}</span><label class="dfil" title="Micro-Ops 를 고쳐서 검토가 필요한 영웅만"><input type="checkbox" ${S.dirtyOnly?'checked':''}> 검토 필요만 (${DIRTY.size})</label>`;
-  $('count').querySelector('.dfil input').onchange=e=>{S.dirtyOnly=e.target.checked;renderList()};
+  $('count').innerHTML=`<span>${esc(`영웅 ${hs.length}명`+(S.filter.size?` · 키워드 ${S.filter.size}개 모두 가진 영웅`:''))}</span><span style="display:flex;align-items:center;gap:8px"><label class="dfil" title="우선 최적화 대상 영웅 28인만 보기"><input type="checkbox" class="pfil-ck" ${S.prioOnly?'checked':''}> 최적화 (${PRIORITY_OPT_HERO_IDS.size})</label><label class="dfil" title="Micro-Ops 를 고쳐서 검토가 필요한 영웅만"><input type="checkbox" class="dfil-ck" ${S.dirtyOnly?'checked':''}> 검토 (${DIRTY.size})</label></span>`;
+  $('count').querySelector('.pfil-ck').onchange=e=>{S.prioOnly=e.target.checked;renderList()};
+  $('count').querySelector('.dfil-ck').onchange=e=>{S.dirtyOnly=e.target.checked;renderList()};
   const el=$('list');
-  el.innerHTML=hs.map(h=>`<div class="hrow${h.id===S.hero?' sel':''}" data-id="${esc(h.id)}">${cardHTML(h,{img:h.img,big:1})}<div class="txt2"><div class="nm">${esc(h.name)}${h.forms.some(f=>f.form==='각성')?'<span class="aw">각성</span>':''}${DIRTY.has(h.id)?'<span class="dty" title="Micro-Ops 검토 필요">DIRTY</span>':''}</div><div class="sb">${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}</div></div></div>`).join('')||'<div class="empty">조건에 맞는 영웅이 없어요.</div>';
+  el.innerHTML=hs.map(h=>`<div class="hrow${h.id===S.hero?' sel':''}" data-id="${esc(h.id)}">${cardHTML(h,{img:h.img,big:1})}<div class="txt2"><div class="nm">${esc(h.name)}${h.forms.some(f=>f.form==='각성')?'<span class="aw">각성</span>':''}${PRIORITY_OPT_HERO_IDS.has(h.id)?'<span title="우선 최적화 대상 영웅 28인" style="margin-left:4px;padding:1px 5px;border-radius:999px;background:#eef2ff;border:1px solid #c7d2fe;color:#4338ca;font-size:10px;font-weight:800;vertical-align:middle">최적화</span>':''}${DIRTY.has(h.id)?'<span class="dty" title="Micro-Ops 검토 필요">DIRTY</span>':''}</div><div class="sb">${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}</div></div></div>`).join('')||'<div class="empty">조건에 맞는 영웅이 없어요.</div>';
   el.onclick=e=>{const c=e.target.closest('.hrow');if(c)selectHero(c.dataset.id)};
 }
 function selectHero(id){
@@ -313,7 +323,7 @@ function renderProfile(){
   const aw=f.form==='각성';
   const pill=`<div class="tr ${aw?'aw':'na'}">${S.tr}초</div>`;
   $('prof').innerHTML=cardHTML(h,{img:f.img,pill,big:1})+
-   `<div class="meta"><b>${esc(h.name)}</b><br>${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}<br>${esc(h.fac)}</div>
+   `<div class="meta"><b>${esc(h.name)}</b>${PRIORITY_OPT_HERO_IDS.has(h.id)?' <span title="우선 최적화 대상 영웅 28인" style="padding:1px 6px;border-radius:999px;background:#eef2ff;border:1px solid #c7d2fe;color:#4338ca;font-size:10px;font-weight:800;vertical-align:middle">최적화 대상</span>':''}<br>${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}<br>${esc(h.fac)}</div>
    <div class="ctl">
     ${h.forms.length>1?`<div class="seg" id="formseg">${h.forms.map((x,i)=>`<button data-i="${i}" class="${i===S.form?'on':''}">${esc(x.form)}</button>`).join('')}</div>`:''}
     ${slider('lv','레벨',1,30,S.lv,'Lv.'+S.lv)}
@@ -369,21 +379,59 @@ function calc(){
 function fmt(v,pct){if(v==null||isNaN(v))return'-';return pct?(Math.round(v*10)/10)+'%':Math.round(v).toLocaleString()}
 const CAP100=new Set(['crit_rate','weak_attack_rate','effect_hit','effect_resist','block_rate']);
 const OVER_SVG='<svg viewBox="0 0 12 14" width="11" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7l4-4 4 4"/><path d="M2 12l4-4 4 4"/></svg>';
+function optKeyToStatRowKey(key){
+  if(key==='attack_pct'||key==='attack_flat')return 'ATK';
+  if(key==='defense_pct'||key==='defense_flat')return 'defense';
+  if(key==='hp_pct'||key==='hp_flat')return 'hp';
+  return key||'';
+}
+function computeStatWeights(){
+  const w={};
+  if(!S.gearOn)return w;
+  const add=(rawKey,pts)=>{const rk=optKeyToStatRowKey(rawKey);if(!rk||pts<=0)return;w[rk]=(w[rk]||0)+pts};
+  const gs=gearState();
+  for(let i=0;i<4;i++){if(slotSet(i))add(gs[i].main,6)}
+  for(const sb of S.presetCompactSubs){add(sb.key,sb.count||0)}
+  if(S.excl){for(const eo of exOptsForCur()){if(!eo?.key)continue;add(eo.key,eo.tier==='전설'?4:eo.tier==='희귀'?3:2)}}
+  const setCounts=new Map();
+  for(let i=0;i<4;i++){const sid=slotSet(i);if(sid)setCounts.set(sid,(setCounts.get(sid)||0)+1)}
+  for(const [sid,cnt] of setCounts.entries()){
+    const gset=(D.gear||[]).find(g=>g.id===sid);
+    if(!gset)continue;
+    const statsMap=cnt>=4?gset.four_set_stats:cnt>=2?gset.two_set_stats:null;
+    if(!statsMap)continue;
+    for(const [sk,sv] of Object.entries(statsMap)){
+      if(!sv)continue;
+      const sp=G.GEAR_SUB_OPTION_SPECS.find(x=>x.key===sk);
+      add(sk,Math.max(2,Math.round(Number(sv)/(sp?.perRoll||4))));
+    }
+  }
+  return w;
+}
 function renderStats(){
   const {h,f}=cur();const c=calc();const b=c.base;
+  const weights=computeStatWeights();
   const rowList=STATS.map(([k,l,ic,pct])=>{
     const key=k==='ATK'?c.atkField:k;
     const label=k==='ATK'?(c.atkField==='magic_attack'?'마법 공격력':'물리 공격력'):l;
     const raw=c.stats[key];const over=CAP100.has(key)&&raw>100;const v=over?100:raw;const base=Number((key==='shred'?(b.shred??b.penetration):b[key])||0);const d=(v||0)-base;
     const dd=pct?Math.round(d*10)/10:Math.round(d);
-    return `<div class="srow${pct?'':' big'}"><img src="${IMG(D.statIcons[ic])}"><span class="l">${label}</span><span class="v">${over?`<span class="ovr" title="실제 ${fmt(raw,pct)} (100% 초과)">${OVER_SVG}+${Math.round((raw-100)*10)/10}%</span>`:''}${fmt(v,pct)}</span><span class="b">${fmt(base,pct)}</span><span class="p${dd>0?'':' z'}">${dd>0?'+'+(pct?dd+'%':dd.toLocaleString()):'+0'}</span></div>`;
+    const pts=weights[k]||0;
+    let rowStyle='';let rowTitle='';
+    if(pts>0){
+      const t=Math.min(1,Math.pow(Math.min(36,pts)/36,0.82));
+      const aL=(0.04+t*0.46).toFixed(3),aM=(0.02+t*0.32).toFixed(3),aR=(0.01+t*0.16).toFixed(3),aB=(0.16+t*0.72).toFixed(3);
+      rowStyle=` style="background-image:linear-gradient(90deg,rgba(79,70,229,${aL}) 0%,rgba(99,102,241,${aM}) 55%,rgba(129,140,248,${aR}) 100%);border:1px solid rgba(79,70,229,${aB});border-radius:8px;padding-left:6px;padding-right:6px"`;
+      rowTitle=` title="${esc(label)} 옵션 집중도: ${pts}pt"`;
+    }
+    return `<div class="srow${pct?'':' big'}"${rowStyle}${rowTitle}><img src="${IMG(D.statIcons[ic])}"><span class="l">${label}</span><span class="v">${over?`<span class="ovr" title="실제 ${fmt(raw,pct)} (100% 초과)">${OVER_SVG}+${Math.round((raw-100)*10)/10}%</span>`:''}${fmt(v,pct)}</span><span class="b">${fmt(base,pct)}</span><span class="p${dd>0?'':' z'}">${dd>0?'+'+(pct?dd+'%':dd.toLocaleString()):'+0'}</span></div>`;
   });
   const half=Math.ceil(rowList.length/2);
   const SHD='<div class="shd"><span class="l">스탯</span><span class="v">합산</span><span class="b">기초</span><span class="p">추가</span></div>';
   const rows=`<div class="scol">${SHD}${rowList.slice(0,half).join('')}</div><div class="scol">${SHD}${rowList.slice(half).join('')}</div>`;
   $('stat').innerHTML=`<div class="hd"><h2>Stat</h2><label><input type="checkbox" id="gearOn" ${S.gearOn?'checked':''}> 장비·펫 포함</label></div>
    <div id="sgrid">${rows}</div>
-   ${(S.lv<30||S.enh<5)&&!f.base.growth_formula?`<div class="warn" style="color:#64748b">Lv.${S.lv} +${S.enh} 표준 성장 비례 적용 중</div>`:''}
+   ${S.lv<30&&!f.base.growth_formula?`<div class="warn" style="color:#64748b">Lv.${S.lv} 표준 레벨 비례 적용 중</div>`:''}
 `;
   $('gearOn').onchange=e=>{S.gearOn=e.target.checked;renderStats();renderEquip()};
 }
