@@ -557,7 +557,8 @@ function parseDamageAndEffectsFromText(
     if (/생명력\s*전환/.test(ln)) markOpLine("hp_conversion", li);
     if (/처형/.test(ln)) markOpLine("exec", li);
 
-    const bm = ln.match(/버프\s*해제\s*(\d+)개/);
+    // '디버프 해제 2개' 안의 '버프 해제 2개' 는 적 버프 해제 아님 (하연 봉월문)
+    const bm = ln.match(/(?<!디)버프\s*해제\s*(\d+)개/);
     if (bm) {
       dispelEnemyBuffCount = Math.max(dispelEnemyBuffCount, Number(bm[1]));
       if (firstEnemyDispelLineIdx === -1) firstEnemyDispelLineIdx = li;
@@ -827,8 +828,10 @@ function parseDamageAndEffectsFromText(
       [/실명/, "blind", "실명"],
       [/오라/, "aura", "오라"],
     ];
+    // 괄호 안 조건 글의 효과 이름은 거는 효과가 아님 (미스트 '즉사 … (대상이 공포 상태일 경우 해제 불가 즉사로 적용)')
+    const lnCore = ln.replace(/\([^)]*\)/g, "");
     for (const [re, stat, label] of ccPairs) {
-      if (re.test(ln) && !/면역|저항|상승\s*:/.test(ln)) {
+      if (re.test(lnCore) && !/면역|저항|상승\s*:/.test(ln)) {
         if (stat === "freeze" && /빙극/.test(ln)) continue;
         if (stat === "sleep" && /깊은\s*수면/.test(ln)) continue;
         appliedModifiers.push({
@@ -970,11 +973,12 @@ function parseDamageAndEffectsFromText(
       [/즉사/, "instant_death", "즉사", 0.2],
     ];
     for (const [re, stat, label, fallbackCoeff] of dotPairs) {
-      if (re.test(ln) && !/면역|폭발|턴\s*감소|상승\s*:|적용\s*확률|확률\s*증가|상태일\s*경우|상태인\s*대상|보유\s*시|보유한\s*적/.test(ln)) {
+      const lnDot = ln.replace(/\([^)]*\)/g, "");
+      if (re.test(lnDot) && !/면역|폭발|턴\s*감소|상승\s*:|적용\s*확률|확률\s*증가|상태일\s*경우|상태인\s*대상|보유\s*시|보유한\s*적/.test(lnDot)) {
         const gPct = glossaryMap.get(label);
         const pctVal = gPct ? gPct : fallbackCoeff * 100;
         // 원문 줄의 [해제 불가] 만 (시노부 사망 시 극독). 이름 분기 삭제 2026-12-05
-        const isUndispellable = /해제\s*불가|해제할\s*수\s*없/.test(ln);
+        const isUndispellable = /해제\s*불가|해제할\s*수\s*없/.test(lnDot);
         appliedModifiers.push({
           side: curTargetSide,
           ...modTargetOverride,
@@ -1529,7 +1533,8 @@ function parseDamageAndEffectsFromText(
           } else if (activeOp.opKind === "turn_reduce") {
             if (activeOp.payload?.amount !== undefined) compiledSpec.reduceEnemyBuffTurns = activeOp.payload.amount;
           } else if (activeOp.opKind === "turn_extend") {
-            if (activeOp.payload?.amount !== undefined) compiledSpec.extendEnemyDebuffTurns = activeOp.payload.amount;
+            // 적 디버프 턴 증가만 이 칸 (하연 '모든 아군 턴제 버프 증가 2턴' 은 아군 버프 연장 = 엔진 칸 없음)
+            if (activeOp.payload?.amount !== undefined && activeOp.targetSide === "enemy") compiledSpec.extendEnemyDebuffTurns = activeOp.payload.amount;
           } else if (activeOp.opKind === "cd_shift") {
             if (activeOp.payload?.amount !== undefined) {
               const isAllyOrSelf = activeOp.targetSide === "self" || activeOp.targetSide === "ally";
@@ -2426,6 +2431,8 @@ function compileHeroSurvivalAndPassives(params: {
           }
           // 앞에 같은 상시 효과가 없으면 중첩 효과(사냥술·마력 정화 등)의 수치 상승 → 감시표 중첩 실행기가 반영, 새 상시 효과로 만들지 않음
           if (/\(중첩\)/.test(passiveText)) continue;
+          // 원문에 'X [상시]' 가 없으면 턴제·발동형 효과의 수치 상승 (지크 '효과 상승 : 물리 공격력 증가 27%') → 새 상시 효과 아님
+          if (!new RegExp(`${kName.replace(/\s+/g, "\\s*")}\\s*\\[상시\\]`).test(passiveText)) continue;
         }
         if (curSide === "self") {
           permanentMods.push(tpl);
