@@ -13,6 +13,18 @@ const GROUP_LABEL: Record<OpTimingItem["group"], string> = {
   count: "횟수 발동",
 };
 
+/** 6성·각성 글이 수치만 다를 때 한 줄로: 다른 수치는 "6성/각성" (예: 35/40%) */
+function mergeNums(a: string, b: string): string {
+  if (a === b) return a;
+  const re = /[\d][\d.,]*/g;
+  const nb = b.match(re) ?? [];
+  let k = 0;
+  return a.replace(re, (x) => {
+    const y = nb[k++];
+    return y !== undefined && y !== x ? `${x}/${y}` : x;
+  });
+}
+
 export function OpTimingSection() {
   const [items, setItems] = useState<OpTimingItem[] | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -45,19 +57,22 @@ export function OpTimingSection() {
       .catch((e) => setError(String(e)));
   }, []);
 
-  const save = async (key: string, v: string) => {
+  const save = async (key: string, v: string, twin?: string) => {
+    const keys = twin ? [key, twin] : [key];
     setSaving(key);
     setValues((prev) => {
       const next = { ...prev };
-      if (v) next[key] = v;
-      else delete next[key];
+      for (const k of keys) {
+        if (v) next[k] = v;
+        else delete next[k];
+      }
       return next;
     });
     try {
       const r = await fetch("/api/op-timing", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ set: { [key]: v } }),
+        body: JSON.stringify({ set: Object.fromEntries(keys.map((k) => [k, v])) }),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
     } catch (e) {
@@ -89,9 +104,29 @@ export function OpTimingSection() {
       m.set(key, g);
     }
     const awk = (f: string) => (f.includes("각성") ? 1 : 0);
-    return [...m.values()].sort(
+    const sorted = [...m.values()].sort(
       (a, b) => heroOrder.get(a.heroId)! - heroOrder.get(b.heroId)! || awk(a.form) - awk(b.form)
     );
+    // 6성·각성 스킬이 수치만 다르고 같으면 한 묶음으로 (시점을 고르면 두 형태에 같이 저장)
+    const sig = (i: OpTimingItem) =>
+      [i.skillName, i.group, i.trigger, i.defaultLabel, ...i.effects].join("|").replace(/[\d.,]+/g, "#");
+    const out: Array<(typeof sorted)[number] & { twins?: Map<string, OpTimingItem>; awkForm?: string }> = [];
+    for (let n = 0; n < sorted.length; n++) {
+      const a = sorted[n];
+      const b = sorted[n + 1];
+      if (
+        b &&
+        b.heroId === a.heroId &&
+        !awk(a.form) &&
+        awk(b.form) &&
+        a.rows.length === b.rows.length &&
+        a.rows.every((r, k) => sig(r) === sig(b.rows[k]))
+      ) {
+        out.push({ ...a, twins: new Map(a.rows.map((r, k) => [r.key, b.rows[k]])), awkForm: b.form });
+        n++;
+      } else out.push(a);
+    }
+    return out;
   }, [shown]);
 
   const setCount = items ? items.filter((i) => values[i.key]).length : 0;
@@ -155,10 +190,13 @@ export function OpTimingSection() {
                 ))}
               </tr>
             </thead>
-            {groups.map(({ key, heroId, heroName, form, rows }) => {
-              const fk = form.includes("각성") ? ["awakened", "각성"] : ["6", "6성", form];
-              const img =
-                fk.map((k) => formPortraits[`${heroId}-${k}`]).find(Boolean) || rows.find((r) => r.heroImg)?.heroImg || portraits[heroId];
+            {groups.map(({ key, heroId, heroName, form, rows, twins, awkForm }) => {
+              const imgOf = (f: string) => {
+                const fk = f.includes("각성") ? ["awakened", "각성"] : ["6", "6성", f];
+                return fk.map((k) => formPortraits[`${heroId}-${k}`]).find(Boolean);
+              };
+              const img = imgOf(form) || rows.find((r) => r.heroImg)?.heroImg || portraits[heroId];
+              const img2 = twins ? imgOf(awkForm || "각성") : undefined;
               return (
                 <tbody key={key}>
                   <tr>
@@ -167,15 +205,23 @@ export function OpTimingSection() {
                         <div className="w-11 h-11 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
                           {img && <img src={img} alt="" className="w-full h-full object-cover" loading="lazy" />}
                         </div>
+                        {twins && (
+                          <div className="w-11 h-11 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
+                            {img2 && <img src={img2} alt="" className="w-full h-full object-cover" loading="lazy" />}
+                          </div>
+                        )}
                         <span className="text-[15.5px] font-bold text-[#17263d]">
                           {heroName}
-                          {form.includes("각성") ? "(각성)" : ""}
+                          {twins ? " 6성/각성" : form.includes("각성") ? "(각성)" : ""}
                         </span>
                       </div>
                     </td>
                   </tr>
                   {rows.map((i, n) => {
+                    const twinItem = twins?.get(i.key);
+                    const twin = twinItem?.key;
                     const v = values[i.key] || "";
+                    const vTwin = twin ? values[twin] || "" : v;
                     // 같은 스킬이 이어지면 형태·아이콘·이름은 첫 줄에만
                     const sameSkill = n > 0 && rows[n - 1].form === i.form && rows[n - 1].skillName === i.skillName;
                     return (
@@ -183,7 +229,7 @@ export function OpTimingSection() {
                         key={i.key}
                         className={`align-top ${n === rows.length - 1 ? "border-b-[2.5px] border-[#57606a]" : "border-b border-[#e6ebf1]"}`}
                       >
-                        <td className="px-2.5 py-2 whitespace-nowrap">{sameSkill ? "" : i.form}</td>
+                        <td className="px-2.5 py-2 whitespace-nowrap">{sameSkill ? "" : twin ? "6성/각성" : i.form}</td>
                         <td className="px-2.5 py-2 min-w-[170px]">
                           {!sameSkill && (
                             <div className="flex items-center gap-2">
@@ -197,16 +243,16 @@ export function OpTimingSection() {
                           )}
                         </td>
                         <td className="px-2.5 py-2 whitespace-nowrap">{GROUP_LABEL[i.group]}</td>
-                        <td className="px-2.5 py-2 min-w-[160px]">{i.trigger}</td>
+                        <td className="px-2.5 py-2 min-w-[160px]">{twinItem ? mergeNums(i.trigger, twinItem.trigger) : i.trigger}</td>
                         <td className="px-2.5 py-2 min-w-[220px]">
-                          {i.effects.length ? i.effects.map((e, k) => <div key={k}>{e}</div>) : <span>보호막·영웅 후속 효과</span>}
+                          {i.effects.length ? i.effects.map((e, k) => <div key={k}>{twinItem ? mergeNums(e, twinItem.effects[k] ?? e) : e}</div>) : <span>보호막·영웅 후속 효과</span>}
                         </td>
                         <td className="px-2.5 py-2 whitespace-nowrap">{i.defaultLabel}</td>
                         <td className="px-2.5 py-2 whitespace-nowrap">
                           <select
                             value={v}
                             disabled={saving === i.key}
-                            onChange={(e) => save(i.key, e.target.value)}
+                            onChange={(e) => save(i.key, e.target.value, twin)}
                             className={`border rounded-md px-1.5 py-1 ${v ? "border-[#9dbcf2] bg-[#e4efff] font-semibold" : "border-[#d1d9e0] bg-white"}`}
                           >
                             <option value="">기본값</option>
@@ -216,6 +262,7 @@ export function OpTimingSection() {
                               </option>
                             ))}
                           </select>
+                          {vTwin !== v && <div className="mt-1">각성은 {vTwin ? OP_TIMING_LABEL[vTwin as OpTiming] : "기본값"}</div>}
                         </td>
                       </tr>
                     );

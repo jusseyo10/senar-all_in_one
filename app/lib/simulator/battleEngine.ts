@@ -2483,10 +2483,10 @@ export function runNvsNBattle(params: {
 
       }
       // [엄호 N%] (하연, 사용자 확인 2026-12-05): 자신이 기본 공격 시 N% 확률로 아군 1명(무작위, 행동 제어·사망 제외)이
-      // 같은 대상을 기본 공격. 반격처럼 별도 행동(쿨·각성 게이지 영향 없음), 반격·연쇄로 한 기본 공격에는 안 나감
+      // 하연이 친 대상 중 1명(무작위)을 기본 공격. 반격처럼 별도 행동(쿨·각성 게이지 영향 없음), 반격·연쇄로 한 기본 공격에는 안 나감
       if (!reasonTag && skill.slot === "basic" && hitTargets.length > 0 && caster.alive) {
         const coverRate = caster.permanentMods.filter((m) => m.stat === "cover_rate_pct").reduce((a, m) => a + m.value, 0);
-        const coverTarget = hitTargets[0];
+        const coverPool = [...hitTargets];
         if (coverRate > 0 && rng.chance(coverRate)) {
           const mates = units.filter(
             (u) => u.alive && u.spec.side === caster.spec.side && u !== caster && !isUnitCrowdControlled(u)
@@ -2494,7 +2494,11 @@ export function runNvsNBattle(params: {
           if (mates.length > 0) {
             const mate = rng.pick(mates);
             hookRt.enqueuePostAction(() => {
-              if (!mate.alive || isUnitCrowdControlled(mate) || !coverTarget.alive) return;
+              if (!mate.alive || isUnitCrowdControlled(mate)) return;
+              // 엄호 대상 = 하연 기본 공격이 맞힌 대상 중 살아 있는 1명 (무작위)
+              const alivePool = coverPool.filter((t) => t.alive);
+              if (alivePool.length === 0) return;
+              const coverTarget = rng.pick(alivePool);
               pushLog("passive_proc", `${caster.spec.name} [엄호]`, `${mate.spec.name} 이(가) ${coverTarget.spec.name} 을(를) 기본 공격`, caster);
               executeSkill(mate, mate.spec.basicSkill, "counter", "엄호", 1.0, coverTarget);
             }, mate.spec.unitId, `${caster.spec.name} 엄호 → ${mate.spec.name}`);
