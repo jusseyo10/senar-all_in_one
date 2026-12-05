@@ -179,25 +179,52 @@ export function OpTimingSection() {
         효과가 터지는 시점을 영웅마다 고르는 표예요. 고른 값은 바로 저장되고, 시뮬레이터가 그 시점에 실행해요. 고르지 않은 칸은 지금 엔진 동작(기본값 칸)
         그대로예요.
       </p>
-      <ul className="list-disc pl-5">
-        <li>
-          <b>{OP_TIMING_LABEL.interrupt}</b>: 그 순간 바로 (권능·부활 후속이면 맞은 그 타격에서, 상대 스킬의 남은 타격보다 먼저)
-        </li>
-        <li>
-          <b>{OP_TIMING_LABEL.after_damage}</b>: 상대 스킬의 피해 부분이 끝난 직후 (같은 macro op 의 디버프 부여보다 먼저)
-        </li>
-        <li>
-          <b>{OP_TIMING_LABEL.after_macro}</b>: 그 피해가 속한 macro op(같은 대상 묶음)가 끝난 뒤. 예: 스파이크 혹한의 일격 ① 단일 적군 → ② 같은 열
-          적군 이면 ① 이 끝난 뒤
-        </li>
-        <li>
-          <b>{OP_TIMING_LABEL.after_skill}</b>: 상대 스킬의 모든 macro op 가 끝난 뒤 (위 예시면 ② 까지 끝난 뒤)
-        </li>
-        <li>
-          <b>{OP_TIMING_LABEL.enqueue}</b>: 상대 행동이 다 끝난 뒤 덱 뒤에 따로 적재 (반격 등 다른 행동 뒤 반응과 같은 줄)
-        </li>
-      </ul>
-      <p>반격·연쇄·패시브 추격 공격은 macro op 하나짜리로 보고, 그 공격이 끝날 때 macro op 끝·스킬 끝 시점을 함께 처리해요.</p>
+      <div>
+        <b>&lt;시점&gt;</b>
+        <ul className="list-disc pl-5">
+          <li>
+            <b>{OP_TIMING_LABEL.interrupt}</b>: 그 순간 바로 (권능·부활 후속이면 맞은 그 타격에서, 상대 스킬의 남은 타격보다 먼저)
+          </li>
+          <li>
+            <b>{OP_TIMING_LABEL.after_damage}</b>: 상대 스킬의 피해 부분이 끝난 직후 (같은 macro op 의 디버프 부여보다 먼저)
+          </li>
+          <li>
+            <b>{OP_TIMING_LABEL.after_macro}</b>: 그 피해가 속한 macro op(같은 대상 묶음)가 끝난 뒤. 예: 스파이크 혹한의 일격 ① 단일 적군 → ② 같은 열
+            적군 이면 ① 이 끝난 뒤
+          </li>
+          <li>
+            <b>{OP_TIMING_LABEL.after_skill}</b>: 상대 스킬의 모든 macro op 가 끝난 뒤 (위 예시면 ② 까지 끝난 뒤)
+          </li>
+          <li>
+            <b>{OP_TIMING_LABEL.enqueue}</b>: 상대 행동이 다 끝난 뒤 덱 뒤에 따로 적재 (반격 등 다른 행동 뒤 반응과 같은 줄)
+          </li>
+          <li>반격·연쇄·패시브 추격 공격은 macro op 하나짜리로 보고, 그 공격이 끝날 때 macro op 끝·스킬 끝 시점을 함께 처리</li>
+        </ul>
+      </div>
+      <div>
+        <b>&lt;분류 대상&gt;</b>
+        <ul className="list-disc pl-5">
+          <li>
+            <b>생존 후속</b>: 패시브에 권능·부활·불사·불굴이 있는 영웅. 터진 뒤 붙는 보호막·후속 효과
+          </li>
+          <li>
+            <b>조건 발동</b>: 권능·부활·불사·불굴 발동 시, 적군·아군 사망 시, 자신이 행동 제어에 걸릴 시, 디버프 해제 시, 아군 스킬 N회 발동 시, 아군이 N회
+            적중 시
+          </li>
+          <li>
+            <b>횟수 발동</b>: 자신이 적의 공격에 N회 적중당할 시 (기본 수치만)
+          </li>
+        </ul>
+      </div>
+      <div>
+        <b>&lt;미분류 대상&gt;</b>
+        <ul className="list-disc pl-5">
+          <li>시전 시·적중 시, 상시, 전투 시작 시: 스킬 순서대로 실행되어 고를 시점 없음</li>
+          <li>자신의 모든 공격 N회 발동 시: 자기 행동 안에서 터져 시점이 정해져 있음</li>
+          <li>반격 시: 반격이 이미 별도 행동 / 협공 시: 엔진에 협공 없음</li>
+          <li>스킬 호출, 생명력 N% 이하가 되면: 엔진에 아직 일반 기능 없음</li>
+        </ul>
+      </div>
 
       <div className="flex flex-wrap items-center gap-3 text-[13.5px]">
         <input
