@@ -32,7 +32,8 @@ function evalCondition(
   target: UnitState,
   units: UnitState[]
 ): { mult: number; when: "always" | "crit" | "weak" } | null {
-  const txt = op.coeffOrValue || "";
+  // 조건 글은 coeffOrValue 또는 targetFilter(예: 쥬다스 '최대 생명력이 가장 높은 적군')에 있다
+  const txt = `${op.coeffOrValue || ""} ${op.targetFilter || ""}`;
   const req = op.payload?.requireTargetStatus;
   if (/무한의\s*탑|시련의\s*탑/.test(txt + op.condition)) return null;
   if (/소모하여/.test(txt)) return null;
@@ -56,7 +57,7 @@ function evalCondition(
   if (/대상의\s*속공이\s*자신의\s*속공보다\s*낮을/.test(txt)) {
     if (computeUnitCombatSnapshot(target).speed >= computeUnitCombatSnapshot(caster).speed) return null;
   }
-  if (/최대\s*생명력이\s*가장\s*높은\s*적군일/.test(txt)) {
+  if (/최대\s*생명력이\s*가장\s*높은\s*적군/.test(txt)) {
     const foes = units.filter((u) => u.alive && u.spec.side === target.spec.side);
     const top = foes.reduce((a, b) => (b.maxHp > a.maxHp ? b : a), target);
     if (top !== target) return null;
