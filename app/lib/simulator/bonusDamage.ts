@@ -87,8 +87,14 @@ export function evalBonusDamage(
   hitIndex: number,
   units: UnitState[]
 ): BonusDamageResult {
-  const ops = skill.microOps;
-  if (!ops || ops.length === 0) return ZERO;
+  // 스킬 자신의 op + 패시브의 적 대상 추가 피해 op(예: 파이 '화상 상태 대상 공격 시') — 패시브는 모든 공격에 붙는다
+  const passive = caster.spec.passiveSkill;
+  const passiveOps =
+    passive && passive !== skill
+      ? (passive.microOps ?? []).filter((o) => o.opKind === "conditional_bonus_damage" && o.targetSide !== "ally" && o.targetSide !== "self")
+      : [];
+  const ops = [...(skill.microOps ?? []), ...passiveOps];
+  if (ops.length === 0) return ZERO;
   let out: BonusDamageResult | null = null;
   for (const op of ops) {
     if (op.opKind !== "conditional_bonus_damage") continue;
