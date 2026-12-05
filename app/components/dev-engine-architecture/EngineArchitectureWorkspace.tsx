@@ -9,6 +9,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { loadHeroViews, SkillDetail, type HeroView, type SkillView, type ThirdCol } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 import type { Finding } from "@/components/dev-skill-ops/opsGapAnalyzer";
+import { AlertTriangle, Check, Minus } from "lucide-react";
 
 /* ---------- 공통 조각 ---------- */
 const ADD_BG = "#e4efff"; // 파스텔 파랑: 추가
@@ -404,7 +405,43 @@ function callInfo(s: SkillView, skillNames: string[]) {
   }
   return { callLine, covered };
 }
-function makeThird(skillNames: string[]): ThirdCol {
+/* ---------- 스킬별 검토 완료 (브라우저 localStorage 에 저장) ---------- */
+const REVIEW_KEY = "devEngineArch.skillReview.v1";
+type ReviewMap = Record<string, boolean>;
+function reviewKey(h: HeroView, form: string, s: SkillView) {
+  return `${h.id}|${form}|${s.row.slot}|${s.row.name}`;
+}
+function heroReviewState(h: HeroView, rv: ReviewMap): "done" | "partial" | "none" {
+  let all = 0;
+  let done = 0;
+  for (const f of h.forms) for (const s of f.skills) {
+    all++;
+    if (rv[reviewKey(h, f.form, s)]) done++;
+  }
+  if (all > 0 && done === all) return "done";
+  return done > 0 ? "partial" : "none";
+}
+function ReviewIcon({ st }: { st: "done" | "partial" | "none" }) {
+  if (st === "done")
+    return (
+      <span title="모든 스킬 검토 완료" className="w-5 h-5 rounded-full bg-[#1a7f37] flex items-center justify-center flex-none">
+        <Check className="w-3.5 h-3.5 text-white" strokeWidth={3} />
+      </span>
+    );
+  if (st === "partial")
+    return (
+      <span title="일부 스킬만 검토" className="w-5 h-5 flex items-center justify-center flex-none">
+        <AlertTriangle className="w-5 h-5 text-[#1f2328] fill-[#f5c518]" strokeWidth={2} />
+      </span>
+    );
+  return (
+    <span title="검토 안 함" className="w-5 h-5 rounded-full bg-[#d0d7de] flex items-center justify-center flex-none">
+      <Minus className="w-3.5 h-3.5 text-white" strokeWidth={3} />
+    </span>
+  );
+}
+
+function makeThird(skillNames: string[], review?: { isDone: (s: SkillView) => boolean; toggle: (s: SkillView) => void }): ThirdCol {
   const cache = new Map<string, ReturnType<typeof callInfo>>();
   const info = (s: SkillView) => {
     const k = String(s.row.id);
@@ -432,10 +469,23 @@ function makeThird(skillNames: string[]): ThirdCol {
     badge: (s) => {
       const lv = skillFixLevel(s);
       const call = info(s).callLine.size > 0;
+      const done = review?.isDone(s) || false;
       return (
-        <span className="text-[13px] font-bold text-[#17263d]">
-          {call || lv === "engine" ? "새 엔진 요소 사용" : lv === "data" ? "데이터 수정만" : "지금 op 그대로"}
-        </span>
+        <>
+          <span className="text-[13px] font-bold text-[#17263d]">
+            {call || lv === "engine" ? "새 엔진 요소 사용" : lv === "data" ? "데이터 수정만" : "지금 op 그대로"}
+          </span>
+          {review && (
+            <label
+              className={`ml-2 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer select-none text-[14px] font-bold ${
+                done ? "border-[#1a7f37] text-[#1a7f37]" : "border-[#d1d9e0] text-[#17263d]"
+              }`}
+            >
+              <input type="checkbox" checked={done} onChange={() => review.toggle(s)} className="w-4 h-4 accent-[#1a7f37] cursor-pointer" />
+              검토 완료
+            </label>
+          )}
+        </>
       );
     },
   };
@@ -447,6 +497,26 @@ function AllSkillsView() {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState("");
   const [formIdx, setFormIdx] = useState(0);
+  const [rv, setRv] = useState<ReviewMap>({});
+  useEffect(() => {
+    try {
+      setRv(JSON.parse(localStorage.getItem(REVIEW_KEY) || "{}") || {});
+    } catch {
+      /* 저장값이 깨졌으면 빈 상태로 */
+    }
+  }, []);
+  const setReview = (k: string, v: boolean) =>
+    setRv((prev) => {
+      const next = { ...prev };
+      if (v) next[k] = true;
+      else delete next[k];
+      try {
+        localStorage.setItem(REVIEW_KEY, JSON.stringify(next));
+      } catch {
+        /* 저장 실패는 무시 */
+      }
+      return next;
+    });
   useEffect(() => {
     loadHeroViews()
       .then((hs) => {
@@ -497,7 +567,8 @@ function AllSkillsView() {
                 <span className="w-11 h-11 rounded-lg overflow-hidden flex-none bg-[#eef2f7]">
                   {h.img && <img src={h.img} alt="" className="w-full h-full object-cover" />}
                 </span>
-                <span className="min-w-0 truncate text-[15.5px]">{h.name}</span>
+                <span className="min-w-0 flex-1 truncate text-[15.5px]">{h.name}</span>
+                <ReviewIcon st={heroReviewState(h, rv)} />
               </button>
             ))}
           </div>
@@ -517,7 +588,16 @@ function AllSkillsView() {
             </div>
           )}
           {form && (() => {
-            const third = makeThird(form.skills.map((x) => String(x.row.name)));
+            const third = makeThird(
+              form.skills.map((x) => String(x.row.name)),
+              hero ? {
+                isDone: (x) => !!rv[reviewKey(hero, form.form, x)],
+                toggle: (x) => {
+                  const k = reviewKey(hero, form.form, x);
+                  setReview(k, !rv[k]);
+                },
+              } : undefined,
+            );
             return form.skills.map((s) => <SkillDetail key={s.row.id} s={s} third={third} />);
           })()}
         </div>
