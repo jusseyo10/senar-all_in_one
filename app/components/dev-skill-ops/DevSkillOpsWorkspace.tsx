@@ -894,7 +894,7 @@ function SectionBar({ section, header }: { section: string; header: string }) {
     <>
       {sec}
       {header && (
-        <div className={`flex items-center px-3 py-1.5 text-[12.5px] font-semibold ${enemy ? "bg-[#fdf1f1] text-[#b42318]" : "bg-[#eef4fc] text-[#1d5fae]"}`}>
+        <div className={`flex items-center px-3 py-1.5 text-[12.5px] font-semibold bg-[#f1f2f4] ${enemy ? "text-[#b42318]" : "text-[#1d5fae]"}`}>
           <TargetIcon t={header} />
           <span>{header}</span>
         </div>

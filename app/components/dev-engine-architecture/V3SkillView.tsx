@@ -319,7 +319,7 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
           return (
             <div key={`${bi}|${b.key}`} className="border border-[#d0d7de] rounded-xl overflow-hidden">
               <SectionBand b={b} />
-              <div className={`flex flex-wrap items-center gap-x-2 px-3 py-1.5 text-[13px] font-semibold ${enemy ? "bg-[#fdf1f1] text-[#b42318]" : "bg-[#eef4fc] text-[#1d5fae]"}`}>
+              <div className={`flex flex-wrap items-center gap-x-2 px-3 py-1.5 text-[13px] font-semibold bg-[#f1f2f4] ${enemy ? "text-[#b42318]" : "text-[#1d5fae]"}`}>
                 <span className="flex items-center">
                   <TargetIcon t={b.header || "자신"} />
                   {b.header || "대상 없음"}
