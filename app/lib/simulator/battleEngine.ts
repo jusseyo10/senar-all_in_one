@@ -21,7 +21,7 @@ import {
   getPreHitConditionalMult,
 } from "./heroHooks";
 import { createWatchTable } from "./opWatch";
-import { countTimingKey } from "./opTiming";
+import { SURVIVAL_DEFAULT_TIMING, countTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 import { evalBonusDamage } from "./bonusDamage";
 import { SeededRng } from "./prng";
@@ -384,9 +384,9 @@ export function runNvsNBattle(params: {
       else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
     } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label);
   };
-  /** 권능·부활·불사·불굴 후속: 설정이 없으면 기존대로 피해 직후(스택 큐) */
+  /** 권능·부활·불사·불굴 후속: 설정이 없으면 권능은 macro op 끝난 뒤, 나머지는 피해 직후(스택 큐) */
   const scheduleSurvival = (u: UnitState, kind: SurvivalKind, emit: () => void) => {
-    const t = u.spec.survivalTiming?.[kind];
+    const t = u.spec.survivalTiming?.[kind] ?? SURVIVAL_DEFAULT_TIMING[kind];
     if (t) runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
     else if (activeStackQueue) activeStackQueue.push({ unit: u, run: emit });
     else emit();

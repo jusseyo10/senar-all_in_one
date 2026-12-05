@@ -48,6 +48,22 @@ export const countTimingKey = (skillId: string, op: Pick<EditableMicroOp, "trigg
 /** 엔진이 Enqueue 카운터로 실행하는 횟수 발동 중 시점을 고를 수 있는 것 */
 export const COUNT_TIMING_TRIGGERS = ["on_hit_received_count"];
 
+/** 권능 후속의 기본 시점 (사용자 규칙: 권능·라드그리드 후속은 앞선 macro op 가 끝난 뒤) */
+export const SURVIVAL_DEFAULT_TIMING: Partial<Record<SurvivalKind, OpTiming>> = { authority: "after_macro" };
+
+/**
+ * '~시 아래 효과 부여' 묶음인지 (사용자 규칙: '아래 효과 부여' 는 별개 enqueue, '~시 ~' 한 줄짜리는 아님)
+ * 원문에서 '아래 효과' 가 든 줄에 그 묶음의 조건 글이 들어 있으면 그렇다고 본다.
+ */
+export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition">>): boolean {
+  const lines = String(raw || "").split("\n").filter((l) => /아래\s*효과/.test(l));
+  if (lines.length === 0) return false;
+  const conds = ops
+    .map((o) => (o.condition && o.condition !== "즉시" ? o.condition.split("·").pop()!.trim() : ""))
+    .filter(Boolean);
+  return conds.some((c) => lines.some((l) => l.includes(c)));
+}
+
 export interface OpTimingItem {
   key: string;
   heroId: string;
@@ -110,7 +126,7 @@ export function listOpTimingItems(
         const key = survivalTimingKey(hero.id, form.form, kind);
         if (seenSurvival.has(key)) continue;
         seenSurvival.add(key);
-        out.push({ ...base, key, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultLabel: OP_TIMING_LABEL.after_damage });
+        out.push({ ...base, key, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultLabel: OP_TIMING_LABEL[SURVIVAL_DEFAULT_TIMING[kind] ?? "after_damage"] });
       }
     }
 
@@ -132,13 +148,18 @@ export function listOpTimingItems(
         .filter(Boolean)
         .sort((a, b) => b.length - a.length)[0];
       const isInt = g.ops.some((o) => o.queueType === "Interrupt");
+      const below = isBelowEffectGroup(sk.raw_excerpt, g.ops);
       out.push({
         ...base,
         key,
         group: "watch",
         trigger: cond || g.trigger,
         effects: g.ops.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
-        defaultLabel: isInt ? "즉시 (끼어들기, DB Interrupt)" : "별개 enqueue (DB Enqueue)",
+        defaultLabel: below
+          ? "별개 enqueue (아래 효과 부여)"
+          : isInt
+            ? "즉시 (끼어들기, DB Interrupt)"
+            : "별개 enqueue (DB Enqueue)",
       });
     }
 

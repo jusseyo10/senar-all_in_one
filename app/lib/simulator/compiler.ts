@@ -16,7 +16,7 @@ import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
 import { WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
-import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, countTimingKey, isOpTiming, survivalTimingKey, watchTimingKey } from "./opTiming";
+import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, countTimingKey, isBelowEffectGroup, isOpTiming, survivalTimingKey, watchTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 
 /** 포털에서 고른 생존 후속·횟수 발동 시점을 유닛 스펙에 붙인다 (없으면 엔진 기본) */
@@ -1512,7 +1512,9 @@ function buildWatchGroups(
         queueType: g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         timing: (() => {
           const v = opTiming[watchTimingKey(sk.id, g.ops[0].triggerParam, g.ops[0].macroCondition)];
-          return isOpTiming(v) ? v : undefined;
+          if (isOpTiming(v)) return v;
+          // '~시 아래 효과 부여' 묶음은 기본 별개 enqueue (사용자 규칙)
+          return isBelowEffectGroup(sk.raw_excerpt, g.ops) ? ("enqueue" as const) : undefined;
         })(),
         macroCondition: g.ops.find((o) => o.macroCondition)?.macroCondition,
         skill,
