@@ -710,6 +710,7 @@ function AllSkillsView() {
                     attackType={hero.atk}
                     engine={unit ? (typeof unit === "string" ? unit : engineSkillView(unit, String(s.row.slot || ""), String(s.row.name || ""), dispelRules)) : undefined}
                     diffOnly={diffOnly}
+                    transcendence={tr}
                     badge={
                       <span className="flex items-center gap-2">
                         {oldDone && !done && <span>예전 분해에서 검토함</span>}

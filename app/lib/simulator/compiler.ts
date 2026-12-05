@@ -1793,7 +1793,7 @@ function parseGuardSpec(raw: string): import("./simTypes").GuardSpec | undefined
 function selfOrWatchTrigger(
   op: import("./simTypes").EditableMicroOp,
   slot: string
-): { code: string; count: number; callSkill?: string; hpPct?: number } | null {
+): { code: string; count: number; callSkill?: string; hpPct?: number; stackName?: string } | null {
   const t = parseWatchTrigger(op);
   if (t) return (WATCH_TRIGGERS as string[]).includes(t.code) ? t : null;
   if (!/^passive/.test(slot)) return null;
@@ -1822,7 +1822,7 @@ function buildWatchGroups(
   compiledSkills.forEach((spec, idx) => {
     const sk = formSkills[idx];
     const ops = spec.microOps ?? [];
-    const groups = new Map<string, { code: string; count: number; ops: Op[]; callSkill?: string; hpPct?: number; timingKey: string }>();
+    const groups = new Map<string, { code: string; count: number; ops: Op[]; callSkill?: string; hpPct?: number; stackName?: string; timingKey: string }>();
     for (const op of ops) {
       const t = selfOrWatchTrigger(op, sk.slot);
       if (!t) continue;
@@ -1834,6 +1834,7 @@ function buildWatchGroups(
         ops: [],
         callSkill: t.callSkill,
         hpPct: t.hpPct,
+        stackName: t.stackName,
         timingKey: opTimingKeyOf(sk.id, op, sk.raw_excerpt),
       };
       g.ops.push(op);
@@ -1957,6 +1958,7 @@ function buildWatchGroups(
         })(),
         callSkill: callSpec,
         callSkillName: g.callSkill,
+        stackName: g.stackName,
         timing: (() => {
           const v = opTiming[g.timingKey];
           if (isOpTiming(v)) return v;

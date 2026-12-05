@@ -33,6 +33,7 @@ function Tag({ m }: { m: "add" | "mod" }) {
 /* ---------- 글로 바꾸기 ---------- */
 const CODE_KO: Record<string, string> = {
   on_counter: "반격 발동 시",
+  on_stack_reached: "고유 효과 N중첩 보유 시",
   on_coop: "협공 발동 시",
   ally_skill_count: "아군 스킬 N회 발동 시",
   ally_hit_received_count: "아군 피격 N회 시",
@@ -70,6 +71,8 @@ function trigText(op: EditableMicroOp): string {
   if (op.triggerType === "condition") {
     const code = triggerCode(op);
     t = (CODE_KO[code] || code || "기타 조건").replace("N", String(op.triggerCount ?? "N"));
+    const stk = String(op.triggerParam || "").match(/stack:([^·]+)/);
+    if (code === "on_stack_reached" && stk) t = `[${stk[1].trim()}] ${op.triggerCount ?? "N"}중첩 보유 시`;
   } else if (op.triggerType === "on_hp_below") t = `생명력 ${String(op.triggerParam || "").replace(/^hp<=/, "")} 이하 시`;
   else t = (TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "-").replace("N", String(op.triggerCount ?? "N"));
   const rts = op.payload?.requireTargetStatus && op.payload?.valueUnit !== "count" ? `대상 [${op.payload.requireTargetStatus}]일 때` : "";
@@ -275,7 +278,8 @@ function lineIssues(l: DecodeLine, v: V3Result): string[] {
   return [...new Set(out)];
 }
 
-type Block = { key: string; section: DecodeLine["section"]; level: number; header: string; conds: string[]; lines: DecodeLine[] };
+type ViewLine = DecodeLine & { fromLevel?: number; refOnly?: boolean };
+type Block = { key: string; section: DecodeLine["section"]; level: number; header: string; conds: string[]; lines: ViewLine[] };
 function SectionBand({ b }: { b: Block }) {
   if (b.section === "upgrade") return <div className="px-3 py-1.5 bg-[rgba(209,250,229,.7)] text-[#064e3b] text-[12.5px] font-semibold">스킬 강화 효과</div>;
   if (b.section === "transcendence") return <div className="px-3 py-1.5 bg-[#6741d9] text-white text-[12.5px] font-semibold">✦ {b.level}초월 효과</div>;
@@ -302,13 +306,52 @@ function EnginePanel({ ev }: { ev: EngineSkillView | string }) {
   );
 }
 
-export function V3SkillDetail({ s, attackType, diffOnly, badge, engine }: { s: SkillView; attackType: string; diffOnly: boolean; badge?: React.ReactNode; engine?: EngineSkillView | string }) {
+export function V3SkillDetail({
+  s,
+  attackType,
+  diffOnly,
+  badge,
+  engine,
+  transcendence,
+}: {
+  s: SkillView;
+  attackType: string;
+  diffOnly: boolean;
+  badge?: React.ReactNode;
+  engine?: EngineSkillView | string;
+  /** 보고 있는 초월 단계: 그 단계까지 초월로 추가된 효과는 위 효과 목록에 넣고, 초월 칸에는 op 번호만 */
+  transcendence?: number;
+}) {
   const v = useMemo(() => decodeV3(s, attackType), [s, attackType]);
   const sk = s.row;
   const opNo = new Map(v.ops.map((o, i) => [o.id, String(i + 1)]));
   const byId = new Map(v.ops.map((o) => [o.id, o]));
+  // 초월로 추가된 효과(효과 추가)를 보는 초월 단계에선 위 기본 효과 목록에 넣는다 (사용자 2026-12-05)
+  const viewLines: ViewLine[] = useMemo(() => {
+    const tr = transcendence ?? -1;
+    const base: ViewLine[] = v.lines.map((l) => ({ ...l }));
+    const moved: ViewLine[] = [];
+    for (const l of base) {
+      if (l.section !== "transcendence" || l.mode !== "add" || l.level > tr || !l.opIds.length) continue;
+      const op = byId.get(l.opIds[0]);
+      const hdr = String(op?.target || l.header || "자신");
+      moved.push({ ...l, section: "base", level: 0, header: hdr, conditions: [], fromLevel: l.level });
+      l.refOnly = true;
+    }
+    if (!moved.length) return base;
+    const out: ViewLine[] = [];
+    for (let i = 0; i < base.length; i++) {
+      out.push(base[i]);
+      const isLastOfBlock = base[i].section === "base" && (i + 1 >= base.length || base[i + 1].section !== "base" || base[i + 1].header !== base[i].header);
+      if (!isLastOfBlock) continue;
+      for (let k = moved.length - 1; k >= 0; k--) if (moved[k].header === base[i].header) out.push(...moved.splice(k, 1));
+      const lastBase = i + 1 >= base.length || base[i + 1].section !== "base";
+      if (lastBase) out.push(...moved.splice(0));
+    }
+    return out;
+  }, [v, transcendence, byId]);
   const blocks: Block[] = [];
-  for (const l of v.lines) {
+  for (const l of viewLines) {
     const key = `${l.section}|${l.level}|${l.header}|${l.conditions.join("|")}`;
     const last = blocks[blocks.length - 1];
     if (last && last.key === key) last.lines.push(l);
@@ -352,7 +395,7 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge, engine }: { s: S
               const eng = engineOk(l);
               const iss = eng ? [] : lineIssues(l, v);
               const ids = l.opIds.filter((id) => byId.has(id));
-              const visible = l.mode === "change" ? (diffOnly ? [] : ids) : ids.filter(showOp);
+              const visible = l.mode === "change" || l.mode === "call" || l.refOnly ? (diffOnly ? [] : ids) : ids.filter(showOp);
               return { l, iss, ids, visible, eng };
             })
             .filter((r) => !diffOnly || r.visible.length || r.iss.length || r.l.mode === "none");
@@ -370,7 +413,7 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge, engine }: { s: S
               <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,2.5fr)]">
                 <div className="px-3 pt-1.5 pb-1 text-[11px] font-bold text-[#57606a] border-b border-[#eaeef2]">원문 줄</div>
                 <div className="pt-1.5 border-b border-[#eaeef2] bg-[#f8fafc]">
-                  {rows.some((r) => r.l.mode === "base" || r.l.mode === "add") ? <OpHead /> : <div className="px-3 pb-1 text-[11px] font-bold text-[#57606a]">반영되는 op</div>}
+                  {rows.some((r) => (r.l.mode === "base" || r.l.mode === "add") && !r.l.refOnly) ? <OpHead /> : <div className="px-3 pb-1 text-[11px] font-bold text-[#57606a]">반영되는 op</div>}
                 </div>
                 {rows.map(({ l, iss, visible, eng }, ri) => (
                   <React.Fragment key={ri}>
@@ -397,12 +440,29 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge, engine }: { s: S
                             );
                           })}
                         {l.mode === "skill" && <div className="py-1 text-[12.5px]">스킬 쿨타임 칸 (op 아님)</div>}
+                        {l.mode === "call" &&
+                          visible.map((id) => {
+                            const op = byId.get(id)!;
+                            const callName = (String(op.triggerParam || "").match(/callSkill:([^·]+)/)?.[1] || "").trim();
+                            return (
+                              <div key={id} className="py-1 text-[12.5px]">
+                                → <b>#{opNo.get(id)} 스킬 호출 [{callName}]</b>{" "}
+                                {/별개\s*취급/.test(l.text) ? ": 호출된 스킬은 별개 행동 (본래 스킬의 쿨타임·발동 횟수에 안 셈)" : l.section === "base" ? "로 실행되는 스킬의 설명 (op 를 따로 만들지 않음)" : `: 호출되는 [${callName}] 자체의 ${l.section === "upgrade" ? "강화" : `${l.level}초월`} 효과 (그 스킬에 적용)`}
+                              </div>
+                            );
+                          })}
+                        {l.refOnly &&
+                          visible.map((id) => (
+                            <div key={id} className="py-1 text-[12.5px]">
+                              → <b>#{opNo.get(id)} {String(byId.get(id)!.name).replace(/^-/, "")}</b> {l.level}초월부터 추가 (위 효과 목록에 들어 있음)
+                            </div>
+                          ))}
                       </div>
-                      {(l.mode === "base" || l.mode === "add") &&
+                      {(l.mode === "base" || l.mode === "add") && !l.refOnly &&
                         visible.map((id) => <OpRow key={id} op={byId.get(id)!} no={opNo.get(id)!} v={v} />)}
-                      {l.mode === "add" && visible.length > 0 && (
+                      {l.mode === "add" && !l.refOnly && visible.length > 0 && (
                         <div className="px-3 pb-1 text-[12px]">
-                          <b>{l.section === "upgrade" ? "스킬 강화로 추가" : `${l.level}초월부터 추가`}</b>
+                          <b>{l.section === "upgrade" ? "스킬 강화로 추가" : `${l.fromLevel ?? l.level}초월부터 추가`}</b>
                         </div>
                       )}
                       {iss.map((t, i) => (

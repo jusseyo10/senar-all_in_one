@@ -64,8 +64,8 @@ export interface DecodeLine {
   header: string;
   conditions: string[];
   text: string;
-  /** base: 새 op · add: 강화/초월로 더한 op · change: 값을 바꾼 op · skill: 스킬 칸(쿨타임) · none: 못 붙임 */
-  mode: "base" | "add" | "change" | "skill" | "none";
+  /** base: 새 op · add: 강화/초월로 더한 op · change: 값을 바꾼 op · skill: 스킬 칸(쿨타임) · call: 호출하는 스킬의 설명(스킬 호출 op 가 실행) · none: 못 붙임 */
+  mode: "base" | "add" | "change" | "skill" | "call" | "none";
   opIds: string[];
 }
 
@@ -245,6 +245,14 @@ const TRIGGER_RULES: Rule[] = [
   { re: /자신의\s*(?:모든\s*)?공격\s*(\d+)회\s*발동\s*(?:시|후|마다)/, apply: (m, t) => setT(t, "on_attack_count", Number(m[1])) },
   { re: /(?:자신\s*포함\s*)?아군(?:의|이)\s*스킬\s*(\d+)회\s*발동\s*시/, apply: (m, t) => setMissing(t, "ally_skill_count", Number(m[1])) },
   { re: /자신이\s*적의\s*공격(?:에)?\s*(?:(\d+)회(?:에)?\s*)?적중\s*당할\s*시/, apply: (m, t) => setT(t, "on_hit_received_count", Number(m[1] || 1)) },
+  // '[귀면] 6중첩 보유 시 [무영비검] 효과 발동' (선란): 자신의 고유 효과 중첩이 N 에 닿을 때
+  {
+    re: /\[([^\]]+)\]\s*(\d+)\s*중첩\s*보유\s*시/,
+    apply: (m, t) => {
+      setMissing(t, "on_stack_reached", Number(m[2]));
+      if (t.triggerParam?.startsWith("on_stack_reached")) t.triggerParam += ` · stack:${m[1].trim()}`;
+    },
+  },
   // '자신이 피격 1회 시 인고 1중첩' (카르마): 적중당할 시와 같은 감시 (예전엔 전투 시작 시로 오독)
   { re: /자신이\s*피격\s*(\d+)회\s*시/, apply: (m, t) => setT(t, "on_hit_received_count", Number(m[1])) },
   { re: /아군이\s*적의\s*공격에\s*(\d+)회\s*적중\s*당할/, apply: (m, t) => setMissing(t, "ally_hit_received_count", Number(m[1])) },
@@ -596,7 +604,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
 
     // 다른 스킬 호출·연속 발동 (callSkill)
     const chainM = text.match(/처치\s*시\s*(\d+)%\s*위력으로\s*(?:\[([^\]]+)\]\s*)?(?:최대\s*(\d+)회\s*)?연속\s*발동/);
-    const callM = !chainM && text.match(/\[([^\]]+)\]\s*발동/);
+    const callM = !chainM && text.match(/\[([^\]]+)\]\s*(?:효과\s*)?발동/);
     if (chainM || (callM && !/효과|피해|확률/.test(callM[1]))) {
       out.push(
         buildOp(c, {
@@ -784,12 +792,36 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   };
 
   /* 1) 기본 구성요소 */
+  // 스킬 호출 줄('[X] 발동', 사용자 2026-12-05) 뒤 같은 대상 머리줄의 조건 없는 줄은 호출되는 스킬의 설명 → op 를 따로 만들지 않고 스킬 호출 op 로
+  const callHeaders = new Map<string, string>();
+  let callHdr: { hdr: string; id: string } | null = null;
   for (const c of comps.filter((x) => x.section === "base" || !x.section)) {
+    const hdr = (c.target_selector_text || "").trim();
+    const txt = fixTypos(c.source_text || "").trim();
+    if (callHdr && callHdr.hdr !== hdr) callHdr = null;
+    if (callHdr && !/별개\s*취급/.test(txt) && !/(?:시|경우|되면)[,，]|(?:발동|보유|사망|적중\s*당할)\s*시/.test(txt)) {
+      lines.push(lineOf(c, "call", [callHdr.id]));
+      continue;
+    }
     const before = ops.map((o) => JSON.stringify(o.payload));
     const added = opsOfComponent(c);
+    const call = added.find((o) => o.payload?.effectName === "callSkill" && /callSkill:(?!self)/.test(o.triggerParam || "") && !/연속/.test(o.name));
+    if (call && isPassive) {
+      callHdr = { hdr, id: call.id };
+      callHeaders.set(hdr, call.id);
+      // 호출하는 쪽은 자신 (대상은 호출되는 스킬이 고름)
+      call.target = "자신";
+      call.targetSide = "self";
+      call.targetSelector = "self";
+      call.targetCount = 1;
+    }
     // 새 op 없이 앞 op 칸만 바꾼 줄(방어 무시 등)은 바뀐 op 를 가리킴
     const changed = added.length ? [] : ops.filter((o, i) => before[i] !== JSON.stringify(o.payload)).map((o) => o.id);
     ops.push(...added);
+    if (!added.length && callHdr && /별개\s*취급/.test(txt)) {
+      lines.push(lineOf(c, "call", [callHdr.id]));
+      continue;
+    }
     lines.push(lineOf(c, added.length ? "base" : changed.length ? "change" : "none", added.length ? added.map((o) => o.id) : changed));
   }
 
@@ -842,6 +874,21 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
 
   const applyMod = (c: RawComp, level: 0 | 2 | 6 | 12) => {
     const text = fixTypos(c.source_text || "").trim();
+    // 호출되는 스킬 설명 아래의 강화·초월 줄(선란 패시브 '대상 수 변경: 적군 4명'): 그 스킬 자체의 강화·초월이라 여기 op 를 바꾸지 않음
+    const callIdSet = new Set(callHeaders.values());
+    const callId =
+      callHeaders.get((c.target_selector_text || "").trim()) ??
+      // 초월 단락에 머리줄이 없어 '자신'으로 읽힌 '대상 수 변경: 적군 N명': 남은 적 대상 op 가 없으면 호출 스킬의 것
+      (callIdSet.size && /대상\s*수\s*변경\s*[:：]\s*적군/.test(text) && !ops.some((o) => o.targetSide === "enemy" && !callIdSet.has(o.id))
+        ? [...callIdSet][0]
+        : // 초월 '효과 추가: 관통 / 각 공격마다 …' 인데 남은 피해 op 가 없으면 호출 스킬의 초월 (아일린 청천벽력·진)
+        callIdSet.size && level > 0 && /관통|방어\s*무시|각\s*공격\s*마다/.test(text) && !ops.some((o) => (o.opKind === "damage" || o.opKind === "conditional_bonus_damage") && !callIdSet.has(o.id))
+        ? [...callIdSet][0]
+        : undefined);
+    if (callId && (!/효과\s*추가/.test(text) || !callHeaders.get((c.target_selector_text || "").trim()))) {
+      lines.push(lineOf(c, "call", [callId]));
+      return;
+    }
     const m = text.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
     const head = m ? m[1].trim() : "";
     let body = m ? m[2].trim() : text;

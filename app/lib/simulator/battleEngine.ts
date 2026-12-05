@@ -1863,7 +1863,7 @@ export function runNvsNBattle(params: {
           );
           // 부활 시 [상시] 패시브는 유지되나 비-[상시] 시작 스택 및 누적 카운터(피격/행동/중첩 등)는 모두 초기화됨
           defender.permanentMods = defender.permanentMods.filter(
-            (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
+            (m) => !m.groupKey.startsWith("custom_") // 고유 효과 중첩(귀면·사냥술 등)은 부활 시 초기화
           );
           const preservedCounters: Record<string, number> = {};
           for (const [ck, cv] of Object.entries(defender.customCounters)) {
@@ -2477,7 +2477,7 @@ export function runNvsNBattle(params: {
               watch?.emit({ type: "revive", unit: dead });
               dead.fifoMods = [];
               dead.permanentMods = dead.permanentMods.filter(
-                (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
+                (m) => !m.groupKey.startsWith("custom_") // 고유 효과 중첩(귀면·사냥술 등)은 부활 시 초기화
               );
               const preservedDeadCounters: Record<string, number> = {};
               for (const [ck, cv] of Object.entries(dead.customCounters)) {
@@ -2635,7 +2635,7 @@ export function runNvsNBattle(params: {
             watch?.emit({ type: "revive", unit: dead });
             dead.fifoMods = [];
             dead.permanentMods = dead.permanentMods.filter(
-              (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
+              (m) => !m.groupKey.startsWith("custom_") // 고유 효과 중첩(귀면·사냥술 등)은 부활 시 초기화
             );
             const preservedDeadCounters: Record<string, number> = {};
             for (const [ck, cv] of Object.entries(dead.customCounters)) {
@@ -3778,7 +3778,7 @@ export function runNvsNBattle(params: {
         watch?.emit({ type: "revive", unit: dead });
         dead.fifoMods = [];
         dead.permanentMods = dead.permanentMods.filter(
-          (m) => m.key !== "seonran_gwimyeon_phys" && m.key !== "seonran_gwimyeon_cdmg"
+          (m) => !m.groupKey.startsWith("custom_") // 고유 효과 중첩(귀면·사냥술 등)은 부활 시 초기화
         );
         const preservedDeadCounters: Record<string, number> = {};
         for (const [ck, cv] of Object.entries(dead.customCounters)) {

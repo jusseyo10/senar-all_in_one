@@ -937,6 +937,8 @@ export type WatchTriggerCode =
   | "on_dispel"
   | "ally_skill_count"
   | "ally_hit_received_count"
+  /** '[귀면] 6중첩 보유 시' (선란): 자신의 고유 효과 중첩이 N 에 닿는 순간 */
+  | "on_stack_reached"
   // 패시브 자기 사건 (op 공용 실행기)
   | "self_attack_count"
   | "self_basic_count"
@@ -975,6 +977,8 @@ export interface CompiledWatchGroup {
   /** 스킬 호출 (바엘 검은 밤의 탄식 등): 그 스킬 전체를 별개 행동으로 (쿨타임·각성 게이지 영향 없음) */
   callSkill?: CompiledSkillSpec;
   callSkillName?: string;
+  /** on_stack_reached: 지켜보는 고유 효과 이름 */
+  stackName?: string;
   /** on_revive 묶음이 불사 발동에도 반응 (아일린 '자신 부활 시 [청천벽력·진] 발동') */
   alsoOnImmortal?: boolean;
   /** 각성 패시브 스킬의 op: 각성 패시브가 켜져 있을 때만 (아리스 위태로운 공존) */

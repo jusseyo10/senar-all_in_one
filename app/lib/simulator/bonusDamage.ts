@@ -73,7 +73,7 @@ function evalCondition(
   }
   const stackM = txt.match(/\[귀면\]\s*(\d+)중첩당/);
   if (stackM) {
-    mult = Math.floor((caster.customCounters["gwimyeon_stacks"] ?? 0) / Number(stackM[1]));
+    mult = Math.floor((caster.customCounters["custom_귀면"] ?? 0) / Number(stackM[1]));
   }
   const tf = op.targetFilter;
   if (tf && /강자\s*주시/.test(tf) && !hasStatus(target, "강자 주시")) return null;

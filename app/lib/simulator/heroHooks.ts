@@ -241,25 +241,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       turns: supTurns,
       baseChance: 100,
     });
-    if (unit.spec.transcendence >= 6) {
-      unit.customCounters["gwimyeon_stacks"] = 3;
-      rt.addPermMod(unit, {
-        key: "seonran_gwimyeon_phys",
-        groupKey: "passive_gwimyeon",
-        label: "귀면 (3중첩)",
-        kind: "buff",
-        stat: "phys_atk_pct",
-        value: 21,
-      });
-      rt.addPermMod(unit, {
-        key: "seonran_gwimyeon_cdmg",
-        groupKey: "passive_gwimyeon_cdmg",
-        label: "귀면 치피 (3중첩)",
-        kind: "buff",
-        stat: "crit_dmg_pct",
-        value: 30,
-      });
-    }
+    // 6초월 개전 귀면 3중첩은 DB op(전투 시작 시 귀면 3중첩)를 감시표가 실행
   } else if (name === "밀리아") {
     // 마법형 아군 마법 공격력 20% 는 원문에 없어 삭제 (사용자 결정 2026-12-05)
   } else if (name === "윤건") {
@@ -541,63 +523,7 @@ export function onPostActionInterruptHooks(
       continue;
     }
 
-    // 선란: 적의 공격에 3회 적중 당할 시 귀면 1중첩 (최대 6중첩, 공격형 3명 이상 편성 시) -> 후속 enqueue
-    if (def.spec.name === "선란" && getEffectiveRoleCount(rt, def, "공격") >= 3) {
-      const atkHits = def.customCounters["attack_actions_taken"] || 0;
-      const lastChecked = def.customCounters["gwimyeon_last_hit_checked"] || 0;
-      if (atkHits >= lastChecked + 3) {
-        def.customCounters["gwimyeon_last_hit_checked"] = atkHits - (atkHits % 3);
-        rt.enqueuePostAction(() => {
-          if (!def.alive) return;
-          const curStacks = def.customCounters["gwimyeon_stacks"] || 0;
-          if (curStacks < 6) {
-            const nextStacks = curStacks + 1;
-            def.customCounters["gwimyeon_stacks"] = nextStacks;
-            const physMod = def.permanentMods.find((m) => m.key === "seonran_gwimyeon_phys");
-            const cdmgMod = def.permanentMods.find((m) => m.key === "seonran_gwimyeon_cdmg");
-            if (physMod) {
-              physMod.value = nextStacks * 7;
-              physMod.label = `귀면 (${nextStacks}중첩)`;
-            } else {
-              rt.addPermMod(def, {
-                key: "seonran_gwimyeon_phys",
-                groupKey: "passive_gwimyeon",
-                label: `귀면 (${nextStacks}중첩)`,
-                kind: "buff",
-                stat: "phys_atk_pct",
-                value: nextStacks * 7,
-              });
-            }
-            if (cdmgMod) {
-              cdmgMod.value = nextStacks * 10;
-              cdmgMod.label = `귀면 치피 (${nextStacks}중첩)`;
-            } else {
-              rt.addPermMod(def, {
-                key: "seonran_gwimyeon_cdmg",
-                groupKey: "passive_gwimyeon_cdmg",
-                label: `귀면 치피 (${nextStacks}중첩)`,
-                kind: "buff",
-                stat: "crit_dmg_pct",
-                value: nextStacks * 10,
-              });
-            }
-            rt.pushLog(
-              "passive_proc",
-              `선란 귀면 ${nextStacks}중첩`,
-              `피격 ${atkHits}회 누적 → 귀면 ${nextStacks}중첩 (물공 +${nextStacks * 7}%, 치피 +${nextStacks * 10}%)`,
-              def
-            );
-            if (nextStacks === 6 && !def.customCounters["gwimyeon_6_triggered"]) {
-              def.customCounters["gwimyeon_6_triggered"] = 1;
-              const s2 = def.spec.activeSkills.find((s) => s.slot === "skill2");
-              if (s2 && !def.fifoMods.some((m) => m.kind === "cc")) {
-                rt.triggerFreeSkill(def, s2, "chain", "선란 귀면 6중첩 [무영비검] 발동");
-              }
-            }
-          }
-        }, def.spec.unitId, `선란 귀면 중첩`);
-      }
-    }
+    // 선란 귀면 중첩·6중첩 무영비검 호출은 DB op(적중 3회 시 귀면 1중첩 / [귀면] 6중첩 보유 시 스킬 호출)를 감시표가 실행
 
     // 라드그리드 "아군이 적의 공격에 5회 적중" 은 감시표(ally_hit_received_count, 자신 제외·행동당 1회)가 실행한다
   }

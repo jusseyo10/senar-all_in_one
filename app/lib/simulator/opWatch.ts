@@ -37,6 +37,7 @@ export const WATCH_TRIGGERS: WatchTriggerCode[] = [
   "ally_skill_count",
   "ally_hit_received_count",
   "on_block_count",
+  "on_stack_reached",
 ];
 
 export const WATCH_LABEL: Record<string, string> = {
@@ -52,6 +53,7 @@ export const WATCH_LABEL: Record<string, string> = {
   ally_skill_count: "아군 스킬 N회 발동 시",
   ally_hit_received_count: "아군이 적의 공격에 N회 적중 시",
   on_block_count: "자신이 막기 성공 N회 시",
+  on_stack_reached: "자신의 고유 효과 N중첩 보유 시",
   self_attack_count: "자신의 모든 공격 N회 발동 시",
   self_basic_count: "자신의 기본 공격 N회 발동 시",
   self_skill_count: "자신의 스킬 N회 발동 시",
@@ -85,7 +87,7 @@ const CONDITION_TEXT_TRIGGERS: Array<[RegExp, string]> = [
   [/^아군\s*사망\s*시/, "on_ally_death"],
 ];
 
-export function parseWatchTrigger(op: EditableMicroOp): { code: string; count: number; callSkill?: string } | null {
+export function parseWatchTrigger(op: EditableMicroOp): { code: string; count: number; callSkill?: string; stackName?: string } | null {
   if (op.triggerType !== "condition") return null;
   const parts = String(op.triggerParam || "").split("·").map((s) => s.trim());
   const m = parts[0].match(/^([a-z_]+)(?::(\d+))?$/);
@@ -95,10 +97,12 @@ export function parseWatchTrigger(op: EditableMicroOp): { code: string; count: n
     return hit ? { code: hit[1], count: Math.max(1, Number(op.triggerCount ?? 1)) } : null;
   }
   const call = parts.find((p) => p.startsWith("callSkill:"));
+  const stack = parts.find((p) => p.startsWith("stack:"));
   return {
     code: m[1],
     count: Math.max(1, Number(m[2] ?? op.triggerCount ?? 1)),
     callSkill: call ? call.slice("callSkill:".length) : undefined,
+    stackName: stack ? stack.slice("stack:".length).trim() : undefined,
   };
 }
 
@@ -130,8 +134,6 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
   if ((code === "self_basic_count" || code === "self_skill_count") && heroName === "윤건" && /무효화/.test(name)) return "윤건 무효화(선언 시)";
   // 프레이야 신성 중첩: heroHooks (고유 효과)
   if (heroName === "프레이야" && /신성/.test(op.coeffOrValue || "")) return "신성(heroHooks)";
-  // 선란 귀면: heroHooks·bonusDamage (고유 효과)
-  if (heroName === "선란" && /귀면/.test(`${op.name} ${op.coeffOrValue}`)) return "귀면(heroHooks)";
   // 탄지로 지연 버프: heroHooks / 아군 역할 지원: hasRoleSupportBonus
   if (/지연\s*버프/.test(name) && heroName === "카마도 탄지로") return "지연 버프(heroHooks)";
   if (/역할\s*지원/.test(name)) return "역할 지원(개전 형 수 판정)";
@@ -183,6 +185,8 @@ export type WatchEvent =
   /** 행동이 끝난 뒤 생명력 N% 이하 진입 확인 */
   | { type: "hp_check" }
   | { type: "battle_start" }
+  /** 고유 효과 중첩이 바뀜 (on_stack_reached) */
+  | { type: "stack"; unit: UnitState; effect: string; stacks: number }
   /** 막기 성공 (타 단위). attacker = 막힌 공격을 한 적 */
   | { type: "block"; unit: UnitState; attacker: UnitState };
 
@@ -218,6 +222,7 @@ const DETAIL_STATS: Array<[RegExp, string, number]> = [
   [/마법\s*공격력이\s*(\d+(?:\.\d+)?)%\s*증가/, "magic_atk_pct", 1],
   [/물리\s*공격력이\s*(\d+(?:\.\d+)?)%\s*증가/, "phys_atk_pct", 1],
   [/치명타\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/, "crit_rate_pct", 1],
+  [/치명타\s*피해가\s*(\d+(?:\.\d+)?)%\s*증가/, "crit_dmg_pct", 1],
   [/(?<![가-힣])방어력이\s*(\d+(?:\.\d+)?)%\s*증가/, "def_pct", 1],
   [/효과\s*저항이\s*(\d+(?:\.\d+)?)%\s*증가/, "effect_resist_pct", 1],
   [/방어력을\s*(\d+(?:\.\d+)?)%\s*무시/, "def_ignore_pct", 1],
@@ -263,7 +268,7 @@ export function customEffectStats(raw: string | null | undefined, effect: string
   for (let k = i + 1; k < lines.length && !/^-\s*/.test(lines[k]); k++) body.push(lines[k]);
   // '주는 마법 피해량이 8% 치명타 확률이 10% 증가합니다' 처럼 한 문장에 둘 → 앞 수치에도 '증가/감소' 붙임
   const tail = body.join(" ").match(/(증가|감소)합니다/);
-  const text = tail ? body.join(" ").replace(/(\d+(?:\.\d+)?)%\s+(?!증가|감소)(?=[가-힣])/g, `$1% ${tail[1]} `) : body.join(" ");
+  const text = tail ? body.join(" ").replace(/(\d+(?:\.\d+)?)%\s*,?\s+(?!증가|감소)(?=[가-힣])/g, `$1% ${tail[1]}, `) : body.join(" ");
   const out: Array<{ stat: string; value: number }> = [];
   for (const [re, stat, sign] of DETAIL_STATS) {
     const m = text.match(re);
@@ -340,6 +345,8 @@ export function createWatchTable(rt: WatchRuntime) {
         return t === "self_battle_start";
       case "block":
         return t === "on_block_count" && ev.unit === o;
+      case "stack":
+        return false; // emit 에서 따로 처리
       case "hit_action":
         if (t === "self_hit_received_count") return ev.attacker.spec.side !== o.spec.side && ev.hitUnits.includes(o);
         // 아군이 적의 공격에 N회 적중: 자신 제외, 한 행동이 아군 여러 명을 맞혀도 1회 (사용자 규칙 2026-12-05)
@@ -369,6 +376,11 @@ export function createWatchTable(rt: WatchRuntime) {
         if (st.altCount < st.group.altSkillNeed) continue;
         st.altCount = 0;
         force = true; // 기본 공격 카운터는 그대로 두고 발동
+      } else if (ev.type === "stack") {
+        // '[X] N중첩 보유 시': 그 효과 중첩이 N 이상이 되는 순간 (횟수 셈 없이)
+        if (st.group.trigger !== "on_stack_reached" || ev.unit !== st.owner) continue;
+        if ((st.group.stackName || "").replace(/\s+/g, "") !== ev.effect.replace(/\s+/g, "") || ev.stacks < st.group.need) continue;
+        force = true;
       } else if (!matches(st, ev)) continue;
       if (!roleOk(st)) continue;
       const g = st.group;
@@ -435,6 +447,8 @@ export function createWatchTable(rt: WatchRuntime) {
     return snap.atk;
   };
 
+  /** 중첩이 바뀐 사건은 그 op 를 다 적용한 뒤 방송 (on_stack_reached) */
+  const emitLater: WatchEvent[] = [];
   const runDirectOp = (owner: UnitState, op: EditableMicroOp, g: CompiledWatchGroup, shared?: UnitState[]) => {
     const name = effName(op);
     const p = op.payload ?? {};
@@ -606,13 +620,16 @@ export function createWatchTable(rt: WatchRuntime) {
           for (const t of targets) {
             const k = `custom_${effName2}`;
             const cur = Math.min(pp.maxStacks ?? (maxM ? Number(maxM[1]) : 99), (t.customCounters[k] ?? 0) + add);
+            const prevStacks = t.customCounters[k] ?? 0;
             t.customCounters[k] = cur;
             t.permanentMods = t.permanentMods.filter((m) => m.groupKey !== k);
+            if (cur !== prevStacks) emitLater.push({ type: "stack", unit: t, effect: effName2, stacks: cur });
             for (const st of stats) {
               rt.addPermMod(t, { key: `${k}_${st.stat}`, groupKey: k, label: `${effName2} (${cur}중첩)`, kind: st.value < 0 && !st.stat.includes("vuln") ? "debuff" : "buff", stat: st.stat, value: st.value * cur });
             }
           }
-          rt.pushLog("passive_proc", label, `${effName2} ${stats.map((x) => `${x.stat} ${x.value}%`).join(", ")} ×중첩`, owner);
+          rt.pushLog("passive_proc", label, `${effName2} ${targets.map((t) => `${t.spec.name} ${t.customCounters[`custom_${effName2}`]}중첩`).join(", ")} (${stats.map((x) => `${x.stat} ${x.value}%`).join(", ")} ×중첩)`, owner);
+          for (const ev of emitLater.splice(0)) emit(ev);
           return;
         }
         rt.pushLog("passive_proc", label, `${name}: 영웅 고유 효과라 아직 실행 안 함`, owner);

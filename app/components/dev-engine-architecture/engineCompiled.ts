@@ -176,7 +176,7 @@ function otherSkillText(sk: CompiledSkillSpec): string[] {
 }
 
 const WATCH_KO = (g: CompiledWatchGroup) =>
-  `${g.label}${g.need > 1 ? ` (${g.need}회마다)` : ""}${g.hpPct ? ` (생명력 ${g.hpPct}% 이하)` : ""}${g.maxPerBattle ? ` · 전투당 ${g.maxPerBattle}회` : ""}${
+  `${g.label}${g.trigger === "on_stack_reached" ? ` ([${g.stackName}] ${g.need}중첩 보유 시)` : g.need > 1 ? ` (${g.need}회마다)` : ""}${g.hpPct ? ` (생명력 ${g.hpPct}% 이하)` : ""}${g.maxPerBattle ? ` · 전투당 ${g.maxPerBattle}회` : ""}${
     g.maxPerRound ? ` · 라운드당 ${g.maxPerRound}회` : ""
   }${g.alsoOnImmortal ? " · 불사 발동에도" : ""}${g.requireAwakeningPassive ? " · 각성 패시브 켜진 뒤" : ""}`;
 
