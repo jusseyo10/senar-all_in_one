@@ -332,6 +332,9 @@ export interface CompiledUnitSpec {
   /** Compiled basic / skill1 / skill2 / passive / awakening */
   basicSkill: CompiledSkillSpec;
   counterSkill?: CompiledSkillSpec;
+  /** 협공: 아군이 기본 공격 시 coopRate% (+ coop_rate_pct 버프) 확률로 같은 대상에게 이 스킬 */
+  coopSkill?: CompiledSkillSpec;
+  coopRate?: number;
   activeSkills: CompiledSkillSpec[];
   awakeningSkill: CompiledSkillSpec | null;
   passiveSkill?: CompiledSkillSpec | null;
@@ -354,6 +357,8 @@ export interface CompiledUnitSpec {
     mod: CompiledModifierTemplate;
   }>;
   hasRoleSupportBonus: boolean; // 하연 등 동일 역할 +1 지원
+  /** 패시브 '방호 [상시]' 대상 배정 (원문 머리줄: 아군 후열(만능형) / 아군 후열 2명 + 대상이 만능형일 경우) */
+  guard?: GuardSpec;
   /** Ring effects like 불사/권능/부활/건강/생명/기합/방어/철벽 etc. */
   ringEffects: {
     mainBaseName: string;
@@ -898,4 +903,16 @@ export interface CompiledWatchGroup {
   /** 스킬 호출 (바엘 검은 밤의 탄식 등): 그 스킬 전체를 별개 행동으로 (쿨타임·각성 게이지 영향 없음) */
   callSkill?: CompiledSkillSpec;
   callSkillName?: string;
+}
+
+/** 방호 대상 배정 규칙 (사용자 설명 2026-12-05): 진형 번호 앞 방호자부터, 이미 방호받는 대상 제외, 최대 2명 */
+export interface GuardSpec {
+  row: "front" | "back" | "any";
+  /** 머리줄의 (만능형) 같은 형 필터: 먼저 거름 */
+  role?: string;
+  /** '* 대상이 만능형일 경우 아래 효과 부여': 고른 뒤 그 형만 방호 */
+  condRole?: string;
+  count: number;
+  /** 'N명' 머리줄 = 무작위, 형 필터 머리줄 = 진형 번호 순 */
+  random: boolean;
 }

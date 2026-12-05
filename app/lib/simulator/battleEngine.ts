@@ -1462,7 +1462,7 @@ export function runNvsNBattle(params: {
           u.spec.side === defender.spec.side &&
           u.spec.slot === gSlot &&
           u.spec.unitId !== defender.spec.unitId &&
-          (u.spec.name === "토미오카 기유" || u.spec.name === "라드그리드")
+          Boolean(u.spec.guard)
       ) ?? null
     );
   };
@@ -2413,6 +2413,25 @@ export function runNvsNBattle(params: {
               executeSkill(mate, mate.spec.basicSkill, "counter", "엄호", 1.0, coverTarget);
             }, mate.spec.unitId, `${caster.spec.name} 엄호 → ${mate.spec.name}`);
           }
+        }
+      }
+      // 협공 (쥬리·발리스타): 아군(자신 제외)이 기본 공격 시 협공 확률로 맞힌 대상 중 1명을 협공 스킬로 공격 (별도 행동)
+      if (!reasonTag && skill.slot === "basic" && hitTargets.length > 0) {
+        for (const mate of units) {
+          if (!mate.alive || mate === caster || mate.spec.side !== caster.spec.side || !mate.spec.coopSkill) continue;
+          if (isUnitCrowdControlled(mate)) continue;
+          const buff = [...mate.permanentMods, ...mate.fifoMods].filter((m) => m.stat === "coop_rate_pct").reduce((a, m) => a + m.value, 0);
+          const rate = (mate.spec.coopRate ?? 0) + buff;
+          if (rate <= 0 || !rng.chance(rate)) continue;
+          const pool = [...hitTargets];
+          hookRt.enqueuePostAction(() => {
+            if (!mate.alive || isUnitCrowdControlled(mate)) return;
+            const alive = pool.filter((t) => t.alive);
+            if (!alive.length) return;
+            const tgt = rng.pick(alive);
+            pushLog("passive_proc", `${mate.spec.name} [협공]`, `${caster.spec.name} 기본 공격 → ${tgt.spec.name}`, mate);
+            executeSkill(mate, mate.spec.coopSkill!, "counter", "협공", 1.0, tgt);
+          }, mate.spec.unitId, `${mate.spec.name} 협공`);
         }
       }
       const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
@@ -4559,6 +4578,34 @@ export function runNvsNBattle(params: {
       run: () => {
         // 전투 시작 시 영웅 고유 효과 op (독 축적 3중첩 등): 감시표가 실행
         watch?.emit({ type: "battle_start" });
+        // 방호 대상 배정 (패시브 '방호 [상시]', 사용자 규칙): 진형 번호 앞 방호자부터, 이미 방호받는 대상 제외, 자신 제외
+        for (const g of [...units].filter((u) => u.spec.guard).sort((a, b) => a.spec.slot - b.spec.slot)) {
+          const gs = g.spec.guard!;
+          let pool = units.filter(
+            (a) =>
+              a.alive &&
+              a.spec.side === g.spec.side &&
+              a !== g &&
+              (gs.row === "any" || a.spec.row === gs.row) &&
+              (!gs.role || a.spec.role.includes(gs.role)) &&
+              !a.permanentMods.some((m) => m.stat === "guard_protected")
+          );
+          pool.sort((a, b) => a.spec.slot - b.spec.slot);
+          if (gs.random) {
+            for (let i = pool.length - 1; i > 0; i--) {
+              const j = Math.floor(rng.next() * (i + 1));
+              [pool[i], pool[j]] = [pool[j], pool[i]];
+            }
+          }
+          pool = pool.slice(0, gs.count);
+          if (gs.condRole) pool = pool.filter((a) => a.spec.role.includes(gs.condRole!));
+          for (const a of pool) {
+            a.customCounters["guarded_by_slot"] = g.spec.slot;
+            a.fifoMods = a.fifoMods.filter((m) => m.stat !== "link");
+            addPermMod(a, { key: `${g.spec.heroId}_guard`, groupKey: "passive_guard", label: `${g.spec.name} 방호`, kind: "buff", stat: "guard_protected", value: 1 });
+          }
+          if (pool.length) pushLog("passive_proc", `${g.spec.name} 방호`, pool.map((a) => a.spec.name).join(", "), g);
+        }
         for (const u of initUnitsSorted) {
           const s = u.spec.survival;
           if (s.blessingRatio && !u.permanentMods.some((m) => m.stat === "blessing_cap_pct")) {

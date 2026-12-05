@@ -1127,6 +1127,7 @@ function parseDamageAndEffectsFromText(
 
     // Standard % Buffs & Debuffs via Glossary Lookup
     const statBuffPairs: Array<[string, string, number]> = [
+      ["협공 확률 증가", "coop_rate_pct", 15],
       ["모든 공격력 증가", "all_atk_pct", 20],
       ["물리 공격력 증가", "phys_atk_pct", 25],
       ["마법 공격력 증가", "magic_atk_pct", 25],
@@ -1489,6 +1490,28 @@ function isCastTimeOp(op: import("./simTypes").EditableMicroOp): boolean {
  * 같은 스킬·같은 조건끼리 묶는다. 적에게 거는 피해·효과는 합성 스킬로 컴파일해 두고(기존 스킬 파이프라인 재사용),
  * 자신·아군 효과는 directOps 로 둔다.
  */
+/** 패시브 원문의 '- 방호 [상시]' 와 그 위 대상 머리줄 → 방호 대상 배정 규칙 */
+function parseGuardSpec(raw: string): import("./simTypes").GuardSpec | undefined {
+  const lines = raw.split(/(?=부가\s*효과\s*상세)/)[0].split(/\r?\n/).map((l) => l.trim());
+  const i = lines.findIndex((l) => /^-\s*방호\s*\[상시\]/.test(l));
+  if (i < 0) return undefined;
+  let condRole: string | undefined;
+  for (let k = i - 1; k >= 0; k--) {
+    const l = lines[k];
+    if (l.startsWith("-")) continue;
+    const cr = l.match(/대상이\s*(공격|마법|방어|지원|만능)형일\s*경우/);
+    if (cr) {
+      condRole = cr[1];
+      continue;
+    }
+    const row = /후열/.test(l) ? "back" : /전열/.test(l) ? "front" : "any";
+    const role = l.match(/\((공격|마법|방어|지원|만능)형\)/)?.[1];
+    const n = l.match(/(\d+)\s*명/);
+    return { row, role, condRole, count: n ? Number(n[1]) : 2, random: Boolean(n) };
+  }
+  return undefined;
+}
+
 /** op → 감시 코드 (조건 발동 condition + 패시브 자기 사건 on_*_count·on_hp_below·on_death) */
 function selfOrWatchTrigger(
   op: import("./simTypes").EditableMicroOp,
@@ -3260,6 +3283,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     const awakeningSkill = compiledSkills.find((s) => s.slot === "awakening") || null;
     const passiveSkill = compiledSkills.find((s) => s.slot === "passive") || null;
     const passiveRawText = passiveSkill?.rawExcerpt || "";
+    const guard = parseGuardSpec(passiveRawText);
 
     // Build passive counterattack skill if passive contains "반격 발동 시" (리, 루디, 제이브, 밀리아)
     let counterSkill: CompiledSkillSpec | undefined;
@@ -3315,6 +3339,55 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
           components_json: "[]",
         };
         counterSkill = parseDamageAndEffectsFromText(hero, syntheticSk, sl.transcendence, attackType);
+      }
+    }
+
+    // 협공 (쥬리·발리스타): '협공 [N% 확률] [상시]' + '협공 발동 시 적군 N명' 아래 줄 = 협공 스킬. 아군 기본 공격 시 확률로 같은 대상 공격
+    let coopSkill: CompiledSkillSpec | undefined;
+    let coopRate = 0;
+    if (/협공\s*발동\s*시/.test(passiveRawText)) {
+      const pLines = getEffectiveSkillLines(passiveRawText, sl.transcendence, false);
+      const cLines: string[] = [];
+      let inCoop = false;
+      for (const rawLn of pLines) {
+        const ln = rawLn.trim();
+        if (!ln) continue;
+        const rm = ln.match(/협공\s*\[?(\d+(?:\.\d+)?)%\s*확률/) || ln.match(/확률\s*상승\s*:\s*협공\s*확률\s*(\d+(?:\.\d+)?)%/);
+        if (rm && !/발동\s*시/.test(ln)) coopRate = Math.max(coopRate, Number(rm[1]));
+        if (/^협공\s*발동\s*시\s*/.test(ln)) {
+          inCoop = true;
+          const rest = ln.replace(/^협공\s*발동\s*시\s*/, "").trim();
+          if (rest) cLines.push(rest);
+          continue;
+        }
+        if (inCoop) {
+          if (/^-/.test(ln)) {
+            cLines.push(ln);
+            continue;
+          }
+          inCoop = false;
+        }
+        if (/^-\s*협공\s*피해량\s*상승/.test(ln)) cLines.push(ln.replace(/협공\s*피해량\s*상승/, "피해량 상승"));
+      }
+      if (cLines.length > 0) {
+        coopSkill = parseDamageAndEffectsFromText(
+          hero,
+          {
+            id: `${hero.id}_passive_coop`,
+            hero_id: hero.id,
+            form_id: formId || `${hero.id}_6`,
+            slot: "basic",
+            name: "협공",
+            kind: "협공",
+            cooldown_seconds: 0,
+            awakening_gauge_cost: 0,
+            icon_path: null,
+            raw_excerpt: ["협공", ...cLines].join("\n"),
+            components_json: "[]",
+          },
+          sl.transcendence,
+          attackType
+        );
       }
     }
 
@@ -3384,6 +3457,9 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       ...readUnitTimings(hero.id, sl.form, passiveSkill, catalog.opTiming ?? {}),
       passiveTeamAuras: passiveInfo.teamAuras,
       hasRoleSupportBonus: passiveInfo.hasRoleSupportBonus,
+      guard,
+      coopSkill,
+      coopRate,
       ringEffects: {
         mainBaseName: sl.mainAccId || "",
         mainGrade: sl.mainAccGrade || 6,

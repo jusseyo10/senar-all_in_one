@@ -206,23 +206,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       });
     }
   } else if (name === "라드그리드") {
-    // 겔리두스 효과 저항 30%·라드그리드 개시 보호막 25% 는 원문에 없어 삭제 (사용자 확인 2026-12-05)
-    for (const a of allies) {
-      if (a.spec.unitId !== unit.spec.unitId && a.spec.row === "back" && a.spec.role.includes("만능")) {
-        if (!a.permanentMods.some((m) => m.stat === "guard_protected")) {
-          a.customCounters["guarded_by_slot"] = unit.spec.slot;
-          a.fifoMods = a.fifoMods.filter((m) => m.stat !== "link");
-          rt.addPermMod(a, {
-            key: "radgrid_guard",
-            groupKey: "passive_guard",
-            label: "라드그리드 방호",
-            kind: "buff",
-            stat: "guard_protected",
-            value: 1,
-          });
-        }
-      }
-    }
+    // 방호 대상 배정은 엔진 공용(패시브 '방호 [상시]' 머리줄 → spec.guard). 겔리두스 효과 저항 30%·라드그리드 개시 보호막 25% 는 원문에 없어 삭제
   } else if (name === "토미오카 기유") {
     rt.addPermMod(unit, {
       key: "giyu_pain_endurance",
@@ -232,22 +216,7 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       stat: "pain_endurance",
       value: 1,
     });
-    for (const a of allies) {
-      if (a.spec.unitId !== unit.spec.unitId && a.spec.row === "back" && a.spec.role.includes("만능")) {
-        if (!a.permanentMods.some((m) => m.stat === "guard_protected")) {
-          a.customCounters["guarded_by_slot"] = unit.spec.slot;
-          a.fifoMods = a.fifoMods.filter((m) => m.stat !== "link");
-          rt.addPermMod(a, {
-            key: "giyu_guard",
-            groupKey: "passive_guard",
-            label: "기유 방호",
-            kind: "buff",
-            stat: "guard_protected",
-            value: 1,
-          });
-        }
-      }
-    }
+    // 방호 대상 배정은 엔진 공용(spec.guard)
   } else if (name === "하연") {
     rt.addPermMod(unit, {
       key: "hayeon_role_support",

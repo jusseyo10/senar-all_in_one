@@ -95,7 +95,7 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
   // 반격 발동 시 … : 컴파일러가 패시브의 반격 줄로 반격 스킬(counterSkill)을 만들어 실행한다
   if (code === "on_counter") return "반격 스킬(counterSkill)로 실행";
   // 협공은 엔진에 아직 없는 메커니즘
-  if (code === "on_coop") return "협공 메커니즘 없음";
+  if (code === "on_coop") return "협공 스킬(coopSkill)로 실행";
   // 권능 발동 시 자신 보호막: survival.authority 가 처리
   if (code === "on_authority" && op.opKind === "shield" && op.targetSide === "self") return "권능 보호막(survival.authority)";
   if (code === "on_revive") {
@@ -129,6 +129,7 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
 /* ---------------- 스탯 버프 이름 → 엔진 스탯 ---------------- */
 const STAT_EFFECTS: Array<[string, string, number]> = [
   ["감쇄", "dr_pct", 15],
+  ["협공 확률 증가", "coop_rate_pct", 15],
   ["모든 공격력 증가", "all_atk_pct", 20],
   ["물리 공격력 증가", "phys_atk_pct", 25],
   ["마법 공격력 증가", "magic_atk_pct", 25],
