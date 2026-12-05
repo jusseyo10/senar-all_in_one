@@ -2510,13 +2510,15 @@ export function runNvsNBattle(params: {
       onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
       const isActiveSkillCast =
         skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
-      if (hitTargets.length > 0) watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
+      // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
+      if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
       if (reasonTag !== "passive") {
         onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
       }
 
       // 패시브 자기 행동 N회 발동 op: 감시표(op 공용 실행기)가 실행. 적중당할 시는 위 hit_action 으로
-      if (reasonTag !== "passive") {
+      // 발동 카운터 = 완전한 공격만 (일반·엄호·반격·협공). 연속 발동(chain)·조건 발동(passive) 제외
+      if (reasonTag !== "passive" && reasonTag !== "chain") {
         watch?.emit({ type: "self_action", unit: caster, basic: skill.slot === "basic", active: isActiveSkillCast && !reasonTag });
       }
       watch?.emit({ type: "hp_check" });
@@ -2539,6 +2541,8 @@ export function runNvsNBattle(params: {
               const coverTarget = rng.pick(alivePool);
               pushLog("passive_proc", `${caster.spec.name} [엄호]`, `${mate.spec.name} 이(가) ${coverTarget.spec.name} 을(를) 기본 공격`, caster);
               executeSkill(mate, mate.spec.basicSkill, "counter", "엄호", 1.0, coverTarget);
+              // 엄호·협공도 완전한 기본 공격 → 각성 게이지 +15 (반격과 같게, 사용자 2026-12-05)
+              gainAwakening(mate, tuning.basicGaugeGain, true);
             }, mate.spec.unitId, `${caster.spec.name} 엄호 → ${mate.spec.name}`);
           }
         }
@@ -2559,6 +2563,8 @@ export function runNvsNBattle(params: {
             const tgt = rng.pick(alive);
             pushLog("passive_proc", `${mate.spec.name} [협공]`, `${caster.spec.name} 기본 공격 → ${tgt.spec.name}`, mate);
             executeSkill(mate, mate.spec.coopSkill!, "counter", "협공", 1.0, tgt);
+              // 엄호·협공도 완전한 기본 공격 → 각성 게이지 +15 (반격과 같게, 사용자 2026-12-05)
+              gainAwakening(mate, tuning.basicGaugeGain, true);
           }, mate.spec.unitId, `${mate.spec.name} 협공`);
         }
       }
@@ -4507,8 +4513,10 @@ export function runNvsNBattle(params: {
     // Interrupt & Post-action reactions (CC해제 -> unshift, 카운터/여포패시브/반격 -> push)
     const isActiveSkillCast =
       skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
-    if (hitTargets.length > 0) watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
-    if (reasonTag !== "passive") {
+    // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
+      if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
+    // 발동 카운터 = 완전한 공격만 (일반·엄호·반격·협공). 연속 발동(chain)·조건 발동(passive) 제외
+    if (reasonTag !== "passive" && reasonTag !== "chain") {
       watch?.emit({ type: "self_action", unit: caster, basic: skill.slot === "basic", active: isActiveSkillCast && !reasonTag });
     }
     watch?.emit({ type: "hp_check" });
