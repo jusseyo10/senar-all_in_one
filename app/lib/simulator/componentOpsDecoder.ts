@@ -711,7 +711,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const head = m ? m[1].trim() : "";
     const body = m ? m[2].trim() : text;
     const addLike = /추가$/.test(head) || !m || /^(자신|모든\s*아군|모든\s*적군|아군|적군)$/.test(head);
-    if (addLike && !/^피해량\s*추가/.test(head)) {
+    // "피해량 추가: … 시 각 공격마다 … 추가 피해" = 새 조건부 추가 피해 (린 용린성하)
+    const newBonus = /^피해량\s*추가/.test(head) && /추가\s*피해/.test(body) && /(시|경우|마다)\s/.test(body);
+    if ((addLike && !/^피해량\s*추가/.test(head)) || newBonus) {
       const added = opsOfComponent(c, body);
       for (const op of added) op.transcendenceTag = level === 0 ? "upgrade" : (`t${level}_add` as EditableMicroOp["transcendenceTag"]);
       ops.push(...added);
@@ -721,11 +723,38 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     // 값 바꾸기: 대상 op 찾기 (효과 이름 → 같은 이름 op, 피해량 → damage op)
     const effs = findEffects(body.replace(/\s*최대\s*증가\s*수치.*$/, " 증가").replace(/\s*효과\s*(\d)/, " $1"));
     const pick = (pred: (o: EditableMicroOp) => boolean) => [...ops].reverse().find(pred);
+    // 조건 글이 가장 많이 겹치는 조건부 추가 피해 op
+    const bestBonus = (b: string, main?: EditableMicroOp) => {
+      const words = (x: string) => new Set(x.replace(/[\d.,%]+/g, " ").split(/[\s\[\]()]+/).filter((w) => w.length >= 2));
+      const bw = words(b);
+      let best: EditableMicroOp | undefined;
+      let score = -1;
+      for (const o of ops)
+        if ((o.opKind === "conditional_bonus_damage" || o.opKind === "damage") && o !== main) {
+          const sc = [...words(o.coeffOrValue)].filter((w) => bw.has(w)).length;
+          if (sc > score) (best = o), (score = sc);
+        }
+      return best;
+    };
     let target: EditableMicroOp | undefined;
     if (/^(치명타|약점\s*공격)\s*확률\s*100%\s*추가\s*적용|^치명타\s*피해\s*\d+%\s*추가\s*적용/.test(body)) {
       target = pick((o) => o.opKind === "damage");
     } else if (/피해량|회복량/.test(head) || /피해량\s*추가/.test(head)) {
-      target = /회복량/.test(head)
+      // 피해 op 가 여러 대상(주 대상 / 같은 열 등)으로 나뉘면 강화 줄 머리줄과 같은 대상의 op 만 본다
+      const dmgAll = ops.filter((o) => o.opKind === "damage" || o.opKind === "conditional_bonus_damage");
+      const hdr = (c.target_selector_text || "").trim();
+      const sameT = dmgAll.filter((o) => o.target === hdr);
+      const scoped = sameT.length && sameT.length < dmgAll.length ? sameT : null;
+      // 조건이 붙은 강화 줄(대상이 [감전]일 경우, [귀면] 3중첩당, 약점 공격 피해 발생 시 등)은 주 피해가 아닌 그 조건의 피해 op 로
+      const condLike = /경우|중첩당|\[[^\]]+\]\s*상태|이하일|이상일|발생\s*시|시\s*각\s*공격/.test(body);
+      const main = dmgAll.find((o) => o.opKind === "damage" && o.triggerType === "immediate") ?? dmgAll[0];
+      target = /회복량/.test(head) || /^생명력\s*회복량/.test(body)
+        ? pick((o) => o.opKind === "heal")
+        : scoped
+        ? scoped[scoped.length - 1]
+        : condLike && dmgAll.some((o) => o !== main)
+        ? bestBonus(body, main)
+        : /회복량/.test(head)
         ? pick((o) => o.opKind === "heal")
         : /추가/.test(head) || /고정\s*피해/.test(body)
         ? pick((o) => o.opKind === "conditional_bonus_damage") ?? pick((o) => o.opKind === "damage")
