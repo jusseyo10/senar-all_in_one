@@ -13,6 +13,8 @@ import {
   X,
 } from "lucide-react";
 import type { EffectMicroOp, EffectTriggerEvent, MicroOpKind } from "@/lib/simulator/simTypes";
+import type { EffectSubOpsRecord } from "@/lib/simulator/effectSubOps";
+import EffectSubOpsEditor from "./EffectSubOpsEditor";
 
 export interface EffectRecord {
   id: string;
@@ -26,6 +28,8 @@ export interface EffectRecord {
   is_missing_core: number;
   ops_json?: string;
   ops_dirty?: number;
+  sub_ops_json?: string | null;
+  sub_ops_dirty?: number;
   status: string;
   notes: string;
   updated_at: string;
@@ -115,6 +119,8 @@ export default function EffectsWorkspace({
   const [draftStatus, setDraftStatus] = useState("pending");
   const [draftNotes, setDraftNotes] = useState("");
   const [draftOps, setDraftOps] = useState<EffectMicroOp[]>([]);
+  const [draftSubOps, setDraftSubOps] = useState<EffectSubOpsRecord | null>(null);
+  const [subOpsChanged, setSubOpsChanged] = useState(false);
   const [checkedAppIds, setCheckedAppIds] = useState<Record<string, boolean>>({});
   const [mapTargetByCand, setMapTargetByCand] = useState<Record<string, string>>({});
 
@@ -151,6 +157,8 @@ export default function EffectsWorkspace({
     setDraftStatus(eff.status || "pending");
     setDraftNotes(eff.notes || "");
     setDraftOps(safeJson<EffectMicroOp[]>(eff.ops_json || "[]", []));
+    setDraftSubOps(safeJson<EffectSubOpsRecord | null>(eff.sub_ops_json || "null", null));
+    setSubOpsChanged(false);
     setCheckedAppIds({});
   }
 
@@ -275,6 +283,7 @@ export default function EffectsWorkspace({
           notes: draftNotes,
           ops: draftOps,
           opsDirty: true,
+          ...(subOpsChanged && draftSubOps ? { subOps: draftSubOps } : {}),
         }),
       });
       setDraftStatus(statusToSave);
@@ -628,6 +637,15 @@ export default function EffectsWorkspace({
                       onChange={(e) => setDraftDetail(e.target.value)}
                       placeholder="예: 대상을 행동 불가 상태로 만들며, 피격 시 해제되고 치명타가 확정 적용됩니다."
                       className="w-full p-3 rounded-lg border border-slate-300 text-sm focus:outline-none focus:border-blue-500"
+                    />
+                    <EffectSubOpsEditor
+                      effectName={selectedEffect.name}
+                      value={draftSubOps}
+                      dirty={selectedEffect.sub_ops_dirty === 1 || subOpsChanged}
+                      onChange={(next) => {
+                        setDraftSubOps(next);
+                        setSubOpsChanged(true);
+                      }}
                     />
                     {/* Effect Micro-Ops Editor */}
                     <div className="mt-4 p-3 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">

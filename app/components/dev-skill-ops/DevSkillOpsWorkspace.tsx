@@ -1,4 +1,5 @@
 "use client";
+import { registerEffectDictionary } from "@/lib/simulator/effectSubOps";
 
 /**
  * Dev-스킬 ops 분리
@@ -246,6 +247,8 @@ export async function loadHeroViews(): Promise<HeroView[]> {
   if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
   lastCatalogEffects = ((cat.effects as Row[]) || []).map((e) => ({ name: String(e.name), category: String(e.category || ""), aliases: parse<string[]>(e.aliases_json, []) }));
   effStore.__chueokCatalogEffects = lastCatalogEffects;
+  // 효과 사전 sub-op (14절 수치 칸·엔진 컴파일 보기가 사전 값을 씀)
+  registerEffectDictionary(cat.effects as Array<{ name: string; detail_template?: string; sub_ops_json?: string }>);
   // 14절 엔진 컴파일 보기용 (engineCompiled.ts 가 읽음)
   (globalThis as unknown as { __chueokCatalogRaw?: Row }).__chueokCatalogRaw = cat;
   return buildHeroes(cat, (mo?.overrides as Record<string, HeroSkillMicroOpsOverride>) || {}, por);

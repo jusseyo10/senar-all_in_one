@@ -15,6 +15,7 @@ import {
 import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
+import { registerEffectDictionary } from "./effectSubOps";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
 import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
@@ -3638,6 +3639,8 @@ export function decodeSkillToMicroOps(params: {
 }
 
 export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): CompiledTeamSpec {
+  // 효과 사전 sub-op 등록 (고유 효과 스탯·엔진 규칙 수치를 사전에서 읽음)
+  registerEffectDictionary(catalog.effects);
   const { side, teamConfig } = setup;
   const heroMap = new Map(catalog.heroes.map((h) => [h.id, h]));
   const formationKey = parseFormationKey(teamConfig.formation);

@@ -69,6 +69,8 @@ export const effects = sqliteTable("effects", {
   isMissingCore: integer("is_missing_core").notNull().default(0),
   opsJson: text("ops_json").notNull().default("[]"),
   opsDirty: integer("ops_dirty").notNull().default(0),
+  subOpsJson: text("sub_ops_json"),
+  subOpsDirty: integer("sub_ops_dirty").notNull().default(0),
   status: text("status").notNull().default("pending"),
   notes: text("notes").notNull().default(""),
   updatedAt: text("updated_at").notNull(),

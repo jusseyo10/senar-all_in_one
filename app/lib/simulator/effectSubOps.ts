@@ -1,0 +1,345 @@
+/**
+ * 효과 사전 sub-op (사용자 결정 2026-12-05)
+ *
+ * op 는 효과 이름·지속·중첩·확률만 갖고, 효과가 실제로 하는 일은 효과 사전 한 항목의 sub-op 목록에 둔다.
+ *  - stat: 스탯 하나 (귀면 = 물리 공격력 7% + 치명타 피해 10%)
+ *  - mechanic: 엔진 규칙 (우위 판정·축복 상한·링크 분배 등). 동작은 엔진 코드, 수치는 params
+ *
+ * 수치 우선순위: op 값 > 그 스킬 부가효과 상세(상세 문형과 맞춰 읽음) > 사전 기본값.
+ * 이 파일은 브라우저(효과 사전 화면)와 엔진이 같이 쓴다.
+ */
+
+export interface EffectSubOpParam {
+  /** 상세 문형 자리표시 이름 (percentage_1 등) */
+  slot: string;
+  /** 자리표시 앞뒤 글 (무엇의 수치인지) */
+  context: string;
+  /** 사전 기본값 (스킬 상세에서 가장 많이 나온 값) */
+  value?: number;
+}
+
+export interface EffectSubOp {
+  kind: "stat" | "mechanic";
+  /** stat: 엔진 스탯 키 (phys_atk_pct …) / mechanic: 엔진 규칙 이름 (효과 이름) */
+  key: string;
+  /** 사람이 읽는 이름 (물리 공격력 증가) */
+  label: string;
+  /** stat: 수치를 읽는 자리표시 (없으면 value 고정) */
+  slot?: string;
+  /** stat: 사전 기본값 (부호 포함, % 단위. 관통처럼 수치 없는 효과는 1) */
+  value?: number;
+  /** stat: 감소 문장이면 -1 (스킬 상세 값에 곱함) */
+  sign?: 1 | -1;
+  /** mechanic: 수치 칸들 */
+  params?: EffectSubOpParam[];
+}
+
+export interface EffectSubOpsRecord {
+  subOps: EffectSubOp[];
+  /** 자동 채움 근거: 상세 문형과 맞은 스킬 상세 수 */
+  samples?: number;
+  /** 값이 스킬마다 다른 자리표시 → 값 목록 (형태마다 다름: 축복 40/25) */
+  variants?: Record<string, number[]>;
+  auto?: boolean;
+}
+
+/* ---------- 스탯 이름(문장 주어) → 엔진 스탯 ---------- */
+// [주어, 증가 시 스탯, 증가 부호, 감소 시 스탯, 감소 부호]
+const STAT_NOUNS: Array<[RegExp, string, 1 | -1, string, 1 | -1]> = [
+  [/^주는\s*물리\s*피해(?:량)?$/, "phys_dmg_up_pct", 1, "phys_dmg_up_pct", -1],
+  [/^주는\s*마법\s*피해(?:량)?$/, "magic_dmg_up_pct", 1, "magic_dmg_up_pct", -1],
+  [/^주는\s*피해(?:량)?$/, "dmg_up_pct", 1, "dmg_up_pct", -1],
+  [/^받는\s*물리\s*피해(?:량)?$/, "phys_vuln_pct", 1, "phys_vuln_pct", -1],
+  [/^받는\s*마법\s*피해(?:량)?$/, "magic_vuln_pct", 1, "magic_vuln_pct", -1],
+  [/^받는\s*피해(?:량)?(?:\s*감소)?$/, "dr_pct", -1, "dr_pct", 1],
+  [/^받는\s*회복량$/, "incoming_heal_pct", 1, "heal_down_pct", -1],
+  [/^받는\s*보호막(?:량)?$/, "shield_in_pct", 1, "shield_down_pct", -1],
+  [/^모든\s*공격력$/, "all_atk_pct", 1, "all_atk_pct", -1],
+  [/^물리\s*공격력$/, "phys_atk_pct", 1, "phys_atk_pct", -1],
+  [/^마법\s*공격력$/, "magic_atk_pct", 1, "magic_atk_pct", -1],
+  [/^공격력$/, "all_atk_pct", 1, "all_atk_pct", -1],
+  [/^방어력$/, "def_pct", 1, "def_pct", -1],
+  [/^최대\s*생명력$/, "hp_pct", 1, "hp_pct", -1],
+  [/^치명타\s*확률$/, "crit_rate_pct", 1, "crit_rate_pct", -1],
+  [/^치명타\s*피해(?:량)?$/, "crit_dmg_pct", 1, "crit_dmg_pct", -1],
+  [/^약점\s*공격\s*확률$/, "weak_rate_pct", 1, "weak_rate_pct", -1],
+  [/^약점\s*공격\s*피해(?:량)?$/, "weak_dmg_up_pct", 1, "weak_dmg_up_pct", -1],
+  [/^막기\s*확률$/, "block_rate_pct", 1, "block_rate_pct", -1],
+  [/^효과\s*적중$/, "effect_hit_pct", 1, "effect_hit_pct", -1],
+  [/^효과\s*저항$/, "effect_resist_pct", 1, "effect_resist_pct", -1],
+  [/^효과\s*적용\s*확률$/, "effect_apply_pct", 1, "effect_apply_pct", -1],
+  [/^(?:공격이\s*)?빗나갈\s*확률|^빗나감\s*확률$/, "miss_rate_pct", 1, "miss_rate_pct", -1],
+  [/^반격\s*확률$/, "counter_rate_pct", 1, "counter_rate_pct", -1],
+  [/^협공\s*확률$/, "coop_rate_pct", 1, "coop_rate_pct", -1],
+  [/^속공$/, "haste_pct", 1, "haste_pct", -1],
+];
+const STAT_KO: Record<string, string> = {
+  phys_dmg_up_pct: "주는 물리 피해량", magic_dmg_up_pct: "주는 마법 피해량", dmg_up_pct: "주는 피해량",
+  phys_vuln_pct: "받는 물리 피해", magic_vuln_pct: "받는 마법 피해", dr_pct: "받는 피해 감소",
+  incoming_heal_pct: "받는 회복량", heal_down_pct: "받는 회복량 감소", shield_in_pct: "받는 보호막", shield_down_pct: "받는 보호막 감소",
+  all_atk_pct: "모든 공격력", phys_atk_pct: "물리 공격력", magic_atk_pct: "마법 공격력", def_pct: "방어력", hp_pct: "최대 생명력",
+  crit_rate_pct: "치명타 확률", crit_dmg_pct: "치명타 피해", weak_rate_pct: "약점 공격 확률", weak_dmg_up_pct: "약점 공격 피해량",
+  block_rate_pct: "막기 확률", effect_hit_pct: "효과 적중", effect_resist_pct: "효과 저항", effect_apply_pct: "효과 적용 확률",
+  miss_rate_pct: "빗나감 확률", counter_rate_pct: "반격 확률", coop_rate_pct: "협공 확률", haste_pct: "속공",
+  def_ignore_pct: "방어 무시", always_penetrate: "모든 공격 관통",
+};
+export const statLabelKo = (stat: string) => STAT_KO[stat] || stat;
+
+function statOfNoun(noun: string, dir: "증가" | "감소"): { stat: string; sign: 1 | -1 } | null {
+  const n = noun.replace(/\s+/g, " ").trim();
+  for (const [re, up, upSign, down, downSign] of STAT_NOUNS) {
+    if (re.test(n)) return dir === "증가" ? { stat: up, sign: upSign } : { stat: down, sign: downSign };
+  }
+  return null;
+}
+
+/* ---------- 상세 문형 ↔ 스킬 상세 ---------- */
+const PH = /\{\{\s*([a-z_]+\d*)\s*\}\}/g;
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** 상세 문형을 정규식으로 (자리표시 = 숫자 묶음). 띄어쓰기·쉼표 차이는 무시 */
+export function templateRegex(template: string): { re: RegExp; slots: string[] } | null {
+  const t = String(template || "").trim();
+  if (!t) return null;
+  const slots: string[] = [];
+  let src = "";
+  let last = 0;
+  for (const m of t.matchAll(PH)) {
+    src += esc(t.slice(last, m.index)).replace(/\s+/g, "\\s*");
+    src += "([\\d,]+(?:\\.\\d+)?)";
+    slots.push(m[1]);
+    last = (m.index ?? 0) + m[0].length;
+  }
+  src += esc(t.slice(last)).replace(/\s+/g, "\\s*");
+  // 문형 끝의 마침표·괄호 설명은 스킬마다 빠지기도 함 → 첫 자리표시 뒤 마지막 문장은 앞부분만 맞아도 됨
+  try {
+    return { re: new RegExp(src.replace(/\\\.$/, "\\.?")), slots };
+  } catch {
+    return null;
+  }
+}
+
+/** 스킬 원문의 '부가효과 상세내용' 에서 효과 이름 단락 (이름 줄 다음 줄들) */
+export function detailParagraph(raw: string | null | undefined, effect: string): string | null {
+  const txt = String(raw || "");
+  const at = txt.search(/(?:부가|추가)\s*효과\s*상세/);
+  if (at < 0) return null;
+  const lines = txt.slice(at).split(/\r?\n/);
+  const key = effect.replace(/\s+/g, "");
+  const i = lines.findIndex((l) => l.replace(/^-\s*/, "").replace(/\(중첩\)/, "").replace(/\s+/g, "") === key);
+  if (i < 0) return null;
+  const body: string[] = [];
+  for (let k = i + 1; k < lines.length && !/^-\s*\S/.test(lines[k]); k++) body.push(lines[k].trim());
+  return body.join(" ").trim() || null;
+}
+
+/** 스킬 상세 문장에서 자리표시 값 읽기 (문형과 안 맞으면 null) */
+export function readSlotValues(template: string, paragraph: string | null | undefined): Record<string, number> | null {
+  if (!paragraph) return null;
+  const tr = templateRegex(template);
+  if (!tr || !tr.slots.length) return null;
+  const m = paragraph.replace(/\s+/g, " ").match(tr.re);
+  if (!m) return null;
+  const out: Record<string, number> = {};
+  tr.slots.forEach((s, i) => {
+    out[s] = Number(String(m[i + 1]).replace(/,/g, ""));
+  });
+  return out;
+}
+
+/* ---------- 상세 문형 → sub-op (자동) ---------- */
+const MECHANIC_CATEGORIES = /행동\s*제어|지속\s*피해|생존|회복|버프\s*해제|디버프|특수|피해량\s*종류|스탯\s*비례/;
+
+/**
+ * 상세 문형에서 sub-op 를 만든다.
+ * 스탯 문장('물리 공격력이 N% 증가', 'X N%, Y N% 증가', '방어력을 N% 무시', '관통 효과가 적용')은 stat,
+ * 나머지 자리표시·규칙 문장은 그 효과 이름의 mechanic 하나로 묶는다.
+ */
+// 조건이 붙은 구절(피격 시·만료되면·보유할 시·N마다 …)은 스탯이 아니라 규칙
+const RULE_WORDS = /시[,\s]|되면|경우|마다|동안|만큼\s*피해|피해를\s*입|생명력을\s*회복|부여|획득|해제|초기화/;
+export function deriveSubOps(name: string, category: string, template: string): EffectSubOp[] {
+  const t = String(template || "").replace(/\s+/g, " ").trim();
+  const out: EffectSubOp[] = [];
+  const used = new Set<string>();
+  let hasRule = false;
+  // 자리표시를 표시 숫자로 바꿔 문장 규칙으로 읽는다 (N = 자리표시)
+  const slotAt: string[] = [];
+  const marked = t.replace(PH, (_m, s) => {
+    slotAt.push(s);
+    return `§${slotAt.length - 1}§`;
+  });
+  const VAL = "(§\\d+§|\\d+(?:\\.\\d+)?)";
+  const valOf = (v: string): { slot?: string; value?: number } => {
+    const m = v.match(/§(\d+)§/);
+    return m ? { slot: slotAt[Number(m[1])] } : { value: Number(v) };
+  };
+  // 문장 단위 (마침표), 쉼표 묶음 'X N%, Y N% 증가'
+  // 'X 이 N% 증가하고, 스킬 쿨타임을 초기화합니다' 처럼 한 문장에 스탯 구절 + 규칙 구절 → 구절로 나눔 (규칙 구절부터 뒤는 규칙)
+  const pieces: string[] = [];
+  for (const sent of marked.split(/(?<=니다\.?)\s*|(?<=\.)\s+/)) {
+    let rule = false;
+    for (const c of sent.split(/(?<=(?:증가|감소)하고),?\s*/)) {
+      const s = c.replace(/^\(중첩\)\s*/, "").trim();
+      if (!s) continue;
+      if (rule || (RULE_WORDS.test(s) && !/^단,/.test(s))) {
+        rule = true;
+        hasRule = true;
+        continue;
+      }
+      pieces.push(s.replace(/^자신의\s*/, ""));
+    }
+  }
+  for (const s of pieces) {
+    const tail = s.match(/(증가|감소)(?:합니다|하고)?\.?\s*$/);
+    if (tail) {
+      const dir = tail[1] as "증가" | "감소";
+      const body = s.replace(/^단,\s*/, "").replace(/\s*(증가|감소)(?:합니다|하고)?\.?\s*$/, "");
+      // 'X N%, Y N%' 또는 쉼표 없이 'X가 N% Y가 N%' (마력 정화)
+      for (const part of body.split(/\s*,\s*|(?<=%)\s+(?=[가-힣])/)) {
+        const pm = part.match(new RegExp(`^(.+?)(?:이|가)?\\s*${VAL}%(?:만큼)?$`));
+        if (!pm) continue;
+        const st = statOfNoun(pm[1].replace(/[이가]$/, ""), dir);
+        if (!st) continue;
+        const v = valOf(pm[2]);
+        if (v.slot) used.add(v.slot);
+        const lk = statLabelKo(st.stat);
+        out.push({ kind: "stat", key: st.stat, label: /(증가|감소)$/.test(lk) ? lk : `${lk} ${dir}`, sign: st.sign, ...v, ...(v.value !== undefined ? { value: st.sign * v.value } : {}) });
+      }
+      continue;
+    }
+    const ig = s.match(new RegExp(`방어력을\\s*${VAL}%\\s*무시`));
+    if (ig) {
+      const v = valOf(ig[1]);
+      if (v.slot) used.add(v.slot);
+      out.push({ kind: "stat", key: "def_ignore_pct", label: "방어 무시", sign: 1, ...v });
+      continue;
+    }
+    if (/모든\s*공격에\s*관통\s*효과가\s*적용/.test(s)) out.push({ kind: "stat", key: "always_penetrate", label: "모든 공격 관통", value: 1, sign: 1 });
+  }
+  // 스탯으로 못 읽은 자리표시·규칙 문장 → 효과 이름의 엔진 규칙 (수치 칸 = 그 자리표시가 든 구절)
+  const rest = slotAt.filter((s) => !used.has(s));
+  if (rest.length > 0 || hasRule || !out.length) {
+    const clauses = t.split(/(?<=니다\.?)\s*|(?<=\.)\s+|\s*,\s*/);
+    const params: EffectSubOpParam[] = rest.map((slot) => {
+      const c = clauses.find((x) => new RegExp(`\\{\\{\\s*${slot}\\s*\\}\\}`).test(x)) || "";
+      return { slot, context: c.replace(/니다\.?$/, "").trim() };
+    });
+    out.push({ kind: "mechanic", key: name, label: `${name} (엔진 규칙)`, params });
+  }
+  return out;
+}
+
+/** 모든 스킬 원문에서 이 효과의 상세 단락을 찾아 자리표시 기본값(가장 많이 나온 값)과 값 목록을 채운다 */
+export function fillDefaults(subOps: EffectSubOp[], template: string, paragraphs: string[]): { subOps: EffectSubOp[]; samples: number; variants: Record<string, number[]> } {
+  const counts: Record<string, Map<number, number>> = {};
+  let samples = 0;
+  for (const p of paragraphs) {
+    const v = readSlotValues(template, p);
+    if (!v) continue;
+    samples++;
+    for (const [k, n] of Object.entries(v)) {
+      const m = counts[k] ?? (counts[k] = new Map());
+      m.set(n, (m.get(n) ?? 0) + 1);
+    }
+  }
+  const best: Record<string, number> = {};
+  const variants: Record<string, number[]> = {};
+  for (const [k, m] of Object.entries(counts)) {
+    const arr = [...m.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+    best[k] = arr[0][0];
+    if (arr.length > 1) variants[k] = arr.map((x) => x[0]).sort((a, b) => a - b);
+  }
+  const filled = subOps.map((o) => {
+    if (o.kind === "stat" && o.slot && best[o.slot] !== undefined) return { ...o, value: (o.sign ?? 1) * best[o.slot] };
+    if (o.kind === "mechanic" && o.params) return { ...o, params: o.params.map((p) => (best[p.slot] !== undefined ? { ...p, value: best[p.slot] } : p)) };
+    return o;
+  });
+  return { subOps: filled, samples, variants };
+}
+
+/** 효과 사전 sub-op + 그 스킬 상세 → 실제 스탯 값 (스킬 상세 > 사전 기본값) */
+export function resolveStatSubOps(
+  rec: EffectSubOpsRecord | null | undefined,
+  template: string,
+  skillParagraph: string | null | undefined
+): Array<{ stat: string; value: number; from: "skill" | "dict" }> {
+  if (!rec?.subOps?.length) return [];
+  const vals = readSlotValues(template, skillParagraph);
+  const out: Array<{ stat: string; value: number; from: "skill" | "dict" }> = [];
+  for (const o of rec.subOps) {
+    if (o.kind !== "stat") continue;
+    if (o.slot && vals && vals[o.slot] !== undefined) out.push({ stat: o.key, value: (o.sign ?? 1) * vals[o.slot], from: "skill" });
+    else if (o.value !== undefined) out.push({ stat: o.key, value: o.value, from: "dict" });
+  }
+  return out;
+}
+
+/** sub-op 한 줄 글 (화면용) */
+export function subOpText(o: EffectSubOp): string {
+  if (o.kind === "stat") {
+    const v = o.key === "always_penetrate" ? "" : o.value !== undefined ? ` ${o.value > 0 ? "+" : ""}${o.value}%` : " N%";
+    return `${o.label}${v}`;
+  }
+  // 같은 구절에 든 자리표시는 한 번만, 값은 채워서
+  const vals: Record<string, number | undefined> = {};
+  for (const p of o.params || []) vals[p.slot] = p.value;
+  const seen = new Set<string>();
+  const ps: string[] = [];
+  for (const p of o.params || []) {
+    if (seen.has(p.context)) continue;
+    seen.add(p.context);
+    ps.push(p.context.replace(PH, (_m, s) => (vals[s] !== undefined ? String(vals[s]) : "N")));
+  }
+  return `${o.label}${ps.length ? `: ${ps.join(" · ")}` : ""}`;
+}
+
+/* ---------- 효과 사전 등록 (엔진·화면이 카탈로그를 받을 때 한 번) ---------- */
+interface DictEntry {
+  template: string;
+  rec: EffectSubOpsRecord | null;
+}
+const dict = new Map<string, DictEntry>();
+const normName = (s: string) => s.replace(/\s+/g, "").replace(/\(중첩\)/, "");
+
+/** 카탈로그 effects(name, detail_template, sub_ops_json)로 효과 사전을 등록 */
+export function registerEffectDictionary(effects: Array<{ name: string; detail_template?: string | null; sub_ops_json?: string | null }> | undefined | null): void {
+  if (!Array.isArray(effects)) return;
+  dict.clear();
+  for (const e of effects) {
+    let rec: EffectSubOpsRecord | null = null;
+    try {
+      rec = e.sub_ops_json ? (JSON.parse(e.sub_ops_json) as EffectSubOpsRecord) : null;
+    } catch {
+      rec = null;
+    }
+    dict.set(normName(String(e.name)), { template: String(e.detail_template || ""), rec });
+  }
+}
+
+export function getEffectEntry(effect: string): DictEntry | undefined {
+  return dict.get(normName(effect));
+}
+
+/**
+ * 효과 사전으로 그 효과의 스탯 sub-op 값을 구한다 (스킬 상세 > 사전 기본값).
+ * 사전에 없거나 스탯 sub-op 가 없으면 null (호출한 쪽이 예전 방식으로 읽음).
+ */
+export function dictEffectStats(effect: string, skillRaw: string | null | undefined): Array<{ stat: string; value: number; from: "skill" | "dict" }> | null {
+  const e = getEffectEntry(effect);
+  if (!e?.rec?.subOps?.some((o) => o.kind === "stat")) return null;
+  const para = detailParagraph(skillRaw, effect);
+  // 스킬 상세가 있는데 사전 문형과 다르게 쓰여 있으면(예: '20% 자신/23% 아군 전열') 사전 기본값 대신 예전 방식으로 읽음
+  if (para && !readSlotValues(e.template, para) && new RegExp(PH.source).test(e.template)) return null;
+  return resolveStatSubOps(e.rec, e.template, para);
+}
+
+/** 엔진 규칙 sub-op 의 수치 (스킬 상세 > 사전 기본값). 자리표시 이름 → 값 */
+export function dictMechanicParams(effect: string, skillRaw?: string | null): Record<string, number> {
+  const e = getEffectEntry(effect);
+  const out: Record<string, number> = {};
+  const mech = e?.rec?.subOps?.find((o) => o.kind === "mechanic");
+  for (const p of mech?.params || []) if (p.value !== undefined) out[p.slot] = p.value;
+  const fromSkill = e ? readSlotValues(e.template, detailParagraph(skillRaw, effect)) : null;
+  if (fromSkill) for (const [k, v] of Object.entries(fromSkill)) if (k in out || !mech) out[k] = v;
+  return out;
+}

@@ -23,6 +23,7 @@ import type {
 } from "./simTypes";
 import type { HookRuntime } from "./heroHooks";
 import { computeUnitCombatSnapshot } from "./formulas";
+import { dictEffectStats } from "./effectSubOps";
 
 export const WATCH_TRIGGERS: WatchTriggerCode[] = [
   "on_authority",
@@ -260,6 +261,13 @@ function applyEnhanceUpgrade(raw: string, effect: string, out: Array<{ stat: str
 }
 export function customEffectStats(raw: string | null | undefined, effect: string, enhanced = false, transcendence = 0): Array<{ stat: string; value: number }> {
   const txt = String(raw || "");
+  // 효과 사전 sub-op 가 있으면 그것으로 (값: 그 스킬 상세 > 사전 기본값), 강화·초월 '효과 상승' 은 아래에서 같이 반영
+  const fromDict = dictEffectStats(effect, txt);
+  if (fromDict && fromDict.length) {
+    const out = fromDict.map(({ stat, value }) => ({ stat, value }));
+    applyEnhanceUpgrade(txt, effect, out, enhanced, transcendence);
+    return out;
+  }
   const at = txt.search(/부가\s*효과\s*상세/);
   if (at < 0) return [];
   const lines = txt.slice(at).split(/\r?\n/);

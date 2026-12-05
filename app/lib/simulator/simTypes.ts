@@ -54,6 +54,8 @@ export interface SimEffectEntry {
   aliases_json: string;
   ops_json?: string;
   ops_dirty?: number;
+  /** 효과 사전 sub-op (EffectSubOpsRecord JSON, lib/simulator/effectSubOps.ts) */
+  sub_ops_json?: string | null;
 }
 
 export interface SimCatalog {
