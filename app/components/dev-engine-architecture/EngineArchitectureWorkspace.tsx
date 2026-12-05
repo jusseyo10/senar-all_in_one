@@ -573,7 +573,7 @@ function AllSkillsView() {
             ))}
           </div>
         </div>
-        <div className="flex-1 min-w-0 space-y-4">
+        <div className="flex-1 min-w-0 space-y-4" style={{ zoom: 1.15 }}>
           {hero && hero.forms.length > 1 && (
             <div className="flex gap-1.5">
               {hero.forms.map((f, i) => (
