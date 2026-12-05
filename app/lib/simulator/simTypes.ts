@@ -724,6 +724,8 @@ export interface MicroOpPayload {
   onExpireOps?: EditableMicroOp[];
   /** 부활 방식: 불굴·불사 상태로 부활 (생명력 % 부활이면 비움) */
   reviveState?: "불굴" | "불사";
+  /** 처형 상한: 대상 현재 생명력이 시전자 공격력의 N% 를 넘으면 처형 안 됨 */
+  executeAtkCapPct?: number;
   // effect / stat / cc / dot / survival / resource_stack payload
   effectName?: string;
   value?: number;

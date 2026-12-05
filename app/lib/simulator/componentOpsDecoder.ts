@@ -215,7 +215,11 @@ const TRIGGER_RULES: Rule[] = [
     re: /(대상|자신)(?:의\s*현재|이\s*잃은|의)\s*생명력에\s*비례해\s*최대\s*(\d+)%만큼\s*피해량\s*증가/,
     apply: (m, t) => t.notes.push(`HP 비례 피해량 증가 최대 ${m[2]}% (${m[1]})`),
   },
-  { re: /대상이\s*\[?([^\]\s]+?)\]?\s*상태일\s*경우/, apply: (m, t) => (t.requireTargetStatus = m[1]) },
+  { re: /대상이\s*(?:\[([^\]]+)\]|([^\]\s]+?))\s*상태일\s*경우/, apply: (m, t) => (t.requireTargetStatus = (m[1] || m[2]).trim()) },
+  // "칠흑의 낙인 대상에게 각 공격마다 …" (쥬다스 6성 표기) = 대상 상태 조건
+  { re: /^([^,\d]+?)\s*대상에게\s+(?=각\s*공격)/, apply: (m, t) => (t.requireTargetStatus ??= m[1].replace(/[\[\]]/g, "").trim()) },
+  // "최대 생명력이 가장 높은 적군일 경우/에게 … 추가 피해" = 그 적에게만 (대상 필터)
+  { re: /((?:최대|현재)\s*생명력이\s*가장\s*(?:높은|낮은)\s*적군)(?:일\s*경우|에게)/, apply: (m, t) => (t.targetFilterAdd = m[1].replace(/\s+/g, " ")) },
   { re: /대상이\s*([^,]*?형(?:,\s*[^,]*?형)*)일\s*경우/, apply: (m, t) => (t.targetFilterAdd = m[1]) },
   { re: /무한의\s*탑|시련의\s*탑/, apply: (_m, t) => t.notes.push("무한의 탑·시련의 탑 한정") },
   { re: /버프의\s*본래\s*턴보다\s*초과/, apply: (_m, t) => t.notes.push("본래 턴 초과 불가") },
@@ -565,7 +569,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const effText = text
       .replace(/^.*?(?:시|경우|되면)[,，]\s*/, "")
       .replace(/^(?:(?:자신|아군|적군|해당\s*스킬)[^,]*?(?:발동|사망|처치|적중\s*당할|걸릴|해제|부활)\s*(?:시|후)|(?:불굴|불사|부활|권능)\s*(?:발동\s*)?시(?!작)|(?:아군|적군|적)?\s*(?:\d+명\s*)?사망\s*시(?=\s*(?:시전자|자신|스킬|각성|치명|모든|불굴)))\s*/, "")
-      .replace(/^대상이\s*\[?[^\]\s]+?\]?\s*(?:상태일|보유)\s*(?:경우|시)\s*/, "")
+      .replace(/^대상이\s*(?:\[[^\]]+\]|[^\]\s]+)\s*(?:상태일|보유)\s*(?:경우|시)\s*/, "")
+      .replace(/^(?:최대|현재)\s*생명력이\s*가장\s*(?:높은|낮은)\s*적군(?:일\s*경우|에게)\s*/, "")
+      .replace(/^[^,\d]+?\s*대상에게\s+(?=각\s*공격)/, "")
       // "(대상이 잃은 생명력에 비례해 최대 50%만큼 피해량 증가)" 는 피해 op 의 속성(효과 아님)
       .replace(/\s*\((?:대상|자신)[^)]*비례해[^)]*피해량\s*증가\)/g, "")
       .replace(/디버프\(([^)]*)\)\s*해제/g, "디버프 해제($1)");
@@ -588,7 +594,12 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         tm.stat === "fixed" ? { basis: "fixed" as MicroOpScalingBasis, coeffPct: Number(tm.flat || 0) } : { basis: termBasis(tm.stat), coeffPct: Number(tm.percent || 0) }
       );
       const traits = ds.traits || [];
-      const ignM = text.match(/방어(?:력)?\s*무시\s*(\d+)%|(\d+)%\s*방어\s*무시/);
+      // "공격력의 48% 방어 무시 추가 피해" 의 48 은 계수 → 방어 무시 % 아님
+      const ignRaw = text.match(/방어(?:력)?\s*무시\s*(\d+)%|(\d+)%\s*방어\s*무시/);
+      const ignM0 = ignRaw && !ds.terms.some((tm) => String(tm.percent) === (ignRaw[1] || ignRaw[2])) ? ignRaw : null;
+      // 수치 없는 "방어 무시 피해" 는 상세내용 % (쥬다스 최후의 권좌)
+      const ignDet = !ignM0 && /방어\s*무시/.test(effText) ? detail.get("방어 무시")?.pct : undefined;
+      const ignM = ignM0 || (ignDet !== undefined ? ([String(ignDet), String(ignDet)] as unknown as RegExpMatchArray) : null);
       const otherMain = comps.some((x) => x !== c && x.section === "base" && x.damage_spec && !x.damage_spec.is_additional && !/추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(x.source_text || ""));
       const bonusOnAttack = !!(c as RawComp & { _bonusOnAttack?: boolean })._bonusOnAttack;
       const kind: MicroOpKind = (ds.is_additional || /추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(effText)) && (otherMain || bonusOnAttack) ? "conditional_bonus_damage" : "damage";
@@ -662,6 +673,15 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
           payload.value = d.pct;
           payload.valueUnit = "%";
         } else issues.push({ kind: "no_value", text: `${f.def.name}: ${text}` });
+      } else if (kind === "execute") {
+        // 처형: "생명력 24% 이하의 적" = 기준 %, 상세내용 "현재 생명력이 시전자 공격력의 120%를 초과하는 대상에게는 효과가 없습니다" = 상한
+        const hpM = effText.match(/생명력\s*(\d+(?:\.\d+)?)%\s*이하/);
+        if (hpM) {
+          payload.value = Number(hpM[1]);
+          payload.valueUnit = "%";
+        } else issues.push({ kind: "no_value", text: `처형: ${text}` });
+        const capM = (d?.text || "").match(/공격력의\s*(\d+)%를\s*초과/);
+        if (capM) payload.executeAtkCapPct = Number(capM[1]);
       } else if (kind === "revive") {
         // 부활: "생명력 N%로 부활" = 부활한 대상 최대 생명력 N%, "불굴 상태로 부활 [피격 N회]" = 횟수
         const hpM = seg.match(/생명력\s*(\d+(?:\.\d+)?)%\s*로\s*부활/) || effText.match(/생명력\s*(\d+(?:\.\d+)?)%\s*로\s*부활/);
@@ -772,14 +792,16 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     let body = m ? m[2].trim() : text;
     const addLike = /추가$/.test(head) || !m || /^(자신|모든\s*아군|모든\s*적군|아군|적군)$/.test(head);
     // "효과 추가 : 방어 무시" (수치 없으면 상세내용 %) = 피해 op 의 ignoreDefensePct (초월이면 variant)
-    const ignM = body.match(/^방어\s*무시(?:\s*(\d+)%)?$/);
+    const ignM = body.match(/^방어\s*무시(?:\s*(\d+)%)?$|^관통$/);
     if (ignM) {
-      const pct = Number(ignM[1] ?? detail.get("방어 무시")?.pct ?? 0);
+      const pierce = /^관통$/.test(body);
+      const pct = pierce ? 1 : Number(ignM[1] ?? detail.get("방어 무시")?.pct ?? 0);
+      const patch: MicroOpPayload = pierce ? { piercing: true } : { ignoreDefensePct: pct };
       const dmgs = ops.filter((o) => o.opKind === "damage" || o.opKind === "conditional_bonus_damage");
       if (pct && dmgs.length) {
         for (const o of dmgs) {
           if (level === 0) {
-            o.payload = { ...(o.payload || {}), ignoreDefensePct: pct };
+            o.payload = { ...(o.payload || {}), ...patch };
             continue;
           }
           const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
@@ -799,12 +821,33 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
               triggerCount: o.triggerCount,
               triggerParam: o.triggerParam,
               maxPerBattle: o.maxPerBattle,
-              payload: { ...(prev?.payload || o.payload || {}), ignoreDefensePct: pct },
+              payload: { ...(prev?.payload || o.payload || {}), ...patch },
             },
           ];
           if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
         }
         lines.push(lineOf(c, "change", dmgs.map((o) => o.id)));
+        return;
+      }
+    }
+    // "처형 대상 동일 열 전체로 확장" = 처형 op 의 대상 변경 (새 처형 op 아님)
+    if (/^처형\s*대상\s*.*?동일\s*열\s*전체로\s*확장$/.test(body)) {
+      const exs = ops.filter((o) => o.opKind === "execute");
+      if (exs.length) {
+        for (const o of exs) {
+          const tg = { target: "주 대상과 같은 열 적군", targetSide: "enemy" as const, targetSelector: "all" as const, targetCount: 5, targetFilter: "주 대상과 같은 열" };
+          if (level === 0) {
+            Object.assign(o, tg);
+            continue;
+          }
+          const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+          o.variants = [
+            ...(o.variants || []),
+            { minTranscendence: level, name: o.name, chancePct: o.chancePct, condition: o.condition, coeffOrValue: text, triggerType: o.triggerType, triggerCount: o.triggerCount, triggerParam: o.triggerParam, maxPerBattle: o.maxPerBattle, payload: { ...(prev?.payload || o.payload || {}) }, ...tg },
+          ];
+          if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+        }
+        lines.push(lineOf(c, "change", exs.map((o) => o.id)));
         return;
       }
     }

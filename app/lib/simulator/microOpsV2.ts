@@ -269,7 +269,8 @@ export function formatPayloadSummary(opKind: MicroOpKind, payload: MicroOpPayloa
     return `${parts.join(" + ") || "피해"} × ${hits}타`;
   }
   if (opKind === "execute") {
-    return `HP ${payload.value ?? 24}% 이하 처형`;
+    const cap = payload.executeAtkCapPct ? ` (현재 생명력 ≤ 공격력 ${payload.executeAtkCapPct}%)` : "";
+    return `HP ${payload.value ?? 24}% 이하 처형${cap}`;
   }
   if (opKind === "revive") {
     // 부활은 '부활한 대상 생명력 N%' 또는 '불굴·불사 상태로 부활'
