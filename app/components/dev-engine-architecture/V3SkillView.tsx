@@ -68,6 +68,8 @@ function trigText(op: EditableMicroOp): string {
     t = (CODE_KO[code] || code || "기타 조건").replace("N", String(op.triggerCount ?? "N"));
   } else if (op.triggerType === "on_hp_below") t = `생명력 ${String(op.triggerParam || "").replace(/^hp<=/, "")} 이하 시`;
   else t = (TRIGGER_LABEL[op.triggerType || ""] || op.triggerType || "-").replace("N", String(op.triggerCount ?? "N"));
+  const rts = op.payload?.requireTargetStatus && op.payload?.valueUnit !== "count" ? `대상 [${op.payload.requireTargetStatus}]일 때` : "";
+  if (rts) t = `${t} · ${rts}`;
   const lim = [op.maxPerBattle ? `전투당 ${op.maxPerBattle}회` : "", op.maxPerRound ? `라운드당 ${op.maxPerRound}회` : ""].filter(Boolean);
   return lim.length ? `${t} · ${lim.join(" · ")}` : t;
 }
@@ -86,12 +88,25 @@ function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload || {}): s
   }
   if (p.durationType === "count" && p.onExpireOps) return `피격 ${p.durationValue}회 뒤 터짐`;
   if (p.requireTargetStatus && p.valueUnit === "count") return `[${p.requireTargetStatus}] 남은 횟수 −${p.amount}`;
-  let v = formatPayloadSummary(op.opKind, p);
-  if (p.requireTargetStatus && op.opKind !== "conditional_bonus_damage") v = `대상 [${p.requireTargetStatus}] 시 · ${v}`;
+  // 대상 상태 조건은 수치가 아니라 발동 칸에 보여 준다
+  const { requireTargetStatus: _rts, ...pNum } = p;
+  void _rts;
+  let v = formatPayloadSummary(op.opKind, pNum);
   if (p.stacksPerApply && p.stacksPerApply > 1) v += ` · ${p.stacksPerApply}중첩씩`;
   return v;
 }
 
+const fixLine = (x?: string) => String(x || "").replace(/\s+/g, "");
+/** 초월 variant 한 줄: 대상이 바뀌면 대상을, 수치가 바뀌면 수치를 보여 줌 */
+function variantText(op: EditableMicroOp, vr: NonNullable<EditableMicroOp["variants"]>[number]): string {
+  const merged = { ...op, ...vr, opKind: op.opKind } as EditableMicroOp;
+  const parts: string[] = [];
+  const tChanged = (vr.targetSelector && vr.targetSelector !== op.targetSelector) || (vr.targetCount != null && vr.targetCount !== op.targetCount) || (vr.targetFilter && vr.targetFilter !== op.targetFilter);
+  if (tChanged) parts.push(`대상 ${targetText(merged)}`);
+  const v = valueText(merged, vr.payload);
+  if (!tChanged || v !== valueText(op)) parts.push(v);
+  return parts.join(" · ");
+}
 /** 확률 칸: 피해·처형처럼 확률 판정이 없는 op 는 '확정' (효과 저항·효과 적용 확률 감소와 무관) */
 const SURE_KINDS = new Set(["damage", "conditional_bonus_damage", "execute"]);
 function chanceText(op: EditableMicroOp): string {
@@ -222,20 +237,10 @@ function OpRow({ op, no, v, sub, subLabel }: { op: EditableMicroOp; no: string; 
         <div className="ml-[30px] mt-0.5 space-y-0.5 text-[12px] leading-snug">
           {variants.map((vr, i) => (
             <div key={i}>
-              <b>{vr.minTranscendence}초월부터</b> {valueText({ ...op, ...vr, opKind: op.opKind } as EditableMicroOp, vr.payload)}
+              <b>{vr.minTranscendence}초월부터</b> {variantText(op, vr)}
               {vr.chancePct !== op.chancePct ? ` · 확률 ${vr.chancePct}%` : ""}
             </div>
           ))}
-          {gaps.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-              <b>엔진</b>
-              {gaps.map((g, i) => (
-                <span key={i} className="flex items-center gap-1">
-                  <Tag m={g.m} /> {g.label}
-                </span>
-              ))}
-            </div>
-          )}
           {d?.st === "new" && <div><b>DB</b> 없음 (새로 생긴 op)</div>}
           {d?.st === "changed" && (
             <div>
@@ -303,7 +308,7 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
         </div>
         <div className="ml-auto flex items-center gap-3 text-[13px]">
           <span>
-            엔진 없는 칸 <b>{nGap}</b> · 확인 필요 줄 <b>{nIssue}</b> · DB와 다름 <b>{nDiff}</b>
+            확인 필요 줄 <b>{nIssue}</b> · DB와 다름 <b>{nDiff}</b>
           </span>
           {badge}
         </div>
@@ -349,14 +354,15 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
                         {l.mode === "change" &&
                           visible.map((id) => {
                             const op = byId.get(id)!;
-                            const vr = l.level ? (op.variants || []).find((x) => x.minTranscendence === l.level) : undefined;
+                            const vs = (op.variants || []).filter((x) => x.minTranscendence === l.level);
+                            const vr = l.level ? vs.find((x) => fixLine(x.coeffOrValue) === fixLine(l.text)) || vs[0] : undefined;
                             return (
                               <div key={id} className="py-1 text-[12.5px]">
                                 → <b>#{opNo.get(id)} {String(op.name).replace(/^-/, "")}</b>{" "}
                                 {l.level === 0
                                   ? "에 강화 값으로 반영 (위 수치가 강화 후 값)"
                                   : vr
-                                  ? `${l.level}초월부터 ${valueText({ ...op, ...vr, opKind: op.opKind } as EditableMicroOp, vr.payload)}`
+                                  ? `${l.level}초월부터 ${variantText(op, vr)}`
                                   : "에 반영"}
                               </div>
                             );
