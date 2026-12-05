@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getRawD1 } from "@/db";
+import { loadOpTimingForEngine } from "@/lib/simulator/opTimingStore";
 
 export const dynamic = "force-dynamic";
 
@@ -89,6 +90,8 @@ export async function GET() {
       pets,
       effects: effRes.results ?? [],
       decks: deckRes.results ?? [],
+      // 발동 시점 검토(Dev-engine architecture 15절) 값 → compiler 가 읽음
+      opTiming: await loadOpTimingForEngine(),
     });
   } catch (error) {
     console.error("Simulator catalog GET error:", error);

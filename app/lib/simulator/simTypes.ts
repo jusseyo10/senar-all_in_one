@@ -62,6 +62,8 @@ export interface SimCatalog {
   accessories: AccessoryItem[];
   pets: PetItem[];
   effects?: SimEffectEntry[];
+  /** 발동 시점 검토 값 (portal_meta op_timing_v1 + seed). 키·값은 opTiming.ts */
+  opTiming?: Record<string, string>;
 }
 
 export interface SimTuningConfig {
@@ -324,6 +326,10 @@ export interface CompiledUnitSpec {
   passivePermanentMods: CompiledModifierTemplate[];
   /** 감시표(CAM) 항목: 트리거로 발동하는 op 묶음 (opWatch.ts) */
   watchGroups?: CompiledWatchGroup[];
+  /** 포털에서 고른 권능·부활·불사·불굴 후속 시점 */
+  survivalTiming?: Partial<Record<import("./opTiming").SurvivalKind, import("./opTiming").OpTiming>>;
+  /** 포털에서 고른 횟수 발동(자신 N회 적중당할 시 등) 시점. 키 = countTimingKey */
+  countTiming?: Record<string, import("./opTiming").OpTiming>;
   passiveTeamAuras: Array<{
     target:
       | "all_allies"
@@ -855,6 +861,8 @@ export interface CompiledWatchGroup {
   maxPerBattle?: number;
   maxPerRound?: number;
   queueType: "Interrupt" | "Enqueue";
+  /** 포털에서 고른 발동 시점 (없으면 queueType 기본 동작) */
+  timing?: import("./opTiming").OpTiming;
   macroCondition?: MacroStartCondition;
   /** 적에게 거는 피해·상태이상은 합성 스킬로 기존 스킬 파이프라인에서 실행 */
   skill?: CompiledSkillSpec;

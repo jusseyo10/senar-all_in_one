@@ -16,6 +16,33 @@ import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
 import { WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
+import { COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, countTimingKey, isOpTiming, survivalTimingKey, watchTimingKey } from "./opTiming";
+import type { OpTiming, SurvivalKind } from "./opTiming";
+
+/** 포털에서 고른 생존 후속·횟수 발동 시점을 유닛 스펙에 붙인다 (없으면 엔진 기본) */
+function readUnitTimings(
+  heroId: string,
+  form: string,
+  passiveSkill: CompiledSkillSpec | null | undefined,
+  opTiming: Record<string, string>
+): { survivalTiming?: Partial<Record<SurvivalKind, OpTiming>>; countTiming?: Record<string, OpTiming> } {
+  const survivalTiming: Partial<Record<SurvivalKind, OpTiming>> = {};
+  for (const k of SURVIVAL_KINDS) {
+    const v = opTiming[survivalTimingKey(heroId, form, k)];
+    if (isOpTiming(v)) survivalTiming[k] = v;
+  }
+  const countTiming: Record<string, OpTiming> = {};
+  for (const op of passiveSkill?.microOps ?? []) {
+    if (!COUNT_TIMING_TRIGGERS.includes(String(op.triggerType))) continue;
+    const key = countTimingKey(passiveSkill!.skillId, op);
+    const v = opTiming[key];
+    if (isOpTiming(v)) countTiming[key] = v;
+  }
+  return {
+    ...(Object.keys(survivalTiming).length ? { survivalTiming } : {}),
+    ...(Object.keys(countTiming).length ? { countTiming } : {}),
+  };
+}
 import type {
   CastPrecondition,
   CompiledModifierTemplate,
@@ -1398,7 +1425,8 @@ function buildWatchGroups(
   formSkills: SimHeroSkillData[],
   compiledSkills: CompiledSkillSpec[],
   transcendence: number,
-  attackType: SimAttackType
+  attackType: SimAttackType,
+  opTiming: Record<string, string> = {}
 ): import("./simTypes").CompiledWatchGroup[] {
   type Op = import("./simTypes").EditableMicroOp;
   const out: import("./simTypes").CompiledWatchGroup[] = [];
@@ -1482,6 +1510,10 @@ function buildWatchGroups(
         maxPerBattle: g.ops.find((o) => o.maxPerBattle)?.maxPerBattle,
         maxPerRound: g.ops.find((o) => o.maxPerRound)?.maxPerRound,
         queueType: g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
+        timing: (() => {
+          const v = opTiming[watchTimingKey(sk.id, g.ops[0].triggerParam, g.ops[0].macroCondition)];
+          return isOpTiming(v) ? v : undefined;
+        })(),
         macroCondition: g.ops.find((o) => o.macroCondition)?.macroCondition,
         skill,
         directOps,
@@ -3200,7 +3232,8 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       passiveSkill,
       passiveRawText,
       passivePermanentMods: passiveInfo.permanentMods,
-      watchGroups: buildWatchGroups(hero, formSkills, compiledSkills, sl.transcendence, attackType),
+      watchGroups: buildWatchGroups(hero, formSkills, compiledSkills, sl.transcendence, attackType, catalog.opTiming ?? {}),
+      ...readUnitTimings(hero.id, sl.form, passiveSkill, catalog.opTiming ?? {}),
       passiveTeamAuras: passiveInfo.teamAuras,
       hasRoleSupportBonus: passiveInfo.hasRoleSupportBonus,
       ringEffects: {

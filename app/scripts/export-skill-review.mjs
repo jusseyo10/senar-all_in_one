@@ -58,3 +58,30 @@ const cMerged = { ...cSeed, ...cDb };
 const cResult = Object.fromEntries(Object.entries(cMerged).filter(([, v]) => typeof v === "string" && v.trim()).sort(([a], [b]) => a.localeCompare(b, "ko")));
 writeFileSync(cPath, JSON.stringify(cResult, null, 2) + "\n", "utf8");
 console.log(`검토 코멘트 ${Object.keys(cResult).length}개를 seed/review-comment.seed.json 에 저장했습니다.`);
+
+// 15절 발동 시점 검토(portal_meta op_timing_v1) → seed/op-timing.seed.json
+const tPath = path.join(root, "seed", "op-timing.seed.json");
+const tRes = spawnSync(
+  process.execPath,
+  [
+    path.join(root, "node_modules", "wrangler", "bin", "wrangler.js"),
+    "d1", "execute", "DB", "--local",
+    "--config", path.join(root, "wrangler.local.jsonc"),
+    "--persist-to", path.join(root, ".wrangler", "state"),
+    "--command", "SELECT value_json FROM portal_meta WHERE key = 'op_timing_v1'",
+    "--json",
+  ],
+  { cwd: root, encoding: "utf8", windowsHide: true },
+);
+if (tRes.status !== 0) {
+  console.error(tRes.stderr || tRes.stdout);
+  process.exit(1);
+}
+const tOut = JSON.parse(tRes.stdout.slice(tRes.stdout.indexOf("[")));
+const tRaw = tOut?.[0]?.results?.[0]?.value_json;
+const tDb = tRaw ? JSON.parse(tRaw) : {};
+const tSeed = JSON.parse(readFileSync(tPath, "utf8"));
+const tMerged = { ...tSeed, ...tDb };
+const tResult = Object.fromEntries(Object.entries(tMerged).filter(([, v]) => typeof v === "string" && v).sort(([a], [b]) => a.localeCompare(b, "ko")));
+writeFileSync(tPath, JSON.stringify(tResult, null, 2) + "\n", "utf8");
+console.log(`발동 시점 ${Object.keys(tResult).length}개를 seed/op-timing.seed.json 에 저장했습니다.`);

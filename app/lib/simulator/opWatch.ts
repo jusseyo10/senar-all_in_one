@@ -132,6 +132,8 @@ export type WatchEvent =
   | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[] };
 
 export interface WatchRuntime extends HookRuntime {
+  /** 포털에서 고른 발동 시점에 실행 (battleEngine.runAtTiming) */
+  runAtTiming?: (timing: import("./opTiming").OpTiming, fn: () => void, owner: UnitState, label: string) => void;
   getTurn: () => number;
   dispelAllyDebuffs: (target: UnitState, count: number) => number;
 }
@@ -213,7 +215,9 @@ export function createWatchTable(rt: WatchRuntime) {
       st.firedBattle += 1;
       st.firedRound += 1;
       const run = () => runGroup(st.owner, g);
-      if (g.queueType === "Interrupt") rt.enqueueInterrupt(run, st.owner.spec.unitId, g.label);
+      // 포털 '발동 시점 검토' 에서 고른 시점이 있으면 그대로, 없으면 DB queueType
+      if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, run, st.owner, g.label);
+      else if (g.queueType === "Interrupt") rt.enqueueInterrupt(run, st.owner.spec.unitId, g.label);
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
     }
   };

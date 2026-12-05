@@ -1,0 +1,67 @@
+import { eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb, getRawD1 } from "@/db";
+import { portalMeta } from "@/db/schema";
+import { OP_TIMING_META_KEY, isOpTiming, listOpTimingItems } from "@/lib/simulator/opTiming";
+import { loadOpTimingMap } from "@/lib/simulator/opTimingStore";
+
+/**
+ * 발동 시점 검토 (Dev-engine architecture 15절).
+ * - DB: portal_meta 한 줄(key = op_timing_v1)에 { "키": "시점" } 저장. "" = 기본값으로 되돌림(seed 값도 덮음)
+ * - 저장소: seed/op-timing.seed.json (PR 기록, scripts/export-skill-review.mjs 가 같이 꺼냄)
+ * - 엔진: /api/simulator/catalog 가 같은 값을 opTiming 으로 내려 주고 compiler 가 읽는다
+ */
+export const dynamic = "force-dynamic";
+
+type TimingMap = Record<string, string>;
+
+export async function GET() {
+  try {
+    const d1 = getRawD1();
+    const [heroRes, formRes, skillRes] = await Promise.all([
+      d1.prepare("SELECT id, name FROM heroes ORDER BY rarity_code DESC, COALESCE(legendary_tier, 1) DESC, name").all(),
+      d1.prepare("SELECT id, hero_id, form FROM hero_forms ORDER BY hero_id, form").all(),
+      d1.prepare("SELECT id, form_id, hero_id, slot, name, raw_excerpt, micro_ops_json FROM hero_skills ORDER BY sort_order").all(),
+    ]);
+    const items = listOpTimingItems(
+      (heroRes.results ?? []) as Array<{ id: string; name: string }>,
+      (formRes.results ?? []) as Array<{ id: string; hero_id: string; form: string }>,
+      (skillRes.results ?? []) as Array<{ id: string; form_id: string; hero_id: string; slot: string; name: string; raw_excerpt: string | null; micro_ops_json: string | null }>
+    );
+    const values = Object.fromEntries(Object.entries(await loadOpTimingMap()).filter(([, v]) => isOpTiming(v)));
+    return NextResponse.json({ data: { items, values } });
+  } catch (error) {
+    console.error("Op timing read failed", error);
+    return NextResponse.json({ error: "storage_unavailable" }, { status: 503 });
+  }
+}
+
+/** body: { set: { [key]: 시점 | "" } } — 받은 항목만 바꿔 저장 */
+export async function PUT(request: Request) {
+  try {
+    const body = (await request.json()) as { set?: Record<string, unknown> };
+    const set = body?.set;
+    if (!set || typeof set !== "object") return NextResponse.json({ error: "invalid_payload" }, { status: 400 });
+    const db = getDb();
+    const row = await db.select().from(portalMeta).where(eq(portalMeta.key, OP_TIMING_META_KEY)).get();
+    let dbMap: TimingMap = {};
+    try {
+      dbMap = row?.valueJson ? (JSON.parse(row.valueJson) as TimingMap) : {};
+    } catch {
+      dbMap = {};
+    }
+    for (const [k, v] of Object.entries(set)) {
+      if (typeof k === "string" && k.length < 400 && (v === "" || isOpTiming(v))) dbMap[k] = v as string;
+    }
+    const valueJson = JSON.stringify(dbMap);
+    const now = new Date().toISOString();
+    await db
+      .insert(portalMeta)
+      .values({ key: OP_TIMING_META_KEY, valueJson, updatedAt: now })
+      .onConflictDoUpdate({ target: portalMeta.key, set: { valueJson, updatedAt: now } });
+    return NextResponse.json({ saved: true });
+  } catch (error) {
+    console.error("Op timing save failed", error);
+    return NextResponse.json({ error: "storage_unavailable" }, { status: 503 });
+  }
+}

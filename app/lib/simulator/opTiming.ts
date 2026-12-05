@@ -1,0 +1,165 @@
+/**
+ * 발동 시점(타이밍) 검토 — 후속·조건 발동 효과가 "언제" 실행되는지를 사용자가 포털에서 직접 고르고,
+ * 엔진이 그 값을 읽어 그 시점에 실행한다.
+ *
+ * 저장: portal_meta key = op_timing_v1 ({ 키: 시점 }) + seed/op-timing.seed.json (PR 기록). 값이 없으면 엔진 기본 동작.
+ *
+ * 항목 3종
+ *  1) 생존 후속: 권능·부활·불사·불굴이 터진 뒤의 보호막·영웅 후속(예: 아일린 부활 시 청천벽력)  키 = 영웅id|형태|survival:종류
+ *  2) 조건 발동 묶음(감시표): 권능 발동 시 아래 효과 부여, 아군 사망 시 등                     키 = 스킬id|triggerParam[|macroCondition]
+ *  3) 횟수 발동: 자신이 적의 공격 N회 적중당할 시 등 (패시브 Enqueue 카운터 op)               키 = 스킬id|triggerType:N
+ */
+import type { EditableMicroOp } from "./simTypes";
+import { WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
+
+export type OpTiming = "interrupt" | "after_damage" | "after_macro" | "after_skill" | "enqueue";
+
+export const OP_TIMINGS: OpTiming[] = ["interrupt", "after_damage", "after_macro", "after_skill", "enqueue"];
+
+export const OP_TIMING_LABEL: Record<OpTiming, string> = {
+  interrupt: "즉시 (끼어들기)",
+  after_damage: "피해 직후",
+  after_macro: "그 macro op 끝난 뒤",
+  after_skill: "상대 스킬 전체 끝난 뒤",
+  enqueue: "별개 enqueue (행동 뒤 적재)",
+};
+
+export const OP_TIMING_META_KEY = "op_timing_v1";
+
+export function isOpTiming(v: unknown): v is OpTiming {
+  return typeof v === "string" && (OP_TIMINGS as string[]).includes(v);
+}
+
+export const SURVIVAL_KINDS = ["authority", "revive", "immortality", "indomitable"] as const;
+export type SurvivalKind = (typeof SURVIVAL_KINDS)[number];
+export const SURVIVAL_LABEL: Record<SurvivalKind, string> = {
+  authority: "권능 발동 후속 (보호막·영웅 후속)",
+  revive: "부활 후속",
+  immortality: "불사 발동 후속",
+  indomitable: "불굴 발동 후속",
+};
+
+export const survivalTimingKey = (heroId: string, form: string, kind: SurvivalKind) => `${heroId}|${form}|survival:${kind}`;
+export const watchTimingKey = (skillId: string, triggerParam: string | undefined, macroCondition?: unknown) =>
+  `${skillId}|${triggerParam ?? ""}${macroCondition ? `|${JSON.stringify(macroCondition)}` : ""}`;
+export const countTimingKey = (skillId: string, op: Pick<EditableMicroOp, "triggerType" | "triggerCount">) =>
+  `${skillId}|${op.triggerType}:${op.triggerCount ?? 1}`;
+
+/** 엔진이 Enqueue 카운터로 실행하는 횟수 발동 중 시점을 고를 수 있는 것 */
+export const COUNT_TIMING_TRIGGERS = ["on_hit_received_count"];
+
+export interface OpTimingItem {
+  key: string;
+  heroId: string;
+  heroName: string;
+  form: string;
+  skillName: string;
+  slot: string;
+  group: "survival" | "watch" | "count";
+  /** 조건 글 (원문 머리줄) */
+  trigger: string;
+  /** 묶음에 든 효과 (원문 줄) */
+  effects: string[];
+  /** 설정이 없을 때 엔진 기본 동작 */
+  defaultLabel: string;
+}
+
+interface SkillRowLike {
+  id: string;
+  hero_id: string;
+  slot: string;
+  name: string;
+  raw_excerpt?: string | null;
+  micro_ops_json?: string | null;
+}
+
+/** 포털 표에 보여 줄 항목 목록 (DB 스킬 행에서 만든다) */
+export function listOpTimingItems(
+  heroes: Array<{ id: string; name: string }>,
+  forms: Array<{ id: string; hero_id: string; form: string }>,
+  skills: Array<SkillRowLike & { form_id: string }>
+): OpTimingItem[] {
+  const heroById = new Map(heroes.map((h) => [h.id, h]));
+  const formById = new Map(forms.map((f) => [f.id, f]));
+  const out: OpTimingItem[] = [];
+  const seenSurvival = new Set<string>();
+  for (const sk of skills) {
+    const hero = heroById.get(sk.hero_id);
+    const form = formById.get(sk.form_id);
+    if (!hero || !form) continue;
+    let ops: EditableMicroOp[] = [];
+    try {
+      ops = JSON.parse(sk.micro_ops_json || "[]");
+    } catch {
+      ops = [];
+    }
+    if (!Array.isArray(ops)) ops = [];
+    const base = { heroId: hero.id, heroName: hero.name, form: form.form, skillName: sk.name, slot: sk.slot };
+
+    // 1) 생존 후속 (패시브 원문에 권능·부활·불사·불굴이 있을 때)
+    if (sk.slot === "passive") {
+      const raw = sk.raw_excerpt || "";
+      const has: Record<SurvivalKind, boolean> = {
+        authority: /권능\s*\(/.test(raw) || /-\s*권능\b/.test(raw),
+        revive: /부활\s*\(|생명력\s*\d+%\s*로\s*부활/.test(raw) && !/불굴\s*상태로\s*부활|불사\s*상태로\s*부활/.test(raw),
+        immortality: /불사\s*\[|불사\s*상태로\s*부활|-\s*불사\b/.test(raw),
+        indomitable: /불굴\s*\[|불굴\s*상태로\s*부활|-\s*불굴\b/.test(raw),
+      };
+      for (const kind of SURVIVAL_KINDS) {
+        if (!has[kind]) continue;
+        const key = survivalTimingKey(hero.id, form.form, kind);
+        if (seenSurvival.has(key)) continue;
+        seenSurvival.add(key);
+        out.push({ ...base, key, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultLabel: OP_TIMING_LABEL.after_damage });
+      }
+    }
+
+    // 2) 조건 발동 묶음 (감시표)
+    const groups = new Map<string, { trigger: string; ops: EditableMicroOp[] }>();
+    for (const op of ops) {
+      const t = parseWatchTrigger(op);
+      if (!t || t.callSkill) continue;
+      if (watchSkipReason(hero.name, t.code, op)) continue;
+      if (!(WATCH_TRIGGERS as string[]).includes(t.code)) continue;
+      const key = watchTimingKey(sk.id, op.triggerParam, op.macroCondition);
+      const g = groups.get(key) ?? { trigger: WATCH_LABEL[t.code] || t.code, ops: [] };
+      g.ops.push(op);
+      groups.set(key, g);
+    }
+    for (const [key, g] of groups) {
+      const cond = g.ops
+        .map((o) => (o.condition && o.condition !== "즉시" ? o.condition.split("·").pop()!.trim() : ""))
+        .filter(Boolean)
+        .sort((a, b) => b.length - a.length)[0];
+      const isInt = g.ops.some((o) => o.queueType === "Interrupt");
+      out.push({
+        ...base,
+        key,
+        group: "watch",
+        trigger: cond || g.trigger,
+        effects: g.ops.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
+        defaultLabel: isInt ? "즉시 (끼어들기, DB Interrupt)" : "별개 enqueue (DB Enqueue)",
+      });
+    }
+
+    // 3) 횟수 발동 (자신이 N회 적중당할 시)
+    const counts = new Map<string, EditableMicroOp[]>();
+    for (const op of ops) {
+      if (op.queueType !== "Enqueue" || !COUNT_TIMING_TRIGGERS.includes(String(op.triggerType))) continue;
+      if (op.transcendenceTag && op.transcendenceTag !== "base") continue;
+      const key = countTimingKey(sk.id, op);
+      counts.set(key, [...(counts.get(key) ?? []), op]);
+    }
+    for (const [key, cOps] of counts) {
+      out.push({
+        ...base,
+        key,
+        group: "count",
+        trigger: cOps[0].condition || "자신이 적의 공격 N회 적중당할 시",
+        effects: cOps.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
+        defaultLabel: OP_TIMING_LABEL.after_skill,
+      });
+    }
+  }
+  return out;
+}

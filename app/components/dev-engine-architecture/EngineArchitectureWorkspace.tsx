@@ -11,6 +11,7 @@ import { loadHeroViews, SkillDetail, type HeroView, type SkillView, type ThirdCo
 import type { Finding } from "@/components/dev-skill-ops/opsGapAnalyzer";
 import { AlertTriangle, Check, Minus } from "lucide-react";
 import { V3SkillDetail, decodeV3, v3Level } from "./V3SkillView";
+import { OpTimingSection } from "./OpTimingSection";
 
 /* ---------- 공통 조각 ---------- */
 const ADD_BG = "#e4efff"; // 파스텔 파랑: 추가
@@ -1268,6 +1269,7 @@ export default function EngineArchitectureWorkspace() {
     ["review", "엔진 검토: 확인이 필요한 규칙"],
     ["hardcode", "엔진 하드코딩 점검"],
     ["all", "모든 스킬을 새 엔진으로"],
+    ["timing", "발동 시점 검토"],
   ];
   return (
     <div className="space-y-5 pb-16">
@@ -1644,6 +1646,12 @@ payload    : micro op | sub-macro | callSkill`}</pre>
       <Section id="all" n={14} title="모든 스킬을 새 엔진으로">
         <AllSkillsView />
       </Section>
+
+      <div className="max-w-[1180px] mx-auto">
+        <Section id="timing" n={15} title="발동 시점 검토">
+          <OpTimingSection />
+        </Section>
+      </div>
     </div>
   );
 }

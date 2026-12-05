@@ -21,6 +21,8 @@ import {
   getPreHitConditionalMult,
 } from "./heroHooks";
 import { createWatchTable } from "./opWatch";
+import { countTimingKey } from "./opTiming";
+import type { OpTiming, SurvivalKind } from "./opTiming";
 import { evalBonusDamage } from "./bonusDamage";
 import { SeededRng } from "./prng";
 import {
@@ -365,6 +367,30 @@ export function runNvsNBattle(params: {
 
   let activeEffectNotes: BattleEffectNote[] | null = null;
   let activeStackQueue: Array<{ unit: UnitState; run: () => void }> | null = null;
+  // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
+  let currentMacroEnd: Array<() => void> | null = null;
+  let currentSkillEnd: Array<() => void> | null = null;
+  /** 포털에서 고른 시점에 fn 을 실행한다 */
+  const runAtTiming = (timing: OpTiming, fn: () => void, owner: UnitState, label: string) => {
+    if (timing === "interrupt") fn();
+    else if (timing === "after_damage") {
+      if (activeStackQueue) activeStackQueue.push({ unit: owner, run: fn });
+      else fn();
+    } else if (timing === "after_macro") {
+      if (currentMacroEnd) currentMacroEnd.push(fn);
+      else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
+    } else if (timing === "after_skill") {
+      if (currentSkillEnd) currentSkillEnd.push(fn);
+      else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
+    } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label);
+  };
+  /** 권능·부활·불사·불굴 후속: 설정이 없으면 기존대로 피해 직후(스택 큐) */
+  const scheduleSurvival = (u: UnitState, kind: SurvivalKind, emit: () => void) => {
+    const t = u.spec.survivalTiming?.[kind];
+    if (t) runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
+    else if (activeStackQueue) activeStackQueue.push({ unit: u, run: emit });
+    else emit();
+  };
   let activeInterruptQueue: Array<() => void> | null = null;
   let activePostQueue: Array<() => void> | null = null;
   let activeTurnCounteredSides: Set<SimSide> | null = null;
@@ -1743,8 +1769,7 @@ export function runNvsNBattle(params: {
           onSurvivalTriggeredHeroHook(hookRt, defender, "authority");
           watch?.emit({ type: "authority", unit: defender });
         };
-        if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
-        else emit();
+        scheduleSurvival(defender, "authority", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "권능" };
       }
 
@@ -1802,8 +1827,7 @@ export function runNvsNBattle(params: {
             defender
           );
         };
-        if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
-        else emit();
+        scheduleSurvival(defender, "revive", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
       }
 
@@ -1830,8 +1854,7 @@ export function runNvsNBattle(params: {
               defender
             );
           };
-          if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
-          else emit();
+          scheduleSurvival(defender, "immortality", emit);
           return { shieldAbsorbed, hpLoss, survivalTriggered: "불사" };
         }
       }
@@ -1874,8 +1897,7 @@ export function runNvsNBattle(params: {
             defender
           );
         };
-        if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
-        else emit();
+        scheduleSurvival(defender, "indomitable", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "불굴" };
       }
 
@@ -2100,11 +2122,13 @@ export function runNvsNBattle(params: {
     owner: UnitState,
     op: NonNullable<CompiledSkillSpec["microOps"]>[number],
     increment = 1,
-    immediate = false
+    immediate = false,
+    timing?: OpTiming
   ) => {
     // '자신이 N회 적중당할 시 ~' 는 즉시 실행, '~ 경우 아래 효과 부여' 등은 행동 뒤 적재 (사용자 확인 2026-12-05)
+    // 포털 '발동 시점 검토' 에서 고른 값이 있으면 그 시점
     const schedule = (fn: () => void, ownerId: string, label: string) =>
-      immediate ? fn() : hookRt.enqueuePostAction(fn, ownerId, label);
+      timing ? runAtTiming(timing, fn, owner, label) : immediate ? fn() : hookRt.enqueuePostAction(fn, ownerId, label);
     if (!owner.alive || op.queueType !== "Enqueue") return;
     const battleKey = `enq_b_${op.id}`;
     if (op.maxPerBattle && (owner.customCounters[battleKey] || 0) >= op.maxPerBattle) return;
@@ -2175,7 +2199,8 @@ export function runNvsNBattle(params: {
       if (!ht.alive) continue;
       for (const op of ht.spec.passiveSkill?.microOps ?? []) {
         if (op.queueType === "Enqueue" && op.triggerType === "on_hit_received_count") {
-          tryTriggerEnqueueOp(ht, op, 1, true);
+          const pid = ht.spec.passiveSkill?.skillId ?? "";
+          tryTriggerEnqueueOp(ht, op, 1, true, ht.spec.countTiming?.[countTimingKey(pid, op)]);
         }
       }
     }
@@ -2292,6 +2317,7 @@ export function runNvsNBattle(params: {
     const counterEligibleExtras = new Set<string>();
     const dispelledByTarget = new Map<string, number>();
     const allyDispelledByTarget = new Map<string, number>();
+    const skillEndQ: Array<() => void> = [];
     let totalDispelled = 0;
 
     const ensureInit = () => {
@@ -3458,6 +3484,10 @@ export function runNvsNBattle(params: {
       run: () => {
         if (!caster.alive || opts?.shouldSkip?.()) return;
         ensureInit();
+        // 발동 시점 검토: 이 macro op / 이 스킬 전체가 끝난 뒤 실행할 일을 모은다
+        const macroEndQ: Array<() => void> = [];
+        currentMacroEnd = macroEndQ;
+        currentSkillEnd = skillEndQ;
         for (const item of grp.items) {
           item.spec.runPart([]);
           for (const intr of item.interrupts) {
@@ -3477,6 +3507,19 @@ export function runNvsNBattle(params: {
         if (idx === macroGroups.length - 1) {
           finalizePostHooks();
         }
+        const isLast = idx === macroGroups.length - 1;
+        pushInterruptOp(
+          () => {
+            for (const fn of macroEndQ.splice(0)) fn();
+            if (currentMacroEnd === macroEndQ) currentMacroEnd = null;
+            if (isLast) {
+              for (const fn of skillEndQ.splice(0)) fn();
+              if (currentSkillEnd === skillEndQ) currentSkillEnd = null;
+            }
+          },
+          caster.spec.unitId,
+          `${baseTitle} 끝 (macro op 끝 시점 효과)`
+        );
       },
     }));
   };
@@ -3539,6 +3582,13 @@ export function runNvsNBattle(params: {
     const superiorityMissIds = new Set<string>();
     const effectNotes: BattleEffectNote[] = [];
     const prevEffectNotes = activeEffectNotes;
+    // 발동 시점 검토: 반격·연쇄·추격은 macro op 하나짜리로 보고 끝에서 macro 끝·스킬 끝 효과를 함께 실행
+    const prevMacroEnd = currentMacroEnd;
+    const prevSkillEnd = currentSkillEnd;
+    const exMacroEnd: Array<() => void> = [];
+    const exSkillEnd: Array<() => void> = [];
+    currentMacroEnd = exMacroEnd;
+    currentSkillEnd = exSkillEnd;
     const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
     const prevStackQueue = activeStackQueue;
     const counterEligibleExtras = new Set<string>();
@@ -4252,6 +4302,10 @@ export function runNvsNBattle(params: {
     if (reasonTag !== "passive") {
       onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
     }
+    currentMacroEnd = prevMacroEnd;
+    currentSkillEnd = prevSkillEnd;
+    for (const fn of exMacroEnd.splice(0)) fn();
+    for (const fn of exSkillEnd.splice(0)) fn();
 
     const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
     if (
@@ -4319,6 +4373,7 @@ export function runNvsNBattle(params: {
     ...hookRt,
     getTurn: () => turn,
     dispelAllyDebuffs,
+    runAtTiming,
   });
 
   // =========================================================

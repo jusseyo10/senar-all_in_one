@@ -245,6 +245,7 @@ export default function SimulatorWorkspace({
           accessories: AccessoryItem[];
           pets: PetItem[];
           decks: RawDeckRow[];
+          opTiming?: Record<string, string>;
         }>;
       })
       .then((data) => {
@@ -254,6 +255,8 @@ export default function SimulatorWorkspace({
           gearSets: data.gearSets ?? gearSets,
           accessories: data.accessories ?? accessories,
           pets: data.pets ?? pets,
+          // 발동 시점 검토 값 (Dev-engine architecture 15절)
+          opTiming: data.opTiming ?? {},
         });
         const allDecks = data.decks ?? [];
         setSavedDecks(allDecks);
