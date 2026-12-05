@@ -91,7 +91,7 @@ for (const s of skills) {
   }
   changed++;
   lines.push(
-    `UPDATE hero_skills SET micro_ops_prev_json = micro_ops_json, micro_ops_json = ${q(json)} WHERE id = ${q(s.id)} AND COALESCE(micro_ops_dirty, 0) = 0;`
+    `UPDATE hero_skills SET micro_ops_prev_json = COALESCE(micro_ops_prev_json, micro_ops_json), micro_ops_json = ${q(json)} WHERE id = ${q(s.id)} AND COALESCE(micro_ops_dirty, 0) = 0;`
   );
 }
 writeFileSync(outFile, lines.join("\n") + "\n", "utf8");
