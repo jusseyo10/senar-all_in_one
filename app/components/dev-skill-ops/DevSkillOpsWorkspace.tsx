@@ -226,7 +226,10 @@ function opValueText(op: OpLike): string {
 }
 
 /** loadHeroViews 가 마지막으로 읽은 효과 사전 (새 분해기 입력용) */
-let lastCatalogEffects: Array<{ name: string; category: string; aliases: string[] }> = [];
+// 모듈이 다시 불려도(화면 갱신) 비지 않도록 globalThis 에 둔다. 비어 있으면 새 분해기가 모든 효과를 '효과 사전에서 못 찾음' 으로 본다
+type CatalogEffect = { name: string; category: string; aliases: string[] };
+const effStore = globalThis as unknown as { __chueokCatalogEffects?: CatalogEffect[] };
+let lastCatalogEffects: CatalogEffect[] = effStore.__chueokCatalogEffects ?? [];
 export const getCatalogEffects = () => lastCatalogEffects;
 
 /** 다른 Dev 탭(engine architecture)도 같은 데이터를 쓰도록 분리한 불러오기 */
@@ -242,6 +245,7 @@ export async function loadHeroViews(): Promise<HeroView[]> {
   ])) as Row[];
   if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
   lastCatalogEffects = ((cat.effects as Row[]) || []).map((e) => ({ name: String(e.name), category: String(e.category || ""), aliases: parse<string[]>(e.aliases_json, []) }));
+  effStore.__chueokCatalogEffects = lastCatalogEffects;
   return buildHeroes(cat, (mo?.overrides as Record<string, HeroSkillMicroOpsOverride>) || {}, por);
 }
 

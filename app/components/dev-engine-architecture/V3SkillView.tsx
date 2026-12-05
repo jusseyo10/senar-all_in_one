@@ -185,7 +185,8 @@ export function decodeV3(s: SkillView, attackType: string): V3Result {
   const olds = s.opsSource === "db" || s.opsSource === "handmade_db" ? (s.ops as unknown as OldOp[]) : [];
   const gaps = new Map(r.ops.map((op) => [op.id, engineGaps(op, r.issues)]));
   const out = { ...r, diff: diffOps(r.ops, olds), gaps };
-  cache.set(k, out);
+  // 효과 사전이 아직 없으면(불러오기 전) 결과를 기억하지 않는다 → 사전이 오면 다시 분해
+  if (getCatalogEffects().length > 0) cache.set(k, out);
   return out;
 }
 export function v3Level(v: V3Result): "ok" | "data" | "engine" {
