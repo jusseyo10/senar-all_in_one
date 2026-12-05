@@ -57,29 +57,12 @@ const CC_STATS = new Set([
   "concussion",
 ]);
 
+/**
+ * 같은 스탯 버프는 이름이 달라도 큰 값 하나만 (사용자 확인 2026-12-05: 선란 물공 증가 + 여포 용이무모 → 용이무모만).
+ * 상시와 턴제는 따로 적용, 중첩형(maxStacks > 1·귀면 등)은 따로 더함. 펫·진형은 따로 더함. 디버프도 가장 센 것 하나.
+ */
 function sumUnitStatMods(unit: UnitState, stat: string): number {
-  const permMaxByGroup = new Map<string, number>();
-  let permDebuffSum = 0;
-  let fifoSum = 0;
-
-  for (const pm of unit.permanentMods) {
-    if (pm.stat !== stat) continue;
-    if (pm.value >= 0) {
-      const prev = permMaxByGroup.get(pm.groupKey) ?? 0;
-      if (pm.value > prev) permMaxByGroup.set(pm.groupKey, pm.value);
-    } else {
-      permDebuffSum += pm.value;
-    }
-  }
-
-  for (const fm of unit.fifoMods) {
-    if (fm.stat !== stat) continue;
-    fifoSum += fm.value * Math.max(1, fm.stacks || 1);
-  }
-
-  let permPos = 0;
-  for (const v of permMaxByGroup.values()) permPos += v;
-  return permPos + permDebuffSum + fifoSum;
+  return sumUnitStatModsPair(unit, stat, stat);
 }
 
 /**
@@ -100,7 +83,7 @@ function sumUnitStatModsPair(unit: UnitState, statAll: string, statSpec: string)
 
   for (const pm of unit.permanentMods) {
     if (!isTarget(pm.stat)) continue;
-    if (pm.groupKey.startsWith("pet_")) {
+    if (pm.groupKey.startsWith("pet_") || pm.groupKey.startsWith("formation_")) {
       if (pm.value >= 0) petPos += pm.value;
       else petNeg += pm.value;
     } else if (isStackGroup(pm.groupKey)) {

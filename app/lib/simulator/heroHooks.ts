@@ -180,19 +180,19 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
       }
     }
   } else if (name === "루디") {
-    // 전열(또는 아군) 링크 부여 및 방어력 증가 오라
-    const linkTargets = allies.filter((a) => a.spec.row === "front");
-    const effective = linkTargets.length > 0 ? linkTargets : allies;
-    for (const a of effective) {
-      rt.addFifoMod(a, unit.spec.unitId, {
-        key: "rudy_link",
-        label: "링크",
-        kind: "buff",
-        stat: "link",
-        value: 1,
-        turns: 3,
-        baseChance: 100,
-      });
+    // 링크는 각성 형태 원문만 ('모든 아군 링크 [2턴 지속]'). 6성은 링크 패시브 없음 (사용자 확인 2026-12-05)
+    if (unit.spec.form === "각성") {
+      for (const a of allies) {
+        rt.addFifoMod(a, unit.spec.unitId, {
+          key: "rudy_link",
+          label: "링크",
+          kind: "buff",
+          stat: "link",
+          value: 1,
+          turns: 2,
+          baseChance: 100,
+        });
+      }
     }
     for (const a of allies) {
       rt.addPermMod(a, {
@@ -204,21 +204,9 @@ export function onBattleStartHeroHook(rt: HookRuntime, unit: UnitState): void {
         value: 24,
       });
     }
-  } else if (name === "겔리두스") {
-    for (const a of allies) {
-      rt.addPermMod(a, {
-        key: "gelidus_res",
-        groupKey: "aura_effect_resist",
-        label: "겔리두스 효과 저항",
-        kind: "buff",
-        stat: "effect_resist_pct",
-        value: 30,
-      });
-    }
   } else if (name === "라드그리드") {
-    const shieldVal = Math.floor(unit.maxHp * 0.25);
+    // 겔리두스 효과 저항 30%·라드그리드 개시 보호막 25% 는 원문에 없어 삭제 (사용자 확인 2026-12-05)
     for (const a of allies) {
-      rt.applyShield(a, shieldVal, 2, unit.spec.unitId, "라드그리드 개시 보호막");
       if (a.spec.unitId !== unit.spec.unitId && a.spec.row === "back" && a.spec.role.includes("만능")) {
         if (!a.permanentMods.some((m) => m.stat === "guard_protected")) {
           a.customCounters["guarded_by_slot"] = unit.spec.slot;
@@ -454,16 +442,7 @@ export function getPreHitConditionalMult(
     if (hasBurn) condMult += 0.25;
   }
 
-  // 겔리두스: 빙결 대상 추가 피해
-  if (name === "겔리두스") {
-    const hasFreeze = defender.fifoMods.some((m) => m.stat === "freeze");
-    if (hasFreeze) condMult += 0.3;
-  }
-
-  // 여포 / 아가츠마 젠이츠: 낮은 생명력 적 처형성 보정
-  if ((name === "여포" || name === "아가츠마 젠이츠") && defender.hp / Math.max(1, defender.maxHp) <= 0.45) {
-    condMult += 0.2;
-  }
+  // 겔리두스 빙결 대상 +30%, 여포·젠이츠 HP 45% 이하 +20% 는 원문에 없어 삭제 (사용자 확인 2026-12-05)
 
   // 델론즈 강림 상태 강화
   if (name === "델론즈" && attacker.transformed) {
@@ -819,7 +798,8 @@ export function onPostActionInterruptHooks(
           undispellable: true,
         });
         rt.pushLog("survival", "델론즈 강림 발동!", "물리 공격력 35% + 피해 무효화 2회 획득", u);
-      } else if (name === "유이" || name === "하연" || name === "라드그리드") {
+      } else if (name === "유이" || name === "하연") {
+        // 라드그리드 위기 회복·보호막은 원문에 없어 삭제 (사용자 확인 2026-12-05)
         u.thresholdPassiveUsed = true;
         const heal = Math.floor(u.maxHp * 0.25);
         rt.applyHeal(u, u, heal, `${name} 위기 회복`);

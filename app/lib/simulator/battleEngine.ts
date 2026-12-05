@@ -327,7 +327,13 @@ export function runNvsNBattle(params: {
   tuning?: Partial<SimTuningConfig>;
   captureSnapshots?: boolean;
 }): BattleResult {
-  const tuning: SimTuningConfig = { ...DEFAULT_SIM_TUNING, ...(params.tuning ?? {}) };
+  // 시간 초과: 길드전 3대3 210초, 결투장 5대5 300초 (사용자 확인 2026-12-05)
+  const bigTeam = Math.max(params.allyTeam.units.length, params.enemyTeam.units.length) > 3;
+  const tuning: SimTuningConfig = {
+    ...DEFAULT_SIM_TUNING,
+    timeoutSec: bigTeam ? 300 : 210,
+    ...(params.tuning ?? {}),
+  };
   const seed = params.seed ?? 12345;
   const rng = new SeededRng(seed);
   const captureSnapshots = params.captureSnapshots ?? true;
@@ -698,12 +704,8 @@ export function runNvsNBattle(params: {
 
     // 턴제 도트딜 디버프는 갯수 한계가 있는 도트(예: 홍염 1, 화상 3, 중독 3) 제외하고는 계속 독립 인스턴스로 FIFO 큐에 쌓임
     if (tpl.kind === "dot") {
-      const dotCap =
-        tpl.stat === "flame"
-          ? 1
-          : tpl.stat === "burn" || tpl.stat === "poison"
-          ? 3
-          : tpl.maxStacks ?? 99;
+      // 홍염 1·화상 3·중독 3 개수 제한은 근거 없음 → 없앰 (사용자 확인 2026-12-05). 출혈 피해 증가 최대 5개는 computeDotTick
+      const dotCap = tpl.maxStacks ?? 99;
       const currentCount = target.fifoMods.filter((m) => m.stat === tpl.stat).length;
       if (currentCount >= dotCap) {
         return false;
@@ -1763,8 +1765,9 @@ export function runNvsNBattle(params: {
         return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
       }
 
-      // 3. 불사 (immortality, pierced by execution & blocked by eternal_death)
-      if (!isExecution && !hasEternalDeath && defender.spec.survival.immortality) {
+      // 3. 불사 (영멸에 막힘). 처형으로 죽어도 새로 발동할 수 있다 (사용자 규칙 2026-12-05: 처형도 부활·불사·불굴로 생존,
+      //    이미 불사·불굴 상태면 처형이 뚫고 다음 단계로)
+      if (!hasEternalDeath && defender.spec.survival.immortality) {
         const imm = defender.spec.survival.immortality;
         if (defender.immortalityTurnsRemaining === 0 && !(defender as UnitState & { _immortalityUsed?: boolean })._immortalityUsed) {
           (defender as UnitState & { _immortalityUsed?: boolean })._immortalityUsed = true;
@@ -1792,7 +1795,7 @@ export function runNvsNBattle(params: {
       }
 
       // 4. 불굴 (indomitable, pierced by execution & blocked by eternal_death)
-      if (!isExecution && !hasEternalDeath && defender.spec.survival.indomitable && !(defender as UnitState & { _indomUsed?: boolean })._indomUsed) {
+      if (!hasEternalDeath && defender.spec.survival.indomitable && !(defender as UnitState & { _indomUsed?: boolean })._indomUsed) {
         (defender as UnitState & { _indomUsed?: boolean })._indomUsed = true;
         defender.deathCount += 1;
         const ind = defender.spec.survival.indomitable;
@@ -2375,6 +2378,8 @@ export function runNvsNBattle(params: {
           hookRt.enqueuePostAction(() => {
             if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
               executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
+              // 반격도 기본 공격 → 각성 게이지 +15 (사용자 확인 2026-12-05)
+              gainAwakening(cu, tuning.basicGaugeGain, true);
             }
           }, cu.spec.unitId, `${cu.spec.name} 반격`);
         }
@@ -4228,6 +4233,8 @@ export function runNvsNBattle(params: {
         hookRt.enqueuePostAction(() => {
           if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
             executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
+            // 반격도 기본 공격 → 각성 게이지 +15 (사용자 확인 2026-12-05)
+            gainAwakening(cu, tuning.basicGaugeGain, true);
           }
         }, cu.spec.unitId, `${cu.spec.name} 반격`);
       }
@@ -4704,7 +4711,9 @@ export function runNvsNBattle(params: {
               `${tickDmg.toLocaleString()} 지속 피해 (${mod.stacks}중첩)`,
               actor
             );
-            applyDirectSingleHpDamage(caster, actor, tickDmg, true, false);
+            // 피해 면역은 관통만 뚫는다: 출혈(관통 피해)만 관통, 화상·홍염·중독·즉사 등은 면역에 막힘 (사용자 규칙 2026-12-05)
+            const dotPenetrate = mod.stat === "bleed" || mod.stat === "split_bleed";
+            applyDirectSingleHpDamage(caster, actor, tickDmg, dotPenetrate, false);
             if (actor.alive && actor.fifoMods.some((m) => m.stat === "crystal")) {
               decrementCrystalCounters(actor, 1);
             }
