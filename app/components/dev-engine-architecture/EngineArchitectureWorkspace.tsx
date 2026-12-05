@@ -729,7 +729,8 @@ export default function EngineArchitectureWorkspace() {
     ["all", "모든 스킬을 새 엔진으로"],
   ];
   return (
-    <div className="max-w-[1180px] mx-auto space-y-5 pb-16">
+    <div className="space-y-5 pb-16">
+      <div className="max-w-[1180px] mx-auto space-y-5">
       <header className="bg-white border border-[#d1d9e0] rounded-[14px] p-6">
         <h1 className="text-[22px] font-bold text-[#17263d]">Dev-engine architecture</h1>
         <p className="mt-2 text-[14.5px] leading-[1.75] text-[#1f2328]">
@@ -1090,6 +1091,8 @@ payload    : micro op | sub-macro | callSkill`}</pre>
       <Section id="review" n={12} title="엔진 검토: 확인이 필요한 규칙">
         <ReviewSection />
       </Section>
+
+      </div>
 
       <Section id="all" n={13} title="모든 스킬을 새 엔진으로">
         <AllSkillsView />

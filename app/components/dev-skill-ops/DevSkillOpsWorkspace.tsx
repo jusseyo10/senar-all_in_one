@@ -683,6 +683,8 @@ const SEV_DOT: Record<Severity, string> = {
 };
 const worst = (fs: Finding[]): Severity | null => SEV_ORDER.find((sv) => fs.some((f) => f.severity === sv)) || null;
 const COLS = "grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,0.7fr)] gap-x-3";
+/** 엔진 구조 탭(넓은 화면): 분해 칸을 더 넓게 */
+const COLS_WIDE = "grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.1fr)_minmax(0,0.85fr)] gap-x-3";
 
 function TargetIcon({ t }: { t: string }) {
   const enemy = /적/.test(t);
@@ -718,7 +720,7 @@ function trigText(op: OpLike): string {
 const isEnemyT = (t?: string) => /적/.test(t || "");
 
 /** 분해 칸 안 고정 열: # | 종류 | 효과 | 수치 | 대상 | 발동·순서 | 확률  (전부 엔진이 읽는 칸) */
-const OP_COLS = "grid grid-cols-[20px_74px_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.9fr)_36px] gap-x-1.5 items-baseline";
+const OP_COLS = "grid grid-cols-[20px_80px_minmax(0,1fr)_minmax(0,1.7fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_40px] gap-x-1.5 items-baseline";
 function OpHead() {
   return (
     <div className={`${OP_COLS} text-[10px] font-bold text-slate-400`}>
@@ -759,7 +761,7 @@ function OpLine({ op, i, hm, sev }: { op: OpLike; i: number; hm: boolean; sev: S
           {String(op.name || "").replace(/^-/, "")}
           {hm && <span className="ml-1 px-1 rounded text-[9px] font-bold bg-teal-600 text-white align-middle">직접</span>}
         </b>
-        <span className="font-mono text-[11px] text-[#1d4ed8] break-all">{opValueText(op)}</span>
+        <span className="text-[11.5px] text-[#1d4ed8] break-keep">{opValueText(op)}</span>
         <span className={`font-semibold ${e ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{op.target || "-"}</span>
         <span className="text-[#334155]">
           {trig || "-"}
@@ -900,6 +902,7 @@ function AlignedTable({ s, third }: { s: SkillView; third?: ThirdCol }) {
   const Prob = ({ fs, line }: { fs: Finding[]; line?: SkillAnalysis["lines"][number] }) =>
     third ? <>{third.render(fs, line, s)}</> : <ProblemList fs={fs} />;
   const hm = isHM(s);
+  const COLS_T = third ? COLS_WIDE : COLS;
   const { lineOps, unmatched } = useMemo(() => alignOpsToLines(s.ana.lines, s.ops), [s]);
   // macro op = 같은 구역·같은 대상 줄 아래 줄들
   const blocks: Block[] = [];
@@ -918,7 +921,7 @@ function AlignedTable({ s, third }: { s: SkillView; third?: ThirdCol }) {
 
   return (
     <div className="mt-3">
-      <div className={COLS}>
+      <div className={COLS_T}>
         <div className={colHead}>스킬</div>
         <div className={colHead}>
           분해 <span className="font-semibold text-slate-400 text-[11px]">위 줄 = 엔진이 읽는 칸 · 점선 노란 칸 = 엔진이 안 읽는 글</span>
@@ -934,7 +937,7 @@ function AlignedTable({ s, third }: { s: SkillView; third?: ThirdCol }) {
           const rows = b.lines.filter((l) => !l.isHeader);
           const n = rows.length;
           return (
-            <div key={b.key} className={COLS}>
+            <div key={b.key} className={COLS_T}>
               {/* 머리줄: 스킬 칸은 도감 양식의 대상 줄 / 구역 띠 */}
               {hasBar && (
                 <>
@@ -990,7 +993,7 @@ function AlignedTable({ s, third }: { s: SkillView; third?: ThirdCol }) {
         })}
 
         {unmatched.length > 0 && (
-          <div className={COLS}>
+          <div className={COLS_T}>
             <div className={`${cellCls(0, true, false)} px-3 py-1.5 text-[12px] font-semibold text-slate-500 bg-slate-50`}>맞는 원문 줄을 못 찾은 op</div>
             <div className={`${cellCls(1, true, false)}`} />
             <div className={`${cellCls(2, true, false)}`} />
