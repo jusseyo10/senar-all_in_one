@@ -764,7 +764,12 @@ export interface MicroOpPayload {
   valueUnit?: "%" | "flat" | "stack" | "turn" | "sec" | "count";
   durationType?: "turn" | "count" | "always" | "instant";
   durationValue?: number;
+  /** 해제 불가 (편집기 체크). 값이 있으면 원문 [해제 불가] 보다 우선, 16절 편집값보다는 뒤 */
   unremovable?: boolean;
+  /** [N회 부여]: 같은 효과를 N개 따로 건다. 값이 있으면 원문 정규식보다 우선 */
+  applyTimes?: number;
+  /** 편집기 표시용(원문 줄 글). 엔진은 읽지 않음 */
+  srcLine?: string;
   maxStacks?: number;
   stacksPerApply?: number;
   stackRefreshMode?: "refresh_all" | "per_instance";

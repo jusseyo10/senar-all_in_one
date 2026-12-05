@@ -1496,10 +1496,28 @@ function parseDamageAndEffectsFromText(
               if (mc?.type === "ally_role_min" && mc.role) {
                 matchedMod.mod.requireAllyRole = { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 };
               }
+              // 편집기 [해제 불가] 체크: 값이 있으면 원문 [해제 불가] 판정을 덮는다 (16절 편집값은 엔진에서 더 우선)
+              if (typeof activeOp.payload?.unremovable === "boolean") matchedMod.mod.undispellable = activeOp.payload.unremovable;
               matchedMod.targetOverride = mappedTarget.kind;
               matchedMod.targetCount = mappedTarget.count;
               if (matchedMod.mod.timing !== "per_hit") {
                 matchedMod.mod.timing = seenDamage ? "after_damage" : "before_damage";
+              }
+              // 편집기 [N회 부여]: 원문 정규식으로 만든 복제(_xN)를 지우고 op 값만큼 다시 건다
+              const times = Number(activeOp.payload?.applyTimes);
+              if (Number.isFinite(times) && times >= 1) {
+                const baseKey = matchedMod.mod.key.replace(/_x\d+$/, "");
+                const list = compiledSpec.appliedModifiers;
+                for (let i = list.length - 1; i >= 0; i--) {
+                  const k = list[i].mod.key;
+                  if (list[i] !== matchedMod && k.startsWith(`${baseKey}_x`) && /^\d+$/.test(k.slice(baseKey.length + 2))) list.splice(i, 1);
+                }
+                const at = list.indexOf(matchedMod);
+                for (let k = 1; k < Math.min(5, Math.floor(times)); k++) {
+                  const dup = { ...matchedMod, mod: { ...matchedMod.mod, key: `${baseKey}_x${k + 1}` } };
+                  list.splice(at + k, 0, dup);
+                  opMatchedMods.add(dup);
+                }
               }
             }
           }
