@@ -355,6 +355,27 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   }
   if (!Array.isArray(comps) || comps.length === 0) return { ops: [], issues: [{ kind: "no_effect", text: "구성요소 없음" }], lines: [] };
 
+  // "* X 시 아래 효과 부여" 머리 조건: 파서가 앞 줄에 붙여 버린 경우(젠이츠 6성)도 떼어서,
+  // 같은 대상의 다음 줄들에 조건으로 붙인다 (대상 머리줄이 바뀌면 끝)
+  {
+    const out: RawComp[] = [];
+    let carry: { cond: string; hdr: string; sec: string } | null = null;
+    for (const c0 of comps) {
+      const c: RawComp = { ...c0, conditions: [...(c0.conditions || [])] };
+      const st = c.source_text || "";
+      const m = st.match(/^(.*?)\s*\*\s*(.+?\s*시),?\s*아래\s*효과\s*(?:부여|적용)\s*$/);
+      const hdr = (c.target_selector_text || "").trim();
+      if (carry && (carry.hdr !== hdr || carry.sec !== (c.section || "base"))) carry = null;
+      if (m) {
+        if (m[1].trim()) out.push({ ...c, source_text: m[1].trim() });
+        carry = { cond: m[2].trim(), hdr, sec: c.section || "base" };
+        continue;
+      }
+      if (carry && !c.conditions!.some((x) => x.replace(/^[*\s]+/, "").trim() === carry!.cond)) c.conditions!.push(carry.cond);
+      out.push(c);
+    }
+    comps = out;
+  }
   const isPassive = /^passive/.test(skill.slot);
   const detail = parseDetailMap(raw);
   const findEffects = makeEffectFinder(input.effects);
