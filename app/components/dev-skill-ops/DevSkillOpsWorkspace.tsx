@@ -246,6 +246,8 @@ export async function loadHeroViews(): Promise<HeroView[]> {
   if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
   lastCatalogEffects = ((cat.effects as Row[]) || []).map((e) => ({ name: String(e.name), category: String(e.category || ""), aliases: parse<string[]>(e.aliases_json, []) }));
   effStore.__chueokCatalogEffects = lastCatalogEffects;
+  // 14절 엔진 컴파일 보기용 (engineCompiled.ts 가 읽음)
+  (globalThis as unknown as { __chueokCatalogRaw?: Row }).__chueokCatalogRaw = cat;
   return buildHeroes(cat, (mo?.overrides as Record<string, HeroSkillMicroOpsOverride>) || {}, por);
 }
 

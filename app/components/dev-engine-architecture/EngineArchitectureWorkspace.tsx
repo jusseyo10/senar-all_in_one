@@ -10,7 +10,8 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, useState 
 import { loadHeroViews, SkillDetail, type HeroView, type SkillView, type ThirdCol } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 import type { Finding } from "@/components/dev-skill-ops/opsGapAnalyzer";
 import { AlertTriangle, Check, Minus } from "lucide-react";
-import { V3SkillDetail, decodeV3, v3Level } from "./V3SkillView";
+import { V3SkillDetail, decodeV3, unresolvedLineCount, v3Level } from "./V3SkillView";
+import { compileHeroUnit, engineSkillView, getCatalogRaw } from "./engineCompiled";
 import { OpTimingSection } from "./OpTimingSection";
 import { DispelRuleSection } from "./DispelRuleSection";
 
@@ -503,6 +504,8 @@ function AllSkillsView() {
   const [rv, setRv] = useState<ReviewMap>({});
   const [mode, setMode] = useState<"v3" | "db">("v3");
   const [diffOnly, setDiffOnly] = useState(false);
+  const [tr, setTr] = useState(6);
+  const [enh, setEnh] = useState(true);
   const [rvErr, setRvErr] = useState("");
   useEffect(() => {
     (async () => {
@@ -578,10 +581,29 @@ function AllSkillsView() {
     }
     return c;
   }, [heroes]);
+  // 엔진 컴파일 결과까지 봐도 남는 '확인 필요' 줄 (선택한 초월·스킬 강화 기준)
+  const stillOpen = useMemo(() => {
+    const c = { lines: 0, skills: 0, raw: 0 };
+    const rules = (getCatalogRaw()?.dispelRules as Record<string, string> | undefined) || undefined;
+    for (const h of heroes || []) for (const f of h.forms) {
+      const u = compileHeroUnit(h.id, f.form, { transcendence: tr, skillEnhanced: enh });
+      for (const s of f.skills) {
+        const v = decodeV3(s, h.atk);
+        const ev = typeof u === "string" ? null : engineSkillView(u, String(s.row.slot || ""), String(s.row.name || ""), rules);
+        const n = unresolvedLineCount(v, ev);
+        c.raw += unresolvedLineCount(v, null);
+        c.lines += n;
+        if (n) c.skills++;
+      }
+    }
+    return c;
+  }, [heroes, tr, enh]);
   if (!heroes) return <p>{err ? `불러오기 실패: ${err}` : "스킬을 불러오는 중..."}</p>;
   const list = heroes.filter((h) => !q.trim() || h.name.includes(q.trim()));
   const hero = heroes.find((h) => h.id === sel) || null;
   const form = hero ? hero.forms[Math.min(formIdx, hero.forms.length - 1)] : null;
+  const unit = hero && form ? compileHeroUnit(hero.id, form.form, { transcendence: tr, skillEnhanced: enh }) : null;
+  const dispelRules = (getCatalogRaw()?.dispelRules as Record<string, string> | undefined) || undefined;
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -601,11 +623,28 @@ function AllSkillsView() {
             DB와 다른 점만
           </label>
         )}
+        {mode === "v3" && (
+          <span className="ml-3 flex items-center gap-2">
+            엔진 컴파일 기준
+            <select value={tr} onChange={(e) => setTr(Number(e.target.value))} className="px-2 py-1 rounded-lg border border-[#d1d9e0]">
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => (
+                <option key={n} value={n}>
+                  {n}초월
+                </option>
+              ))}
+            </select>
+            <label className="flex items-center gap-1.5 cursor-pointer select-none">
+              <input type="checkbox" checked={enh} onChange={(e) => setEnh(e.target.checked)} className="w-4 h-4 cursor-pointer" />
+              6성 스킬 강화
+            </label>
+          </span>
+        )}
       </div>
       {mode === "v3" ? (
         <p>
-          새 분해기(스킬 구성 데이터 기준)로 나눈 결과예요. 전체 {stat3.all}개 스킬 중 엔진에 이미 있는 칸만 쓰는 스킬 <b>{stat3.ok}</b>개, 원문에서 수치·효과를 못 찾아 확인이 필요한 스킬 <b>{stat3.data}</b>개,
-          새 엔진 요소(<Tag m="add" /> 또는 <Tag m="mod" />)가 필요한 스킬 <b>{stat3.engine}</b>개예요. DB에 저장된 op 와 완전히 같은 스킬은 {stat3.same}개예요.
+          새 분해기(스킬 구성 데이터 기준)로 나눈 결과와, 엔진이 실제로 컴파일한 결과(스킬마다 아래 파란 칸)를 같이 보여 줘요. 새 분해기가 못 읽은 줄 {stillOpen.raw}개 중
+          엔진이 원문 경로·하드코딩으로 처리하는 줄은 <b>엔진 적용</b>으로 표시하고, 엔진도 못 읽는 줄만 <b>확인 필요</b>로 남겨요. 지금 남은 확인 필요는 <b>{stillOpen.lines}</b>줄({stillOpen.skills}개 스킬)이에요.
+          전체 {stat3.all}개 스킬 중 DB에 저장된 op 와 완전히 같은 스킬은 {stat3.same}개예요.
           왼쪽은 원문 한 줄, 오른쪽은 그 줄이 만든 op 이고, 같은 대상·조건 줄은 한 묶음으로 보여 줘요. 검토 완료 체크는 새 분해 기준으로 따로 저장돼요.
         </p>
       ) : (
@@ -669,6 +708,7 @@ function AllSkillsView() {
                   <V3SkillDetail
                     s={s}
                     attackType={hero.atk}
+                    engine={unit ? (typeof unit === "string" ? unit : engineSkillView(unit, String(s.row.slot || ""), String(s.row.name || ""), dispelRules)) : undefined}
                     diffOnly={diffOnly}
                     badge={
                       <span className="flex items-center gap-2">
@@ -784,24 +824,16 @@ function GuardSection() {
 
 /* ---------- 12. 엔진 검토 ---------- */
 type Q = { area: string; now: string; ask: string; m?: Mark; ans?: string };
+// 2026-12-05 갱신: 해결된 항목(기본 공격 피해 증가·링크·방호·부활 스킬·펫 응원·미파싱 효과)은 지움
 const REVIEW: Array<{ group: string; items: Q[] }> = [
   {
     group: "B. 피해 판정",
-    items: [
-      { area: "약점", now: "1.3배 + 약점 피해 증가", ask: "약점 기본 1.3배가 맞나요?" },
-      { area: "기본 공격 피해 증가", now: "기본 공격 피해 증가는 대상이 버프를 가지고 있을 때만 적용", ask: "조건 없이 적용인가요, 일부 영웅 효과만 그런가요?", m: "mod", ans: "질문: 누구 효과인가 → 이 스탯을 주는 영웅이 없음(코드만 남은 칸). 지움 대상" },
-    ],
+    items: [{ area: "약점", now: "1.3배 + 약점 피해 증가", ask: "약점 기본 1.3배가 맞나요?" }],
   },
   {
     group: "C. 효과 적중과 지속 피해",
     items: [
-      { area: "지속 피해 계산", now: "방어력·주는 피해·취약·받는 피해 감소를 모두 거침", ask: "지속 피해가 방어력을 무시하나요?" },
-    ],
-  },
-  {
-    group: "E. 링크와 반격",
-    items: [
-      { area: "링크", now: "피해의 80% 를 링크된 아군 수로 나눠 받고, 주 대상도 한 몫만 받음", ask: "80% 와 나누는 방식이 맞나요?", ans: "타수마다 나눔. 링크 피해도 적중·피격 판정(오라·감전 발동). 상태이상 피해는 안 나눔, 링크로 받은 피해는 다시 안 나눔, 관통 아님(피해 면역 대상은 안 받음). 80% 수치는 아직 미확인" },
+      { area: "지속 피해 계산", now: "방어력·주는 피해·취약·받는 피해 감소를 모두 거침 (즉사는 대상 현재 생명력 % 라 안 거침)", ask: "지속 피해가 방어력을 무시하나요?" },
     ],
   },
   {
@@ -811,14 +843,10 @@ const REVIEW: Array<{ group: string; items: Q[] }> = [
     ],
   },
   {
-    group: "I. 하드코딩·미구현",
+    group: "I. 시점·수치",
     items: [
-      { area: "방호", now: "리·헬레니아 없음, 기유 2명 제한 없음 (11절)", ask: "11절 규칙으로 고치면 되나요?", m: "mod", ans: "11절 규칙대로: 진형 번호 순, 한 대상당 방호자 1명, 리 후열 무작위 2명, 기유 남은 후열 만능형 최대 2명. 방호도 타수마다 적중·피격 판정, 상태이상 피해는 대신 안 받음, 방호로 받은 피해는 다시 방호 안 됨" },
-      { area: "행동 제어 즉시 해제", now: "윤건·겔리두스·아리스·루디·기유·유이: 전투당 1회, 행동 제어를 받은 행동이 끝날 때 해제", ask: "해제 시점이 걸리는 즉시인가요, 자기 차례인가요?", ans: "애매함. 윤건 2스 뒤 아일린 사망 시 스킬로 감전 → 연쇄 스킬 전에 해제가 걸려 연쇄가 나감. 앞 행동 정산 뒤 터지는 느낌도 있어 중간 시점을 찾아야 함" },
-      { area: "라드그리드 고정 피해", now: "아군이 5회 적중당하면 적 3명에게 1,485 관통 고정 피해", ask: "고정 피해 수치가 성장에 따라 바뀌나요?" },
-      { area: "부활 스킬", now: "부활 스킬이 동작 안 함 (엔진 문서 12절)", ask: "수정 대상 맞나요?", m: "mod" },
-      { area: "펫 응원", now: "대부분 적용 안 됨", ask: "수정 대상 맞나요?", m: "mod" },
-      { area: "미파싱 효과", now: "즉사·중독·침묵·도발 등 일부 효과 원문을 못 읽음", ask: "수정 대상 맞나요?", m: "mod" },
+      { area: "행동 제어 자동 해제 시점", now: "이브·란드그리드·윤건·쥬다스·젠이츠·실베스타: 원문 op(자신이 행동 제어에 걸릴 시)로 행동이 끝난 뒤 해제", ask: "해제 시점이 걸리는 즉시인가요, 자기 차례인가요?", ans: "애매함. 윤건 2스 뒤 아일린 사망 시 스킬로 감전 → 연쇄 스킬 전에 해제가 걸려 연쇄가 나감. 앞 행동 정산 뒤 터지는 느낌도 있어 중간 시점을 찾아야 함" },
+      { area: "라드그리드 고정 피해", now: "아군이 5회 적중당하면 적 3명에게 원문 수치(1,485) 관통 고정 피해", ask: "고정 피해 수치가 성장에 따라 바뀌나요?" },
     ],
   },
 ];
@@ -960,22 +988,22 @@ function CommentSummary() {
 /* ---------- 엔진 하드코딩 점검 (heroHooks·battleEngine 영웅 이름 분기) ---------- */
 type HV = "ok" | "diff" | "none";
 type Hard = { hero: string; slot: string; what: string; text: string; v: HV };
+// 2026-12-05 갱신: 원문·op 로 옮긴 것(아일린 물공·청천벽력, 윤건 버프, 겔리두스, 라드그리드·기유 방호, 하연 엄호, 스쿨드 조건, 젠이츠 무효화 등)은 지움. 아래는 아직 이름 분기로 남은 것과 미구현
 const HARD: Hard[] = [
-  { hero: "카마도 탄지로", slot: "passive", what: "전투 시작: 공격형 아군 지연 버프 [2턴]", text: "아군(공격형) 지연 버프 [2턴]", v: "ok" },
-  { hero: "카마도 탄지로", slot: "passive", what: "6초월 전투 시작 / 불굴 발동 시 내비치는 세계(관통·약공 100%), 불굴 시 치피 49% [3턴]", text: "같음", v: "ok" },
-  { hero: "카마도 탄지로", slot: "passive", what: "적군 사망 시 불굴 피격 횟수 +1 (2초월 +2)", text: "같음", v: "ok" },
-  { hero: "겔리두스", slot: "passive", what: "자신의 모든 공격 2회마다 적 3명 물공 60%·방어 65% + 빙극 75%", text: "같음", v: "ok" },
-  { hero: "라드그리드", slot: "passive", what: "후열 만능형 방호 (이미 방호받는 대상은 건너뜀)", text: "원문 '아군 후열(만능형) 방호 [상시]' 와 같음. 대상 수·순서 규칙은 11절", v: "ok" },
-  { hero: "토미오카 기유", slot: "passive", what: "고통 감내, 후열 만능형 전원 방호", text: "방호 최대 2명 (11절). 나무위키 설명: 고통 감내 = 최대 생명력 10% 이상 직접 피해의 75%를 5턴 나눠 받음, 방호 = 35% 대신 받고 50% 감소", v: "diff" },
-  { hero: "하연", slot: "passive", what: "엄호 미구현 (받는 피해 감소 10% 하드코딩은 삭제함)", text: "엄호 63% = 자신이 기본 공격 시 아군 1명이 같은 대상을 기본 공격", v: "diff" },
-  { hero: "선란", slot: "passive", what: "우위·귀면 중첩·스킬 2회마다 우위 +1턴·부활 시 우위", text: "같음", v: "ok" },
-  { hero: "윤건", slot: "passive", what: "마법형 3명: 축복 25%, 치확·약공 50%, 보호막, 기본 공격 시 무효화 +1", text: "같음", v: "ok" },
-  { hero: "아일린", slot: "passive", what: "전투 시작: 모든 아군 물리 공격력 24%", text: "op 와 같은 칸(큰 값 25% 만 남음)", v: "ok" },
-  { hero: "아일린", slot: "passive", what: "부활·불사 시 [청천벽력] 발동", text: "같음 (각성: 부활 시 청천벽력·진)", v: "ok" },
-  { hero: "여포", slot: "passive", what: "공격형 3명 축복 25%, 기본 2회·스킬 1회마다 전체 45%", text: "같음", v: "ok" },
-  { hero: "프레이야", slot: "passive", what: "무효화 3회, 2초월 신성 4중첩, 공격마다 신성 +1 (마공 5%/중첩)", text: "같음", v: "ok" },
-  { hero: "스쿨드", slot: "skill2", what: "쿨타임 +10초 하드코딩은 삭제, op 의 '마법 취약일 경우' 조건이 아직 안 걸림", text: "마법 취약 대상 19초 [60%]", v: "diff" },
-  { hero: "아리스", slot: "awakening", what: "각성 패시브: 적 받는 회복량 감소 52%", text: "같음", v: "ok" },
+  { hero: "선란", slot: "passive", what: "우위 효과 자체 (턴 수만 원문에서 읽음: 6성 2턴·강화 3턴·각성 3턴)", text: "같음", v: "ok" },
+  { hero: "선란", slot: "passive", what: "귀면: 공격형 3명일 때 3회 적중당할 때마다 1중첩(물공 7%·치피 10%), 6중첩 시 [무영비검]", text: "같음", v: "ok" },
+  { hero: "프레이야", slot: "passive", what: "개전 무효화 3회, 2초월 신성 4중첩, 공격마다 신성 +1 (마공 5%/중첩)", text: "같음", v: "ok" },
+  { hero: "카마도 탄지로", slot: "passive", what: "6초월 내비치는 세계(관통·약공 100%), 공격형 아군 지연 버프 [2턴], 적군 사망 시 불굴 피격 +1 (2초월 +2)", text: "같음", v: "ok" },
+  { hero: "여포", slot: "passive", what: "공격형 3명일 때 축복 25%", text: "같음", v: "ok" },
+  { hero: "윤건", slot: "passive", what: "마법형 3명일 때 기본 공격 선언 시 피해 무효화 +1 (최대 6)", text: "같음", v: "ok" },
+  { hero: "하연", slot: "passive", what: "아군 역할 지원 (같은 형 +1 로 셈)", text: "같음", v: "ok" },
+  { hero: "토미오카 기유", slot: "passive", what: "고통 감내 (최대 생명력 10% 이상 직접 피해의 75% 를 5턴 나눠 받음)", text: "같음", v: "ok" },
+  { hero: "루디", slot: "passive", what: "각성: 전투 시작 시 모든 아군 링크 (링크 감소율은 원문)", text: "같음", v: "ok" },
+  { hero: "아리스", slot: "awakening", what: "각성 패시브 켜질 때 모든 적 받는 회복량 감소 52%, 방어 무시 40% (원문에서 % 읽음)", text: "같음", v: "ok" },
+  { hero: "성진우", slot: "passive", what: "레벨업(기본 2회·스킬 1회·적 사망·부활 시 레벨 증가) 미구현", text: "역경을 이겨낸 자 [상시], 레벨 최대 30(6초월 40)", v: "none" },
+  { hero: "오르카", slot: "passive", what: "불공정 계약 미구현", text: "자신 포함 아군이 스킬 2회 발동 시 불공정 계약", v: "none" },
+  { hero: "카르마", slot: "passive", what: "인고 중첩은 쌓이지만 2스킬 '[인고] 4개 소모' 추가 피해 미구현", text: "피격 1회 시 인고 1중첩 [최대 4중첩] / [인고]를 4개 소모하여 각 공격마다 마공 39%·방어력 45% 관통 추가 피해", v: "none" },
+  { hero: "레긴레이프", slot: "passive", what: "고유 효과의 스킬 쿨타임 초기화 미구현", text: "(조화의 비원 상세) 스킬 쿨타임을 초기화합니다", v: "none" },
 ];
 const HARD_SKILL: Record<string, Record<string, string>> = {
   "카마도 탄지로": {
@@ -1066,7 +1094,7 @@ const SLOT_KO: Record<string, string> = { passive: "패시브", skill1: "스킬 
 const HV_META: Record<HV, { label: string; bg: string; bd: string }> = {
   ok: { label: "원문과 같음", bg: "#ffffff", bd: "#d1d9e0" },
   diff: { label: "원문과 다름", bg: MOD_BG, bd: MOD_BD },
-  none: { label: "원문에 없음", bg: "#fde8ea", bd: "#f0a8b0" },
+  none: { label: "미구현", bg: "#fde8ea", bd: "#f0a8b0" },
 };
 function HvTag({ v }: { v: HV }) {
   const m = HV_META[v];
@@ -1083,11 +1111,12 @@ function HardcodeSection() {
   return (
     <>
       <p>
-        엔진은 DB op 말고도 영웅 이름을 보고 직접 계산하는 코드(하드코딩)가 있어요. 이 부분은 op 가 없어서 14절 분해 칸에는 안 보이지만 전투에서는 계산돼요.
-        코드에서 영웅 이름 분기를 모두 찾아 원문과 비교했어요. 전체 {HARD.length}개 중 원문과 같음 {cnt("ok")}개, 원문과 다름 {cnt("diff")}개, 원문에 없음 {cnt("none")}개예요.
+        엔진에 아직 영웅 이름으로 직접 계산하는 코드(하드코딩)가 남은 것과 미구현만 모았어요. 원문·op 로 옮긴 것은 지웠어요(2026-12-05).
+        전체 {HARD.length}개 중 하드코딩(원문과 같게 동작) {cnt("ok")}개, 미구현 {cnt("none")}개예요. 하드코딩도 14절 엔진 컴파일 결과에는 안 보이고 전투에서만 계산돼요.
       </p>
       <p>
-        이 밖에 스킬 원문 글자를 직접 읽어 계산하는 규칙도 있어요: 처치 시 연속 발동(N% 위력), 처치 시 쿨타임 초기화, 현재 생명력 비례 피해량 증가, 즉시 처형, 치명타·약점 100% 추가, 관통. 이것도 op 칸이 아니라 원문 글자로 계산돼요.
+        이 밖에 효과 이름으로 동작하는 곳: 표식 효과는 실타래·방천화극·에네르게이아만 있고, 고유 동작이 있는 효과(루디 방어자세, 델론즈 변신, 쥬피 저격 자세, 벨리카 탑의 관용, 밀리아 신체 강화, 칼 헤론 전뢰의 표식)는 상세 스탯만 반영돼요.
+        사용 조건은 클레미스 각성기(부활 대상)·루시 신내림(해제할 디버프) 이름으로 판정해요.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-[13.5px]">

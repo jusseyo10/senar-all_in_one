@@ -11,6 +11,7 @@ import { decodeComponentsToMicroOps, type DecodeIssue, type DecodeLine } from "@
 import { formatPayloadSummary, OP_KIND_META } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, MicroOpPayload } from "@/lib/simulator/simTypes";
 import { WATCH_TRIGGERS } from "@/lib/simulator/opWatch";
+import { engineHandlesLine, type EngineSkillView } from "./engineCompiled";
 import { KIND_COLOR, SkillText, SLOT_LABEL, TargetIcon, TRIGGER_LABEL, getCatalogEffects, type SkillView } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
 
 const ADD_BG = "#e4efff";
@@ -189,6 +190,10 @@ export function decodeV3(s: SkillView, attackType: string): V3Result {
   if (getCatalogEffects().length > 0) cache.set(k, out);
   return out;
 }
+/** 엔진 컴파일 결과로도 처리 안 되는 '확인 필요' 줄 수 */
+export function unresolvedLineCount(v: V3Result, ev: EngineSkillView | null): number {
+  return v.lines.filter((l) => (lineIssues(l, v).length || l.mode === "none") && !(ev && engineHandlesLine(l.text, ev))).length;
+}
 export function v3Level(v: V3Result): "ok" | "data" | "engine" {
   if ([...v.gaps.values()].some((g) => g.length)) return "engine";
   if (v.issues.some((i) => i.kind !== "engine_missing_field" && i.kind !== "engine_missing_trigger")) return "data";
@@ -275,7 +280,27 @@ function SectionBand({ b }: { b: Block }) {
   return null;
 }
 
-export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView; attackType: string; diffOnly: boolean; badge?: React.ReactNode }) {
+function EnginePanel({ ev }: { ev: EngineSkillView | string }) {
+  if (typeof ev === "string") return <div className="mt-2.5 border border-[#d0d7de] rounded-xl px-3 py-2 text-[13px]"><b>엔진 컴파일 결과</b> {ev}</div>;
+  return (
+    <div className="mt-2.5 border border-[#9fb8d6] rounded-xl overflow-hidden">
+      <div className="px-3 py-1.5 bg-[#eef4fc] text-[13px] font-semibold text-[#17263d]">엔진이 실제로 적용하는 것 (컴파일 결과)</div>
+      {ev.rows.length === 0 && <div className="px-3 py-1.5 text-[13px]">엔진이 이 스킬에서 거는 것이 없어요</div>}
+      {ev.rows.map((r, i) => (
+        <div key={i} className={`grid grid-cols-[minmax(0,0.8fr)_minmax(0,2.5fr)] text-[13px] ${i ? "border-t border-[#eaeef2]" : ""}`}>
+          <div className="px-3 py-1.5 font-semibold">{r.head}</div>
+          <div className="px-3 py-1.5 bg-[#f8fafc] space-y-0.5">
+            {r.items.map((x, j) => (
+              <div key={j}>{x}</div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function V3SkillDetail({ s, attackType, diffOnly, badge, engine }: { s: SkillView; attackType: string; diffOnly: boolean; badge?: React.ReactNode; engine?: EngineSkillView | string }) {
   const v = useMemo(() => decodeV3(s, attackType), [s, attackType]);
   const sk = s.row;
   const opNo = new Map(v.ops.map((o, i) => [o.id, String(i + 1)]));
@@ -288,7 +313,9 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
     else blocks.push({ key, section: l.section, level: l.level, header: l.header, conds: l.conditions, lines: [l] });
   }
   const nGap = [...v.gaps.values()].filter((g) => g.length).length;
-  const nIssue = v.lines.filter((l) => lineIssues(l, v).length).length;
+  const ev = engine && typeof engine !== "string" ? engine : null;
+  const engineOk = (l: DecodeLine) => (ev && (lineIssues(l, v).length || l.mode === "none") ? engineHandlesLine(l.text, ev) : null);
+  const nIssue = v.lines.filter((l) => (lineIssues(l, v).length || l.mode === "none") && !engineOk(l)).length;
   const nDiff = [...v.diff.res.values()].filter((d) => d.st !== "same").length + v.diff.gone.length;
   const showOp = (id: string) => !diffOnly || v.diff.res.get(id)?.st !== "same";
 
@@ -320,12 +347,13 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
           const enemy = /적/.test(b.header);
           const rows = b.lines
             .map((l) => {
-              const iss = lineIssues(l, v);
+              const eng = engineOk(l);
+              const iss = eng ? [] : lineIssues(l, v);
               const ids = l.opIds.filter((id) => byId.has(id));
               const visible = l.mode === "change" ? (diffOnly ? [] : ids) : ids.filter(showOp);
-              return { l, iss, ids, visible };
+              return { l, iss, ids, visible, eng };
             })
-            .filter((r) => !diffOnly || r.visible.length || r.iss.length);
+            .filter((r) => !diffOnly || r.visible.length || r.iss.length || r.l.mode === "none");
           if (!rows.length) return null;
           return (
             <div key={`${bi}|${b.key}`} className="border border-[#d0d7de] rounded-xl overflow-hidden">
@@ -342,7 +370,7 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
                 <div className="pt-1.5 border-b border-[#eaeef2] bg-[#f8fafc]">
                   {rows.some((r) => r.l.mode === "base" || r.l.mode === "add") ? <OpHead /> : <div className="px-3 pb-1 text-[11px] font-bold text-[#57606a]">반영되는 op</div>}
                 </div>
-                {rows.map(({ l, iss, visible }, ri) => (
+                {rows.map(({ l, iss, visible, eng }, ri) => (
                   <React.Fragment key={ri}>
                     <div className={`px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""}`}>
                       <span className="mr-1.5 text-[#94a3b8]">-</span>
@@ -377,10 +405,15 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
                       )}
                       {iss.map((t, i) => (
                         <div key={i} className="px-3 py-1 text-[12.5px]">
-                          <b>확인 필요</b> {t}
+                          <b>확인 필요</b> {t}{ev ? " (엔진 컴파일 결과에서도 이 줄의 효과를 못 찾음)" : ""}
                         </div>
                       ))}
-                      {l.mode === "none" && !iss.length && <div className="px-3 py-1 text-[12.5px]"><b>확인 필요</b> 만든 op 없음</div>}
+                      {eng && (
+                        <div className="px-3 py-1 text-[12.5px]">
+                          <b className="text-[#1a7f37]">엔진 적용</b> {eng} (새 분해기 op 에는 아직 안 붙음)
+                        </div>
+                      )}
+                      {l.mode === "none" && !iss.length && !eng && <div className="px-3 py-1 text-[12.5px]"><b>확인 필요</b> 만든 op 없음 (엔진 컴파일 결과에서도 못 찾음)</div>}
                     </div>
                   </React.Fragment>
                 ))}
@@ -402,6 +435,7 @@ export function V3SkillDetail({ s, attackType, diffOnly, badge }: { s: SkillView
         )}
       </div>
       </div>
+      {engine && <EnginePanel ev={engine} />}
     </section>
   );
 }
