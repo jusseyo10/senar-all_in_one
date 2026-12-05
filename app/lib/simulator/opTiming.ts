@@ -10,6 +10,7 @@
  *  3) 횟수 발동: 자신이 적의 공격 N회 적중당할 시 등 (패시브 Enqueue 카운터 op)               키 = 스킬id|triggerType:N
  */
 import type { EditableMicroOp } from "./simTypes";
+import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
 import { WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 
 export type OpTiming = "interrupt" | "after_damage" | "after_macro" | "after_skill" | "enqueue";
@@ -51,18 +52,15 @@ export const COUNT_TIMING_TRIGGERS = ["on_hit_received_count"];
 /** 권능 후속의 기본 시점 (사용자 규칙: 권능·라드그리드 후속은 앞선 macro op 가 끝난 뒤) */
 export const SURVIVAL_DEFAULT_TIMING: Partial<Record<SurvivalKind, OpTiming>> = { authority: "after_macro" };
 
-/**
- * '~시 아래 효과 부여' 묶음인지 (사용자 규칙: '아래 효과 부여' 는 별개 enqueue, '~시 ~' 한 줄짜리는 아님)
- * 원문에서 '아래 효과' 가 든 줄에 그 묶음의 조건 글이 들어 있으면 그렇다고 본다.
- */
-export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition">>): boolean {
-  const lines = String(raw || "").split("\n").filter((l) => /아래\s*효과/.test(l));
-  if (lines.length === 0) return false;
-  const conds = ops
-    .map((o) => (o.condition && o.condition !== "즉시" ? o.condition.split("·").pop()!.trim() : ""))
-    .filter(Boolean);
-  return conds.some((c) => lines.some((l) => l.includes(c)));
+/** 묶음 안에 '~시 아래 효과 부여' 머리줄 밑의 op 가 있는지 */
+export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">>): boolean {
+  const lines = belowEffectLines(raw);
+  return lines.length > 0 && ops.some((o) => isBelowEffectOp(lines, o));
 }
+
+/** 감시 묶음 키: 같은 발동 조건이라도 '아래 효과 부여' 머리줄 밑 op 는 따로 묶는다 (시점이 다름) */
+export const watchGroupSuffix = (raw: string | null | undefined, op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">) =>
+  isBelowEffectOp(raw, op) ? "|아래 효과" : "";
 
 export interface OpTimingItem {
   key: string;
@@ -137,7 +135,7 @@ export function listOpTimingItems(
       if (!t || t.callSkill) continue;
       if (watchSkipReason(hero.name, t.code, op)) continue;
       if (!(WATCH_TRIGGERS as string[]).includes(t.code)) continue;
-      const key = watchTimingKey(sk.id, op.triggerParam, op.macroCondition);
+      const key = watchTimingKey(sk.id, op.triggerParam, op.macroCondition) + watchGroupSuffix(sk.raw_excerpt, op);
       const g = groups.get(key) ?? { trigger: WATCH_LABEL[t.code] || t.code, ops: [] };
       g.ops.push(op);
       groups.set(key, g);

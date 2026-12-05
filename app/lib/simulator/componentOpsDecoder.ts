@@ -12,6 +12,7 @@
  * 엔진에 아직 없는 트리거(아군 피격 N회, 권능 발동 시 등)는 triggerType "condition" + triggerParam 코드로 남기고
  * issues 에 "엔진에 없는 트리거" 로 적는다.
  */
+import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
 import type {
   EditableMicroOp,
   MicroOpKind,
@@ -1088,5 +1089,10 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   for (const c of comps.filter((x) => x.section === "upgrade")) applyMod(c, 0);
   for (const lv of [2, 6, 12] as const) for (const c of comps.filter((x) => x.section === "transcendence" && Number(x.section_level) === lv)) applyMod(c, lv);
 
+  // '~시 아래 효과 부여' 머리줄 밑 op 는 별개 enqueue (사용자 규칙 2026-12-05). 생명력 고정·행동 제어 면역도 마찬가지
+  {
+    const below = belowEffectLines(raw);
+    if (below.length) for (const op of ops) if (op.queueType === "Interrupt" && isBelowEffectOp(below, op)) op.queueType = "Enqueue";
+  }
   return { ops, issues, lines };
 }

@@ -300,7 +300,7 @@ const extraMigrations = [
   { marker: ".seeded-v36", file: "0039_micro_ops_prev_column.sql", allowFail: true, msg: "Micro-Op 이전 값 칸(v36)을 추가합니다..." },
   { marker: ".seeded-v39", file: "0041_namu_raw_fixes.sql", msg: "나무위키 대조로 스킬 원문 11개를 고칩니다(v39)..." },
   { marker: ".seeded-v43", file: "0042_namu_full_raw_details.sql", msg: "나무위키 부가효과 상세내용까지 포함한 스킬 원문 28개를 넣습니다(v43)..." },
-  { marker: ".seeded-v44", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op 589개(v44, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
+  { marker: ".seeded-v45", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op 589개(v45, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
