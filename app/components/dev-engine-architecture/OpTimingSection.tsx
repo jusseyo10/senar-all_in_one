@@ -163,21 +163,25 @@ export function OpTimingSection() {
                   </tr>
                   {rows.map((i, n) => {
                     const v = values[i.key] || "";
+                    // 같은 스킬이 이어지면 형태·아이콘·이름은 첫 줄에만
+                    const sameSkill = n > 0 && rows[n - 1].form === i.form && rows[n - 1].skillName === i.skillName;
                     return (
                       <tr
                         key={i.key}
                         className={`align-top ${n === rows.length - 1 ? "border-b-[2.5px] border-[#57606a]" : "border-b border-[#e6ebf1]"}`}
                       >
-                        <td className="px-2.5 py-2 whitespace-nowrap">{i.form}</td>
+                        <td className="px-2.5 py-2 whitespace-nowrap">{sameSkill ? "" : i.form}</td>
                         <td className="px-2.5 py-2 min-w-[170px]">
-                          <div className="flex items-center gap-2">
-                            {i.skillIcon ? (
-                              <img src={i.skillIcon} alt="" className="w-9 h-9 rounded-lg object-cover bg-[#0f172a] border border-[#cbd5e1] flex-none" loading="lazy" />
-                            ) : (
-                              <div className="w-9 h-9 rounded-lg bg-[#eef2f7] border border-[#cbd5e1] flex-none" />
-                            )}
-                            <span className="font-semibold">{i.skillName}</span>
-                          </div>
+                          {!sameSkill && (
+                            <div className="flex items-center gap-2">
+                              {i.skillIcon ? (
+                                <img src={i.skillIcon} alt="" className="w-9 h-9 rounded-lg object-cover bg-[#0f172a] border border-[#cbd5e1] flex-none" loading="lazy" />
+                              ) : (
+                                <div className="w-9 h-9 rounded-lg bg-[#eef2f7] border border-[#cbd5e1] flex-none" />
+                              )}
+                              <span className="font-semibold">{i.skillName}</span>
+                            </div>
+                          )}
                         </td>
                         <td className="px-2.5 py-2 whitespace-nowrap">{GROUP_LABEL[i.group]}</td>
                         <td className="px-2.5 py-2 min-w-[160px]">{i.trigger}</td>
