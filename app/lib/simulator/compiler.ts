@@ -114,6 +114,22 @@ function getEffectiveSkillLines(
   return out;
 }
 
+/** 초월 '쿨타임 감소 : 스킬 쿨타임 55초' = 그 단계부터 스킬 쿨타임이 55초 (비담·파스칼·리·스니퍼·이주희·카론·카린) */
+function transcendedCooldownSec(raw: string, base: number, transcendence: number): number {
+  let lvl = -1;
+  let cd = base;
+  for (const ln of (raw || "").split(/\r?\n/).map((l) => l.trim())) {
+    if (/^부가효과\s*상세/.test(ln)) break;
+    const tm = ln.match(/^(\d+)초월\s*효과/);
+    if (tm) { lvl = Number(tm[1]); continue; }
+    if (/^스킬\s*강화\s*효과/.test(ln)) { lvl = compilingSkillEnhanced ? 0 : 99; continue; }
+    if (lvl < 0 || lvl > transcendence) continue;
+    const m = ln.match(/^-?\s*쿨타임\s*감소\s*[:：]\s*(?:스킬\s*)?쿨타임\s*(\d+)\s*초/);
+    if (m) cd = Number(m[1]);
+  }
+  return cd;
+}
+
 function extractGlossaryValues(rawExcerpt: string): Map<string, number> {
   const map = new Map<string, number>();
   if (!rawExcerpt) return map;
@@ -686,6 +702,21 @@ function parseDamageAndEffectsFromText(
       }
       continue;
     }
+    // '턴 상승 : X [N턴 지속]' / '턴 상승 : X 지속 N턴' = 앞에서 건 같은 효과 X 의 턴만 바꿈 (새 효과 아님).
+    // 다시 읽으면 강화 전 수치의 같은 효과가 하나 더 붙음 (라드그리드 2초월 치명타 확률 감소 등). 같은 효과가 없으면 아래 기존 처리.
+    const turnUpLine = ln.match(/^-?\s*턴\s*상승\s*[:：]\s*(.+?)\s*(?:\[\s*(\d+)\s*턴\s*지속\s*\]|지속\s*(\d+)\s*턴)/);
+    if (turnUpLine) {
+      const effHint = turnUpLine[1].replace(/\s*지속$/, "").replace(/\s+/g, "");
+      const n = Number(turnUpLine[2] ?? turnUpLine[3]);
+      const sq = (x: string) => x.replace(/\s+/g, "");
+      let hits = appliedModifiers.filter((am) => sq(am.mod.label) === effHint);
+      // '피해량 감소' → 원문 파싱 이름 '모든 피해량 감소'
+      if (!hits.length) hits = appliedModifiers.filter((am) => sq(am.mod.label).endsWith(effHint));
+      if (hits.length) {
+        for (const am of hits) am.mod.turns = n;
+        continue;
+      }
+    }
     if (isDamageLine(ln) && !/피해량\s*상승/.test(ln)) {
       seenDamageLine = true;
     }
@@ -1138,7 +1169,8 @@ function parseDamageAndEffectsFromText(
     const nullM =
       ln.match(/모든\s*피해\s*무효화\s*\[?피격\s*(\d+)회\]?/) ||
       ln.match(/횟수\s*상승\s*:\s*모든\s*피해\s*무효화\s*횟수\s*(\d+)회/);
-    if (nullM) {
+    // '부활 시 모든 피해 무효화 [피격 2회]' 는 부활 칸(reviveOnKill.nullifyHits)이 처리: 시전마다 거는 효과 아님 (브란즈&브란셀 6초월)
+    if (nullM && !/부활\s*시/.test(ln)) {
       const nHits = Number(nullM[1]);
       const prevNull = appliedModifiers.find(
         (x) => x.side === curTargetSide && x.mod.stat === "nullify"
@@ -1334,7 +1366,7 @@ function parseDamageAndEffectsFromText(
     kind: sk.kind,
     name: sk.name,
     iconPath: sk.icon_path,
-    cooldownSec: sk.cooldown_seconds ?? 80,
+    cooldownSec: transcendedCooldownSec(raw, sk.cooldown_seconds ?? 80, transcendence),
     awakeningCost: sk.awakening_gauge_cost ?? 100,
     targetKind,
     targetCount,
@@ -1511,9 +1543,21 @@ function parseDamageAndEffectsFromText(
           } else {
             const cleanName = activeOp.name.replace(/^-/, "").trim();
             // 같은 이름 효과가 여러 줄이면(예: 크리스 즉사 + 6초월 효과 추가 즉사) op 순서대로 하나씩 짝짓는다
+            // 이름은 띄어쓰기·'모든' 접두 차이를 무시 (op '약점공격 확률 증가' ↔ 원문 '약점 공격 확률 증가', '모든 피해량 증가' ↔ '피해량 증가')
+            const nk = (x: string) => x.replace(/\s+/g, "").replace(/^모든/, "");
+            const sameName = (m: { mod: { label: string } }) => m.mod.label === cleanName || nk(m.mod.label) === nk(cleanName);
             const matchedMod =
               compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName && !opMatchedMods.has(m)) ??
-              compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName);
+              compiledSpec.appliedModifiers.find((m) => sameName(m) && !opMatchedMods.has(m)) ??
+              compiledSpec.appliedModifiers.find((m) => sameName(m)) ??
+              // op '피해 면역' ↔ 원문 '물리 피해 면역'·'마법 피해 면역' (호킨·리·헬레니아 강화 지속 3턴)
+              (/면역$/.test(cleanName) ? compiledSpec.appliedModifiers.find((m) => nk(m.mod.label).endsWith(nk(cleanName)) && !opMatchedMods.has(m)) : undefined);
+            // 원문 해석에 없는 효과라도 엔진 칸이 있으면 op 로 효과를 만든다 (전엔 짝 없는 op 를 버림: 중독·도발·빗나감 확률 증가·혼란 등)
+            const fb = !matchedMod ? opOnlyModifier(activeOp, cleanName, mappedTarget, seenDamage, /_watch\d+$/.test(sk.id)) : undefined;
+            if (fb) {
+              compiledSpec.appliedModifiers.push(fb);
+              opMatchedMods.add(fb);
+            }
             if (matchedMod) {
               opMatchedMods.add(matchedMod);
               matchedMod.mod.baseChance = activeOp.chancePct;
@@ -1523,7 +1567,8 @@ function parseDamageAndEffectsFromText(
                 const ov = activeOp.payload.value;
                 matchedMod.mod.value = matchedMod.mod.value < 0 && ov > 0 ? -ov : ov;
               }
-              if (activeOp.payload?.durationValue !== undefined) matchedMod.mod.turns = activeOp.payload.durationValue;
+              // 횟수형(피격 N회 등)은 턴이 아님 (델론즈 '모든 피해 무효화 [피격 3회]' 가 4턴으로 바뀌던 것)
+              if (activeOp.payload?.durationValue !== undefined && (activeOp.payload.durationType ?? "turn") === "turn") matchedMod.mod.turns = activeOp.payload.durationValue;
               if (activeOp.targetSide) matchedMod.side = activeOp.targetSide;
               // 편성 조건(마법형 5명 이상 편성 시 등)은 op 의 macroCondition 을 따른다 (원문 파싱이 놓친 경우 보충)
               const mc = activeOp.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
@@ -1637,6 +1682,67 @@ function parseDamageAndEffectsFromText(
   }
 
   return compiledSpec;
+}
+
+/**
+ * 원문 해석(appliedModifiers)에 짝이 없는 시전 op → 엔진 효과. 엔진에 칸(stat)이 있는 일반 효과만.
+ * 조건이 붙은 글(…마다·비례·경우·보유 시)은 다른 실행기가 맡으므로 제외.
+ */
+const OP_ONLY_EFFECTS: Record<string, { stat: string; kind: "buff" | "debuff" | "dot"; sign: 1 | -1; flag?: boolean }> = {
+  중독: { stat: "venom", kind: "dot", sign: 1 },
+  도발: { stat: "taunt", kind: "buff", sign: 1, flag: true },
+  집중공격: { stat: "focus_target", kind: "debuff", sign: 1, flag: true },
+  빗나감확률증가: { stat: "miss_rate_pct", kind: "debuff", sign: 1 },
+  혼란: { stat: "confusion", kind: "debuff", sign: 1 },
+  약점공격피해량증가: { stat: "weak_dmg_up_pct", kind: "buff", sign: 1 },
+  감쇄: { stat: "dr_pct", kind: "buff", sign: 1 },
+  효과적용확률감소: { stat: "effect_apply_pct", kind: "debuff", sign: -1 },
+  효과적용확률증가: { stat: "effect_apply_pct", kind: "buff", sign: 1 },
+  방어무시효율증가: { stat: "def_ignore_pct", kind: "buff", sign: 1 },
+  물리피해량증가: { stat: "phys_dmg_up_pct", kind: "buff", sign: 1 },
+  마법피해량증가: { stat: "magic_dmg_up_pct", kind: "buff", sign: 1 },
+  흡혈: { stat: "lifesteal_pct", kind: "buff", sign: 1 },
+  치명타피해감소: { stat: "crit_dmg_pct", kind: "debuff", sign: -1 },
+};
+function opOnlyModifier(
+  op: import("./simTypes").EditableMicroOp,
+  name: string,
+  mapped: { kind: string; count: number },
+  seenDamage: boolean,
+  inWatch = false
+): CompiledSkillSpec["appliedModifiers"][number] | undefined {
+  const def = OP_ONLY_EFFECTS[name.replace(/\s+/g, "")];
+  if (!def) return undefined;
+  const txt = op.coeffOrValue || "";
+  const perHit = /^각\s*공격\s*마다/.test(txt);
+  // 감시표 합성 스킬(발동 조건은 감시표가 이미 확인)은 조건 글이 있어도 됨
+  if (!inWatch && /마다|비례|경우|보유\s*시|발동\s*시/.test(txt.replace(/^각\s*공격\s*마다/, ""))) return undefined;
+  const pay = op.payload || {};
+  let value: number;
+  if (def.flag) value = 1;
+  else if (def.stat === "confusion") {
+    const tm = (op.coeffOrValue || "").match(/타격\s*(\d+)\s*회/);
+    value = Number(pay.stacksPerApply ?? pay.amount ?? (tm ? tm[1] : 1));
+  } else value = def.sign * Math.abs(Number(pay.value ?? 0));
+  if (!value) return undefined;
+  const turns = (pay.durationType ?? "turn") === "turn" && pay.durationValue ? pay.durationValue : def.stat === "confusion" ? 99 : 2;
+  return {
+    side: (op.targetSide ?? "enemy") as CompiledSkillSpec["appliedModifiers"][number]["side"],
+    targetOverride: mapped.kind as CompiledSkillSpec["appliedModifiers"][number]["targetOverride"],
+    targetCount: mapped.count,
+    mod: {
+      key: `${def.stat}_op_${op.id}`,
+      label: name,
+      kind: def.kind,
+      stat: def.stat,
+      value,
+      turns,
+      baseChance: op.chancePct ?? 100,
+      timing: perHit ? "per_hit" : seenDamage ? "after_damage" : "before_damage",
+      ...(def.kind === "dot" ? { dotBasis: "target_max_hp_pct" as const } : {}),
+      ...(typeof pay.unremovable === "boolean" ? { undispellable: pay.unremovable } : {}),
+    },
+  };
 }
 
 /** 스킬 시전 시 바로 실행되는 op 인가 (트리거·조건부·호출 op 가 아님) */
@@ -2076,7 +2182,23 @@ function compileHeroSurvivalAndPassives(params: {
   }
 
   // Starting nullify / blessing / camouflage / shield from passive
+  let survHdr = "";
   for (const ln of lines) {
+    if (ln === "__RESET_SELF__") survHdr = "";
+    else if (!/^[-*]/.test(ln)) survHdr = ln.trim();
+    // 강화·초월 줄이 생존 칸 수치를 바꿈 (머리줄 없음 또는 '자신' 아래만: 초선 '아군 2명' 보호막 22% 는 감시표 op)
+    const selfHdr = survHdr === "" || survHdr === "자신";
+    // '효과 상승: 보호막 흡수량이 최대 생명력의 45%' / '마법 공격력의 185%' = 개전 보호막 (초선·오를리·윤건·니아)
+    const shUp = ln.match(/효과\s*상승\s*[:：]\s*보호막\s*흡수량이\s*(?:시전자\s*)?(최대\s*생명력|방어력|(?:물리\s*|마법\s*)?공격력)의\s*(\d+(?:\.\d+)?)%/);
+    if (shUp && survival.startingShieldRatio && selfHdr) survival.startingShieldRatio.coeff = Number(shUp[2]) / 100;
+    // '턴 상승 : 불사 지속 3턴' (베인·실비아), '턴 상승 : 위장 지속 3턴' (제인)
+    const tuImm = ln.match(/턴\s*상승\s*[:：]\s*불사\s*지속\s*(\d+)\s*턴/);
+    if (tuImm && survival.immortality && selfHdr) survival.immortality = { ...survival.immortality, turns: Number(tuImm[1]) };
+    const tuCam = ln.match(/턴\s*상승\s*[:：]\s*위장\s*지속\s*(\d+)\s*턴/);
+    if (tuCam && survival.startingCamouflageTurns && selfHdr) survival.startingCamouflageTurns = Number(tuCam[1]);
+    // '횟수 상승 : 모든 피해 무효화 횟수 4회' (스쿨드·카일 개전 무효화)
+    const nuUp = ln.match(/횟수\s*상승\s*[:：]\s*모든\s*피해\s*무효화\s*횟수\s*(\d+)\s*회/);
+    if (nuUp && survival.nullifyHits && selfHdr) survival.nullifyHits = Number(nuUp[1]);
     // '생명력이 N% 이하가 되면 무효화' 는 개전 무효화가 아님 (카일 70%)
     if (!/부활\s*시|지연\s*버프|발동\s*시|생명력이\s*\d+%\s*이하/.test(ln)) {
       const nm = ln.match(/모든\s*피해\s*무효화\s*\[?피격\s*(\d+)회/);
@@ -2163,6 +2285,17 @@ function compileHeroSurvivalAndPassives(params: {
     ["받는 보호막 감소", "shield_down_pct", -52],
     ["물리 취약", "phys_vuln_pct", 20],
     ["마법 취약", "magic_vuln_pct", 20],
+    // 2026-12-05 강화·초월 점검: 원문 [상시] 인데 칸이 없어 빠지던 효과 (상세내용 수치 우선)
+    ["막기 확률 감소", "block_rate_pct", -27],
+    ["치명타 확률 감소", "crit_rate_pct", -25],
+    ["약점 공격 확률 감소", "weak_rate_pct", -25],
+    ["효과 저항 감소", "effect_resist_pct", -30],
+    ["효과 적용 확률 감소", "effect_apply_pct", -15],
+    ["물리 피해량 증가", "phys_dmg_up_pct", 10],
+    ["마법 피해량 증가", "magic_dmg_up_pct", 10],
+    ["방어 무시 효율 증가", "def_ignore_pct", 10],
+    ["감쇄", "dr_pct", 16],
+    ["피해량 감소", "dmg_up_pct", -13],
   ];
 
   for (const ln of lines) {
@@ -2191,8 +2324,14 @@ function compileHeroSurvivalAndPassives(params: {
       continue;
     }
     if (!/상시/.test(ln) && !/효과\s*상승/.test(ln)) continue;
-    for (const [kName, stat, fb] of permMap) {
-      if (ln.includes(kName)) {
+    // 긴 이름 안에 든 짧은 이름은 빼기 ('물리 피해량 증가' 줄에 '피해량 증가' 가 또 걸리지 않게, '마법 감쇄' 는 감쇄 아님)
+    const permHits = permMap.filter(([k]) => ln.includes(k));
+    for (const [kName, stat, fb] of permHits) {
+      if (permHits.some(([k2]) => k2 !== kName && k2.includes(kName))) continue;
+      if (kName === "감쇄" && /마법\s*감쇄|물리\s*감쇄/.test(ln)) continue;
+      // '피해량 감소' = 주는 피해량 감소 디버프 (챈슬러). 받는 피해 감소 글은 아님
+      if (kName === "피해량 감소" && /받는\s*피해/.test(ln)) continue;
+      {
         const inlineM = ln.match(/(\d+(?:\.\d+)?)%/);
         const valNum = inlineM ? Number(inlineM[1]) : glossaryMap.get(kName) ?? Math.abs(fb);
         const signed = fb < 0 ? -valNum : valNum;
