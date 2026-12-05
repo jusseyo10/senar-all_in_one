@@ -90,7 +90,7 @@ const BOXES: Box[] = [
   // 실행
   { id: "sched", x: 20, y: 300, w: 185, h: 58, title: "스케줄러", sub: "스킬 턴 → 기본 공격 2회" },
   { id: "deque", x: 250, y: 300, w: 230, h: 58, title: "행동 덱", sub: "Stage0 · Interrupt · Enqueue" },
-  { id: "exec", x: 250, y: 410, w: 230, h: 58, title: "스킬 실행기", sub: "꺼낼 때 펼치기", m: "mod" },
+  { id: "exec", x: 250, y: 410, w: 230, h: 58, title: "스킬 실행기", sub: "Micro-op sequencer", m: "mod" },
   { id: "resolve", x: 250, y: 520, w: 230, h: 58, title: "판정기", sub: "피해 · 상태 · 회복 · 생존" },
   { id: "state", x: 20, y: 520, w: 185, h: 58, title: "유닛 상태", sub: "HP · 효과 · 카운터 · 쿨타임" },
   { id: "bus", x: 570, y: 520, w: 190, h: 58, title: "사건 방송", sub: "사망 · HP 넘어감 · 부활 …", m: "add" },
@@ -260,7 +260,7 @@ const MODULES: Array<{ title: string; m?: Mark; role: string; io: string; now: s
     code: "battleEngine.ts runSingleTurnQueue",
   },
   {
-    title: "스킬 실행기",
+    title: "스킬 실행기 (Micro-op sequencer)",
     m: "mod",
     role: "덱에서 꺼낸 스킬 프로그램을 그 순간의 상태로 펼쳐 실행한다.",
     io: "스킬 프로그램 → 판정기 호출, Interrupt 경계는 다시 덱 앞으로",
