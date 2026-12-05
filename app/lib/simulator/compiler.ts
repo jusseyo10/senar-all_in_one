@@ -1924,7 +1924,9 @@ function selfOrWatchTrigger(
     const p = op.payload ?? {};
     const nm = String(p.effectName || op.name || "");
     if (p.durationType !== "turn") return null;
-    if (op.opKind === "shield" || op.opKind === "revive" || /피해\s*면역|위장|무효화|권능|축복/.test(nm)) return null;
+    // 자신 외 대상의 전투 시작 피해 면역(동영 2초월 '동일 열 마법형 아군')은 survival 칸이 없어 감시표가 실행
+    const selfOnly = op.targetSide === "self" || op.targetSelector === "self";
+    if (op.opKind === "shield" || op.opKind === "revive" || /위장|무효화|권능|축복/.test(nm) || (/피해\s*면역/.test(nm) && selfOnly)) return null;
   }
   if (code === "self_hp_below") {
     const m = (op.triggerParam || op.condition || op.coeffOrValue || "").match(/(\d+)\s*%/);
@@ -2290,9 +2292,13 @@ function compileHeroSurvivalAndPassives(params: {
     }
     if (
       /전투\s*시작\s*시.*모든\s*피해\s*면역/.test(ln) ||
-      /^-\s*(?:턴\s*상승\s*:\s*)?모든\s*피해\s*면역/.test(ln)
+      /^-\s*(?:턴\s*상승\s*:\s*)?모든\s*피해\s*면역/.test(ln) ||
+      // 조건 없는 초월 '효과 추가 : 모든 피해 면역 [2턴 지속]' (자신) = 전투 시작 시 (사용자 확인 2026-12-05, 헤브니아 6초월)
+      (/^-\s*효과\s*추가\s*[:：]\s*모든\s*피해\s*면역/.test(ln) && (survHdr === "" || survHdr === "자신"))
     ) {
-      if (!/생명력이\s*\d+%\s*이하|부활\s*시|발동\s*시/.test(ln)) {
+      // '턴 상승 : 모든 피해 면역 지속 3턴' 은 앞 면역의 턴만: 개전 면역이 없으면(로지·바네사·백각·유신 = 생명력 50% 이하 면역) 개전 면역을 새로 만들지 않음
+      const turnUpOnly = /턴\s*상승/.test(ln) && !survival.startingAllImmunityTurns;
+      if (!turnUpOnly && !/생명력이\s*\d+%\s*이하|부활\s*시|발동\s*시/.test(ln)) {
         const tm = ln.match(/(\d+)턴/);
         if (tm) {
           survival.startingAllImmunityTurns = Math.max(

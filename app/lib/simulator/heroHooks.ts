@@ -184,14 +184,11 @@ export function getPreHitConditionalMult(
   }
   // 대상 디버프(버프) 1개당 피해량 증가 (세인). 패시브 것은 모든 공격에
   const countStatus = (p: NonNullable<CompiledSkillSpec["dmgUpPerTargetStatus"]>) => {
-    // 같은 효과가 겹쳐 하나로 합쳐지면 개수는 1개 (사용자 규칙 2026-12-05: 중첩·같은 효과는 디버프 개수를 늘리지 않음)
-    const n = new Set(
-      defender.fifoMods
-        .filter((m) =>
-          p.kind === "debuff" ? m.kind === "debuff" || m.kind === "dot" || m.kind === "cc" : m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
-        )
-        .map((m) => m.label || m.stat)
-    ).size;
+    // 개수 = 걸린 효과 인스턴스 수. 겹쳐 하나로 합쳐지는 효과(같은 스탯 턴제 버프·중첩형)는 엔진에서 이미 1개,
+    // 출혈 2개처럼 따로 걸리는 효과는 2개 (사용자 확인 2026-12-05: 해제도 하나씩)
+    const n = defender.fifoMods.filter((m) =>
+      p.kind === "debuff" ? m.kind === "debuff" || m.kind === "dot" || m.kind === "cc" : m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
+    ).length;
     return 1 + (p.pct / 100) * Math.min(p.cap, n);
   };
   if (skill.dmgUpPerTargetStatus) condMult *= countStatus(skill.dmgUpPerTargetStatus);
