@@ -2080,8 +2080,21 @@ export function runNvsNBattle(params: {
       u
     );
   };
+  /** 시전 때 중첩 소모 (사냥술·마력 정화·인고 N개): 모였으면 모두 소모하고 이번 시전의 추가 피해를 켬 (bonusDamage 가 읽음) */
+  const consumeStacksOnCast = (u: UnitState, skill: CompiledSkillSpec) => {
+    const scb = skill.stackConsumeBonus;
+    if (!scb) return;
+    const k = `custom_${scb.effect}`;
+    const on = (u.customCounters[k] ?? 0) >= scb.need;
+    u.customCounters[`consume_on_${skill.skillId}`] = on ? 1 : 0;
+    if (!on) return;
+    u.customCounters[k] = 0;
+    u.permanentMods = u.permanentMods.filter((m) => m.groupKey !== k);
+    pushLog("passive_proc", `${u.spec.name} [${scb.effect}] ${scb.need}개 소모`, `[${skill.name}] 추가 피해`, u);
+  };
   /** 교체를 시작하는 스킬을 쓴 직후 */
   const startTransformOnCast = (u: UnitState, skill: CompiledSkillSpec) => {
+    consumeStacksOnCast(u, skill);
     const tf = u.spec.transforms?.find((t) => t.sourceSkillId === skill.skillId);
     if (!tf || !u.alive) return;
     if (tf.turns === null) {
@@ -3411,6 +3424,47 @@ export function runNvsNBattle(params: {
             undefined,
             notes
           );
+        },
+      });
+    }
+
+    // 출혈 폭발 (비담): 대상 출혈 최대 N개를 터뜨려 (틱 피해 × 남은 턴) 합 × 배율, 출혈 소모. 공식은 추정(사용자 2026-12-05, 실측 전)
+    if (skill.bleedExplode && hasAttackPortion) {
+      const be = skill.bleedExplode;
+      microSpecs.push({
+        suffix: "-출혈 폭발",
+        runPart: (notes) => {
+          for (const target of orderedEnemyTargets) {
+            if (!target.alive) continue;
+            const bleeds = target.fifoMods.filter((m) => m.stat === "bleed" || m.stat === "split_bleed");
+            if (bleeds.length === 0) continue;
+            const use = bleeds.slice(0, be.max);
+            const aSnap = computeUnitCombatSnapshot(target);
+            let sum = 0;
+            for (const mod of use) {
+              const src = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? caster;
+              const cSnap = computeUnitCombatSnapshot(src);
+              const tick = computeDotTick({
+                casterSnapAtk: cSnap.atk,
+                casterMaxHp: src.maxHp,
+                casterDefIgnorePct: cSnap.defIgnorePct,
+                casterDmgUpPct: cSnap.dmgUpPct,
+                target,
+                targetSnap: aSnap,
+                dotBasis: mod.dotBasis ?? "atk_pct",
+                coeff: (mod.value * Math.max(1, mod.stacks)) / 100,
+                attackType: mod.dotAttackType ?? src.spec.attackType,
+                dotStat: mod.stat,
+                bleedCount: bleeds.length,
+              });
+              sum += Math.floor(tick * (mod.dotDmgMult ?? 1)) * Math.max(1, mod.turnsRemaining);
+            }
+            target.fifoMods = target.fifoMods.filter((m) => !use.includes(m));
+            const dmg = Math.floor(sum * (be.pct / 100));
+            notes.push({ kind: "debuff", text: `${target.spec.name}: 출혈 ${use.length}개 폭발 ${dmg.toLocaleString()} (추정 공식)` });
+            applyDirectSingleHpDamage(caster, target, dmg, true, false);
+          }
+          if (notes.length) pushLog(kindLog, `${baseTitle} -출혈 폭발`, `출혈 폭발 ${be.pct}% [최대 ${be.max}개] (추정 공식)`, caster, undefined, notes);
         },
       });
     }

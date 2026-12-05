@@ -1565,6 +1565,50 @@ function parseDamageAndEffectsFromText(
     }
   }
 
+  // 중첩 소모 추가 피해 (스니퍼 사냥술·에스파다 마력 정화, 사용자 2026-12-05): N개 모였을 때만 소모하고 대상 최대 생명력 % 추가 피해
+  {
+    const cm = activeText.match(/\[?([가-힣][가-힣\s]*?)\]?\s*(?:을|를)\s*(\d+)개\s*(?:우선\s*)?소모하여\s*대상\s*최대\s*생명력(?:의)?\s*(\d+(?:\.\d+)?)%(?:의)?\s*추가\s*피해\s*\(([^)]*)\)/);
+    const km = !cm
+      ? activeText.match(/\[?([가-힣][가-힣\s]*?)\]?\s*(?:을|를)\s*(\d+)개\s*(?:우선\s*)?소모하여\s*(각\s*공격마다\s*)?([^\n]*?)추가\s*피해/)
+      : null;
+    if (km) {
+      const a = km[4].match(/공격력의\s*(\d+(?:\.\d+)?)%/);
+      const d = km[4].match(/방어력의\s*(\d+(?:\.\d+)?)%/);
+      if (a || d)
+        compiledSpec.stackConsumeBonus = {
+          effect: km[1].trim(),
+          need: Number(km[2]),
+          targetMaxHpPct: 0,
+          capAtkPct: 100,
+          atkPct: a ? Number(a[1]) : 0,
+          defPct: d ? Number(d[1]) : 0,
+          everyHit: Boolean(km[3]),
+        };
+    }
+    if (cm) {
+      const capM = cm[4].match(/([\d,]+)%\s*제한/);
+      let pct = Number(cm[3]);
+      for (const ln of activeLines) {
+        const um = ln.match(/피해량\s*상승\s*:\s*대상\s*최대\s*생명력(?:의)?\s*(\d+(?:\.\d+)?)%/);
+        if (um) pct = Number(um[1]);
+      }
+      compiledSpec.stackConsumeBonus = { effect: cm[1].trim(), need: Number(cm[2]), targetMaxHpPct: pct, capAtkPct: capM ? Number(capM[1].replace(/,/g, "")) : 100 };
+      // 주 피해 줄에 최대 생명력 계수가 없으면, 초월 '피해량 상승 : 대상 최대 생명력' 이 주 피해에 잘못 붙은 것 → 뺌
+      const mainHasHp = activeLines.some((ln) => /^-\s*/.test(ln) && !/소모하여|피해량\s*상승/.test(ln) && /최대\s*생명력/.test(ln) && /피해/.test(ln));
+      if (!mainHasHp) compiledSpec.targetMaxHpCoeffPerHit = 0;
+      compiledSpec.targetMaxHpAtkCap = compiledSpec.stackConsumeBonus.capAtkPct / 100;
+    }
+    const bm = activeText.match(/출혈\s*폭발\s*(\d+(?:\.\d+)?)%\s*피해\s*\[최대\s*(\d+)개\]/);
+    if (bm) {
+      let pct = Number(bm[1]);
+      for (const ln of activeLines) {
+        const um = ln.match(/출혈\s*폭발\s*위력\s*(\d+(?:\.\d+)?)%/);
+        if (um) pct = Number(um[1]);
+      }
+      compiledSpec.bleedExplode = { pct, max: Number(bm[2]) };
+    }
+  }
+
   // 아군 쿨타임 감소 대상: 원문 머리줄로 정함 ('자신' / '자신, 공격력이 가장 높은 아군' / '자신, 아군 후열 2명'),
   // 무한의 탑·시련의 탑 한정 줄(벨리카)은 PVP 에서 빼기
   if (compiledSpec.reduceAllyCdSec > 0 && compiledSpec.reduceAllyCdSec < 999) {
@@ -2172,6 +2216,8 @@ function compileHeroSurvivalAndPassives(params: {
             if (prevAura) prevAura.mod.value = signed;
             continue;
           }
+          // 앞에 같은 상시 효과가 없으면 중첩 효과(사냥술·마력 정화 등)의 수치 상승 → 감시표 중첩 실행기가 반영, 새 상시 효과로 만들지 않음
+          if (/\(중첩\)/.test(passiveText)) continue;
         }
         if (curSide === "self") {
           permanentMods.push(tpl);

@@ -218,11 +218,41 @@ const DETAIL_STATS: Array<[RegExp, string, number]> = [
   [/마법\s*공격력이\s*(\d+(?:\.\d+)?)%\s*증가/, "magic_atk_pct", 1],
   [/물리\s*공격력이\s*(\d+(?:\.\d+)?)%\s*증가/, "phys_atk_pct", 1],
   [/치명타\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/, "crit_rate_pct", 1],
+  [/(?<![가-힣])방어력이\s*(\d+(?:\.\d+)?)%\s*증가/, "def_pct", 1],
   [/효과\s*저항이\s*(\d+(?:\.\d+)?)%\s*증가/, "effect_resist_pct", 1],
   [/방어력을\s*(\d+(?:\.\d+)?)%\s*무시/, "def_ignore_pct", 1],
 ];
 /** 스킬 원문의 '부가효과 상세내용' 에서 효과 이름 단락을 찾아 스탯 목록으로 */
-export function customEffectStats(raw: string | null | undefined, effect: string): Array<{ stat: string; value: number }> {
+const UPGRADE_WORDS: Array<[RegExp, string]> = [
+  [/물리\s*피해량\s*증가/, "phys_dmg_up_pct"],
+  [/마법\s*피해량\s*증가/, "magic_dmg_up_pct"],
+  [/피해량\s*증가/, "dmg_up_pct"],
+  [/치명타\s*확률\s*증가/, "crit_rate_pct"],
+  [/효과\s*저항\s*증가/, "effect_resist_pct"],
+  [/물리\s*공격력\s*증가/, "phys_atk_pct"],
+  [/마법\s*공격력\s*증가/, "magic_atk_pct"],
+  [/물리\s*취약/, "phys_vuln_pct"],
+  [/마법\s*취약/, "magic_vuln_pct"],
+];
+/** '스킬 강화 효과 - 효과 상승 : 물리 피해량 증가 13%' 가 중첩 효과의 1중첩 수치를 올림 (스니퍼 사냥술 11 → 13) */
+function applyEnhanceUpgrade(raw: string, effect: string, out: Array<{ stat: string; value: number }>, enhanced: boolean, transcendence: number) {
+  let inEnh = false;
+  for (const ln of raw.split(/\r?\n/)) {
+    if (/^스킬\s*강화\s*효과/.test(ln)) { inEnh = enhanced; continue; }
+    const tm = ln.match(/^(\d+)초월\s*효과/);
+    if (tm) { inEnh = Number(tm[1]) <= transcendence; continue; }
+    if (/^부가\s*효과\s*상세/.test(ln)) break;
+    if (!inEnh) continue;
+    const m = ln.match(/효과\s*상승\s*:\s*(.+?)\s*(?:효과\s*)?(\d+(?:\.\d+)?)%/);
+    if (!m) continue;
+    const br = m[1].match(/\[([^\]]+)\]/);
+    if (br && br[1].replace(/\s+/g, "") !== effect.replace(/\s+/g, "")) continue;
+    const hit = UPGRADE_WORDS.find(([re]) => re.test(m[1]));
+    const o = hit && out.find((x) => x.stat === hit[1]);
+    if (o) o.value = Math.sign(o.value || 1) * Number(m[2]);
+  }
+}
+export function customEffectStats(raw: string | null | undefined, effect: string, enhanced = false, transcendence = 0): Array<{ stat: string; value: number }> {
   const txt = String(raw || "");
   const at = txt.search(/부가\s*효과\s*상세/);
   if (at < 0) return [];
@@ -231,12 +261,15 @@ export function customEffectStats(raw: string | null | undefined, effect: string
   if (i < 0) return [];
   const body: string[] = [];
   for (let k = i + 1; k < lines.length && !/^-\s*/.test(lines[k]); k++) body.push(lines[k]);
-  const text = body.join(" ");
+  // '주는 마법 피해량이 8% 치명타 확률이 10% 증가합니다' 처럼 한 문장에 둘 → 앞 수치에도 '증가/감소' 붙임
+  const tail = body.join(" ").match(/(증가|감소)합니다/);
+  const text = tail ? body.join(" ").replace(/(\d+(?:\.\d+)?)%\s+(?!증가|감소)(?=[가-힣])/g, `$1% ${tail[1]} `) : body.join(" ");
   const out: Array<{ stat: string; value: number }> = [];
   for (const [re, stat, sign] of DETAIL_STATS) {
     const m = text.match(re);
     if (m && !out.some((o) => o.stat === stat)) out.push({ stat, value: sign * Number(m[1]) });
   }
+  applyEnhanceUpgrade(txt, effect, out, enhanced, transcendence);
   return out;
 }
 /** '운명의 실을 3개 보유할 시 … 모든 피해 무효화 [피격 N회]' 같은 모아서 터지는 효과 */
@@ -564,7 +597,7 @@ export function createWatchTable(rt: WatchRuntime) {
           }
           return;
         }
-        const stats = customEffectStats(g.raw, effName2);
+        const stats = customEffectStats(g.raw, effName2, owner.spec.skillEnhanced !== false, owner.spec.transcendence);
         if (stats.length) {
           const stackM = op.coeffOrValue.match(/(\d+)\s*(?:회\s*)?중첩(?!\])/);
           const maxM = op.coeffOrValue.match(/최대\s*(\d+)\s*중첩/);

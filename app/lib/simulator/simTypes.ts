@@ -280,6 +280,19 @@ export interface CompiledSkillSpec {
   reduceAllyCdSec: number;
   /** 쿨타임 감소 대상이 '자신'뿐 (델론즈 변신 기본 공격 '자신 - 스킬 쿨타임 감소 19초') */
   reduceCdSelfOnly?: boolean;
+  /** '[사냥술]을 4개 우선 소모하여 대상 최대 생명력 20%의 추가 피해 (공격력의 1,000% 제한)' (스니퍼·에스파다) */
+  stackConsumeBonus?: {
+    effect: string;
+    need: number;
+    targetMaxHpPct: number;
+    capAtkPct: number;
+    /** 카르마 '[인고]를 4개 소모하여 각 공격마다 마법 공격력의 39%, 방어력의 45% 관통 추가 피해' */
+    atkPct?: number;
+    defPct?: number;
+    everyHit?: boolean;
+  };
+  /** '출혈 폭발 120% 피해 [최대 3개]' (비담): 출혈 개수·남은 턴 비례, 소모. 공식은 추정 */
+  bleedExplode?: { pct: number; max: number };
   /** 자신 + 다른 아군 (나타·라이언 '자신, 공격력이 가장 높은 아군', 리 '자신, 아군 후열 2명') */
   reduceCdExtra?: { kind: "highest_atk" | "back_row"; count: number };
   increaseEnemyCdSec: number;

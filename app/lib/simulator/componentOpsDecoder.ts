@@ -245,6 +245,8 @@ const TRIGGER_RULES: Rule[] = [
   { re: /자신의\s*(?:모든\s*)?공격\s*(\d+)회\s*발동\s*(?:시|후|마다)/, apply: (m, t) => setT(t, "on_attack_count", Number(m[1])) },
   { re: /(?:자신\s*포함\s*)?아군(?:의|이)\s*스킬\s*(\d+)회\s*발동\s*시/, apply: (m, t) => setMissing(t, "ally_skill_count", Number(m[1])) },
   { re: /자신이\s*적의\s*공격(?:에)?\s*(?:(\d+)회(?:에)?\s*)?적중\s*당할\s*시/, apply: (m, t) => setT(t, "on_hit_received_count", Number(m[1] || 1)) },
+  // '자신이 피격 1회 시 인고 1중첩' (카르마): 적중당할 시와 같은 감시 (예전엔 전투 시작 시로 오독)
+  { re: /자신이\s*피격\s*(\d+)회\s*시/, apply: (m, t) => setT(t, "on_hit_received_count", Number(m[1])) },
   { re: /아군이\s*적의\s*공격에\s*(\d+)회\s*적중\s*당할/, apply: (m, t) => setMissing(t, "ally_hit_received_count", Number(m[1])) },
   // '자신이 막기 성공 1회 시' (아리스 각성기): 막을 때마다 그 공격자에게
   { re: /자신이\s*막기\s*성공\s*(\d+)회\s*시/, apply: (m, t) => setMissing(t, "on_block_count", Number(m[1])) },

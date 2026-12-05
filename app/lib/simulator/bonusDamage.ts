@@ -89,6 +89,29 @@ export function evalBonusDamage(
   units: UnitState[]
 ): BonusDamageResult {
   // 스킬 자신의 op + 패시브의 적 대상 추가 피해 op(예: 파이 '화상 상태 대상 공격 시') — 패시브는 모든 공격에 붙는다
+  // 중첩 소모 추가 피해 (스니퍼 사냥술·에스파다 마력 정화·카르마 인고): 시전 때 엔진이 N개를 소모했으면(consume_on_스킬) 추가
+  let consumed: BonusDamageResult | null = null;
+  const scb = skill.stackConsumeBonus;
+  if (scb && caster.customCounters[`consume_on_${skill.skillId}`] && (scb.everyHit || hitIndex === 0)) {
+    consumed = { ...ZERO, extraTargetMaxHpCoeff: scb.targetMaxHpPct / 100, extraAtkCoeff: (scb.atkPct ?? 0) / 100, extraDefCoeff: (scb.defPct ?? 0) / 100 };
+  }
+  const base = evalBonusOps(caster, target, skill, hitIndex, units);
+  if (!consumed) return base;
+  return {
+    ...base,
+    extraTargetMaxHpCoeff: base.extraTargetMaxHpCoeff + consumed.extraTargetMaxHpCoeff,
+    extraAtkCoeff: base.extraAtkCoeff + consumed.extraAtkCoeff,
+    extraDefCoeff: base.extraDefCoeff + consumed.extraDefCoeff,
+  };
+}
+
+function evalBonusOps(
+  caster: UnitState,
+  target: UnitState,
+  skill: CompiledSkillSpec,
+  hitIndex: number,
+  units: UnitState[]
+): BonusDamageResult {
   const passive = caster.spec.passiveSkill;
   const passiveOps =
     passive && passive !== skill

@@ -231,6 +231,16 @@ export function engineSkillView(u: CompiledUnitSpec, slot: string, name: string,
     if (sk.dmgUpPerTargetStatus) labels.push(`보유하고 있는 ${sk.dmgUpPerTargetStatus.kind === "buff" ? "버프" : "디버프"} 1개당`);
     if (sk.dmgUpPerFewerTargetPct) labels.push("피해 대상이 1명 줄어들 때마다");
     if (sk.resetCdOnKill) labels.push("쿨타임 초기화");
+    if (sk.stackConsumeBonus) {
+      const b = sk.stackConsumeBonus;
+      items.push(`[${b.effect}] ${b.need}개 모였으면 모두 소모 → 대상 최대 생명력 ${b.targetMaxHpPct}% 추가 피해 (공격력 ${b.capAtkPct}% 제한)`);
+      labels.push("소모하여", b.effect);
+      coeffs.push(b.targetMaxHpPct);
+    }
+    if (sk.bleedExplode) {
+      items.push(`출혈 폭발 ${sk.bleedExplode.pct}% [최대 ${sk.bleedExplode.max}개]: 출혈마다 (틱 피해 × 남은 턴) 합 × 배율, 소모 (추정 공식)`);
+      labels.push("출혈 폭발");
+    }
     if (sk.ignoreDefensePct) labels.push("방어 무시");
     if (sk.castPrecondition === "ally_has_removable_debuff") labels.push("해제 가능한 디버프가 있어야 사용 가능");
     for (const tf of u.transforms ?? []) {

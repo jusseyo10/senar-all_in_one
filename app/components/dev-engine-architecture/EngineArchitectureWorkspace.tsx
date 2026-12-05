@@ -995,9 +995,7 @@ const HARD: Hard[] = [
   { hero: "토미오카 기유", slot: "passive", what: "고통 감내 (최대 생명력 10% 이상 직접 피해의 75% 를 5턴 나눠 받음)", text: "같음", v: "ok" },
   { hero: "루디", slot: "passive", what: "각성: 전투 시작 시 모든 아군 링크 (링크 감소율은 원문)", text: "같음", v: "ok" },
   { hero: "아리스", slot: "awakening", what: "각성 패시브 켜질 때 모든 적 받는 회복량 감소 52%, 방어 무시 40% (원문에서 % 읽음)", text: "같음", v: "ok" },
-  { hero: "성진우", slot: "passive", what: "레벨업(기본 2회·스킬 1회·적 사망·부활 시 레벨 증가) 미구현", text: "역경을 이겨낸 자 [상시], 레벨 최대 30(6초월 40)", v: "none" },
   { hero: "오르카", slot: "passive", what: "불공정 계약 미구현", text: "자신 포함 아군이 스킬 2회 발동 시 불공정 계약", v: "none" },
-  { hero: "카르마", slot: "passive", what: "인고 중첩은 쌓이지만 2스킬 '[인고] 4개 소모' 추가 피해 미구현", text: "피격 1회 시 인고 1중첩 [최대 4중첩] / [인고]를 4개 소모하여 각 공격마다 마공 39%·방어력 45% 관통 추가 피해", v: "none" },
   { hero: "레긴레이프", slot: "passive", what: "고유 효과의 스킬 쿨타임 초기화 미구현", text: "(조화의 비원 상세) 스킬 쿨타임을 초기화합니다", v: "none" },
 ];
 const HARD_SKILL: Record<string, Record<string, string>> = {
