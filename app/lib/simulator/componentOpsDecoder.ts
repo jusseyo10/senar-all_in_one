@@ -215,7 +215,7 @@ const TRIGGER_RULES: Rule[] = [
     re: /(대상|자신)(?:의\s*현재|이\s*잃은|의)\s*생명력에\s*비례해\s*최대\s*(\d+)%만큼\s*피해량\s*증가/,
     apply: (m, t) => t.notes.push(`HP 비례 피해량 증가 최대 ${m[2]}% (${m[1]})`),
   },
-  { re: /대상이\s*\[([^\]]+)\]\s*상태일\s*경우/, apply: (m, t) => (t.requireTargetStatus = m[1]) },
+  { re: /대상이\s*\[?([^\]\s]+?)\]?\s*상태일\s*경우/, apply: (m, t) => (t.requireTargetStatus = m[1]) },
   { re: /대상이\s*([^,]*?형(?:,\s*[^,]*?형)*)일\s*경우/, apply: (m, t) => (t.targetFilterAdd = m[1]) },
   { re: /무한의\s*탑|시련의\s*탑/, apply: (_m, t) => t.notes.push("무한의 탑·시련의 탑 한정") },
   { re: /버프의\s*본래\s*턴보다\s*초과/, apply: (_m, t) => t.notes.push("본래 턴 초과 불가") },
@@ -552,7 +552,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const effText = text
       .replace(/^.*?(?:시|경우|되면)[,，]\s*/, "")
       .replace(/^(?:(?:자신|아군|적군|해당\s*스킬)[^,]*?(?:발동|사망|처치|적중\s*당할|걸릴|해제|부활)\s*(?:시|후)|(?:불굴|불사|부활|권능)\s*발동\s*시|(?:아군|적군|적)?\s*(?:\d+명\s*)?사망\s*시(?=\s*(?:시전자|자신|스킬|각성|치명|모든|불굴)))\s*/, "")
-      .replace(/^대상이\s*\[[^\]]+\]\s*(?:상태일|보유)\s*(?:경우|시)\s*/, "")
+      .replace(/^대상이\s*\[?[^\]\s]+?\]?\s*(?:상태일|보유)\s*(?:경우|시)\s*/, "")
+      // "(대상이 잃은 생명력에 비례해 최대 50%만큼 피해량 증가)" 는 피해 op 의 속성(효과 아님)
+      .replace(/\s*\((?:대상|자신)[^)]*비례해[^)]*피해량\s*증가\)/g, "")
       .replace(/디버프\(([^)]*)\)\s*해제/g, "디버프 해제($1)");
     const offset = text.length - effText.length >= 0 && text.endsWith(effText) ? text.length - effText.length : 0;
 
@@ -737,7 +739,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const text = fixTypos(c.source_text || "").trim();
     const m = text.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
     const head = m ? m[1].trim() : "";
-    const body = m ? m[2].trim() : text;
+    let body = m ? m[2].trim() : text;
     const addLike = /추가$/.test(head) || !m || /^(자신|모든\s*아군|모든\s*적군|아군|적군)$/.test(head);
     // "피해량 추가: … 시 각 공격마다 … 추가 피해" = 새 조건부 추가 피해 (린 용린성하)
     const newBonus = /^피해량\s*추가/.test(head) && /추가\s*피해/.test(body) && /(시|경우|마다)\s/.test(body);
@@ -769,10 +771,15 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     if (/대상\s*수/.test(head)) {
       const hdr = (c.target_selector_text || "").trim();
       const main = ops.find((o) => o.opKind === "damage") ?? ops.find((o) => o.targetSide === "enemy") ?? ops[0];
+      // "빙극 효과 대상 적군 3명" = 그 효과 op 만
+      const effOnly = body.match(/^(.+?)\s*효과\s*대상\s*(.+)$/);
+      if (effOnly) body = effOnly[2].trim();
       const bodySide = parseTarget(body).side;
       const sideOk = (o: EditableMicroOp) => o.targetSelector !== "self" && (!/적군|아군/.test(body) || o.targetSide === bodySide);
-      let pool = ops.filter((o) => o.target === hdr && o.transcendenceTag !== "upgrade" && sideOk(o));
-      if (!pool.length) pool = ops.filter((o) => o.target === main?.target && sideOk(o));
+      let pool = effOnly
+        ? ops.filter((o) => o.payload?.effectName && o.payload.effectName.replace(/\s+/g, "") === effOnly[1].replace(/\s+/g, "") && sideOk(o))
+        : ops.filter((o) => o.target === hdr && o.transcendenceTag !== "upgrade" && sideOk(o));
+      if (!pool.length && !effOnly) pool = ops.filter((o) => o.target === main?.target && sideOk(o));
       if (!pool.length) {
         issues.push({ kind: "unmapped_upgrade", text, note: head });
         lines.push(lineOf(c, "none", []));
