@@ -191,6 +191,66 @@ function resolveSkillRawText(sk: SimHeroSkillData): string {
   return out.join("\n");
 }
 
+/** 행동 제어 효과 이름 → 엔진 칸 (원문 해석·op 효과 만들기 공용) */
+const CC_PAIRS: Array<[RegExp, string, string]> = [
+  [/기절/, "stun", "기절"],
+  [/감전/, "shock", "감전"],
+  [/빙극/, "glacial_freeze", "빙극"],
+  [/빙결/, "freeze", "빙결"],
+  [/깊은\s*수면/, "deep_sleep", "깊은 수면"],
+  [/수면/, "sleep", "수면"],
+  [/공포/, "fear", "공포"],
+  [/마비/, "paralysis", "마비"],
+  [/석화/, "petrify", "석화"],
+  [/침묵/, "silence", "침묵"],
+  [/실명/, "blind", "실명"],
+  [/오라/, "aura", "오라"],
+];
+
+/** 지속 피해 효과 이름 → 엔진 칸, 기본 계수 */
+const DOT_PAIRS: Array<[RegExp, string, string, number]> = [
+  [/홍염/, "flame", "홍염", 1.2],
+  [/화상/, "burn", "화상", 0.8],
+  [/극독/, "poison", "극독", 0.3],
+  [/출혈/, "bleed", "출혈", 0.55],
+  [/즉사/, "instant_death", "즉사", 0.2],
+];
+
+/** 능력치 버프·디버프 이름 → 엔진 칸, 기본값(음수 = 감소) */
+const STAT_BUFF_PAIRS: Array<[string, string, number]> = [
+  ["협공 확률 증가", "coop_rate_pct", 15],
+  ["모든 공격력 증가", "all_atk_pct", 20],
+  ["물리 공격력 증가", "phys_atk_pct", 25],
+  ["마법 공격력 증가", "magic_atk_pct", 25],
+  ["방어력 증가", "def_pct", 22],
+  ["보스 대상 피해량 증가", "boss_dmg_up_pct", 33],
+  ["피해량 증가", "dmg_up_pct", 20],
+  ["치명타 확률 증가", "crit_rate_pct", 20],
+  ["치명타 피해 증가", "crit_dmg_pct", 35],
+  ["약점 공격 확률 증가", "weak_rate_pct", 25],
+  ["막기 확률 증가", "block_rate_pct", 20],
+  ["효과 적중 증가", "effect_hit_pct", 25],
+  ["효과 저항 증가", "effect_resist_pct", 25],
+  ["받는 피해 감소", "dr_pct", 18],
+  // 마법 감쇄 N턴 (헬레니아 2스 아군 3명, 2026-12-06): 받는 마법 피해 감소 = 버프
+  ["마법 감쇄", "magic_vuln_pct", -24],
+  ["피해량 감소", "dmg_up_pct", -17],
+  ["모든 공격력 감소", "all_atk_pct", -22],
+  ["물리 공격력 감소", "phys_atk_pct", -25],
+  ["마법 공격력 감소", "magic_atk_pct", -25],
+  ["방어력 감소", "def_pct", -29],
+  ["막기 확률 감소", "block_rate_pct", -27],
+  ["치명타 확률 감소", "crit_rate_pct", -25],
+  ["약점 공격 확률 감소", "weak_rate_pct", -25],
+  ["효과 저항 감소", "effect_resist_pct", -30],
+  ["물리 취약", "phys_vuln_pct", 20],
+  ["마법 취약", "magic_vuln_pct", 20],
+  ["받는 회복량 감소", "heal_down_pct", -40],
+  ["받는 보호막 감소", "shield_down_pct", -52],
+  ["받는 회복량 증가", "incoming_heal_pct", 30],
+  ["반격 확률 증가", "counter_rate_pct", 34],
+];
+
 function parseDamageAndEffectsFromText(
   hero: SimHeroData,
   sk: SimHeroSkillData,
@@ -819,23 +879,9 @@ function parseDamageAndEffectsFromText(
     }
 
     // Crowd control (separate 감전 shock, 빙극 glacial_freeze, 오라 aura, 깊은 수면 deep_sleep)
-    const ccPairs: Array<[RegExp, string, string]> = [
-      [/기절/, "stun", "기절"],
-      [/감전/, "shock", "감전"],
-      [/빙극/, "glacial_freeze", "빙극"],
-      [/빙결/, "freeze", "빙결"],
-      [/깊은\s*수면/, "deep_sleep", "깊은 수면"],
-      [/수면/, "sleep", "수면"],
-      [/공포/, "fear", "공포"],
-      [/마비/, "paralysis", "마비"],
-      [/석화/, "petrify", "석화"],
-      [/침묵/, "silence", "침묵"],
-      [/실명/, "blind", "실명"],
-      [/오라/, "aura", "오라"],
-    ];
     // 괄호 안 조건 글의 효과 이름은 거는 효과가 아님 (미스트 '즉사 … (대상이 공포 상태일 경우 해제 불가 즉사로 적용)')
     const lnCore = ln.replace(/\([^)]*\)/g, "");
-    for (const [re, stat, label] of ccPairs) {
+    for (const [re, stat, label] of CC_PAIRS) {
       if (re.test(lnCore) && !/면역|저항|상승\s*:/.test(ln)) {
         if (stat === "freeze" && /빙극/.test(ln)) continue;
         if (stat === "sleep" && /깊은\s*수면/.test(ln)) continue;
@@ -1008,14 +1054,7 @@ function parseDamageAndEffectsFromText(
     }
 
     // DoTs
-    const dotPairs: Array<[RegExp, string, string, number]> = [
-      [/홍염/, "flame", "홍염", 1.2],
-      [/화상/, "burn", "화상", 0.8],
-      [/극독/, "poison", "극독", 0.3],
-      [/출혈/, "bleed", "출혈", 0.55],
-      [/즉사/, "instant_death", "즉사", 0.2],
-    ];
-    for (const [re, stat, label, fallbackCoeff] of dotPairs) {
+    for (const [re, stat, label, fallbackCoeff] of DOT_PAIRS) {
       const lnDot = ln.replace(/\([^)]*\)/g, "");
       if (re.test(lnDot) && !/면역|폭발|턴\s*감소|상승\s*:|적용\s*확률|확률\s*증가|상태일\s*경우|상태인\s*대상|보유\s*시|보유한\s*적/.test(lnDot)) {
         const gPct = glossaryMap.get(label);
@@ -1252,40 +1291,7 @@ function parseDamageAndEffectsFromText(
     }
 
     // Standard % Buffs & Debuffs via Glossary Lookup
-    const statBuffPairs: Array<[string, string, number]> = [
-      ["협공 확률 증가", "coop_rate_pct", 15],
-      ["모든 공격력 증가", "all_atk_pct", 20],
-      ["물리 공격력 증가", "phys_atk_pct", 25],
-      ["마법 공격력 증가", "magic_atk_pct", 25],
-      ["방어력 증가", "def_pct", 22],
-      ["보스 대상 피해량 증가", "boss_dmg_up_pct", 33],
-      ["피해량 증가", "dmg_up_pct", 20],
-      ["치명타 확률 증가", "crit_rate_pct", 20],
-      ["치명타 피해 증가", "crit_dmg_pct", 35],
-      ["약점 공격 확률 증가", "weak_rate_pct", 25],
-      ["막기 확률 증가", "block_rate_pct", 20],
-      ["효과 적중 증가", "effect_hit_pct", 25],
-      ["효과 저항 증가", "effect_resist_pct", 25],
-      ["받는 피해 감소", "dr_pct", 18],
-      // 마법 감쇄 N턴 (헬레니아 2스 아군 3명, 2026-12-06): 받는 마법 피해 감소 = 버프
-      ["마법 감쇄", "magic_vuln_pct", -24],
-      ["피해량 감소", "dmg_up_pct", -17],
-      ["모든 공격력 감소", "all_atk_pct", -22],
-      ["물리 공격력 감소", "phys_atk_pct", -25],
-      ["마법 공격력 감소", "magic_atk_pct", -25],
-      ["방어력 감소", "def_pct", -29],
-      ["막기 확률 감소", "block_rate_pct", -27],
-      ["치명타 확률 감소", "crit_rate_pct", -25],
-      ["약점 공격 확률 감소", "weak_rate_pct", -25],
-      ["효과 저항 감소", "effect_resist_pct", -30],
-      ["물리 취약", "phys_vuln_pct", 20],
-      ["마법 취약", "magic_vuln_pct", 20],
-      ["받는 회복량 감소", "heal_down_pct", -40],
-      ["받는 보호막 감소", "shield_down_pct", -52],
-      ["받는 회복량 증가", "incoming_heal_pct", 30],
-      ["반격 확률 증가", "counter_rate_pct", 34],
-    ];
-    for (const [kName, stat, fallbackVal] of statBuffPairs) {
+    for (const [kName, stat, fallbackVal] of STAT_BUFF_PAIRS) {
       if (ln.includes(kName)) {
         // '피해량 감소' = 주는 피해량 감소 디버프 (레이첼 염화 17%). 받는 피해 감소·감소할 때마다 같은 글은 제외
         if (kName === "피해량 감소" && (/받는\s*피해|감소할\s*때마다|모든\s*피해량\s*감소\s*효과/.test(ln) || !/\[\d+%\s*확률\]|\d+\s*턴/.test(ln))) continue;
@@ -1513,12 +1519,32 @@ function parseDamageAndEffectsFromText(
             if (matchedVar) {
               // 조건부 추가 피해는 조건 글(대상이 [X] 상태일 경우, 각 공격마다 …)을 원래 줄에서 읽으므로 글은 원래 것을 유지
               const keepText = activeOp.opKind === "conditional_bonus_damage" ? { coeffOrValue: activeOp.coeffOrValue } : {};
+              const baseText = activeOp.coeffOrValue;
               activeOp = hydrateMicroOpV2({ ...activeOp, ...matchedVar, ...keepText });
+              OP_BASE_TEXT.set(activeOp, baseText);
             }
           }
           activeOps.push(activeOp);
           // 옛 컴파일 칸(피해 계수·대상·회복 계수·효과 수치)은 '스킬 시전 시 바로 실행되는 op' 로만 덮는다.
           // 트리거 op(권능 발동 시, 반격 시 등)·조건부 추가 피해·대상 상태 조건 op 는 감시표/추가 피해 실행기가 따로 처리한다.
+          // 대상 상태 조건 효과 op (칼 헤론 '전뢰의 표식 상태일 경우 감전' 등): 원문에 같은 효과가 없을 때만 op 로 만든다 (C 5단계)
+          if (
+            OP_TEMPLATE_ON &&
+            activeOp.payload?.requireTargetStatus &&
+            ["immediate", "on_hit"].includes(activeOp.triggerType ?? "immediate") &&
+            !["damage", "conditional_bonus_damage", "passive_trigger"].includes(activeOp.opKind)
+          ) {
+            const nk2 = (x: string) => x.replace(/^-/, "").replace(/[\[\]\s]/g, "").replace(/^모든/, "");
+            const tmpl = effectTemplateFromName(activeOp.name, activeOp.coeffOrValue || "");
+            if (tmpl && !compiledSpec.appliedModifiers.some((m) => nk2(m.mod.label) === nk2(tmpl.label))) {
+              const mt = v2TargetToSelectorKind(activeOp.targetSide, activeOp.targetSelector, activeOp.targetCount);
+              const fb = opTemplateModifier(activeOp, activeOp.name, mt, seenDamage, /_watch\d+$/.test(sk.id), compiledSpec.attackType);
+              if (fb) {
+                compiledSpec.appliedModifiers.push(fb);
+                opMatchedMods.add(fb);
+              }
+            }
+          }
           if (!isCastTimeOp(activeOp)) continue;
 
           const mappedTarget = v2TargetToSelectorKind(
@@ -1617,6 +1643,15 @@ function parseDamageAndEffectsFromText(
           } else if (activeOp.opKind === "heal") {
             // '지속 회복' op 는 즉시 회복이 아니다 (원문 줄의 지속 회복 효과가 처리)
             const isHot = /지속\s*회복/.test(`${activeOp.name} ${activeOp.coeffOrValue}`);
+            // 원문에 지속 회복이 없으면 op 로 만든다 (C 5단계)
+            if (OP_TEMPLATE_ON && isHot && /^-?지속\s*회복$/.test(activeOp.name.trim()) && !compiledSpec.appliedModifiers.some((m) => m.mod.stat === "continuous_heal")) {
+              const fb = opTemplateModifier(activeOp, "지속 회복", mappedTarget, seenDamage, /_watch\d+$/.test(sk.id), compiledSpec.attackType);
+              if (fb) {
+                fb.mod.baseChance = 100;
+                compiledSpec.appliedModifiers.push(fb);
+                opMatchedMods.add(fb);
+              }
+            }
             if (activeOp.payload?.value && !isHot) {
               compiledSpec.healCoeff = activeOp.payload.value / 100;
               // 회복 기준 칸도 op 가 기준 (C 2단계): 원문 해석 대신 op payload.basis
@@ -1670,8 +1705,14 @@ function parseDamageAndEffectsFromText(
             const cleanName = activeOp.name.replace(/^-/, "").trim();
             // 같은 이름 효과가 여러 줄이면(예: 크리스 즉사 + 6초월 효과 추가 즉사) op 순서대로 하나씩 짝짓는다
             // 이름은 띄어쓰기·'모든' 접두 차이를 무시 (op '약점공격 확률 증가' ↔ 원문 '약점 공격 확률 증가', '모든 피해량 증가' ↔ '피해량 증가')
-            const nk = (x: string) => x.replace(/\s+/g, "").replace(/^모든/, "");
+            const nk = (x: string) => x.replace(/[\s\[\]]+/g, "").replace(/^모든/, "");
             const sameName = (m: { mod: { label: string } }) => m.mod.label === cleanName || nk(m.mod.label) === nk(cleanName);
+            // '대상이 [X] N중첩 이상일 경우 …' 처럼 효과 이름이 조건에만 나오는 op 는 효과를 거는 op 가 아님 (팔라누스 포화 회복·방어 무시 전환)
+            const opCore = (activeOp.coeffOrValue || "").replace(/\([^)]*\)/g, "");
+            const condOnlyOp =
+              /(?:이상|상태)일\s*경우/.test(opCore) &&
+              !nk(opCore.replace(/^.*?일\s*경우/, "")).includes(nk(cleanName).replace(/^표식:/, ""));
+            if (condOnlyOp) continue;
             const matchedMod =
               compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName && !opMatchedMods.has(m)) ??
               compiledSpec.appliedModifiers.find((m) => sameName(m) && !opMatchedMods.has(m)) ??
@@ -1679,7 +1720,7 @@ function parseDamageAndEffectsFromText(
               // op '피해 면역' ↔ 원문 '물리 피해 면역'·'마법 피해 면역' (호킨·리·헬레니아 강화 지속 3턴)
               (/면역$/.test(cleanName) ? compiledSpec.appliedModifiers.find((m) => nk(m.mod.label).endsWith(nk(cleanName)) && !opMatchedMods.has(m)) : undefined);
             // 원문 해석에 없는 효과라도 엔진 칸이 있으면 op 로 효과를 만든다 (전엔 짝 없는 op 를 버림: 중독·도발·빗나감 확률 증가·혼란 등)
-            const fb = !matchedMod ? opOnlyModifier(activeOp, cleanName, mappedTarget, seenDamage, /_watch\d+$/.test(sk.id)) : undefined;
+            const fb = !matchedMod ? opOnlyModifier(activeOp, cleanName, mappedTarget, seenDamage, /_watch\d+$/.test(sk.id), compiledSpec.attackType) : undefined;
             if (fb) {
               compiledSpec.appliedModifiers.push(fb);
               opMatchedMods.add(fb);
@@ -1689,7 +1730,7 @@ function parseDamageAndEffectsFromText(
               matchedMod.mod.baseChance = activeOp.chancePct;
               // 링크 감소율은 원문 파싱(스킬 강화 '링크 시 피해 감소율' 반영)을 그대로 둔다
               // op 수치는 크기만(부호 없음). 원문 파싱이 감소(음수)로 본 효과는 부호를 유지
-              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link" && matchedMod.mod.stat !== "debt" && matchedMod.mod.stat !== "mana_backflow") {
+              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link" && matchedMod.mod.stat !== "debt" && matchedMod.mod.stat !== "mana_backflow" && matchedMod.mod.stat !== "mark") {
                 const ov = activeOp.payload.value;
                 matchedMod.mod.value = matchedMod.mod.value < 0 && ov > 0 ? -ov : ov;
               }
@@ -1975,15 +2016,117 @@ const OP_ONLY_EFFECTS: Record<string, { stat: string; kind: "buff" | "debuff" | 
   흡혈: { stat: "lifesteal_pct", kind: "buff", sign: 1 },
   치명타피해감소: { stat: "crit_dmg_pct", kind: "debuff", sign: -1 },
 };
+const OP_TEMPLATE_ON = true;
+/** 초월 variant 로 글이 바뀐 op 의 원래 글 (효과 이름 확인용) */
+const OP_BASE_TEXT = new WeakMap<object, string>();
+/**
+ * 효과 이름 → 엔진 효과 틀 (원문 해석과 같은 표: CC_PAIRS·DOT_PAIRS·STAT_BUFF_PAIRS + 단순 효과).
+ * op 에서 효과를 만들 때 쓴다 (C 5단계). 수치는 op 값, 없으면 표 기본값.
+ */
+type EffectTemplate = { stat: string; kind: "buff" | "debuff" | "dot" | "cc" | "hot"; label: string; value: number; signed?: boolean; extra?: Record<string, unknown>; turns99?: boolean };
+const SIMPLE_EFFECTS: Record<string, Omit<EffectTemplate, "label">> = {
+  영멸: { stat: "eternal_death", kind: "debuff", value: -1 },
+  회복불가: { stat: "heal_block", kind: "debuff", value: -1 },
+  버프차단: { stat: "buff_block", kind: "debuff", value: -1 },
+  위장: { stat: "camouflage", kind: "buff", value: 1 },
+  모든피해면역: { stat: "all_immunity", kind: "buff", value: 1 },
+  물리피해면역: { stat: "phys_immunity", kind: "buff", value: 1 },
+  마법피해면역: { stat: "magic_immunity", kind: "buff", value: 1 },
+  행동제어면역: { stat: "cc_immunity", kind: "buff", value: 1 },
+  폭탄: { stat: "bomb", kind: "debuff", value: 1 },
+  수호령: { stat: "guardian_spirit", kind: "buff", value: 1 },
+  마력역류: { stat: "mana_backflow", kind: "debuff", value: 1 },
+};
+function effectTemplateFromName(name0: string, txt = ""): EffectTemplate | undefined {
+  const name = name0.replace(/^-/, "").replace(/^\[|\]$/g, "").trim();
+  let n = name.replace(/\s+/g, "");
+  // op 이름 '피해 면역' 은 글이 종류를 말함 (모든·물리·마법 피해 면역)
+  if (n === "피해면역") n = /물리\s*피해\s*면역/.test(txt) ? "물리피해면역" : /마법\s*피해\s*면역/.test(txt) ? "마법피해면역" : "모든피해면역";
+  for (const [re, stat, label] of CC_PAIRS) if (label.replace(/\s+/g, "") === n) return { stat, kind: "cc", label, value: stat === "deep_sleep" ? 30 : stat === "sleep" ? 7 : 1 };
+  for (const [, stat, label, coeff] of DOT_PAIRS) if (label === n) return { stat, kind: "dot", label, value: coeff * 100, signed: true };
+  for (const [kName, stat, fb] of STAT_BUFF_PAIRS) {
+    const lbl = kName === "피해량 감소" ? "모든 피해량 감소" : kName;
+    if (lbl.replace(/\s+/g, "") === n || (kName !== "피해량 감소" && kName.replace(/\s+/g, "") === n.replace(/^모든/, "") && kName !== "피해량 증가"))
+      return { stat, kind: stat.includes("vuln") ? (fb > 0 ? "debuff" : "buff") : fb < 0 ? "debuff" : "buff", label: lbl, value: fb, signed: true };
+  }
+  if (n === "피해량증가" || n === "모든피해량증가") return { stat: "dmg_up_pct", kind: "buff", label: "피해량 증가", value: 20, signed: true };
+  const simple = SIMPLE_EFFECTS[n];
+  if (simple) return { ...simple, label: { 모든피해면역: "모든 피해 면역", 물리피해면역: "물리 피해 면역", 마법피해면역: "마법 피해 면역" }[n] ?? name };
+  const mk = name.match(/^표식\s*:\s*(.+)$/);
+  if (mk) return { stat: "mark", kind: "debuff", label: `표식: ${mk[1].trim()}`, value: 1, extra: { key: `mark_${mk[1].trim()}` } };
+  if (n === "지속회복") return { stat: "continuous_heal", kind: "hot", label: "지속 회복", value: 15, signed: true };
+  if (n === "링크") return { stat: "link", kind: "buff", label: "링크", value: 20, signed: true };
+  if (n === "피해무효화" || n === "모든피해무효화") return { stat: "nullify", kind: "buff", label: "피해 무효화", value: 1, turns99: true };
+  return undefined;
+}
+
+/** 효과 틀이 있는 op → 엔진 효과 (조건 글이 붙은 op 는 다른 실행기 몫이라 제외) */
+function opTemplateModifier(
+  op: import("./simTypes").EditableMicroOp,
+  name: string,
+  mapped: { kind: string; count: number },
+  seenDamage: boolean,
+  inWatch: boolean,
+  attackType: SimAttackType
+): CompiledSkillSpec["appliedModifiers"][number] | undefined {
+  const txt = op.coeffOrValue || "";
+  const t = effectTemplateFromName(name, txt);
+  if (!t) return undefined;
+  // 글에 효과 이름이 없는 op 는 분해 실수 (미스트 '즉사 … (공포 상태일 경우 …)' 줄에서 나온 '공포' op)
+  const nTxt = txt.replace(/\([^)]*\)/g, "").replace(/[\s\[\]]+/g, "");
+  const nLbl = t.label.replace(/^표식:\s*/, "").replace(/[\s\[\]]+/g, "").replace(/^모든/, "");
+  const baseTxt = (OP_BASE_TEXT.get(op) ?? txt).replace(/\([^)]*\)/g, "").replace(/[\s\[\]]+/g, "");
+  if (txt && !nTxt.includes(nLbl) && !baseTxt.includes(nLbl) && !(t.stat === "nullify" && /무효화/.test(nTxt)) && !(t.stat === "dmg_up_pct" && /피해량/.test(nTxt))) return undefined;
+  const perHit = /^각\s*공격\s*마다/.test(txt);
+  // 괄호 안 글은 조건이 아님 (편성 조건은 macroCondition, '(대상이 공포 상태일 경우 해제 불가 …)' 는 부가 설명)
+  const core = txt.replace(/\([^)]*\)/g, "").replace(/^각\s*공격\s*마다/, "");
+  const pay = op.payload || {};
+  // 대상 상태 조건은 효과에 requireTargetStatus 로 (괄호 밖 조건 글일 때만)
+  const reqRaw = typeof pay.requireTargetStatus === "string" && /상태일\s*경우|중첩\s*이상\s*보유|대상에게/.test(core) ? pay.requireTargetStatus : undefined;
+  const reqM = reqRaw?.match(/^(.+?)\s*(\d+)\s*중첩\s*이상$/);
+  const req = reqRaw ? (reqM ? { name: reqM[1].replace(/[\[\]]/g, "").trim(), minStacks: Number(reqM[2]) } : { name: reqRaw.replace(/[\[\]]/g, "").trim() }) : undefined;
+  const coreNoReq = req ? core.replace(/^.*?(?:상태일\s*경우|보유\s*중이면|대상에게)\s*,?/, "") : core;
+  if (!inWatch && /마다|비례|경우|보유\s*시|발동\s*시|상태일|상태인/.test(coreNoReq)) return undefined;
+  const mc = op.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
+  let value = t.value;
+  if (t.stat === "nullify") value = Number(pay.value ?? pay.durationValue ?? (txt.match(/피격\s*(\d+)회/)?.[1] ?? 1));
+  else if (t.signed && pay.value !== undefined && Number(pay.value)) value = (t.value < 0 ? -1 : 1) * Math.abs(Number(pay.value));
+  const turns = t.turns99 ? 99 : (pay.durationType ?? "turn") === "turn" && pay.durationValue ? Number(pay.durationValue) : pay.durationType === "always" ? 99 : 2;
+  const stacksM = txt.match(/최대\s*(\d+)중첩/);
+  return {
+    side: (op.targetSide ?? "enemy") as CompiledSkillSpec["appliedModifiers"][number]["side"],
+    targetOverride: mapped.kind as CompiledSkillSpec["appliedModifiers"][number]["targetOverride"],
+    targetCount: mapped.count,
+    mod: {
+      key: `${t.stat}_op_${op.id}`,
+      label: t.label,
+      kind: t.kind,
+      stat: t.stat,
+      value,
+      turns,
+      baseChance: op.chancePct ?? 100,
+      timing: perHit ? "per_hit" : seenDamage ? "after_damage" : "before_damage",
+      ...(t.kind === "dot" ? { dotBasis: t.stat === "instant_death" ? ("target_current_hp_pct" as const) : ("atk_pct" as const), dotAttackType: attackType } : {}),
+      ...(t.stat === "aura" ? { auraFixedAtkPct: Number(pay.value ?? 15) } : {}),
+      ...(pay.maxStacks || stacksM ? { maxStacks: Number(pay.maxStacks ?? stacksM![1]) } : {}),
+      ...(typeof pay.unremovable === "boolean" ? { undispellable: pay.unremovable } : t.stat === "nullify" ? { undispellable: true } : {}),
+      ...(req ? { requireTargetStatus: req } : {}),
+      ...(mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
+      ...(t.extra ?? {}),
+    } as CompiledSkillSpec["appliedModifiers"][number]["mod"],
+  };
+}
+
 function opOnlyModifier(
   op: import("./simTypes").EditableMicroOp,
   name: string,
   mapped: { kind: string; count: number },
   seenDamage: boolean,
-  inWatch = false
+  inWatch = false,
+  attackType: SimAttackType = "physical"
 ): CompiledSkillSpec["appliedModifiers"][number] | undefined {
   const def = OP_ONLY_EFFECTS[name.replace(/\s+/g, "")];
-  if (!def) return undefined;
+  if (!def) return OP_TEMPLATE_ON ? opTemplateModifier(op, name, mapped, seenDamage, inWatch, attackType) : undefined;
   const txt = op.coeffOrValue || "";
   const perHit = /^각\s*공격\s*마다/.test(txt);
   // 감시표 합성 스킬(발동 조건은 감시표가 이미 확인)은 조건 글이 있어도 됨
