@@ -189,7 +189,7 @@ export type WatchEvent =
   | { type: "death"; unit: UnitState; scope?: "self" | "others" }
   | { type: "skill_cast"; unit: UnitState }
   | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[] }
-  /** 자기 행동 1회 (반격·연쇄 포함, 패시브 추격 제외). active = 스킬1·2·각성기 */
+  /** 자기 행동 1회 (반격·연속 발동 포함, 패시브 추격 제외). active = 스킬1·2·각성기 */
   | { type: "self_action"; unit: UnitState; basic: boolean; active: boolean }
   /** 행동이 끝난 뒤 생명력 N% 이하 진입 확인 */
   | { type: "hp_check" }

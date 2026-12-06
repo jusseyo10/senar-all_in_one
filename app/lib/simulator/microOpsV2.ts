@@ -33,7 +33,7 @@ export const OP_KIND_META: Record<
   hp_conversion: { label: "생명력 전환", desc: "현재 HP를 지정 비율로 강제 변환" },
   hp_swap: { label: "생명력 교환", desc: "대상과 시전자 현재 HP 비율 교환" },
   resource_stack: { label: "고유 중첩/표식", desc: "귀면·우위·표식 등 스택 획득/소모" },
-  passive_trigger: { label: "패시브/연쇄 발동", desc: "조건 충족 시 연쇄/반격/추가 스킬 발동" },
+  passive_trigger: { label: "패시브/연속 발동", desc: "조건 충족 시 연속 발동/반격/추가 스킬 발동" },
   custom: { label: "기타", desc: "특수 기믹" },
 };
 
@@ -227,7 +227,7 @@ export const OP_NAME_PRESETS: Record<MicroOpKind, string[]> = {
   cd_shift: ["쿨타임 감소", "쿨타임 초기화", "쿨타임 증가"],
   hp_conversion: ["생명력 전환"],
   hp_swap: ["생명력 교환"],
-  passive_trigger: ["연쇄 발동", "패시브 스킬 발동", "반격 발동", "협공 발동"],
+  passive_trigger: ["연속 발동", "패시브 스킬 발동", "반격 발동", "협공 발동"],
   custom: ["기타 효과"],
 };
 

@@ -234,7 +234,7 @@ export function onSkillResolvedHeroHook(
   }
 
   // 1-B. 직접 공격 대상 처치 시 연속 발동 (델론즈 죽음의 일격, 윤건, 이브, 프레이야, 여포, 브란즈&브란셀, 바엘, 실베스타, 젠이츠, 아리스, 쥬다스, 탄지로, 키리엘, 발리스타)
-  // 중요: 링크·방호로 비타겟 적이 대신 죽은 경우(killedTargets 비어 있음)에는 연쇄 미발동!
+  // 중요: 링크·방호로 비타겟 적이 대신 죽은 경우(killedTargets 비어 있음)에는 연속 발동 미발동!
   if (killedTargets.length > 0 && skill.chainOnKill && !skill.skillId.includes("_chain")) {
     const ch = skill.chainOnKill;
     const targetSkill = ch.targetSkillName
@@ -252,16 +252,16 @@ export function onSkillResolvedHeroHook(
         caster,
         scaledSkill,
         "chain",
-        `${name} 연쇄 [${targetSkill.name}] (${pctLabel}% 위력)`,
+        `${name} 연속 발동 [${targetSkill.name}] (${pctLabel}% 위력)`,
         ch.powerScale
       );
       // 연속 발동이 나가면 원래 스킬 쿨타임은 연속 발동 시전이 끝난 뒤부터 돈다 (사용자 2026-12-06, 윤건 2스 112초).
-      // 그 뒤 끼어든 행동(연쇄로 죽은 아일린 부활 등)의 시간은 다시 쿨에서 빠짐
+      // 그 뒤 끼어든 행동(연속 발동으로 죽은 아일린 부활 등)의 시간은 다시 쿨에서 빠짐
       if (skill.cooldownSec > 0 && skill.slot !== "basic" && (caster.cooldowns[skill.skillId] ?? 0) > 0) {
         const hastePct = computeUnitCombatSnapshot(caster).hastePct;
         caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
       }
-    }, caster.spec.unitId, `${name} 연쇄 [${targetSkill.name}]`);
+    }, caster.spec.unitId, `${name} 연속 발동 [${targetSkill.name}]`);
   }
 
   // 2. 관우 해제한 디버프 1개당 지속 회복은 원문 줄(perDispelledDebuff)이 처리. 루시 지속 회복은 원문에 없어 삭제

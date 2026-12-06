@@ -2656,7 +2656,7 @@ export function runNvsNBattle(params: {
       // 발동 카운터(self_action)는 선언 순간에 보냄 (declareAttack)
       watch?.emit({ type: "hp_check" });
       // [엄호 N%] (하연, 사용자 확인 2026-12-05): 자신이 기본 공격 시 N% 확률로 아군 1명(무작위, 행동 제어·사망 제외)이
-      // 하연이 친 대상 중 1명(무작위)을 기본 공격. 반격처럼 별도 행동(쿨·각성 게이지 영향 없음), 반격·연쇄로 한 기본 공격에는 안 나감
+      // 하연이 친 대상 중 1명(무작위)을 기본 공격. 반격처럼 별도 행동(쿨·각성 게이지 영향 없음), 반격·연속 발동으로 한 기본 공격에는 안 나감
       if (!reasonTag && skill.slot === "basic" && hitTargets.length > 0 && caster.alive) {
         const coverRate = caster.permanentMods.filter((m) => m.stat === "cover_rate_pct").reduce((a, m) => a + m.value, 0);
         const coverPool = [...hitTargets];
@@ -4095,7 +4095,7 @@ export function runNvsNBattle(params: {
     const superiorityMissIds = new Set<string>();
     const effectNotes: BattleEffectNote[] = [];
     const prevEffectNotes = activeEffectNotes;
-    // 발동 시점 검토: 반격·연쇄·추격은 macro op 하나짜리로 보고 끝에서 macro 끝·스킬 끝 효과를 함께 실행
+    // 발동 시점 검토: 반격·연속 발동·추격은 macro op 하나짜리로 보고 끝에서 macro 끝·스킬 끝 효과를 함께 실행
     const prevMacroEnd = currentMacroEnd;
     const prevSkillEnd = currentSkillEnd;
     const exMacroEnd: Array<() => void> = [];
@@ -4740,7 +4740,7 @@ export function runNvsNBattle(params: {
           }
         }
 
-        // 공격 대상(orderedEnemyTargets)으로 지정된 적이 사망·부활·불사·불굴 발동 시에만 처치(연쇄) 인정 (링크·방호로 대신 죽은 비타겟은 제외)
+        // 공격 대상(orderedEnemyTargets)으로 지정된 적이 사망·부활·불사·불굴 발동 시에만 처치(연속 발동) 인정 (링크·방호로 대신 죽은 비타겟은 제외)
         const prevDc = prevDeathCountMap.get(target.spec.unitId) ?? 0;
         if (
           (wasAliveMap.get(target.spec.unitId) && !target.alive) ||
@@ -4810,7 +4810,7 @@ export function runNvsNBattle(params: {
     }
     activeQueueSource = prevStackSource;
 
-    // Hero post-skill hooks (kill CD reset, 관우/루시 해제 후 지속회복, 밀리아 고정피해, 윤건 70% 연쇄 등)
+    // Hero post-skill hooks (kill CD reset, 관우/루시 해제 후 지속회복, 밀리아 고정피해, 윤건 70% 연속 발동 등)
     onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
 
     // Interrupt & Post-action reactions (CC해제 -> unshift, 카운터/여포패시브/반격 -> push)

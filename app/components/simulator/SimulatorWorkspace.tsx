@@ -1500,7 +1500,7 @@ export default function SimulatorWorkspace({
                                 : log.kind === "cc_skip"
                                 ? "행동불가"
                                 : log.kind === "chain"
-                                ? "연쇄"
+                                ? "연속 발동"
                                 : log.kind === "counter"
                                 ? "반격"
                                 : log.kind === "passive_proc"
@@ -1616,7 +1616,7 @@ export default function SimulatorWorkspace({
                         { id: "survival", label: "생존기 발동" },
                         { id: "death", label: "사망 처리" },
                         { id: "expire_proc", label: "만료·지연 발동" },
-                        { id: "chain", label: "연쇄·추가타" },
+                        { id: "chain", label: "연속 발동·추가타" },
                         { id: "counter", label: "반격" },
                         { id: "passive_proc", label: "패시브 반응" },
                         { id: "reserve_cancel", label: "예약·상태 정리" },

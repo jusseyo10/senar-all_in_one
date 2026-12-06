@@ -149,7 +149,7 @@ export const GAP_KINDS: Record<string, GapKind> = {
     id: "G15",
     severity: "partial",
     title: "연속 발동 위력",
-    why: "'처치 시 N% 위력으로 최대 N회 연속 발동' — passive_trigger(연쇄 발동)는 있지만 위력 % 를 담는 칸이 없어 글로만 적힘",
+    why: "'처치 시 N% 위력으로 최대 N회 연속 발동' — passive_trigger(연속 발동)는 있지만 위력 % 를 담는 칸이 없어 글로만 적힘",
     need: "passive_trigger payload: { powerPct, maxChain, skillRef }",
   },
   G16: {

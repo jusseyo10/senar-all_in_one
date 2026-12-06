@@ -211,11 +211,11 @@ export const HAND_MADE_OPS: Record<string, OpLike[]> = {
     op("damage", "-데미지", tgt("enemy", "n_random", 4), "마공 95% + 방무 40% + 관통 × 2타", {
       pay: dmg([["magic_atk", 95]], 2, { ignoreDefensePct: IGNORE_DEF, piercing: true }),
     }),
-    op("passive_trigger", "-연쇄 [번뇌의 단죄]", tgt("enemy", "n_random", 4), "위력 100% (직접 피해로 처치 시)", {
+    op("passive_trigger", "-연속 발동 [번뇌의 단죄]", tgt("enemy", "n_random", 4), "위력 100% (직접 피해로 처치 시)", {
       q: "Enqueue",
       trig: "on_kill",
       cond: "해당 스킬의 직접 피해로 적군 처치 시",
-      pay: { effectName: "연쇄 [번뇌의 단죄]", value: 100, valueUnit: "%" },
+      pay: { effectName: "연속 발동 [번뇌의 단죄]", value: 100, valueUnit: "%" },
       gapIds: ["G15"],
       gapNote: "연속 발동 위력(100%)·횟수 제한 칸이 없음. 원문에 '최대 N회' 가 없어 무제한인지 1회인지 불분명",
     }),
@@ -332,11 +332,11 @@ export const HAND_MADE_OPS: Record<string, OpLike[]> = {
   ],
   "100586-awakened-skill2": [
     op("damage", "-데미지", tgt("enemy", "single"), "공 174% × 5타 (강화)", { pay: dmg([["phys_atk", 174]], 5) }),
-    op("passive_trigger", "-연쇄 [죽음의 일격]", tgt("enemy", "single"), "위력 100% (최대 1회)", {
+    op("passive_trigger", "-연속 발동 [죽음의 일격]", tgt("enemy", "single"), "위력 100% (최대 1회)", {
       q: "Enqueue",
       trig: "on_kill",
       cond: "해당 스킬로 적군 처치 시",
-      pay: { effectName: "연쇄 [죽음의 일격]", value: 100, valueUnit: "%", maxCount: 1 },
+      pay: { effectName: "연속 발동 [죽음의 일격]", value: 100, valueUnit: "%", maxCount: 1 },
       gapIds: ["G15"],
       gapNote: "연속 발동 위력·최대 횟수를 담는 정식 칸이 없음 (payload 에만 적음)",
     }),
@@ -350,11 +350,11 @@ export const HAND_MADE_OPS: Record<string, OpLike[]> = {
       gapIds: ["G04"],
       gapNote: "'현재 생명력이 시전자 공격력 120% 초과 대상은 제외' 조건을 담을 칸이 없음",
     }),
-    op("passive_trigger", "-연쇄 [사신난무]", tgt("enemy", "single"), "위력 100% (최대 1회)", {
+    op("passive_trigger", "-연속 발동 [사신난무]", tgt("enemy", "single"), "위력 100% (최대 1회)", {
       q: "Enqueue",
       trig: "on_kill",
       cond: "해당 스킬로 적군 처치 시",
-      pay: { effectName: "연쇄 [사신난무]", value: 100, valueUnit: "%", maxCount: 1 },
+      pay: { effectName: "연속 발동 [사신난무]", value: 100, valueUnit: "%", maxCount: 1 },
       gapIds: ["G15"],
       gapNote: "연속 발동 위력·최대 횟수 칸 없음",
     }),

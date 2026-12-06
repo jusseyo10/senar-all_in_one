@@ -493,7 +493,7 @@ const ICON_CLOCK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" st
 const ICON_ZAP='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>';
 const ICON_SPARK=c=>`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>`;
 const TR_ICON={2:A+'tr2.webp',6:A+'tr6.webp'};
-const OP_KIND={damage:'데미지',buff_dispel:'버프 해제',debuff_dispel:'디버프 해제',turn_reduce:'턴제 감소',cd_shift:'쿨타임 증감',hp_conversion:'생명력 전환',heal:'회복',shield:'보호막',revive:'부활',status_cc:'행동제어(CC)',status_dot:'지속피해(DoT)',stat_mod:'스탯 버프/디버프',survival:'생존기',passive_trigger:'패시브/연쇄',custom:'기타'};
+const OP_KIND={damage:'데미지',buff_dispel:'버프 해제',debuff_dispel:'디버프 해제',turn_reduce:'턴제 감소',cd_shift:'쿨타임 증감',hp_conversion:'생명력 전환',heal:'회복',shield:'보호막',revive:'부활',status_cc:'행동제어(CC)',status_dot:'지속피해(DoT)',stat_mod:'스탯 버프/디버프',survival:'생존기',passive_trigger:'패시브/연속 발동',custom:'기타'};
 const TR_TAG={base:['기본/공통','t-base'],t2_add:['2초월 추가','t-t2'],t6_add:['6초월 추가','t-t6'],t12_add:['12초월 추가','t-t12'],t_variant:['초월 변경(분기)','t-var']};
 
 /* 초월로 바뀌는 값을 기본 스킬 설명에 반영 (보라색). … 로 감싼 부분이 바뀐 값 */

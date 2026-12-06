@@ -3600,7 +3600,7 @@ export function decodeSkillToMicroOps(params: {
         id: mkId(),
         queueType: "Enqueue",
         opKind: "passive_trigger",
-        name: `-연쇄 [${compiled.chainOnKill.targetSkillName ?? skill.name}]`,
+        name: `-연속 발동 [${compiled.chainOnKill.targetSkillName ?? skill.name}]`,
         target: defaultTgt,
         chancePct: 100,
         condition: "적군 처치 시",
