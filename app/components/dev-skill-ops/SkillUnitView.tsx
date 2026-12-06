@@ -210,8 +210,9 @@ export function buildSections(params: {
           opIds: (fi.item.opIds ?? []).filter((id) => byId.has(id)),
           head: (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-1.5 rounded bg-white border border-[#d0d7de] text-[11.5px] font-semibold">{GROUP_LABEL[fi.item.group]}</span>
-              <b>{fi.item.trigger}</b>
+              {/* 종류 배지 + 어떤 조건인지 = 상자 머리에서 가장 눈에 띄게 (사용자 2026-12-06) */}
+              <span className="px-2 py-0.5 rounded-md bg-[#334155] text-white text-[12.5px] font-bold">{GROUP_LABEL[fi.item.group]}</span>
+              <b className="text-[14.5px] font-extrabold text-[#17263d]">{fi.item.trigger}</b>
               <span className="ml-auto">
                 <TimingSelect fi={fi} saving={saving === fi.item.key} onSave={onSave} />
               </span>

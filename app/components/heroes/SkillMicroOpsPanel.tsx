@@ -88,11 +88,12 @@ interface Props {
 const gidOf = (op: EditableMicroOp) => op.macroGroupId || `solo_${op.id}`;
 
 /** sub-macro(M1, M2 …) 묶음 색: 중괄호·라벨·macro 실행 머리 (차분한 파스텔) */
+// 각성(보라)·스킬 강화(초록)·6성(노랑)·초월(보라) 색과 겹치지 않게: 파랑 → 주황 → 장미 → 회갈 (사용자 2026-12-06)
 const GROUP_TONE = [
   { text: "#1d4ed8", line: "#9db4dd", head: "#eef3ff" },
-  { text: "#13795b", line: "#94c9b0", head: "#e9f6ef" },
-  { text: "#9a6700", line: "#e0c27a", head: "#fbf4e2" },
-  { text: "#6d28d9", line: "#c3b1ea", head: "#f3eefc" },
+  { text: "#c2410c", line: "#f0b48f", head: "#fdf0e7" },
+  { text: "#be185d", line: "#eaa7c4", head: "#fcedf3" },
+  { text: "#6b5444", line: "#c7b5a6", head: "#f4efea" },
 ];
 
 export default function SkillMicroOpsPanel({
@@ -917,10 +918,10 @@ export default function SkillMicroOpsPanel({
                           </div>
                           {idxs.length > 0 && (
                             <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">
-                              {/* 표 머리줄 = 연한 회청 배경 + 굵은 글씨 + 두꺼운 아래 선 (사용자 2026-12-06: 제목·내용 구분) */}
-                              <div className="px-3 pt-1.5 pb-1 text-[12.5px] font-bold text-[#1f2328] border-b-2 border-[#c9d3df] bg-[#e9eef5]">원문 줄</div>
-                              <div className="pt-1.5 pb-1 border-b-2 border-[#c9d3df] bg-[#e9eef5]">
-                                <div className={`${OP_COLS_NG} pl-1 pr-3 text-[12.5px] font-bold text-[#1f2328]`}>
+                              {/* 표 머리줄 = 내용과 구분만 (연한 배경·아래 선), 강조는 상자 머리 조건에 (사용자 2026-12-06) */}
+                              <div className="px-3 pt-1 pb-1 text-[12px] font-semibold text-[#57606a] border-b border-[#d8dee6] bg-[#f3f5f8]">원문 줄</div>
+                              <div className="pt-1 pb-1 border-b border-[#d8dee6] bg-[#f3f5f8]">
+                                <div className={`${OP_COLS_NG} pl-1 pr-3 text-[12px] font-semibold text-[#57606a]`}>
                                   <span />
                                   <span className="whitespace-nowrap">μ-ops #</span>
                                   <span>종류</span>
