@@ -404,7 +404,7 @@ export default function SkillMicroOpsPanel({
           <button
             type="button"
             onClick={() => setOpenId(sel ? null : op.id)}
-            className={`relative w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1.5 text-[12.5px] leading-snug ${sel ? "bg-[#e4efff]" : addTag || op.transcendenceTag === "upgrade" ? "bg-[#f3efff] hover:bg-[#ebe4ff]" : "hover:bg-[#eef2f7]"}`}
+            className={`relative w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1.5 text-[12.5px] leading-snug ${sel ? "bg-[#e4efff]" : addTag ? "bg-[#f3efff] hover:bg-[#ebe4ff]" : op.transcendenceTag === "upgrade" ? "bg-[#ecfdf3] hover:bg-[#dcfce7]" : "hover:bg-[#eef2f7]"}`}
           >
             <span className="relative self-stretch">
               {!noGroup && multi && (
@@ -416,19 +416,19 @@ export default function SkillMicroOpsPanel({
               {!noGroup && groupStart[i] && <span className={`relative ml-[16px] text-[11px] font-bold ${multi ? "text-[#2f55b5]" : "text-[#57606a]"}`}>M{groupNo[i]}</span>}
             </span>
             <span className="font-mono text-[11px] text-[#57606a]">{i + 1}</span>
-            <span>
+            <span className="flex flex-wrap items-start gap-1 min-w-0">
               <span className="px-1 rounded text-[10.5px] font-bold text-white whitespace-nowrap" style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}>
                 {kindLabel(op.opKind)}
               </span>
               {addTag > 0 && (
                 <span
-                  className={`ml-1 px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${transcendence >= addTag ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}
+                  className={`px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${transcendence >= addTag ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}
                   title={transcendence >= addTag ? `${addTag}초월 달성: 추가된 효과` : `${addTag}초월 미달성: 달성하면 추가`}
                 >
-                  {addTag}초월 추가{transcendence >= addTag ? "" : " · 미달"}
+                  {addTag}초월 추가
                 </span>
               )}
-              {op.transcendenceTag === "upgrade" && <span className="ml-1 px-1 rounded text-[10.5px] font-bold whitespace-nowrap bg-[#7c3aed] text-white" title="스킬 강화로 추가된 효과">강화</span>}
+              {op.transcendenceTag === "upgrade" && <span className="px-1 rounded text-[10.5px] font-bold whitespace-nowrap bg-[#d1fae5] text-[#064e3b] border border-[#6ee7b7]" title="스킬 강화로 추가된 효과">강화</span>}
             </span>
             <b className="text-[#0f172a] break-keep">{cleanName(op.name)}</b>
             <span className={`text-[#1d4ed8] break-keep ${actM ? strike(valueText(actM, actV?.payload || {}), valueText(op)) : ""}`}>{valueText(op)}</span>
@@ -468,10 +468,10 @@ export default function SkillMicroOpsPanel({
                   <span className="font-mono text-[11px] text-[#57606a]">↳</span>
                   <span>
                     <span className={`px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${reached ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}>
-                      {vr.minTranscendence}초월{reached ? "" : " 미달"}
+                      {vr.minTranscendence}초월
                     </span>
                   </span>
-                  <span className="text-[#57606a]">{reached ? "" : "변경 예정"}</span>
+                  <span />
                   {cell(dv, valueText(op), "text-[#1d4ed8]")}
                   {cell(dt, targetText(op), merged.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]")}
                   {cell(dg, trigText(op), "text-[#1f2328]")}
@@ -746,8 +746,7 @@ export default function SkillMicroOpsPanel({
           <div className={`px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""} ${inactive(op) ? "opacity-45" : ""}`}>
             {l ? (
               <>
-                {l.section === "transcendence" && <span className="mr-1 px-1 rounded bg-[#6741d9] text-white text-[11px] font-semibold">{l.level}초월</span>}
-                {l.section === "upgrade" && <span className="mr-1 px-1 rounded bg-[rgba(209,250,229,.9)] text-[#064e3b] text-[11px] font-semibold">강화</span>}
+                {/* 초월·강화로 추가된 줄은 종류 칸 태그로 충분 → 원문 앞 pill 없음 */}
                 <SkillText text={l.text} />
               </>
             ) : (
@@ -837,7 +836,6 @@ export default function SkillMicroOpsPanel({
                       const idxs = sec.opIds.map((id) => idxOf.get(id)).filter((x): x is number => x !== undefined);
                       // 이 단계 op 가 전부 아직 안 열린 초월 추가 op 면 단계 전체를 비활성처럼 (바엘 2초월 연속 발동 등)
                       const allOff = idxs.length > 0 && idxs.every((i) => inactive(ops[i]));
-                      const offTr = allOff ? Math.min(...idxs.map((i) => ({ t2_add: 2, t6_add: 6, t12_add: 12 } as Record<string, number>)[String(ops[i].transcendenceTag)] ?? 0)) : 0;
                       if (sec.tone === "empty")
                         return (
                           <div key={sec.key} className="border border-dashed border-[#d0d7de] rounded-xl px-3 py-1 text-[12.5px] opacity-50">
@@ -849,16 +847,7 @@ export default function SkillMicroOpsPanel({
                       return (
                         <div key={sec.key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
                           <div className={`px-3 py-1.5 text-[13px] ${headCls} ${allOff ? "opacity-45" : ""}`}>
-                            {allOff ? (
-                              <div className="flex items-center gap-2">
-                                <div className="min-w-0">{sec.head}</div>
-                                <span className="ml-auto px-1.5 rounded border border-[#a78bfa] bg-white text-[11px] font-bold text-[#6d28d9] whitespace-nowrap">
-                                  {offTr}초월 미달 · 이 단계 비활성
-                                </span>
-                              </div>
-                            ) : (
-                              sec.head
-                            )}
+                            {sec.head}
                           </div>
                           {idxs.length > 0 && (
                             <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">
