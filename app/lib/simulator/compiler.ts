@@ -4345,6 +4345,12 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     const focusMark = parseFocusMarkSpec(passiveRawText);
 
     // Build passive counterattack skill if passive contains "반격 발동 시" (리, 루디, 제이브, 밀리아)
+    // 반격·협공 피해는 패시브 op 중 발동 조건이 on_counter / on_coop 인 것 (C 4단계): 합성 스킬에서 시전 op 로 바꿔 덮어씀
+    const specialAttackOps = (param: string): string => {
+      const raw = formSkills.filter((x) => /^passive/.test(x.slot)).flatMap((x) => safeJson<import("./simTypes").EditableMicroOp[]>(x.micro_ops_json, []));
+      const ops = raw.filter((o) => o.triggerParam === param).map((o) => ({ ...o, triggerType: "immediate", triggerParam: undefined, condition: "즉시" }));
+      return JSON.stringify(ops);
+    };
     let counterSkill: CompiledSkillSpec | undefined;
     if (/반격\s*발동\s*시/.test(passiveRawText)) {
       const pLines = getEffectiveSkillLines(passiveRawText, sl.transcendence, false);
@@ -4396,6 +4402,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
           icon_path: null,
           raw_excerpt: ["반격", ...cLines].join("\n"),
           components_json: "[]",
+          micro_ops_json: specialAttackOps("on_counter"),
         };
         counterSkill = parseDamageAndEffectsFromText(hero, syntheticSk, sl.transcendence, attackType);
       }
@@ -4443,6 +4450,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
             icon_path: null,
             raw_excerpt: ["협공", ...cLines].join("\n"),
             components_json: "[]",
+            micro_ops_json: specialAttackOps("on_coop"),
           },
           sl.transcendence,
           attackType
