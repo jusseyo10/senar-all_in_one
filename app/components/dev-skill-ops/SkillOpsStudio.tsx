@@ -46,6 +46,27 @@ const SUB_TABS: Array<[SubTab, string]> = [
 const norm = (t: string) => t.replace(/\s+/g, "");
 
 /** 검색어가 걸린 스킬 (영웅 이름·진영이 걸리면 빈 배열 = 영웅 자체가 걸림) */
+/** 도감·스탯 DB 와 같은 반짝이 (구세나 = 보라, 전설 스페셜 = 주황) */
+function Sparkle({ rar }: { rar: string }) {
+  const sp = rar === "구세나" ? { img: "sparkle-legend.png", g: "rgba(175,120,255,.62)" } : rar === "전설 스페셜" ? { img: "sparkle-special.webp", g: "rgba(255,160,90,.55)" } : null;
+  if (!sp) return null;
+  const mask = "radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)";
+  return (
+    <>
+      <div className="absolute inset-0 pointer-events-none" style={{ background: `radial-gradient(circle at 92% 7%,${sp.g} 0%,transparent 24%)`, mixBlendMode: "screen", opacity: 0.7 }} />
+      <img src={`/encyclopedia/assets/${sp.img}`} alt="" className="absolute pointer-events-none" style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: mask, maskImage: mask }} />
+    </>
+  );
+}
+/** 도감과 같은 유형 아이콘 */
+const ROLE_ICON: Record<string, string> = {
+  공격형: "/encyclopedia/assets/role-attack.webp",
+  만능형: "/encyclopedia/assets/role-universal.webp",
+  마법형: "/encyclopedia/assets/role-magic.webp",
+  지원형: "/encyclopedia/assets/role-support.webp",
+  방어형: "/encyclopedia/assets/role-defense.webp",
+};
+
 function matchSkills(h: HeroView, q: string): Array<{ formIdx: number; s: SkillView; where: string }> | null {
   const k = norm(q);
   if (!k) return [];
@@ -340,18 +361,7 @@ export default function SkillOpsStudio() {
               <div onClick={() => pick(h)} className={`flex items-center gap-3 px-3 py-2 cursor-pointer ${h.id === sel ? "" : "hover:bg-[#f6f8fa]"}`}>
                 <div className="relative w-14 h-14 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
                   {h.img && <img src={h.img} alt="" className="w-full h-full object-cover" loading="lazy" />}
-                  {(() => {
-                    // 도감·스탯 DB 와 같은 반짝이 (구세나 = 보라, 전설 스페셜 = 주황)
-                    const sp = h.rar === "구세나" ? { img: "sparkle-legend.png", g: "rgba(175,120,255,.62)" } : h.rar === "전설 스페셜" ? { img: "sparkle-special.webp", g: "rgba(255,160,90,.55)" } : null;
-                    if (!sp) return null;
-                    const mask = "radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)";
-                    return (
-                      <>
-                        <div className="absolute inset-0 pointer-events-none" style={{ background: `radial-gradient(circle at 92% 7%,${sp.g} 0%,transparent 24%)`, mixBlendMode: "screen", opacity: 0.7 }} />
-                        <img src={`/encyclopedia/assets/${sp.img}`} alt="" className="absolute pointer-events-none" style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: mask, maskImage: mask }} />
-                      </>
-                    );
-                  })()}
+                  <Sparkle rar={h.rar} />
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-bold truncate">
@@ -408,15 +418,13 @@ export default function SkillOpsStudio() {
           <>
             {/* 영웅 머리 */}
             <section className="bg-white border border-[#cfd8e3] rounded-xl shadow-[0_1px_4px_rgba(23,38,61,.10)] px-4 py-3 flex flex-wrap items-center gap-4">
-              <div className="w-[64px] h-[64px] rounded-xl overflow-hidden bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee] flex-none">
+              {/* 사진 = 도감처럼 반짝이 + 왼쪽 아래 유형 아이콘 (사용자 2026-12-06), 회색 설명 줄은 뺌 */}
+              <div className="relative w-[84px] h-[84px] rounded-xl overflow-hidden bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee] flex-none">
                 {(form.img || hero.img) && <img src={form.img || hero.img} alt="" className="w-full h-full object-cover" />}
+                <Sparkle rar={hero.rar} />
+                {ROLE_ICON[hero.role] && <img src={ROLE_ICON[hero.role]} alt={hero.role} title={hero.role} className="absolute left-[3px] bottom-[3px] w-[26%] pointer-events-none" />}
               </div>
-              <div className="min-w-0">
-                <div className="text-[18px] font-extrabold leading-tight">{hero.name}</div>
-                <div className="text-[12.5px]">
-                  {hero.rar} · {hero.role} · {hero.atk} · {hero.fac}
-                </div>
-              </div>
+              <div className="min-w-0 text-[19px] font-extrabold leading-tight">{hero.name}</div>
               {hero.forms.length > 1 && (
                 <div className="inline-flex rounded-lg border border-[#d5dde8] overflow-hidden">
                   {hero.forms.map((f, i) => (
