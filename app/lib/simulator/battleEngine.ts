@@ -1404,6 +1404,8 @@ export function runNvsNBattle(params: {
     undispellable = false
   ) => {
     if (!target.alive || amount <= 0) return;
+    // 불사 상태(생명력 1 고정)에선 보호막이 의미 없어 생기지 않음 (사용자 2026-12-06)
+    if (isImmortalNow(target)) return;
     const snap = computeUnitCombatSnapshot(target);
     if (snap.buffBlocked) return;
     // 받는 보호막 감소 (이브 6초월·스쿨드): 받는 보호막량이 N% 줄어듦, 최대 100%
