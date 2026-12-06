@@ -4341,7 +4341,25 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     // 패시브 칸이 둘(손오공: '기본 공격(분신)' + 미후분신술)이면 교체 전용 기본 공격이 아닌 쪽
     const passiveSkill = compiledSkills.find((s) => s.slot === "passive" && !transformOnly.has(s)) || null;
     const passiveRawText = passiveSkill?.rawExcerpt || "";
-    const guard = parseGuardSpec(passiveRawText);
+    // 방호 대상 (C 4단계): 방호 op 의 대상 칸. 형 필터 머리줄(아군 후열(만능형)) = 진형 순·최대 2명(사용자 규칙),
+    // 'N명' 머리줄 = 무작위 N명, 그 아래 '대상이 X형일 경우' = 고른 뒤 그 형만. op 가 없으면 원문
+    const guard = ((): import("./simTypes").GuardSpec | undefined => {
+      const gOp = compiledSkills
+        .filter((x) => /^passive/.test(x.slot))
+        .flatMap((x) => x.microOps ?? [])
+        .find((o) => String(o.payload?.effectName ?? "") === "방호" && o.targetSide === "ally");
+      if (!gOp) return parseGuardSpec(passiveRawText);
+      const tgt = `${gOp.target ?? ""}`;
+      const row: "front" | "back" | "any" = gOp.targetSelector === "back_row" || /후열/.test(tgt) ? "back" : gOp.targetSelector === "front_row" || /전열/.test(tgt) ? "front" : "any";
+      const filt = String(gOp.targetFilter ?? "").match(/(공격|마법|방어|지원|만능)형/)?.[1];
+      const random = gOp.targetSelector === "n_random";
+      return {
+        row,
+        ...(filt ? (random ? { condRole: filt } : { role: filt }) : {}),
+        count: random ? gOp.targetCount ?? 2 : 2,
+        random,
+      };
+    })();
     const focusMark = parseFocusMarkSpec(passiveRawText);
 
     // Build passive counterattack skill if passive contains "반격 발동 시" (리, 루디, 제이브, 밀리아)
