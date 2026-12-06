@@ -2173,7 +2173,8 @@ function buildWatchGroups(
         maxPerRound:
           t6Round && transcendence >= Number(t6Round[1]) ? Number(t6Round[2]) : g.ops.find((o) => o.maxPerRound)?.maxPerRound,
         // '자신이 행동 제어에 걸릴 시' 는 무조건 끼어들기: 줄 선 연속 발동보다 먼저 해제 (사용자 2026-12-05)
-        queueType: g.code === "on_self_cc" || g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
+        // 부활·불사·불굴 시도 생존 후속 = 행동 정산 ① (DB Enqueue 여도, 확정 규칙 2026-12-06: 아일린·칼 헤론·카구라)
+        queueType: /^on_(self_cc|revive|immortal|indomitable)$/.test(g.code) || g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         hpPct: g.hpPct,
         requireAwakeningPassive: sk.slot === "awakening" && Boolean(spec.isAwakeningPassive),
         raw: sk.raw_excerpt ?? undefined,

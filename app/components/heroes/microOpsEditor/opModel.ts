@@ -25,8 +25,9 @@ export interface TriggerParts {
 
 export function parseTriggerParam(op: Pick<EditableMicroOp, "triggerType" | "triggerParam">): TriggerParts {
   const out: TriggerParts = { code: "", separateCast: false, rest: [] };
+  // 칸 구분은 띄어 쓴 " · " (스킬 이름 '청천벽력·진(眞)' 의 · 는 나누지 않음)
   const parts = String(op.triggerParam || "")
-    .split("·")
+    .split(/\s+·\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
   parts.forEach((p, i) => {

@@ -296,7 +296,8 @@ export function listOpTimingItems(
         .filter(Boolean)
         .sort((a, b) => b.length - a.length)[0];
       const code = t0code(g.ops) ?? "";
-      const isInt = g.ops.some((o) => o.queueType === "Interrupt") || code === "on_self_cc";
+      // 생존 후속(부활·불사·불굴 시, CC 걸릴 시)은 DB 큐 칸과 상관없이 행동 정산 ① (확정 규칙 2026-12-06)
+      const isInt = g.ops.some((o) => o.queueType === "Interrupt") || /^on_(revive|immortal|indomitable|self_cc)$/.test(code);
       const below = isBelowEffectGroup(sk.raw_excerpt, g.ops);
       const need = g.ops[0] ? parseWatchTrigger(g.ops[0])?.count ?? g.ops[0].triggerCount ?? 1 : 1;
       const stackType = g.ops.some((o) => /\d+\s*(?:중첩|레벨\s*증가)/.test(String(o.coeffOrValue || "")));

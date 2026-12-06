@@ -28,6 +28,35 @@ export function placeOps(ops: EditableMicroOp[], dec: Dec): { ops: EditableMicro
     }
     return d;
   };
+  const byName = (op: EditableMicroOp): { li: number; sc: number } => {
+    // 효과 이름이 들어 있는 원문 줄. 호출 스킬 안 줄(call: 아일린 부활 시 청천벽력·진의 '각 공격마다 방어력 감소')도 후보.
+    // 이름 바로 뒤가 숫자·[·( 이거나 줄 끝인 줄을 먼저 (감전 → '감전 [35% 확률]', '감전 효과 적용 확률 증가' 는 뒤로)
+    const lineKey = (l: DecodeLine) => fixLine(l.text).replace(/데미지/g, "피해").replace(/[[\]]/g, "");
+    const score = (l: DecodeLine, nm: string) => {
+      if (!(isOpLine(l) || l.mode === "call")) return 0;
+      const t = lineKey(l);
+      const at = t.indexOf(nm);
+      if (at < 0) return 0;
+      const next = t.charAt(at + nm.length);
+      return !next || /[0-9(%:,]/.test(next) ? 2 : 1;
+    };
+    let out = { li: -1, sc: 0 };
+    for (const nm of [nName(op.payload?.effectName || op.name), nName(op.name)]) {
+      const key = nm.replace(/[[\]]/g, "");
+      if (key.length < 2) continue;
+      let best = -1;
+      let bestScore = 0;
+      lines.forEach((l, i) => {
+        const sc = score(l, key);
+        if (sc > bestScore) {
+          best = i;
+          bestScore = sc;
+        }
+      });
+      if (best >= 0) return { li: best, sc: bestScore };
+    }
+    return out;
+  };
   const idx = ops.map((op) => {
     const src = srcOf(op);
     const byId = decIds.has(op.id) ? idLine(op.id) : -1;
@@ -46,14 +75,21 @@ export function placeOps(ops: EditableMicroOp[], dec: Dec): { ops: EditableMicro
     const d = claim(op);
     if (d) {
       const li = idLine(d.id);
+      // 분해기 op 이름이 같아도 그 줄이 효과 이름과 맞지 않으면(감전 ↔ '감전 효과 적용 확률 증가') 이름이 딱 맞는 줄로
+      const nb = byName(op);
+      if (li >= 0 && nb.sc === 2 && nb.li !== li) {
+        const t = fixLine(lines[li].text).replace(/[[\]]/g, "");
+        const nm = nName(op.payload?.effectName || op.name).replace(/[[\]]/g, "");
+        const at = t.indexOf(nm);
+        const next = at >= 0 ? t.charAt(at + nm.length) : "x";
+        if (at < 0 || (next && !/[0-9(%:,]/.test(next))) return nb.li;
+      }
       if (li >= 0) return li;
     }
     const c = fixLine(op.coeffOrValue);
     const byText = c.length > 3 ? lines.findIndex((l) => fixLine(l.text).includes(c) || (fixLine(l.text).length > 3 && c.includes(fixLine(l.text)))) : -1;
     if (byText >= 0) return byText;
-    // 효과 이름이 들어 있는 원문 줄
-    const nm = nName(op.payload?.effectName || op.name);
-    return nm.length >= 2 ? lines.findIndex((l) => isOpLine(l) && fixLine(l.text).replace(/데미지/g, "피해").includes(nm)) : -1;
+    return byName(op).li;
   });
   const order = ops.map((op, i) => ({ op, li: idx[i], i })).sort((a, b) => (a.li < 0 ? 1e9 : a.li) - (b.li < 0 ? 1e9 : b.li) || a.i - b.i);
   return {

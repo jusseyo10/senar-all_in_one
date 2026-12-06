@@ -90,7 +90,8 @@ const CONDITION_TEXT_TRIGGERS: Array<[RegExp, string]> = [
 
 export function parseWatchTrigger(op: EditableMicroOp): { code: string; count: number; callSkill?: string; stackName?: string; selfStatus?: string } | null {
   if (op.triggerType !== "condition") return null;
-  const parts = String(op.triggerParam || "").split("·").map((s) => s.trim());
+  // 칸 구분은 띄어 쓴 " · " (스킬 이름 '청천벽력·진(眞)' 의 · 는 나누지 않음)
+  const parts = String(op.triggerParam || "").split(/\s+·\s+/).map((s) => s.trim());
   const m = parts[0].match(/^([a-z_]+)(?::(\d+))?$/);
   if (!m) {
     // 손으로 만든 op: 조건 글만 있음. '[변신] 상태에서, 적군 2명 사망 시' = 자신이 [변신] 상태일 때 적군 사망 2회마다

@@ -574,13 +574,27 @@ export function parsePayloadFromLegacy(
 
 export function hydrateVariantV2(
   opKind: MicroOpKind,
-  v: MicroOpVariant
+  v: MicroOpVariant,
+  base?: EditableMicroOp
 ): MicroOpVariant {
-  const tgt = parseTargetTextToV2(v.target);
-  const trg = parseConditionToTriggerV2(v.condition);
-  const pay = parsePayloadFromLegacy(opKind, v.name, v.coeffOrValue);
+  // 초월 분기는 바뀌는 칸만 적어도 됨: 빈 칸(대상·발동·확률·수치)은 기본 op 를 이어받는다.
+  // (예전엔 빈 대상 → '자신', 빈 발동 → '즉시' 로 채워 아일린 부활 시 청천벽력·진 2초월 분기가 자신 대상·즉시 발동이 됐음)
+  const sameTarget = base && (!v.target || v.target === base.target);
+  const sameCond = base && (!v.condition || v.condition === base.condition);
+  const tgt = sameTarget
+    ? { targetSide: base!.targetSide, targetSelector: base!.targetSelector, targetCount: base!.targetCount, targetFilter: base!.targetFilter }
+    : parseTargetTextToV2(v.target);
+  const trg = sameCond
+    ? { triggerType: base!.triggerType, triggerCount: base!.triggerCount, triggerParam: base!.triggerParam }
+    : parseConditionToTriggerV2(v.condition);
+  const pay = base?.payload ?? parsePayloadFromLegacy(opKind, v.name, v.coeffOrValue);
   return {
     ...v,
+    name: v.name || base?.name || "",
+    target: v.target || base?.target || "",
+    condition: v.condition ?? base?.condition ?? "",
+    chancePct: v.chancePct ?? base?.chancePct ?? 100,
+    ...(v.maxPerBattle === undefined && base?.maxPerBattle !== undefined ? { maxPerBattle: base.maxPerBattle } : {}),
     targetSide: v.targetSide ?? tgt.targetSide,
     targetSelector: v.targetSelector ?? tgt.targetSelector,
     targetCount: v.targetCount ?? tgt.targetCount,
@@ -618,7 +632,7 @@ export function hydrateMicroOpV2(op: EditableMicroOp): EditableMicroOp {
   const pay = parsePayloadFromLegacy(op.opKind, op.name, op.coeffOrValue);
   const inferredMacroCond =
     op.macroCondition ?? parseMacroConditionFromText(`${op.condition || ""} ${op.triggerParam || ""}`);
-  return {
+  const hydrated: EditableMicroOp = {
     ...op,
     ...(inferredMacroCond ? { macroCondition: inferredMacroCond } : {}),
     targetSide: op.targetSide ?? tgt.targetSide,
@@ -629,10 +643,9 @@ export function hydrateMicroOpV2(op: EditableMicroOp): EditableMicroOp {
     triggerCount: op.triggerCount ?? trg.triggerCount,
     triggerParam: op.triggerParam ?? trg.triggerParam,
     payload: op.payload ?? pay,
-    ...(op.variants
-      ? { variants: op.variants.map((v) => hydrateVariantV2(op.opKind, v)) }
-      : {}),
   };
+  if (op.variants) hydrated.variants = op.variants.map((v) => hydrateVariantV2(op.opKind, v, hydrated));
+  return hydrated;
 }
 
 export function v2TargetToSelectorKind(
