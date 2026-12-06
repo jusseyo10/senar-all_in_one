@@ -1746,6 +1746,35 @@ function parseDamageAndEffectsFromText(
             compiledSpec.castPrecondition = healOp && iDmg === -1 ? "ally_hp_lte_75" : "none";
           }
         }
+        // 처치 시 연속 발동·쿨타임 초기화, 확정 치명·약점, 생명력 전환도 op 에서 (C 4단계)
+        if ((compiledSpec.slot as string) !== "passive") {
+          const chainOp = activeOps.find((o) => o.triggerType === "on_kill" && /^callSkill/.test(String(o.payload?.effectName ?? "")));
+          if (chainOp) {
+            const nameM = (chainOp.coeffOrValue || "").match(/위력으로\s*\[([^\]]+)\]/);
+            compiledSpec.chainOnKill = {
+              ...compiledSpec.chainOnKill,
+              powerScale: (Number(chainOp.payload?.value) || 100) / 100,
+              maxChains: Number(chainOp.payload?.amount) || 1,
+              ...(nameM ? { targetSkillName: nameM[1].trim() } : {}),
+            };
+          }
+          if (activeOps.some((o) => o.opKind === "cd_shift" && o.triggerType === "on_kill" && Number(o.payload?.amount) <= -999)) compiledSpec.resetCdOnKill = true;
+          const mainPay = mainDamageOp?.payload;
+          if (Number(mainPay?.weakRateBonusPct) >= 100) compiledSpec.isGuaranteedWeak = true;
+          if (Number(mainPay?.critRateBonusPct) >= 100) compiledSpec.isGuaranteedCrit = true;
+          const hcOps = activeOps.filter((o) => o.opKind === "hp_conversion" && Number(o.payload?.value) > 0);
+          const hcVals = [...new Set(hcOps.map((o) => Number(o.payload!.value)))];
+          if (hcVals.length === 1) {
+            const hc = hcOps[0];
+            const roleM = (hc.coeffOrValue || "").match(/(공격|마법|방어|지원|만능)형\s*영웅이?\s*(\d+)명\s*이상/);
+            compiledSpec.hpConversion = {
+              ...compiledSpec.hpConversion,
+              targetPct: hcVals[0],
+              ...(hc.payload?.requireTargetStatus === "마법 취약" ? { requireTargetStat: "magic_vuln_pct" } : {}),
+              ...(roleM ? { requireAllyRoleAtStart: { role: roleM[1], minCount: Number(roleM[2]) } } : {}),
+            } as CompiledSkillSpec["hpConversion"];
+          }
+        }
         if (!mainDamageOp && !anyDamageOp && firstCastTarget?.kind && castSides.size === 1) {
           compiledSpec.targetKind = firstCastTarget.kind as CompiledSkillSpec["targetKind"];
           compiledSpec.targetCount = firstCastTarget.count;
