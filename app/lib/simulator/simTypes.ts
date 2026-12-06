@@ -412,6 +412,8 @@ export interface CompiledUnitSpec {
   /** Compiled basic / skill1 / skill2 / passive / awakening */
   basicSkill: CompiledSkillSpec;
   counterSkill?: CompiledSkillSpec;
+  /** 반격 보유(특수 공격, 원문 '반격 [N% 확률]'): 반격 확률 증가는 보유자만 발동 (사용자 2026-12-06). 엄호=guard, 협공=coopSkill 로 이미 보유자만 */
+  hasCounter?: boolean;
   /** 협공: 아군이 기본 공격 시 coopRate% (+ coop_rate_pct 버프) 확률로 같은 대상에게 이 스킬 */
   coopSkill?: CompiledSkillSpec;
   coopRate?: number;

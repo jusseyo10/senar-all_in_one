@@ -423,6 +423,9 @@ export const ENGINE_READS_MECH_PARAMS: Record<string, string[]> = {
   링크: ["percentage_1"],
   "고통 감내": ["percentage_1", "percentage_2", "duration_turns_1"],
   진탕: ["hit_count_1", "duration_turns_1"],
+  // 스킬 상세에 수치가 없을 때만 (상세가 우선)
+  축복: ["percentage_1"],
+  "지연 버프": ["hit_count_1", "percentage_1", "duration_turns_2"],
 };
 
 export function dictMechanicParams(effect: string, skillRaw?: string | null): Record<string, number> {

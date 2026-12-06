@@ -100,7 +100,8 @@ export function onFifoModifierExpired(
     const raws = src
       ? [src.spec.passiveSkill, src.spec.awakeningSkill, src.spec.basicSkill, ...src.spec.activeSkills].map((k) => k?.rawExcerpt)
       : [];
-    const fu = raws.map((r) => delayedFollowUp(r, name)).find(Boolean);
+    // 스킬 상세 먼저, 없으면 효과 사전 (2026-12-06)
+    const fu = raws.map((r) => delayedFollowUp(r, name, false)).find(Boolean) ?? delayedFollowUp(null, name, true);
     if (!fu) return;
     if (fu.nullify) unit.nullifyHitsRemaining = Math.max(unit.nullifyHitsRemaining, fu.nullify);
     for (const fm of fu.mods)
@@ -377,6 +378,8 @@ export function pickCounterattacker(
     seen.add(d.spec.unitId);
     if (!d.alive || d.spec.side === attacker.spec.side) continue;
     if (d.fifoMods.some((m) => m.kind === "cc")) continue;
+    // 반격 = 보유 영웅만의 특수 공격 (사용자 2026-12-06): 반격 확률 증가를 받아도 미보유면 발동 X
+    if (!d.spec.hasCounter) continue;
     // 모든 영웅 기본 반격 확률은 0% — 실제 반격 패시브/버프/옵션(counter_rate_pct)이 있을 때만 발동
     let counterPct = d.fifoMods
       .filter((m) => m.stat === "counter_rate_pct")

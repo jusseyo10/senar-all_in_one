@@ -23,7 +23,7 @@ import type {
 } from "./simTypes";
 import type { HookRuntime } from "./heroHooks";
 import { computeUnitCombatSnapshot } from "./formulas";
-import { dictEffectPlan, dictEffectStats } from "./effectSubOps";
+import { dictEffectPlan, dictEffectStats, dictMechanicParams, getEffectEntry } from "./effectSubOps";
 
 export const WATCH_TRIGGERS: WatchTriggerCode[] = [
   "on_authority",
@@ -304,17 +304,25 @@ export function customEffectStats(raw: string | null | undefined, effect: string
 /** 지연 버프: 상세 'N턴이 지나 버프가 만료되면, 모든 피해 무효화 [피격 3회]와 물리 공격력 증가 25% 2턴을 획득' → 후속 효과 */
 export function delayedFollowUp(
   raw: string | null | undefined,
-  effect: string
+  effect: string,
+  allowDict = true
 ): { nullify: number; mods: Array<{ label: string; stat: string; value: number; turns: number }> } | null {
   const txt = String(raw || "");
   const at = txt.search(/부가\s*효과\s*상세/);
-  if (at < 0) return null;
-  const lines = txt.slice(at).split(/\r?\n/);
+  const lines = at < 0 ? [] : txt.slice(at).split(/\r?\n/);
   const i = lines.findIndex((l) => l.replace(/^-\s*/, "").trim() === effect);
-  if (i < 0) return null;
   // 그 효과의 설명만 (다음 '- 효과 이름' 줄 전까지). 전엔 뒤 효과(지연 버프) 설명까지 읽어 내비치는 세계가 지연 버프로 잘못 걸렸음
-  const nextHead = lines.findIndex((l, k) => k > i && /^-\s*\S/.test(l.trim()));
-  const body = lines.slice(i + 1, nextHead > i ? nextHead : undefined).join(" ");
+  const nextHead = i < 0 ? -1 : lines.findIndex((l, k) => k > i && /^-\s*\S/.test(l.trim()));
+  let body = i < 0 ? "" : lines.slice(i + 1, nextHead > i ? nextHead : undefined).join(" ");
+  // 스킬 상세에 설명이 없으면 효과 사전 문형 + 엔진 규칙 수치로 (2026-12-06): 사전에서 고친 값이 엔진에 반영
+  if (!/버프가\s*만료되면/.test(body)) {
+    if (allowDict && (!/버프가\s*만료되면/.test(txt) || i < 0)) {
+      const e = getEffectEntry(effect);
+      const vals = dictMechanicParams(effect);
+      if (!e?.template || !Object.keys(vals).length) return null;
+      body = e.template.replace(/\{\{\s*([a-z_]+\d*)\s*\}\}/g, (_m, k: string) => (vals[k] !== undefined ? String(vals[k]) : "0"));
+    }
+  }
   const m = body.match(/\d+턴이\s*지나\s*버프가\s*만료되면\s*,?\s*(.+?)을?를?\s*획득/);
   if (!m) return null;
   const nul = m[1].match(/무효화\s*\[?피격\s*(\d+)회/);
