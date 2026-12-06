@@ -640,6 +640,8 @@ export interface QueueOpTraceItem {
 
 export interface BattleEventLog {
   stepIdx: number;
+  /** 추가 행동(엄호·반격·협공·연속 발동·조건 발동·막기 반응) 안쪽 깊이. 없으면 자기 차례 본 행동 */
+  depth?: number;
   turn: number;
   elapsedSec: number;
   queuePhase?: "init" | "start" | "combat" | "post" | "end";

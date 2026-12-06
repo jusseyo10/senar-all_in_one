@@ -374,6 +374,9 @@ export function runNvsNBattle(params: {
   let watch: ReturnType<typeof createWatchTable> | null = null;
   let elapsedSec = 0;
   let stepIdx = 0;
+  /** 로그 표시용: 추가 행동(엄호·반격·연속 발동 등) 안쪽 깊이, 차례 단계 머리말 */
+  let logExtraDepth = 0;
+  let logPhasePrefix = "";
   let reactionDepth = 0;
 
   let activeEffectNotes: BattleEffectNote[] | null = null;
@@ -567,8 +570,12 @@ export function runNvsNBattle(params: {
       // Monte Carlo speed optimization when snapshots are not needed
       return;
     }
+    const depthMark = logExtraDepth > 0 ? `${"↳".repeat(logExtraDepth)} ` : "";
+    const phaseMark = logPhasePrefix && !title.startsWith("[") ? `${logPhasePrefix} ` : "";
+    title = `${depthMark}${phaseMark}${title}`;
     logs.push({
       stepIdx: stepIdx++,
+      depth: logExtraDepth > 0 ? logExtraDepth : undefined,
       turn,
       elapsedSec: Math.round(elapsedSec * 10) / 10,
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
@@ -3724,7 +3731,7 @@ export function runNvsNBattle(params: {
   const declareAttack = (u: UnitState, basic: boolean, active: boolean) => {
     watch?.emit({ type: "self_action", unit: u, basic, active });
   };
-  const executeSkill = (
+  const executeSkillBody = (
     caster: UnitState,
     skill: CompiledSkillSpec,
     reasonTag?: "chain" | "counter" | "passive" | "reaction",
@@ -4567,6 +4574,49 @@ export function runNvsNBattle(params: {
     }
   };
 
+  /**
+   * 로그 구조 (사용자와 정함 2026-12-06): 자기 차례 = [턴 시작] → [행동] → [턴 종료].
+   * 엄호·반격·협공·연속 발동·조건 발동·막기 반응 = [추가 행동: 종류] (턴 시작·종료 없음),
+   * 그 안에서 찍히는 로그는 깊이만큼 '↳' 를 붙여 부모 아래로 들여 쓴다. 표시만, 동작은 같음
+   */
+  const executeSkill = (
+    caster: UnitState,
+    skill: CompiledSkillSpec,
+    reasonTag?: "chain" | "counter" | "passive" | "reaction",
+    overrideLabel?: string,
+    powerScale = 1.0,
+    forcedSingleTarget?: UnitState
+  ) => {
+    if (!reasonTag || !caster.alive) {
+      executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
+      return;
+    }
+    const kindName =
+      reasonTag === "chain"
+        ? "연속 발동"
+        : reasonTag === "passive"
+          ? "조건 발동"
+          : reasonTag === "reaction"
+            ? "막기 반응"
+            : overrideLabel === "엄호" || overrideLabel === "협공" || overrideLabel === "반격"
+              ? overrideLabel
+              : "반격";
+    // 피해 없는 패시브 효과(표식·버프 부여 등)는 행동이 아니므로 '패시브 효과' 로 표시
+    const effectOnly = reasonTag === "passive" && skill.slot === "passive" && !(skill.hits > 0);
+    pushLog(
+      "declare",
+      effectOnly ? `[패시브 효과] ${caster.spec.name}` : `[추가 행동: ${kindName}] ${caster.spec.name}`,
+      `[${skill.name}] · 자기 차례 아님 (턴 시작·종료 없음)`,
+      caster
+    );
+    logExtraDepth += 1;
+    try {
+      executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
+    } finally {
+      logExtraDepth -= 1;
+    }
+  };
+
   const triggerFreeSkill = (
     caster: UnitState,
     skill: CompiledSkillSpec,
@@ -5063,8 +5113,8 @@ export function runNvsNBattle(params: {
     syncTransforms();
     pushLog(
       "turn_start",
-      `평타 턴 · ${actor.spec.name}`,
-      `${actor.spec.name} 개인 턴 개시 (사전 도트/지속회복 전 상태 확인)`,
+      `[턴 시작] ${actor.spec.name} 기본 공격 차례`,
+      `${actor.spec.name} 자기 차례 시작 → 지속 회복·고통 감내·지속 피해 정산 → [행동] → [턴 종료]`,
       actor
     );
 
@@ -5154,6 +5204,20 @@ export function runNvsNBattle(params: {
       }
     }
 
+    // 로그 표시: 지속 회복·고통 감내·지속 피해 정산 줄에 [턴 시작] 머리말 (그 안에서 생긴 사망 등도 같이)
+    for (const op of stage0Ops) {
+      const inner = op.run;
+      op.run = () => {
+        const prev = logPhasePrefix;
+        logPhasePrefix = "[턴 시작]";
+        try {
+          inner();
+        } finally {
+          logPhasePrefix = prev;
+        }
+      };
+    }
+
     // 2. Stage 0: 평타 선언 op (행동불가 시 스킵 + 1턴 감소 atomic / 가능 시 윤건 무효화 등 선언 인터럽트 삽입)
     stage0Ops.push({
       source: "stage0",
@@ -5169,10 +5233,10 @@ export function runNvsNBattle(params: {
           cancelReservedIfCCed();
           elapseCooldowns(tuning.dtSkipSec);
           ccSkipped = true;
-          pushLog("cc_skip", `${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
+          pushLog("cc_skip", `[행동] ${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
           finishPersonalTurnTick();
         } else {
-          pushLog("declare", `${actor.spec.name} 평타 선언`, `기본 공격 개시`, actor);
+          pushLog("declare", `[행동] ${actor.spec.name} 기본 공격 선언`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, actor);
           declareAttack(actor, true, false);
           const nd = actor.spec.nullifyOnDeclare;
           if (nd && nd.basic > 0 && declareRoleOk(actor)) {
@@ -5235,7 +5299,7 @@ export function runNvsNBattle(params: {
         const expNames = expiredMods.map((em) => em.label).slice(0, 4).join(", ");
         pushLog(
           "turn_tick",
-          `${actor.spec.name} 1턴 감소·만료`,
+          `[턴 종료] ${actor.spec.name} 턴제 효과 1턴 감소`,
           prevModCount > 0
             ? `턴제 효과 ${prevModCount}개 1턴 차감${expiredMods.length > 0 ? ` · 만료 ${expiredMods.length}개 (${expNames}${expiredMods.length > 4 ? " 외" : ""})` : " · 만료 없음"}`
             : "적용 중인 턴제 효과 없음",
@@ -5352,8 +5416,8 @@ export function runNvsNBattle(params: {
     if (skillChoice) {
       pushLog(
         "turn_start",
-        `스킬 턴 · ${skillChoice.caster.spec.name} [${skillChoice.skill.name}]`,
-        `${skillChoice.caster.spec.name} 스킬 발동 직전 상태 확인`,
+        `[스킬 차례] ${skillChoice.caster.spec.name} [${skillChoice.skill.name}]`,
+        `${skillChoice.caster.spec.name} 스킬 차례 (턴 시작·종료 없음, 지속 효과는 기본 공격 차례에만 정산)`,
         skillChoice.caster
       );
       const scCaster = skillChoice.caster;
@@ -5369,7 +5433,7 @@ export function runNvsNBattle(params: {
               skillDeclareBlocked = true;
               return;
             }
-            pushLog("declare", `${scCaster.spec.name} 스킬 선언`, `[${scSkill.name}] 시전 개시`, scCaster);
+            pushLog("declare", `[행동] ${scCaster.spec.name} 스킬 선언 [${scSkill.name}]`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, scCaster);
             declareAttack(scCaster, false, scSkill.slot === "skill1" || scSkill.slot === "skill2" || scSkill.slot === "awakening");
             if (
               scCaster.spec.nullifyOnDeclare &&
