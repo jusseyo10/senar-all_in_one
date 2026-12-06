@@ -12,7 +12,8 @@ import { formatPayloadSummary, OP_KIND_META } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, MicroOpPayload } from "@/lib/simulator/simTypes";
 import { WATCH_TRIGGERS, customEffectStats } from "@/lib/simulator/opWatch";
 import { engineHandlesLine, type EngineSkillView } from "./engineCompiled";
-import { KIND_COLOR, SkillText, SLOT_LABEL, TargetIcon, TRIGGER_LABEL, getCatalogEffects, type SkillView } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
+import { KIND_COLOR, SkillText, TargetIcon } from "@/components/skill-ops-shared/SkillText";
+import { SLOT_LABEL, TRIGGER_LABEL, getCatalogEffects, type SkillView } from "@/components/dev-skill-ops/heroViews";
 
 const ADD_BG = "#e4efff";
 const ADD_BD = "#9dbcf2";

@@ -17,7 +17,6 @@ import { compileHeroUnit, engineSkillView, getCatalogRaw } from "@/components/de
 import {
   RARS,
   SLOT_LABEL,
-  SkillDetail,
   getCatalogEffects,
   getLastOverrides,
   isHM,
@@ -26,14 +25,15 @@ import {
   type HeroView,
   type SkillView,
   getLastCatalog,
-} from "./DevSkillOpsWorkspace";
+} from "./heroViews";
+import { SkillDetail } from "./SkillDetail";
 import { ActionFlowView } from "./ActionFlowView";
 import { buildSkillFlow } from "./actionFlow";
 import { CallModesTable, SkillHead, buildSections, callModesOf, gaugeInfoOf } from "./SkillUnitView";
 import { ActionStagesTable } from "./ActionStagesTable";
 import { namuStateOf } from "./namuCheck";
 import { ReviewIcon, heroReviewState, opsReviewKey, useSkillReview } from "./review";
-import { hasUpgradeLines } from "./skillEnhance";
+import { hasUpgradeLines } from "@/components/skill-ops-shared/skillEnhance";
 import { ActiveFilterChips, EMPTY_FILTER, FilterPanel, type EffOpt, type FilterKey, type FilterState } from "./FilterPanel";
 
 type SubTab = "edit" | "flow" | "check" | "v3";

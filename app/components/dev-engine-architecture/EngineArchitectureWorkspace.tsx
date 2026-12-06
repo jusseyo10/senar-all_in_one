@@ -7,7 +7,8 @@
  * 표시: 표시 없음 = 지금 엔진에 있는 것 / [추가] = 새로 넣을 것 / [수정] = 있지만 바꿀 것
  */
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { loadHeroViews, SkillDetail, type HeroView, type SkillView, type ThirdCol } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
+import { loadHeroViews, type HeroView, type SkillView, type ThirdCol } from "@/components/dev-skill-ops/heroViews";
+import { SkillDetail } from "@/components/dev-skill-ops/SkillDetail";
 import type { Finding } from "@/components/dev-skill-ops/opsGapAnalyzer";
 import { AlertTriangle, Check, Minus } from "lucide-react";
 import { V3SkillDetail, decodeV3, unresolvedLineCount, v3Level } from "./V3SkillView";

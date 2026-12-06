@@ -6,7 +6,7 @@
  */
 import React from "react";
 import { ACTION_STAGES, OP_TIMINGS, OP_TIMING_LABEL, type OpTiming } from "@/lib/simulator/opTiming";
-import { KIND_COLOR } from "./DevSkillOpsWorkspace";
+import { KIND_COLOR } from "@/components/skill-ops-shared/SkillText";
 import { LANE_SHORT, type FlowBodyOp, type FlowItem, type FlowLane, type SkillFlow } from "./actionFlow";
 
 const GROUP_LABEL: Record<string, string> = { survival: "생존 후속", watch: "조건 발동", count: "조건 발동" };
