@@ -353,7 +353,7 @@ export default function SkillOpsStudio() {
             <FilterPanel open={filtOpen} setOpen={setFiltOpen} f={filt} onToggle={toggleFilt} onReset={() => setFilt(EMPTY_FILTER)} counts={filtCounts} effOpts={effData.effOpts} />
           </div>
           <ActiveFilterChips f={filt} effName={(id) => effData.effName.get(id) ?? id} onToggle={toggleFilt} onReset={() => setFilt(EMPTY_FILTER)} />
-          <div className="text-[12px]">영웅 {q.trim() || filt.rar.length || filt.atk.length || filt.role.length || filt.eff.length || filt.check.length ? `${results.length}명/${(heroes || []).length}명` : `${results.length}명`}{q.trim() ? ` · 스킬 ${results.reduce((n, r) => n + r.skills.length, 0)}개 걸림` : ""}</div>
+          <div className="text-[12px]">{`${results.length}/${(heroes || []).length}명`}{q.trim() ? ` · 스킬 ${results.reduce((n, r) => n + r.skills.length, 0)}개 걸림` : ""}</div>
         </div>
         <div className="flex-1 overflow-y-auto">
           {results.map(({ h, skills }) => (
