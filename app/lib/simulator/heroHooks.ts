@@ -1,4 +1,4 @@
-import { unitHasStatus } from "./targetStatus";
+import { unitHasStatus, countTargetStatuses } from "./targetStatus";
 import { computeUnitCombatSnapshot } from "./formulas";
 import { delayedFollowUp } from "./opWatch";
 import type { SeededRng } from "./prng";
@@ -189,9 +189,7 @@ export function getPreHitConditionalMult(
   const countStatus = (p: NonNullable<CompiledSkillSpec["dmgUpPerTargetStatus"]>) => {
     // 개수 = 걸린 효과 인스턴스 수. 겹쳐 하나로 합쳐지는 효과(같은 스탯 턴제 버프·중첩형)는 엔진에서 이미 1개,
     // 출혈 2개처럼 따로 걸리는 효과는 2개 (사용자 확인 2026-12-05: 해제도 하나씩)
-    const n = defender.fifoMods.filter((m) =>
-      p.kind === "debuff" ? m.kind === "debuff" || m.kind === "dot" || m.kind === "cc" : m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
-    ).length;
+    const n = countTargetStatuses(defender, p.kind);
     return 1 + (p.pct / 100) * Math.min(p.cap, n);
   };
   if (skill.dmgUpPerTargetStatus) condMult *= countStatus(skill.dmgUpPerTargetStatus);

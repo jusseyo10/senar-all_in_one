@@ -28,7 +28,7 @@ export const OP_KIND_META: Record<
   buff_dispel: { label: "버프 해제", desc: "적군의 이로운 효과 제거" },
   debuff_dispel: { label: "디버프 해제", desc: "아군의 해로운 효과 제거" },
   turn_reduce: { label: "턴제 버프 감소", desc: "적군 턴제 버프 지속시간 단축" },
-  turn_extend: { label: "턴제 디버프 증가", desc: "적군 턴제 디버프 지속시간 연장" },
+  turn_extend: { label: "턴 증가", desc: "턴제 효과 지속 턴 늘림 (적 디버프 증가·아군 버프 증가)" },
   cd_shift: { label: "쿨타임 증감", desc: "스킬 재사용 대기시간 단축/연장/초기화" },
   hp_conversion: { label: "생명력 전환", desc: "현재 HP를 지정 비율로 강제 변환" },
   hp_swap: { label: "생명력 교환", desc: "대상과 시전자 현재 HP 비율 교환" },

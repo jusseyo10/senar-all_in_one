@@ -204,6 +204,13 @@ export function isCallSkill(op: EditableMicroOp): boolean {
   return op.payload?.effectName === "callSkill" || /callSkill:/.test(op.triggerParam || "");
 }
 
+/** 지금 그리는 스킬의 주 피해 타수 (조건부 계수 추가 표시용, 스킬 편집 화면이 그리기 전에 정함) */
+let mainHitsNow: number | undefined;
+export function setMainHitsForDisplay(ops: EditableMicroOp[] | undefined): void {
+  const dm = (ops ?? []).filter((o) => o.opKind === "damage" && o.targetSide === "enemy");
+  mainHitsNow = dm.length ? Math.max(...dm.map((o) => o.payload?.hits ?? 1)) : undefined;
+}
+
 export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload || {}): string {
   if (isCallSkill(op)) {
     const t = parseTriggerParam(op);
@@ -224,7 +231,10 @@ export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload ||
     const perCap = txt.match(/\[최대\s*(\d+)개\]/)?.[1];
     const perStack = txt.match(/\[([^\]]+)\]\s*(\d+)중첩당/);
     const mult = per ? ` × 대상 ${per[1]} 수${perCap ? `(최대 ${perCap})` : ""}` : perStack ? ` × [${perStack[1]}] ${perStack[2]}중첩당` : "";
-    v = `${every ? "각 타격에" : "첫 타격에"} + ${v.replace(/\s*×\s*\d+타$/, "")}${mult}`;
+    // 주 피해가 1타면 그냥 '+ 계수', 여러 타면 '각 타격에 +' / '첫 타격에만 +' (사용자 2026-12-06)
+    const hits = mainHitsNow ?? 0;
+    const head = every ? (hits === 1 ? "+" : "각 타격에 +") : hits === 1 ? "+" : hits > 1 ? "첫 타격에만 +" : "+";
+    v = `${head} ${v.replace(/\s*×\s*\d+타$/, "")}${mult}${!every && hits === 0 ? " (스킬당 1번)" : ""}`;
   }
   // 대상 현재 생명력 비례 피해량 증가 (피해 op 칸)
   if (op.opKind === "damage" && p.hpRatioUpMaxPct) v += ` · 대상 현재 HP 비례 최대 +${p.hpRatioUpMaxPct}%${p.hpRatioUpReq ? ` ([${p.hpRatioUpReq}] 보유 시)` : ""}`;

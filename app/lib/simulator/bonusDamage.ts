@@ -9,6 +9,7 @@
  */
 import type { CompiledSkillSpec, EditableMicroOp, UnitState } from "./simTypes";
 import { computeUnitCombatSnapshot } from "./formulas";
+import { countTargetStatuses } from "./targetStatus";
 
 export interface BonusDamageResult {
   extraAtkCoeff: number;
@@ -64,11 +65,11 @@ function evalCondition(
   }
   if (/보유하고\s*있는\s*디버프\s*1개당/.test(txt)) {
     const cap = Number(txt.match(/\[최대\s*(\d+)개\]/)?.[1] ?? 99);
-    const n = target.fifoMods.filter((m) => m.kind === "debuff" || m.kind === "dot" || m.kind === "cc").length;
+    const n = countTargetStatuses(target, "debuff");
     mult = Math.min(cap, n);
   } else if (/보유하고\s*있는\s*버프\s*1개당/.test(txt)) {
     const cap = Number(txt.match(/\[최대\s*(\d+)개\]/)?.[1] ?? 99);
-    const n = target.fifoMods.filter((m) => m.kind === "buff" || m.kind === "hot" || m.kind === "shield").length;
+    const n = countTargetStatuses(target, "buff");
     mult = Math.min(cap, n);
   }
   const stackM = txt.match(/\[귀면\]\s*(\d+)중첩당/);

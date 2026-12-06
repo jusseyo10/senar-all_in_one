@@ -28,6 +28,7 @@ import {
   targetText,
   trigText,
   valueText,
+  setMainHitsForDisplay,
   variantFromOp,
   variantText,
 } from "@/components/heroes/microOpsEditor/opModel";
@@ -147,6 +148,8 @@ export default function SkillMicroOpsPanel({
 
   const initial = () => placeOps(dbOps ?? dec.ops.map(hydrateMicroOpV2), dec).ops;
   const [draft, setDraftRaw] = useState<EditableMicroOp[]>(initial);
+  // 조건부 계수 추가 표시(+ / 각 타격에 + / 첫 타격에만 +)는 이 스킬 주 피해 타수를 봄
+  setMainHitsForDisplay(draft);
   const [commentDraft, setCommentDraft] = useState<string>(() => override?.comment ?? skill.micro_ops_comment ?? "");
   useEffect(() => {
     setDraftRaw(initial());

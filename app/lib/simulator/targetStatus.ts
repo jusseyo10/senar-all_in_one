@@ -34,3 +34,15 @@ export function parseTargetStatusReq(ln: string): (StatusReq & { text: string })
   }
   return { name: m[1].trim(), minStacks: m[2] ? Number(m[2]) : 1, text: m[0] };
 }
+
+/**
+ * 대상이 보유한 버프(디버프) 개수 ('보유하고 있는 버프 1개당', 탄지로·세인).
+ * 턴제 효과 = 걸린 인스턴스 수, [상시] 효과도 셈 (사용자 확인 2026-12-06) = 같은 이름은 1개
+ */
+export function countTargetStatuses(u: UnitState, kind: "buff" | "debuff"): number {
+  const fifo = u.fifoMods.filter((m) =>
+    kind === "debuff" ? m.kind === "debuff" || m.kind === "dot" || m.kind === "cc" : m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
+  ).length;
+  const perm = new Set(u.permanentMods.filter((m) => m.kind === kind).map((m) => m.label)).size;
+  return fifo + perm;
+}
