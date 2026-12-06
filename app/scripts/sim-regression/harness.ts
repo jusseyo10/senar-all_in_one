@@ -101,7 +101,7 @@ const rows: any[] = []; const lines: Record<string, string[]> = {}; const dumps:
 cases.forEach((c, i) => {
   const s = summarize(c);
   rows.push(s.row); lines[c.key] = s.lineHashes;
-  if (opt.dump.includes(c.key)) dumps[c.key] = s.logs.map((l: any) => ({ i: l.stepIdx, t: l.turn, kind: l.kind, title: l.title, detail: l.detail, snapshot: l.snapshot, queueTrace: l.queueTrace }));
+  if (opt.dump.includes(c.key)) dumps[c.key] = s.logs; // 로그 줄 그대로 전부
   if ((i + 1) % 50 === 0) process.stderr.write(`  ${i + 1}/${cases.length}판 (${((Date.now() - t0) / 1000).toFixed(0)}초)\n`);
 });
 
