@@ -27,6 +27,10 @@ export function unitHasStatus(u: UnitState, name: string, minStacks = 1): boolea
 /** 원문 한 줄에서 대상 상태 조건을 읽는다 (없으면 null) */
 export function parseTargetStatusReq(ln: string): (StatusReq & { text: string }) | null {
   const m = ln.match(/대상이\s*\[([^\]]+)\]\s*(?:(\d+)\s*중첩\s*이상일\s*경우|상태일\s*경우|보유\s*시)\s*,?/);
-  if (!m) return null;
+  if (!m) {
+    // '독 축적 4중첩 이상 보유 중이면 회복 불가' (시노부 각성기)
+    const s = ln.match(/^(?:-\s*)?([^\d,\[\]]+?)\s*(\d+)\s*중첩\s*이상\s*보유\s*중이면\s*/);
+    return s ? { name: s[1].trim(), minStacks: Number(s[2]), text: s[0] } : null;
+  }
   return { name: m[1].trim(), minStacks: m[2] ? Number(m[2]) : 1, text: m[0] };
 }

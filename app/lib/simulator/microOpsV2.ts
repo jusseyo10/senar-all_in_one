@@ -16,7 +16,7 @@ export const OP_KIND_META: Record<
   { label: string; desc: string }
 > = {
   damage: { label: "직접 피해", desc: "스킬·반격·추가 타격 데미지" },
-  conditional_bonus_damage: { label: "조건부 추가 피해", desc: "화상·빙결 등 특정 상태 대상 추가 피해" },
+  conditional_bonus_damage: { label: "조건부 계수 추가", desc: "조건이 맞으면 주 피해 타격의 계수에 더함 (타수는 늘지 않음, '각 공격마다' 면 모든 타격, 아니면 첫 타격)" },
   execute: { label: "처형", desc: "생명력 % 이하 적군 즉시 처형" },
   stat_mod: { label: "스탯 버프/디버프", desc: "공·방·치확·피해량 등 능력치 증감" },
   status_cc: { label: "행동 제어(CC)", desc: "기절·마비·빙결·감전·침묵 등" },
@@ -32,7 +32,8 @@ export const OP_KIND_META: Record<
   cd_shift: { label: "쿨타임 증감", desc: "스킬 재사용 대기시간 단축/연장/초기화" },
   hp_conversion: { label: "생명력 전환", desc: "현재 HP를 지정 비율로 강제 변환" },
   hp_swap: { label: "생명력 교환", desc: "대상과 시전자 현재 HP 비율 교환" },
-  resource_stack: { label: "고유 중첩/표식", desc: "귀면·우위·표식 등 스택 획득/소모" },
+  resource_stack: { label: "고유 중첩/표식", desc: "영웅 고유 효과(귀면·표식·낙인·악성 채무 등) 부여·중첩" },
+  awakening_gauge: { label: "각성 게이지", desc: "각성 게이지 증가·감소·강탈" },
   passive_trigger: { label: "패시브/연속 발동", desc: "조건 충족 시 연속 발동/반격/추가 스킬 발동" },
   custom: { label: "기타", desc: "특수 기믹" },
 };
@@ -217,6 +218,7 @@ export const OP_NAME_PRESETS: Record<MicroOpKind, string[]> = {
     "방어자세",
     "독 축적",
   ],
+  awakening_gauge: ["각성 게이지 증가", "각성 게이지 감소", "각성 게이지 강탈"],
   heal: ["생명력 회복", "지속 회복"],
   shield: ["보호막"],
   revive: ["부활", "패시브 부활"],

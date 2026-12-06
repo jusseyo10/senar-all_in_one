@@ -77,6 +77,7 @@ export const KIND_COLOR: Record<string, string> = {
   hp_conversion: "#a61e4d",
   hp_swap: "#a61e4d",
   resource_stack: "#9c36b5",
+  awakening_gauge: "#0b7285",
   passive_trigger: "#364fc7",
   custom: "#868e96",
 };

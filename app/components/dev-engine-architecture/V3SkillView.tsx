@@ -95,7 +95,7 @@ const STAT_KO: Record<string, string> = {
 /** 영웅 고유 효과(귀면·신성 등): 부가효과 상세의 스탯을 모두 보여 줌 (엔진 customEffectStats 와 같은 값) */
 function customStatsText(op: EditableMicroOp, raw?: string): string {
   const p = op.payload || {};
-  if (op.opKind !== "custom" || !raw || !p.effectName) return "";
+  if ((op.opKind !== "custom" && op.opKind !== "resource_stack") || !raw || !p.effectName) return "";
   const stats = customEffectStats(raw, p.effectName, true, 6);
   if (!stats.length) return "";
   const per = p.maxStacks || p.stacksPerApply ? " (1중첩당)" : "";

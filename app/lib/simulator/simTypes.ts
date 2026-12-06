@@ -777,6 +777,7 @@ export type MicroOpKind =
   | "stat_mod"
   | "survival"
   | "resource_stack"
+  | "awakening_gauge"
   | "passive_trigger"
   | "custom";
 
@@ -851,6 +852,10 @@ export interface MicroOpPayload {
   piercing?: boolean;
   critRateBonusPct?: number;
   critDmgBonusPct?: number;
+  /** '대상의 현재 생명력에 비례해 최대 N%만큼 피해량 증가' (피해 op): 타격마다 피해 × (1 + N% × 대상 현재 HP 비율) */
+  hpRatioUpMaxPct?: number;
+  /** 위 증가의 대상 상태 조건 ('대상이 [물리 취약] 보유 시', 이브 각성기) */
+  hpRatioUpReq?: string;
   weakRateBonusPct?: number;
   ignoreMiss?: boolean;
   execute?: boolean;

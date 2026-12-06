@@ -383,9 +383,9 @@ export default function OpForm({ op, onChange, mode, attackType, effectNames }: 
 
       {EFFECT_KINDS.has(kind) && !call && <EffectFields p={p} setPay={setPay} />}
 
-      {(kind === "buff_dispel" || kind === "debuff_dispel" || kind === "turn_reduce" || kind === "turn_extend" || kind === "cd_shift") && (
+      {(kind === "buff_dispel" || kind === "debuff_dispel" || kind === "turn_reduce" || kind === "turn_extend" || kind === "cd_shift" || kind === "awakening_gauge") && (
         <Row label="수치">
-          <F label={kind.endsWith("dispel") ? "해제 개수 (99=전체)" : kind === "cd_shift" ? "쿨타임 초 (음수=감소, 999=초기화)" : kind === "turn_reduce" ? "감소 턴" : "증가 턴"}>
+          <F label={kind.endsWith("dispel") ? "해제 개수 (99=전체)" : kind === "cd_shift" ? "쿨타임 초 (음수=감소, 999=초기화)" : kind === "turn_reduce" ? "감소 턴" : kind === "awakening_gauge" ? "게이지 양" : "증가 턴"}>
             <NumIn value={p.amount} w="w-16" onChange={(n) => setPay({ amount: n })} />
           </F>
         </Row>
@@ -500,6 +500,12 @@ function DamageFields({ p, setPay }: { p: MicroOpPayload; setPay: (x: Partial<Mi
         </F>
         <F label="치명타 피해 +">
           <NumIn value={p.critDmgBonusPct} w="w-14" onChange={(n) => setPay({ critDmgBonusPct: n })} />
+        </F>
+        <F label="대상 현재 HP 비례 최대 +%">
+          <NumIn value={p.hpRatioUpMaxPct} w="w-14" onChange={(n) => setPay({ hpRatioUpMaxPct: n })} />
+        </F>
+        <F label="HP 비례 대상 조건">
+          <input className="border rounded px-1 w-24 text-[12px]" value={p.hpRatioUpReq ?? ""} placeholder="예: 물리 취약" onChange={(e) => setPay({ hpRatioUpReq: e.target.value || undefined })} />
         </F>
         <F label="약점 공격 확률 +">
           <NumIn value={p.weakRateBonusPct} w="w-14" onChange={(n) => setPay({ weakRateBonusPct: n })} />

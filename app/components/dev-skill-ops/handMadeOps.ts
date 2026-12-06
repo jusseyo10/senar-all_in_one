@@ -192,7 +192,7 @@ export const HAND_MADE_OPS: Record<string, OpLike[]> = {
       cond: "상시",
       pay: eff("치명타 피해 감소", -28, undefined, { durationType: "always" }),
     }),
-    op("custom", "-칠흑의 낙인", tgt("enemy", "highest_atk", 3), "[상시]", {
+    op("resource_stack", "-칠흑의 낙인", tgt("enemy", "highest_atk", 3), "[상시]", {
       trig: "always",
       cond: "상시",
       pay: { effectName: "칠흑의 낙인", durationType: "always" },
@@ -383,7 +383,7 @@ export const HAND_MADE_OPS: Record<string, OpLike[]> = {
       gapIds: ["G07"],
       gapNote: "'권능 발동 시' 트리거가 없음",
     }),
-    op("custom", "-각성 게이지 증가", tgt("self", "self"), "권능 발동 시 +25", {
+    op("awakening_gauge", "-각성 게이지 증가", tgt("self", "self"), "권능 발동 시 +25", {
       q: "Enqueue",
       trig: "condition",
       cond: "권능 발동 시",
@@ -396,7 +396,7 @@ export const HAND_MADE_OPS: Record<string, OpLike[]> = {
       cond: "전투 시작 시",
       pay: eff("모든 피해 무효화", undefined, undefined, { durationType: "count", durationValue: 4 }),
     }),
-    op("custom", "-각성 게이지 증가", tgt("self", "self"), "아군 사망 시 +15 (강화, 기본 10)", {
+    op("awakening_gauge", "-각성 게이지 증가", tgt("self", "self"), "아군 사망 시 +15 (강화, 기본 10)", {
       q: "Enqueue",
       trig: "condition",
       cond: "아군 사망 시",

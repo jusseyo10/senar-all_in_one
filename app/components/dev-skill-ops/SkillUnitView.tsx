@@ -186,7 +186,7 @@ const Stage = ({ no, name, children }: { no: string; name: string; children?: Re
   </div>
 );
 
-const GROUP_LABEL: Record<string, string> = { survival: "생존 후속", watch: "조건 발동", count: "횟수 발동" };
+const GROUP_LABEL: Record<string, string> = { survival: "생존 후속", watch: "조건 발동", count: "조건 발동" };
 
 export function buildSections(params: {
   flow: SkillFlow;

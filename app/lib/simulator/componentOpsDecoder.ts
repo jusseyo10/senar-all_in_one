@@ -128,6 +128,9 @@ function parseDetailMap(raw: string): Map<string, { text: string; pct?: number }
   return out;
 }
 
+/** 대상 현재 생명력 비례 피해량 증가 (자신 생명력·잃은 생명력 비례는 제외) */
+const HP_RATIO_UP_RE = /대상의\s*현재\s*생명력에\s*비례해\s*최대\s*(\d+(?:\.\d+)?)%만큼\s*피해량\s*증가/;
+
 /* ---------------- 효과 이름 → op 종류 ---------------- */
 const CC_NAMES = ["기절", "마비", "감전", "빙결", "빙극", "침묵", "수면", "깊은 수면", "석화", "실명", "진탕", "공포", "혼란", "도발"];
 const DOT_NAMES = ["화상", "출혈", "중독", "극독", "즉사", "홍염", "용염"];
@@ -146,11 +149,15 @@ function opKindOfEffect(name: string, category: string): MicroOpKind {
   if (name === "처형") return "execute";
   if (CC_NAMES.includes(name)) return "status_cc";
   if (DOT_NAMES.includes(name)) return "status_dot";
-  if (/^각성 게이지/.test(name)) return "resource_stack";
+  if (/^각성 게이지/.test(name)) return "awakening_gauge";
   if (category === "생존" || category === "행동 제어 면역" || category === "지속 피해 면역" || /면역$|무효화$/.test(name)) return "survival";
   if (category === "능력치 증가" || category === "능력치 감소" || category === "스탯 비례 버프") return "stat_mod";
+  if (category === "영웅 고유 효과" || UNIQUE_NAME_RE.test(name)) return "resource_stack";
   return "custom";
 }
+
+/** 효과 사전에 '영웅 고유 효과'로 없는 고유 표식·중첩·자세 (전뢰의 표식·저격 자세·방어자세 N중첩·레벨 증가 등) */
+const UNIQUE_NAME_RE = /표식|낙인|^\d+\s*레벨\s*증가|자세|^신체 강화|역경을 이겨낸 자|탑의 관용/;
 
 /* ---------------- 대상 ---------------- */
 interface Tgt {
@@ -224,6 +231,8 @@ const TRIGGER_RULES: Rule[] = [
     apply: (m, t) => t.notes.push(`HP 비례 피해량 증가 최대 ${m[2]}% (${m[1]})`),
   },
   { re: /대상이\s*(?:\[([^\]]+)\]|([^\]\s]+?))\s*상태일\s*경우/, apply: (m, t) => (t.requireTargetStatus = (m[1] || m[2]).trim()) },
+  // '독 축적 4중첩 이상 보유 중이면 회복 불가' (시노부 각성기) = 대상 상태 조건, 독 축적을 거는 게 아님 (사용자 2026-12-06)
+  { re: /([^\d,\[\]]+?)\s*(\d+)\s*중첩\s*이상\s*보유\s*중이면/, apply: (m, t) => (t.requireTargetStatus ??= `${m[1].trim()} ${m[2]}중첩 이상`) },
   // "칠흑의 낙인 대상에게 각 공격마다 …" (쥬다스 6성 표기) = 대상 상태 조건
   { re: /^([^,\d]+?)\s*대상에게\s+(?=각\s*공격)/, apply: (m, t) => (t.requireTargetStatus ??= m[1].replace(/[\[\]]/g, "").trim()) },
   // "최대 생명력이 가장 높은 적군일 경우/에게 … 추가 피해" = 그 적에게만 (대상 필터)
@@ -725,10 +734,15 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         })
       );
     }
-    const effs = findEffects(effText).filter((f) => !(ds && /피해$|^관통$|^고정 피해$|^방어 무시$/.test(f.def.name)));
+    // 'X N중첩 이상 보유 중이면 Y' 의 X 는 조건 (효과 아님)
+    const condStatus = effText.match(/([^\d,\[\]]+?)\s*\d+\s*중첩\s*이상\s*보유\s*중이면/)?.[1].trim();
+    const effs = findEffects(effText).filter(
+      (f) => !(ds && /피해$|^관통$|^고정 피해$|^방어 무시$/.test(f.def.name)) && !(condStatus && f.def.name === condStatus)
+    );
     if (!ds && effs.length === 0) {
       issues.push({ kind: "no_effect", text });
-      out.push(buildOp(c, { kind: "custom", name: `-${effText.split(/\[/)[0].trim().slice(0, 24)}`, text, chance, payload: {} }));
+      const nm0 = effText.split(/\[/)[0].trim().slice(0, 24);
+      out.push(buildOp(c, { kind: UNIQUE_NAME_RE.test(nm0) ? "resource_stack" : "custom", name: `-${nm0}`, text, chance, payload: {} }));
       return out;
     }
     const seen = new Set<string>();
@@ -804,7 +818,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         const m = after.match(/(\d+)\s*초/) || seg.match(/(\d+)\s*초/);
         const sign = /감소|초기화/.test(f.def.name) ? -1 : 1;
         payload.amount = /초기화/.test(f.def.name) ? -999 : m ? sign * Number(m[1]) : undefined;
-      } else if (kind === "resource_stack") {
+      } else if (kind === "awakening_gauge") {
         const m = after.match(/^\s*(\d+)/);
         if (m) payload.amount = Number(m[1]);
       } else if (kind !== "status_cc") {
@@ -1192,7 +1206,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const turnInBody = !/턴/.test(head) && (body.match(/\[(\d+)턴\s*지속\]/) || body.match(/지속\s*(\d+)턴/));
     const capM = body.match(/최대\s*증가\s*수치\s*([\d,]+(?:\.\d+)?)/);
     const applyCntM = body.match(/(?:적용|타격)\s*횟수(?:\s*증가)?\s*(\d+)회/);
-    const gaugeM = target.opKind === "resource_stack" && body.match(/(\d+)\s*$/);
+    const gaugeM = target.opKind === "awakening_gauge" && body.match(/(\d+)\s*$/);
     if (turnInBody) pay.durationValue = Number(turnInBody[1]);
     // '횟수 상승 : 생명력 회복 (전투당 3회 발동)' = 발동 횟수 제한 (플라튼, 회복 수치 아님)
     const perBattleM = body.match(/전투당\s*(\d+)\s*회/);
@@ -1201,7 +1215,13 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     // '효과 상승 : 석화 확률 60%' = 석화를 거는 확률 (효과 이름 자체에 '확률'이 든 치명타 확률 증가 등은 수치)
     const effProbM = body.match(/^(.+?)\s*확률\s*(\d+(?:\.\d+)?)%$/);
     const sqz = (x: string) => x.replace(/\s+/g, "");
-    if (effProbM && target.payload?.effectName && sqz(effProbM[1]) === sqz(target.payload.effectName)) {
+    const hpUpM = body.match(HP_RATIO_UP_RE);
+    if (hpUpM && pay.scalings) {
+      // '피해량 추가: 대상이 [물리 취약] 보유 시 대상의 현재 생명력에 비례해 최대 100%만큼 피해량 증가' = 피해 op 의 HP 비례 칸 (이브 각성기)
+      pay.hpRatioUpMaxPct = Number(hpUpM[1]);
+      const rq = body.match(/대상이\s*\[([^\]]+)\]\s*(?:보유|상태)/);
+      if (rq) pay.hpRatioUpReq = rq[1].trim();
+    } else if (effProbM && target.payload?.effectName && sqz(effProbM[1]) === sqz(target.payload.effectName)) {
       v.chancePct = Number(effProbM[2]);
     } else if (perBattleM) {
       v.maxPerBattle = Number(perBattleM[1]);
@@ -1318,6 +1338,34 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   {
     const below = belowEffectLines(raw);
     if (below.length) for (const op of ops) if (op.queueType === "Interrupt" && isBelowEffectOp(below, op)) op.queueType = "Enqueue";
+  }
+  // 피해 op 글의 '대상의 현재 생명력에 비례해 최대 N%만큼 피해량 증가' → HP 비례 칸 (엔진이 읽음, 사용자 2026-12-06)
+  for (const op of ops) {
+    if (op.opKind !== "damage" || !op.payload?.scalings) continue;
+    const hm = op.coeffOrValue.match(HP_RATIO_UP_RE);
+    if (hm && op.payload.hpRatioUpMaxPct === undefined) {
+      op.payload.hpRatioUpMaxPct = Number(hm[1]);
+      const rq = op.coeffOrValue.match(/대상이\s*\[([^\]]+)\]\s*(?:보유|상태)/);
+      if (rq) op.payload.hpRatioUpReq = rq[1].trim();
+    }
+    for (const v of op.variants ?? []) {
+      const vm = (v.coeffOrValue || "").match(HP_RATIO_UP_RE);
+      if (vm && v.payload?.scalings) v.payload.hpRatioUpMaxPct ??= Number(vm[1]);
+      // 초월 변형(대상 수 변경 등)은 기본 op 의 HP 비례 칸을 이어받음
+      if (v.payload && op.payload.hpRatioUpMaxPct !== undefined && v.payload.hpRatioUpMaxPct === undefined) {
+        v.payload.hpRatioUpMaxPct = op.payload.hpRatioUpMaxPct;
+        if (op.payload.hpRatioUpReq) v.payload.hpRatioUpReq = op.payload.hpRatioUpReq;
+      }
+    }
+  }
+  // '처치 시 사망한 대상을 부활' 줄 아래 같은 대상 줄(효과 저항·물리 공격력 증가 등) = 부활한 아군에게, 같은 처치 시 조건 (이브, 사용자 2026-12-06)
+  for (const rv of ops.filter((o) => o.opKind === "revive" && o.triggerType === "on_kill")) {
+    for (const o of ops)
+      if (o !== rv && o.target === rv.target && o.targetSide === rv.targetSide && o.triggerType === "immediate") {
+        o.triggerType = rv.triggerType;
+        o.triggerParam = rv.triggerParam;
+        o.condition = rv.condition;
+      }
   }
   // macro op 번호: 스킬 1개 = 1개, 같은 편 대상이 달라질 때만 나눔 (microOpsV2.macroGroupsByTarget)
   const byTarget = macroGroupsByTarget(ops, isPassive);

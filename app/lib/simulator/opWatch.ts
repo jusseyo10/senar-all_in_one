@@ -135,7 +135,7 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
     // 부활 자체·부활 시 생명력·무효화·위장·각성 게이지: survival.revive 가 처리
     if (op.opKind === "revive") return "부활(survival.revive)";
     if (op.opKind === "survival" && /피해 무효화|위장/.test(name)) return "부활 시 무효화·위장(survival.revive)";
-    if (op.opKind === "resource_stack") return "부활 시 각성 게이지(survival.revive)";
+    if (op.opKind === "awakening_gauge") return "부활 시 각성 게이지(survival.revive)";
   }
   // 불굴 발동 시 회복: survival.indomitable.healAtkCoeff 가 처리
   if (code === "on_indomitable" && op.opKind === "heal" && heroName === "동영") return "불굴 회복(survival.indomitable)";
@@ -587,7 +587,7 @@ export function createWatchTable(rt: WatchRuntime) {
     const label = `${g.heroName} ${g.label}`;
     // 레벨업(중첩, 성진우): 레벨 1당 모든 공격력 3% (사용자 단순화 2026-12-05), 사망·부활해도 유지
     const lvM = (op.coeffOrValue || "").match(/(\d+)\s*레벨\s*증가(?:.*?최대\s*(\d+)\s*레벨)?/);
-    if (lvM && op.opKind === "custom") {
+    if (lvM && (op.opKind === "custom" || op.opKind === "resource_stack")) {
       const raw = g.raw || "";
       const capUp = owner.spec.transcendence >= 6 ? Number((raw.match(/\[레벨업\]\s*최대\s*(\d+)\s*레벨/) || [])[1] ?? 0) : 0;
       const cap = Math.max(capUp, Number(lvM[2] ?? 30));
@@ -601,9 +601,11 @@ export function createWatchTable(rt: WatchRuntime) {
       return;
     }
     switch (op.opKind) {
-      case "resource_stack":
-        if (/각성\s*게이지/.test(name) && p.amount) for (const t of targets) rt.gainAwakening(t, p.amount);
+      case "awakening_gauge": {
+        const amt = Number(p.amount ?? p.value ?? 0);
+        if (/각성\s*게이지/.test(name) && amt) for (const t of targets) rt.gainAwakening(t, amt);
         return;
+      }
       case "cd_shift": {
         const amt = p.amount ?? 0;
         for (const t of targets) {
@@ -725,7 +727,8 @@ export function createWatchTable(rt: WatchRuntime) {
         for (const t of targets) rt.addFifoMod(t, owner.spec.unitId, tpl);
         return;
       }
-      case "custom": {
+      case "custom":
+      case "resource_stack": {
         if (/버프 차단/.test(name)) {
           for (const t of targets)
             rt.addFifoMod(t, owner.spec.unitId, { key: "buff_block", label: "버프 차단", kind: "debuff", stat: "buff_block", value: -1, turns, baseChance: 100 });

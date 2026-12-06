@@ -909,7 +909,7 @@ export default function SkillMicroOpsPanel({
                           </div>
                         );
                       const headCls =
-                        sec.tone === "macro" ? (gc ? "" : "bg-[#eef3ff]") : sec.tone === "item" ? "bg-[#f6f8fa]" : "bg-[#f1f2f4]";
+                        sec.tone === "macro" ? (gc ? "" : "bg-[#eef3ff]") : sec.tone === "item" ? "bg-[#e6ebf2] border-b border-[#cfd8e3]" : "bg-[#f1f2f4]";
                       return (
                         <div key={sec.key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
                           <div className={`px-3 py-1.5 text-[13px] ${headCls} flex items-center gap-2`} style={gc && sec.tone === "macro" ? { background: gc.head } : undefined}>
@@ -919,9 +919,9 @@ export default function SkillMicroOpsPanel({
                           {idxs.length > 0 && (
                             <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">
                               {/* 표 머리줄 = 내용과 구분만 (연한 배경·아래 선), 강조는 상자 머리 조건에 (사용자 2026-12-06) */}
-                              <div className="px-3 pt-1 pb-1 text-[12px] font-semibold text-[#57606a] border-b border-[#d8dee6] bg-[#f3f5f8]">원문 줄</div>
-                              <div className="pt-1 pb-1 border-b border-[#d8dee6] bg-[#f3f5f8]">
-                                <div className={`${OP_COLS_NG} pl-1 pr-3 text-[12px] font-semibold text-[#57606a]`}>
+                              <div className="px-3 pt-1 pb-0.5 text-[11.5px] text-[#8c959f] border-b border-[#eaeef2]">원문 줄</div>
+                              <div className="pt-1 pb-0.5 border-b border-[#eaeef2]">
+                                <div className={`${OP_COLS_NG} pl-1 pr-3 text-[11.5px] text-[#8c959f]`}>
                                   <span />
                                   <span className="whitespace-nowrap">μ-ops #</span>
                                   <span>종류</span>

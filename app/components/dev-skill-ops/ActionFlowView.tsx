@@ -9,7 +9,7 @@ import { ACTION_STAGES, OP_TIMINGS, OP_TIMING_LABEL, type OpTiming } from "@/lib
 import { KIND_COLOR } from "./DevSkillOpsWorkspace";
 import { LANE_SHORT, type FlowBodyOp, type FlowItem, type FlowLane, type SkillFlow } from "./actionFlow";
 
-const GROUP_LABEL: Record<string, string> = { survival: "생존 후속", watch: "조건 발동", count: "횟수 발동" };
+const GROUP_LABEL: Record<string, string> = { survival: "생존 후속", watch: "조건 발동", count: "조건 발동" };
 
 function OpChip({ e, onPick }: { e: FlowBodyOp; onPick?: (id: string) => void }) {
   return (

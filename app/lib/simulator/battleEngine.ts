@@ -2482,8 +2482,9 @@ export function runNvsNBattle(params: {
     const perHitMods = skill.appliedModifiers.filter((a) => a.mod.timing === "per_hit");
     const afterMods = skill.appliedModifiers.filter(
       (a) =>
-        (a.mod.timing !== "before_damage" && a.mod.timing !== "per_hit") ||
-        (a.mod.timing === "per_hit" && (!hasAttackPortion || a.side !== "enemy"))
+        !(skill.reviveOnKill && a.targetOverride === "dead_allies") &&
+        ((a.mod.timing !== "before_damage" && a.mod.timing !== "per_hit") ||
+          (a.mod.timing === "per_hit" && (!hasAttackPortion || a.side !== "enemy")))
     );
     const hasBeforeMods = beforeMods.length > 0;
     const hasHpConv = Boolean(skill.hpConversion);
@@ -2619,10 +2620,12 @@ export function runNvsNBattle(params: {
           (caster.customCounters[`start_role_${rok.requireAllyRoleAtStart.role}`] || 0) >=
             rok.requireAllyRoleAtStart.minCount;
         if (roleOk) {
-          hookRt.enqueuePostAction(() => {
+          // '처치 시 사망한 대상을 부활' = 행동 정산 ② (처치 시), 같은 대상 칸의 버프(효과 저항·물리 공격력 증가 등)는 부활한 아군에게 (이브, 사용자 2026-12-06)
+          hookRt.pushActionIrq(2, () => {
             if (!caster.alive) return;
             const deadAllies = units.filter((u) => !u.alive && u.spec.side === caster.spec.side);
-            for (const dead of deadAllies.slice(0, rok.count)) {
+            const revived = deadAllies.slice(0, rok.count);
+            for (const dead of revived) {
               dead.alive = true;
               dead.fifoMods = [];
               resetOnRevival(dead);
@@ -2639,6 +2642,12 @@ export function runNvsNBattle(params: {
                 `${dead.spec.name} ${rok.immortalityTurns ? `불사(${rok.immortalityTurns}턴)` : `생명력 ${Math.round(rok.hpRatio * 100)}%`}로 부활`,
                 caster
               );
+            }
+            const reviveMods = skill.appliedModifiers.filter((a) => a.targetOverride === "dead_allies");
+            if (revived.length && reviveMods.length) {
+              const notes: BattleEffectNote[] = [];
+              applyModifiersHelper(reviveMods, notes, revived);
+              if (notes.length) pushLog("skill", `${caster.spec.name} [${skill.name}] 부활한 아군 효과`, notes.map((n) => n.text).join(" / "), caster, undefined, notes);
             }
           }, caster.spec.unitId, `${caster.spec.name} 처치 시 부활`);
         }
@@ -4756,8 +4765,9 @@ export function runNvsNBattle(params: {
     // 6. Apply compiled after-damage / self / ally modifiers (and non-enemy per_hit buffs)
     const afterMods = skill.appliedModifiers.filter(
       (a) =>
-        (a.mod.timing !== "before_damage" && a.mod.timing !== "per_hit") ||
-        (a.mod.timing === "per_hit" && (!hasAttackPortion || a.side !== "enemy"))
+        !(skill.reviveOnKill && a.targetOverride === "dead_allies") &&
+        ((a.mod.timing !== "before_damage" && a.mod.timing !== "per_hit") ||
+          (a.mod.timing === "per_hit" && (!hasAttackPortion || a.side !== "enemy")))
     );
     if (afterMods.length > 0) {
       applySingleModifierGroup(afterMods);

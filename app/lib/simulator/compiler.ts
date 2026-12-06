@@ -1074,7 +1074,8 @@ function parseDamageAndEffectsFromText(
         continue;
       }
     }
-    const stackPairM = ln.match(/(방어자세|독\s*축적)\s*(\d+)중첩/);
+    // 'N중첩 이상 보유 중이면' 은 대상 조건 (시노부 각성기, 전엔 독 축적을 4·5·6중첩 걸었음)
+    const stackPairM = ln.match(/(방어자세|독\s*축적)\s*(\d+)중첩(?!\s*이상)/);
     if (stackPairM) {
       const maxM = ln.match(/최대\s*(\d+)중첩/);
       const sLabel = stackPairM[1].replace(/\s+/g, " ").trim();
@@ -1116,14 +1117,14 @@ function parseDamageAndEffectsFromText(
       appliedModifiers.push({
         side: curTargetSide,
         ...modTargetOverride,
-        mod: { key: "heal_block", label: "회복 불가", kind: "debuff", stat: "heal_block", value: -1, turns, baseChance: chance },
+        mod: { key: "heal_block", label: "회복 불가", kind: "debuff", stat: "heal_block", value: -1, turns, baseChance: chance, lineIndex: li },
       });
     }
     if (/버프\s*차단/.test(ln)) {
       appliedModifiers.push({
         side: curTargetSide,
         ...modTargetOverride,
-        mod: { key: "buff_block", label: "버프 차단", kind: "debuff", stat: "buff_block", value: -1, turns, baseChance: chance },
+        mod: { key: "buff_block", label: "버프 차단", kind: "debuff", stat: "buff_block", value: -1, turns, baseChance: chance, lineIndex: li },
       });
     }
     if (/위장/.test(ln)) {
@@ -1480,6 +1481,11 @@ function parseDamageAndEffectsFromText(
           if (activeOp.opKind === "damage") {
             seenDamage = true;
             if (activeOp.targetSide !== "enemy") continue;
+            // 대상 현재 생명력 비례 피해량 증가: 피해 op 의 HP 비례 칸 (원문 글 읽기보다 우선, 사용자 2026-12-06)
+            if (!mainDamageOp && activeOp.payload?.hpRatioUpMaxPct) {
+              compiledSpec.hpRatioDmgUpMaxPct = activeOp.payload.hpRatioUpMaxPct;
+              compiledSpec.hpRatioReqStatus = activeOp.payload.hpRatioUpReq ? { name: activeOp.payload.hpRatioUpReq, minStacks: 1 } : undefined;
+            }
             if (mainDamageOp) {
               const sameTarget =
                 mainDamageOp.targetSelector === activeOp.targetSelector &&
@@ -1561,7 +1567,7 @@ function parseDamageAndEffectsFromText(
             // 아군 턴제 버프 증가 (하연 봉월문, 2026-12-06): 본래 턴 초과 불가
             else if (activeOp.payload?.amount !== undefined && (activeOp.targetSide === "ally" || activeOp.targetSide === "self"))
               compiledSpec.extendAllyBuffTurns = activeOp.payload.amount;
-          } else if (activeOp.opKind === "resource_stack" && activeOp.targetSide === "enemy" && /각성\s*게이지\s*(감소|강탈)/.test(activeOp.name)) {
+          } else if (activeOp.opKind === "awakening_gauge" && activeOp.targetSide === "enemy" && /각성\s*게이지\s*(감소|강탈)/.test(activeOp.name)) {
             // 적 각성 게이지 감소·강탈 (이브·루디, 2026-12-06). 수치 = op payload(효과 상승 반영) > 원문
             const amt = activeOp.payload?.amount ?? Number((activeOp.coeffOrValue.match(/(\d+)/) || [])[1] ?? 0);
             if (amt > 0) compiledSpec.awakeningDrain = { amount: amt, steal: /강탈/.test(activeOp.name) };
@@ -1986,7 +1992,7 @@ function selfOrWatchTrigger(
   if (!code) return null;
   // 전투 시작 시 op: 고유 효과 + 턴제 효과(우위·링크·상태 면역·피해량 증가 등)를 감시표가 실행.
   // 개전 무효화·권능·모든 피해 면역·위장·보호막·축복·부활 표시는 survival 경로가 이미 처리
-  if (code === "self_battle_start" && op.opKind !== "custom") {
+  if (code === "self_battle_start" && op.opKind !== "custom" && op.opKind !== "resource_stack") {
     const p = op.payload ?? {};
     const nm = String(p.effectName || op.name || "");
     if (p.durationType !== "turn") return null;

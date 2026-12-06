@@ -216,6 +216,18 @@ export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload ||
   void _r;
   void _s;
   let v = formatPayloadSummary(op.opKind, rest);
+  // 조건부 추가 피해 = 타격을 새로 만들지 않고 주 피해 타격의 계수에 더함 (엔진 bonusDamage). '× 1타' 로 보이면 추가타로 오해 (사용자 2026-12-06)
+  if (op.opKind === "conditional_bonus_damage") {
+    const every = /각\s*공격\s*마다/.test(String(op.coeffOrValue || ""));
+    const txt = String(op.coeffOrValue || "");
+    const per = txt.match(/보유하고\s*있는\s*(디버프|버프)\s*1개당/);
+    const perCap = txt.match(/\[최대\s*(\d+)개\]/)?.[1];
+    const perStack = txt.match(/\[([^\]]+)\]\s*(\d+)중첩당/);
+    const mult = per ? ` × 대상 ${per[1]} 수${perCap ? `(최대 ${perCap})` : ""}` : perStack ? ` × [${perStack[1]}] ${perStack[2]}중첩당` : "";
+    v = `${every ? "각 타격에" : "첫 타격에"} + ${v.replace(/\s*×\s*\d+타$/, "")}${mult}`;
+  }
+  // 대상 현재 생명력 비례 피해량 증가 (피해 op 칸)
+  if (op.opKind === "damage" && p.hpRatioUpMaxPct) v += ` · 대상 현재 HP 비례 최대 +${p.hpRatioUpMaxPct}%${p.hpRatioUpReq ? ` ([${p.hpRatioUpReq}] 보유 시)` : ""}`;
   // 횟수 단위(피해 무효화 [피격 N회] 증가 등)는 % 가 아니라 회 (윤건: 1%/2% 로 보이던 것)
   if (p.valueUnit === "count" && p.value != null && !p.requireTargetStatus) {
     const max = p.maxStacks ?? Number(String(op.coeffOrValue || "").match(/최대\s*(\d+)\s*회/)?.[1] ?? 0);
@@ -292,6 +304,8 @@ export const KNOWN_PAYLOAD_KEYS = new Set([
   "piercing",
   "critRateBonusPct",
   "critDmgBonusPct",
+  "hpRatioUpMaxPct",
+  "hpRatioUpReq",
   "weakRateBonusPct",
   "ignoreMiss",
   "perHitOps",
