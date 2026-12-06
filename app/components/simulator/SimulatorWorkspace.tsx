@@ -29,6 +29,7 @@ import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
 import { AccessoryItem, GearSetItem, PetItem } from "@/lib/growth";
 import {
+  applyGearPresetToSlot,
   formationCounts,
   GuideHeroSlot,
   GuideSkillStep,
@@ -38,6 +39,7 @@ import {
   swapSlotHeroWithReserve,
   swapTeamPetWithReserve,
 } from "@/lib/guideCatalog";
+import type { HeroGearPresetsByHero } from "@/app/api/heroes/gear-presets/route";
 import { compileTeamSetup } from "@/lib/simulator/compiler";
 import { buildDebugTeamConfig, DEBUG_PRESETS_3V3, DebugPreset3v3 } from "@/lib/simulator/debugPresets";
 import { runNvsNBattle } from "@/lib/simulator/battleEngine";
@@ -182,6 +184,19 @@ export default function SimulatorWorkspace({
 
   // Temporary 3v3 Debug Arena (5 presets x 4 opponents = 20 matchups)
   const [showDebugArena, setShowDebugArena] = useState<boolean>(true);
+  const [gearPresetsByHero, setGearPresetsByHero] = useState<HeroGearPresetsByHero>({});
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/heroes/gear-presets")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: { presetsByHero?: HeroGearPresetsByHero }) => {
+        if (alive && d?.presetsByHero) setGearPresetsByHero(d.presetsByHero);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [debugBatchResults, setDebugBatchResults] = useState<
     Array<{
       allyPreset: DebugPreset3v3;
@@ -366,7 +381,7 @@ export default function SimulatorWorkspace({
       const nextSlots = team.slots.map((s, i) => {
         if (i === selectedSlotIdx) {
           const defaultGear = makeDefaultSlotGear();
-          return {
+          let nextSlot: GuideHeroSlot = {
             ...s,
             ...defaultGear,
             heroId,
@@ -375,6 +390,11 @@ export default function SimulatorWorkspace({
               : targetHero.forms?.[0]?.form || "전설",
             transcendence: 6,
           };
+          const p1 = gearPresetsByHero[heroId]?.[1];
+          if (p1) {
+            nextSlot = applyGearPresetToSlot(nextSlot, p1, gearSets);
+          }
+          return nextSlot;
         }
         // Prevent same hero duplicate within the same team
         if (s.heroId === heroId) return { ...s, heroId: "" };
@@ -500,7 +520,7 @@ export default function SimulatorWorkspace({
     setModePreset("gw_3v3");
     setAllyMaxSize(3);
     setEnemyMaxSize(3);
-    const cfg = buildDebugTeamConfig(preset, simCatalog, side === "ally" ? "아군" : "적군");
+    const cfg = buildDebugTeamConfig(preset, simCatalog, side === "ally" ? "아군" : "적군", gearPresetsByHero);
     if (side === "ally") setAllyTeam(cfg);
     else setEnemyTeam(cfg);
   };
@@ -510,8 +530,8 @@ export default function SimulatorWorkspace({
     setModePreset("gw_3v3");
     setAllyMaxSize(3);
     setEnemyMaxSize(3);
-    const aCfg = buildDebugTeamConfig(allyPreset, simCatalog, "아군");
-    const eCfg = buildDebugTeamConfig(enemyPreset, simCatalog, "적군");
+    const aCfg = buildDebugTeamConfig(allyPreset, simCatalog, "아군", gearPresetsByHero);
+    const eCfg = buildDebugTeamConfig(enemyPreset, simCatalog, "적군", gearPresetsByHero);
     setAllyTeam(aCfg);
     setEnemyTeam(eCfg);
     const compiledAlly = compileTeamSetup(
@@ -542,8 +562,8 @@ export default function SimulatorWorkspace({
         const aPreset = DEBUG_PRESETS_3V3[i];
         const ePreset = DEBUG_PRESETS_3V3[j];
         try {
-          const aCfg = buildDebugTeamConfig(aPreset, simCatalog, "아군");
-          const eCfg = buildDebugTeamConfig(ePreset, simCatalog, "적군");
+          const aCfg = buildDebugTeamConfig(aPreset, simCatalog, "아군", gearPresetsByHero);
+          const eCfg = buildDebugTeamConfig(ePreset, simCatalog, "적군", gearPresetsByHero);
           const compiledAlly = compileTeamSetup(
             { side: "ally", teamConfig: aCfg, maxTeamSize: 3, controlMode },
             simCatalog

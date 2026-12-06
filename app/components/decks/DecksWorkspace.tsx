@@ -30,6 +30,7 @@ import {
 } from "@/components/decks/FormationSkillModals";
 import { AccessoryItem, GearSetItem, PetItem } from "@/lib/growth";
 import {
+  applyGearPresetToSlot,
   formationCounts,
   getContentSpec,
   GUIDE_CONTENTS,
@@ -40,6 +41,7 @@ import {
   makeDefaultTeam,
   sortHeroesOfficial,
 } from "@/lib/guideCatalog";
+import type { HeroGearPresetsByHero } from "@/app/api/heroes/gear-presets/route";
 
 interface DeckRecord {
   id: string;
@@ -115,6 +117,35 @@ export default function DecksWorkspace({
   const [rosterQuery, setRosterQuery] = useState("");
   const [gwSearch, setGwSearch] = useState("");
   const [toast, setToast] = useState("");
+  const [gearPresetsByHero, setGearPresetsByHero] = useState<HeroGearPresetsByHero>({});
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/heroes/gear-presets")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: { presetsByHero?: HeroGearPresetsByHero }) => {
+        if (!alive || !d?.presetsByHero) return;
+        const map = d.presetsByHero;
+        setGearPresetsByHero(map);
+        setTeams((prev) =>
+          prev.map((t) => ({
+            ...t,
+            slots: t.slots.map((sl) => {
+              if (!sl.heroId) return sl;
+              const hasCustom =
+                (sl.compactSubOptions && sl.compactSubOptions.length > 0) ||
+                Boolean(sl.exclusiveEquipped);
+              if (hasCustom) return sl;
+              const p1 = map[sl.heroId]?.[1];
+              return p1 ? applyGearPresetToSlot(sl, p1, gearSets) : sl;
+            }),
+          }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Drag-to-slide state for bottom hero roster
   const rosterRef = useRef<HTMLDivElement | null>(null);
@@ -203,7 +234,17 @@ export default function DecksWorkspace({
       else if (d.role_kind === "counter" && d.parent_deck_id)
         setSelectedGwDefenseId(d.parent_deck_id);
     }
-    const hydrated = hydrateTeamsFromRecord(d, nextSub);
+    const hydrated = hydrateTeamsFromRecord(d, nextSub).map((t) => ({
+      ...t,
+      slots: t.slots.map((sl) => {
+        if (!sl.heroId) return sl;
+        const hasCustomGear =
+          (sl.compactSubOptions && sl.compactSubOptions.length > 0) || Boolean(sl.exclusiveEquipped);
+        if (hasCustomGear) return sl;
+        const p1 = gearPresetsByHero[sl.heroId]?.[1];
+        return p1 ? applyGearPresetToSlot(sl, p1, gearSets) : sl;
+      }),
+    }));
     setTeams(hydrated);
     setActiveTeamIdx(0);
     setNotes(d.notes || "");
@@ -420,7 +461,12 @@ export default function DecksWorkspace({
     const defForm = hero.forms?.some((f) => f.form === "각성") ? "각성" : "6성";
     updateActiveTeam((t) => {
       const next = [...t.slots];
-      next[targetIdx] = { ...next[targetIdx], heroId: hero.id, form: defForm };
+      let nextSlot: GuideHeroSlot = { ...next[targetIdx], heroId: hero.id, form: defForm };
+      const p1 = gearPresetsByHero[hero.id]?.[1];
+      if (p1) {
+        nextSlot = applyGearPresetToSlot(nextSlot, p1, gearSets);
+      }
+      next[targetIdx] = nextSlot;
       return { ...t, slots: next };
     });
     // Advance selection to next empty slot for smooth rapid placement

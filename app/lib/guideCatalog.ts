@@ -706,3 +706,77 @@ export function makeDefaultTeam(
 export function getContentSpec(contentId: string): GuideContentSpec {
   return GUIDE_CONTENTS.find((c) => c.id === contentId) || GUIDE_CONTENTS[0];
 }
+
+/**
+ * Convert a saved HeroGearPresetSlot (from /api/heroes/gear-presets) into GuideHeroSlot gear fields.
+ */
+export function applyGearPresetToSlot(
+  prev: GuideHeroSlot,
+  p: {
+    slotSets: string[];
+    excl: boolean;
+    exclusiveOptions?: Array<{ tier: string; key: string }>;
+    gear: Array<{ main: string; subs: Array<{ key: string; rolls: number }> }>;
+    compactSubOptions?: Array<{ key: string; count: number }>;
+    acc: { main: string; mainG: number; ref: string; refG: number };
+  },
+  gearSets?: Array<{ id: string; name: string }>
+): GuideHeroSlot {
+  const s1 = p.slotSets?.[0] || p.slotSets?.[1] || "none";
+  const s2 = p.slotSets?.[2] || p.slotSets?.[3] || s1;
+  const g1 = gearSets?.find((g) => g.id === s1);
+  const g2 = gearSets?.find((g) => g.id === s2);
+  const hasAny = Array.isArray(p.slotSets) && p.slotSets.some(Boolean);
+  const gearLabel = !hasAny
+    ? "노템"
+    : s1 === s2 && g1
+    ? `${g1.name} 4세트`
+    : g1 || g2
+    ? `${g1?.name ?? ""} 2 + ${g2?.name ?? ""} 2`
+    : prev.gearSet;
+
+  const compactSubOptions =
+    p.compactSubOptions && p.compactSubOptions.length > 0
+      ? p.compactSubOptions.map((c) => ({
+          key: c.key as keyof import("./growth").SubOptionTotals,
+          count: c.count,
+        }))
+      : (() => {
+          const subCounts = new Map<keyof import("./growth").SubOptionTotals, number>();
+          (p.gear || []).forEach((g, gi) => {
+            if (!p.slotSets?.[gi]) return;
+            for (const sb of g.subs || []) {
+              const k = sb.key as keyof import("./growth").SubOptionTotals;
+              subCounts.set(k, (subCounts.get(k) || 0) + 1 + (sb.rolls || 0));
+            }
+          });
+          return Array.from(subCounts.entries()).map(([key, count]) => ({ key, count }));
+        })();
+
+  return {
+    ...prev,
+    gearSet: gearLabel,
+    set1Id: s1,
+    set2Id: s2,
+    weaponMain1: p.gear?.[0]?.main || prev.weaponMain1,
+    weaponMain2: p.gear?.[1]?.main || prev.weaponMain2,
+    armorMain1: p.gear?.[2]?.main || prev.armorMain1,
+    armorMain2: p.gear?.[3]?.main || prev.armorMain2,
+    compactSubOptions,
+    exclusiveEquipped: !!p.excl,
+    ...(Array.isArray(p.exclusiveOptions) && p.exclusiveOptions.length === 4
+      ? {
+          exclusiveOptions: p.exclusiveOptions as [
+            import("./growth").ExclusiveEquipOptionSlot,
+            import("./growth").ExclusiveEquipOptionSlot,
+            import("./growth").ExclusiveEquipOptionSlot,
+            import("./growth").ExclusiveEquipOptionSlot
+          ],
+        }
+      : {}),
+    mainAccId: p.acc?.main || prev.mainAccId || "",
+    mainAccGrade: (p.acc?.mainG || prev.mainAccGrade || 6) as 4 | 5 | 6,
+    refAccId: p.acc?.ref || prev.refAccId || "",
+    refAccGrade: (p.acc?.refG || prev.refAccGrade || 6) as 4 | 5 | 6,
+  };
+}
