@@ -220,6 +220,8 @@ export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload ||
     const max = p.maxStacks ?? Number(String(op.coeffOrValue || "").match(/최대\s*(\d+)\s*회/)?.[1] ?? 0);
     v = `${/무효화/.test(String(p.effectName || op.name || "")) ? "피격 " : ""}${p.value}회${/증가/.test(String(op.coeffOrValue || "")) ? " 증가" : ""}${max ? ` (최대 ${max}회)` : ""}`;
   }
+  // 수치 칸이 비는 자원형(각성 게이지 강탈·감소 등: amount 만 있음)
+  if (!String(v || "").trim() && p.amount != null) v = /게이지/.test(String(p.effectName || op.name || "")) ? `게이지 ${p.amount}` : String(p.amount);
   if (p.stacksPerApply && p.stacksPerApply > 1) v += ` · ${p.stacksPerApply}중첩씩`;
   if (p.applyTimes && p.applyTimes > 1) v += ` · ${p.applyTimes}회 부여`;
   if (p.unremovable) v += " · 해제 불가";

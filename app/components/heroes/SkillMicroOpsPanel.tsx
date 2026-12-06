@@ -404,7 +404,7 @@ export default function SkillMicroOpsPanel({
           <button
             type="button"
             onClick={() => setOpenId(sel ? null : op.id)}
-            className={`relative w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1.5 text-[12.5px] leading-snug ${sel ? "bg-[#e4efff]" : "hover:bg-[#eef2f7]"}`}
+            className={`relative w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1.5 text-[12.5px] leading-snug ${sel ? "bg-[#e4efff]" : addTag || op.transcendenceTag === "upgrade" ? "bg-[#f3efff] hover:bg-[#ebe4ff]" : "hover:bg-[#eef2f7]"}`}
           >
             <span className="relative self-stretch">
               {!noGroup && multi && (
@@ -430,7 +430,7 @@ export default function SkillMicroOpsPanel({
               )}
               {op.transcendenceTag === "upgrade" && <span className="ml-1 px-1 rounded text-[10.5px] font-bold whitespace-nowrap bg-[#7c3aed] text-white" title="스킬 강화로 추가된 효과">강화</span>}
             </span>
-            <b className={`break-keep ${addTag || op.transcendenceTag === "upgrade" ? "text-[#6d28d9]" : "text-[#0f172a]"}`}>{cleanName(op.name)}</b>
+            <b className="text-[#0f172a] break-keep">{cleanName(op.name)}</b>
             <span className={`text-[#1d4ed8] break-keep ${actM ? strike(valueText(actM, actV?.payload || {}), valueText(op)) : ""}`}>{valueText(op)}</span>
             <span className={`font-semibold break-keep ${op.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"} ${actM ? strike(targetText(actM), targetText(op)) : ""}`}>{targetText(op)}</span>
             <span className="text-[#1f2328] break-keep">
@@ -462,39 +462,51 @@ export default function SkillMicroOpsPanel({
                 <div
                   key={k}
                   title={reached ? (on ? `${vr.minTranscendence}초월 달성: 지금 이 값으로 계산` : `${vr.minTranscendence}초월 달성 (더 높은 초월 값이 덮음)`) : `${vr.minTranscendence}초월 미달성: 달성하면 이 값`}
-                  className={`${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1 text-[12.5px] leading-snug text-[#6d28d9] ${on ? "bg-[#f3efff]" : reached ? "bg-[#faf8ff] opacity-70" : "opacity-45"}`}
+                  className={`${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1 text-[12.5px] leading-snug ${on ? "bg-[#f3efff]" : reached ? "bg-[#faf8ff] opacity-70" : "bg-[#faf8ff] opacity-45"}`}
                 >
                   <span />
-                  <span className="font-mono text-[11px]">↳</span>
+                  <span className="font-mono text-[11px] text-[#57606a]">↳</span>
                   <span>
                     <span className={`px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${reached ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}>
                       {vr.minTranscendence}초월{reached ? "" : " 미달"}
                     </span>
                   </span>
-                  <span className="font-semibold">{on ? "적용 중" : reached ? "" : "변경 예정"}</span>
-                  {cell(dv, valueText(op))}
-                  {cell(dt, targetText(op))}
-                  {cell(dg, trigText(op))}
+                  <span className="text-[#57606a]">{reached ? "" : "변경 예정"}</span>
+                  {cell(dv, valueText(op), "text-[#1d4ed8]")}
+                  {cell(dt, targetText(op), merged.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]")}
+                  {cell(dg, trigText(op), "text-[#1f2328]")}
                   <span className="text-right tabular-nums whitespace-nowrap">{dc !== chanceText(op) ? dc : <span className="text-[#8c959f]">〃</span>}</span>
                 </div>
               );
             });
           })()}
           {(["perHitOps", "onExpireOps"] as const).map((key) =>
-            (op.payload?.[key] || []).map((s, k) => (
-              <button
-                key={`${key}${k}`}
-                type="button"
-                onClick={() => setOpenId(op.id)}
-                className="w-full text-left ml-[70px] mr-3 mb-1 border-l-2 border-[#d0d7de] pl-2 text-[12.5px] leading-snug hover:bg-[#eef2f7]"
-                style={{ width: "calc(100% - 82px)" }}
-              >
-                <span className="font-mono text-[11px] text-[#57606a] mr-2">
-                  {i + 1}.{k + 1}
-                </span>
-                <b>{cleanName(s.name)}</b> · {valueText(s)} · {key === "perHitOps" ? "타격마다" : `${cleanName(op.name)} 터질 때`} · {chanceText(s)}
-              </button>
-            ))
+            (op.payload?.[key] || []).map((sub, k) => {
+              const so = { ...op, ...sub, payload: sub.payload ?? sub, variants: undefined } as unknown as EditableMicroOp;
+              return (
+                <button
+                  key={`${key}${k}`}
+                  type="button"
+                  onClick={() => setOpenId(op.id)}
+                  className={`w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1 text-[12.5px] leading-snug hover:bg-[#eef2f7]`}
+                >
+                  <span />
+                  <span className="font-mono text-[11px] text-[#57606a]">
+                    {i + 1}.{k + 1}
+                  </span>
+                  <span>
+                    <span className="px-1 rounded text-[10.5px] font-bold text-white whitespace-nowrap" style={{ background: KIND_COLOR[sub.opKind ?? ""] || "#868e96" }}>
+                      {kindLabel(String(sub.opKind || ""))}
+                    </span>
+                  </span>
+                  <b className="text-[#0f172a] break-keep">{cleanName(sub.name)}</b>
+                  <span className="text-[#1d4ed8] break-keep">{valueText(sub as EditableMicroOp)}</span>
+                  <span className={`font-semibold break-keep ${so.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{sub.targetSelector || sub.targetSide ? targetText(so) : "〃"}</span>
+                  <span className="text-[#1f2328] break-keep">{key === "perHitOps" ? "타격마다" : `${cleanName(op.name)} 터질 때`}</span>
+                  <span className="text-right tabular-nums whitespace-nowrap">{chanceText(sub as EditableMicroOp)}</span>
+                </button>
+              );
+            })
           )}
         </div>
       );
@@ -731,7 +743,7 @@ export default function SkillMicroOpsPanel({
       const l = lineOf[i] >= 0 ? dec.lines[lineOf[i]] : undefined;
       return (
         <React.Fragment key={op.id}>
-          <div className={`px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""}`}>
+          <div className={`px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""} ${inactive(op) ? "opacity-45" : ""}`}>
             {l ? (
               <>
                 {l.section === "transcendence" && <span className="mr-1 px-1 rounded bg-[#6741d9] text-white text-[11px] font-semibold">{l.level}초월</span>}
@@ -823,6 +835,9 @@ export default function SkillMicroOpsPanel({
                     </div>
                     {secs.map((sec) => {
                       const idxs = sec.opIds.map((id) => idxOf.get(id)).filter((x): x is number => x !== undefined);
+                      // 이 단계 op 가 전부 아직 안 열린 초월 추가 op 면 단계 전체를 비활성처럼 (바엘 2초월 연속 발동 등)
+                      const allOff = idxs.length > 0 && idxs.every((i) => inactive(ops[i]));
+                      const offTr = allOff ? Math.min(...idxs.map((i) => ({ t2_add: 2, t6_add: 6, t12_add: 12 } as Record<string, number>)[String(ops[i].transcendenceTag)] ?? 0)) : 0;
                       if (sec.tone === "empty")
                         return (
                           <div key={sec.key} className="border border-dashed border-[#d0d7de] rounded-xl px-3 py-1 text-[12.5px] opacity-50">
@@ -833,7 +848,18 @@ export default function SkillMicroOpsPanel({
                         sec.tone === "macro" ? "bg-[#eef3ff]" : sec.tone === "item" ? "bg-[#f6f8fa]" : "bg-[#f1f2f4]";
                       return (
                         <div key={sec.key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
-                          <div className={`px-3 py-1.5 text-[13px] ${headCls}`}>{sec.head}</div>
+                          <div className={`px-3 py-1.5 text-[13px] ${headCls} ${allOff ? "opacity-45" : ""}`}>
+                            {allOff ? (
+                              <div className="flex items-center gap-2">
+                                <div className="min-w-0">{sec.head}</div>
+                                <span className="ml-auto px-1.5 rounded border border-[#a78bfa] bg-white text-[11px] font-bold text-[#6d28d9] whitespace-nowrap">
+                                  {offTr}초월 미달 · 이 단계 비활성
+                                </span>
+                              </div>
+                            ) : (
+                              sec.head
+                            )}
+                          </div>
                           {idxs.length > 0 && (
                             <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">
                               <div className="px-3 pt-1.5 pb-1 text-[12px] font-semibold text-[#1f2328] border-b border-[#eaeef2]">원문 줄</div>
