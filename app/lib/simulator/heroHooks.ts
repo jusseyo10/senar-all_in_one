@@ -235,16 +235,27 @@ export function onSkillResolvedHeroHook(
 
   // 1-B. 직접 공격 대상 처치 시 연속 발동 (델론즈 죽음의 일격, 윤건, 이브, 프레이야, 여포, 브란즈&브란셀, 바엘, 실베스타, 젠이츠, 아리스, 쥬다스, 탄지로, 키리엘, 발리스타)
   // 중요: 링크·방호로 비타겟 적이 대신 죽은 경우(killedTargets 비어 있음)에는 연속 발동 미발동!
-  if (killedTargets.length > 0 && skill.chainOnKill && !skill.skillId.includes("_chain")) {
-    const ch = skill.chainOnKill;
+  // 연속 발동 횟수 제한 (사용자 2026-12-06): 원래 스킬 1회 시전마다 카운터 하나(원문 '최대 N회', 없으면 1).
+  // 연속 발동으로 나간 스킬이 또 처치하면 같은 카운터를 이어 씀 → N회에 닿으면 멈춤 (연속 발동 자체를 막는 규칙 아님)
+  const budget = skill.chainBudget;
+  const ch = budget ? budget.root : skill.chainOnKill;
+  const remaining = budget ? budget.remaining : ch?.maxChains ?? 0;
+  if (killedTargets.length > 0 && ch && remaining > 0) {
+    const rootSkillId = budget?.rootSkillId ?? skill.skillId;
+    const rootCooldownSec = budget?.rootCooldownSec ?? skill.cooldownSec;
+    const rootSlot = budget?.rootSlot ?? skill.slot;
+    const baseSkillId = rootSkillId.replace(/_chain_\d+(?:_\d+)?$/, "");
     const targetSkill = ch.targetSkillName
       ? caster.spec.activeSkills.find((s) => s.name === ch.targetSkillName) ?? skill
-      : skill;
+      : caster.spec.activeSkills.find((s) => s.skillId === baseSkillId) ?? skill;
+    const used = ch.maxChains - remaining + 1;
     const scaledSkill: CompiledSkillSpec = {
       ...targetSkill,
-      skillId: `${targetSkill.skillId}_chain_${Math.round(ch.powerScale * 100)}`,
+      skillId: `${targetSkill.skillId}_chain_${Math.round(ch.powerScale * 100)}${used > 1 ? `_${used}` : ""}`,
+      chainBudget: { remaining: remaining - 1, root: ch, rootSkillId, rootCooldownSec, rootSlot },
     };
     const pctLabel = Math.round(ch.powerScale * 100);
+    const countLabel = ch.maxChains > 1 ? ` ${used}/${ch.maxChains}회` : "";
     // 연속 발동 = 행동 정산 ② (생존 후속 뒤, 사망 반응 앞, 사용자 2026-12-06)
     rt.pushActionIrq(2, () => {
       if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
@@ -252,16 +263,18 @@ export function onSkillResolvedHeroHook(
         caster,
         scaledSkill,
         "chain",
-        `${name} 연속 발동 [${targetSkill.name}] (${pctLabel}% 위력)`,
+        `${name} 연속 발동 [${targetSkill.name}] (${pctLabel}% 위력${countLabel})`,
         ch.powerScale
       );
       // 연속 발동이 나가면 원래 스킬 쿨타임은 연속 발동 시전이 끝난 뒤부터 돈다 (사용자 2026-12-06, 윤건 2스 112초).
       // 그 뒤 끼어든 행동(연속 발동으로 죽은 아일린 부활 등)의 시간은 다시 쿨에서 빠짐
-      if (skill.cooldownSec > 0 && skill.slot !== "basic" && (caster.cooldowns[skill.skillId] ?? 0) > 0) {
+      if (rootCooldownSec > 0 && rootSlot !== "basic" && (caster.cooldowns[rootSkillId] ?? 0) > 0) {
         const hastePct = computeUnitCombatSnapshot(caster).hastePct;
-        caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
+        caster.cooldowns[rootSkillId] = Math.max(0, rootCooldownSec * (1 - hastePct / 100));
       }
     }, caster.spec.unitId, `${name} 연속 발동 [${targetSkill.name}]`);
+  } else if (killedTargets.length > 0 && budget && ch) {
+    rt.pushLog("skill", `${name} 연속 발동 횟수 끝`, `[${skill.name}] 최대 ${ch.maxChains}회 연속 발동을 다 써서 더 안 나감`, caster);
   }
 
   // 2. 관우 해제한 디버프 1개당 지속 회복은 원문 줄(perDispelledDebuff)이 처리. 루시 지속 회복은 원문에 없어 삭제

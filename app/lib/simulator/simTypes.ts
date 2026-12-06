@@ -225,6 +225,11 @@ export interface CompiledSkillSpec {
     targetSkillName?: string;
     maxChains: number;
   };
+  /**
+   * 연속 발동으로 나간 스킬 사본에만: 원래 스킬 1회 시전의 연속 발동 카운터 (사용자 2026-12-06).
+   * 연속 발동이 또 처치하면 같은 카운터를 나눠 써서 원문 '최대 N회'에 닿으면 멈춤 (예전엔 연속 발동이 연속 발동을 무조건 막음)
+   */
+  chainBudget?: { remaining: number; root: NonNullable<CompiledSkillSpec["chainOnKill"]>; rootSkillId: string; rootCooldownSec: number; rootSlot: string };
   resetCdOnKill?: boolean;
   /**
    * 주 대상과 같은 열 적군 피해(Mac2, 파이 염룡의 연주·스파이크 혹한의 일격). 주 피해 macro 가 끝난 뒤 따로 실행.
