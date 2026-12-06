@@ -3,7 +3,7 @@
 /**
  * 스킬 단위 편집 보기 (Dev-스킬 ops 탭, 사용자 2026-12-06 "스킬 단위, 스킬 attribute 기반으로 판단")
  * - 머리: 이 스킬이 불리는 호출 방식마다 공격 속성 (docs/SIMULATOR_ENGINE.md '호출 방식별 공격 속성' 표와 같음) = 행동 단위
- * - 본체: 1 선언 → 2 타격 중 macro 묶음(M1, M2 …: 대상·처치 판정·macro 끝이 macro 단위) → 3 macro 끝 → 4 행동 정산 ①②③ → 6 EQ
+ * - 본체: 1 선언 → 2 macro 실행 macro 묶음(M1, M2 …: 대상·처치 판정·macro 끝이 macro 단위) → 3 macro 끝 → 4 행동 정산 ①②③ → 6 EQ
  * - 시점을 고를 수 있는 묶음은 칸 머리에서 바로 고름 (/api/op-timing)
  */
 import React from "react";
@@ -194,7 +194,7 @@ export function buildSections(params: {
     else empty("1", "1", "선언");
     out.push(...s1);
 
-    // 2 타격 중: macro 묶음 (macro 단위 = 대상·처치 판정·macro 끝)
+    // 2 macro 실행: macro 묶음 (macro 단위 = 대상·처치 판정·macro 끝)
     const macros = [...new Set(flow.body.map((b) => b.macro))];
     const killByHit = /해당\s*스킬의\s*직접\s*피해로/.test(raw);
     // 처형 대상을 같은 열로 넓히는 초월 분기 (파이 2초월·6성 6초월) = 마지막 macro(같은 열 피해) 끝에 처형
@@ -209,7 +209,7 @@ export function buildSections(params: {
         key: `m${m}`,
         tone: "macro",
         head: (
-          <Stage no="2" name={`타격 중 · M${m}`}>
+          <Stage no="2" name={`macro 실행 · M${m}`}>
             {first && (() => {
               // 원문 머리줄의 대상 표현 그대로 (예: '단일 적군', '주 스킬 대상과 동일 열 적군'), 없으면 칸 값으로 만든 글
               const t = String(first.target || "").trim() || targetText(first);
@@ -244,11 +244,11 @@ export function buildSections(params: {
         ),
       });
     });
-    if (!macros.length && !passive) out.push({ key: "m0", tone: "macro", head: <Stage no="2" name="타격 중" />, opIds: [], tail: "피해·효과 op 없음" });
+    if (!macros.length && !passive) out.push({ key: "m0", tone: "macro", head: <Stage no="2" name="macro 실행" />, opIds: [], tail: "피해·효과 op 없음" });
     const hasS2 = ids("2").length || itemSecs("2").length;
     const hasS3 = ids("3").length || itemSecs("3").length;
     if (!macros.length && passive) {
-      if (!hasS2) empty("2", "2", "타격 중");
+      if (!hasS2) empty("2", "2", "macro 실행");
       if (!hasS3) empty("3", "3", "macro 끝");
     }
     if (ids("2").length || itemSecs("2").length) {

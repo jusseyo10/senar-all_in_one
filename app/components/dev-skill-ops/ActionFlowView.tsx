@@ -17,12 +17,12 @@ function OpChip({ e, onPick }: { e: FlowBodyOp; onPick?: (id: string) => void })
       type="button"
       onClick={() => onPick?.(e.op.id)}
       title="Micro-Ops 편집에서 열기"
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#d0d7de] bg-white text-[12.5px] hover:border-[#2f6fed] hover:bg-[#f0f6ff]"
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-left border-[#d0d7de] bg-white text-[12.5px] hover:border-[#2f6fed] hover:bg-[#f0f6ff]"
     >
       <span className="font-mono text-[11px] text-[#57606a]">{e.no}</span>
       <span className="inline-block w-2 h-2 rounded-full" style={{ background: KIND_COLOR[e.op.opKind] || "#868e96" }} />
       <b className="font-semibold">{String(e.op.name || "").replace(/^-/, "")}</b>
-      <span className="text-[#1d4ed8]">{String(e.op.coeffOrValue || "").replace(/^-/, "").slice(0, 40)}</span>
+      <span className="text-[#1d4ed8]">{String(e.op.coeffOrValue || "").replace(/^-/, "")}</span>
     </button>
   );
 }
@@ -60,7 +60,7 @@ function ItemCard({
           </select>
         </span>
       </div>
-      <div className="mt-1 flex flex-wrap gap-1">
+      <div className="mt-1 flex flex-col items-start gap-1">
         {it.effects.length ? (
           it.effects.map((e, k) => (
             <button
@@ -106,8 +106,8 @@ export function ActionFlowView({
       <div className="space-y-1.5">
         {title && <div className="text-[12.5px] font-bold text-[#17263d]">{title}</div>}
         {ls.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {ls.map((e) => (
+          <div className="flex flex-col items-start gap-1">
+            {[...ls].sort((a, b) => Number(a.no) - Number(b.no)).map((e) => (
               <OpChip key={e.op.id} e={e} onPick={onPick} />
             ))}
           </div>
@@ -133,9 +133,11 @@ export function ActionFlowView({
           macros.map((m) => (
             <div key={m} className="flex items-start gap-2">
               <span className="mt-0.5 px-1.5 rounded bg-[#2f55b5] text-white text-[11.5px] font-bold">M{m}</span>
-              <div className="flex flex-wrap gap-1">
+              {/* 번호 순 세로 쌓기 (사용자 2026-12-06) */}
+              <div className="flex flex-col items-start gap-1 min-w-0">
                 {flow.body
                   .filter((b) => b.macro === m)
+                  .sort((a, b) => Number(a.no) - Number(b.no))
                   .map((e) => (
                     <OpChip key={e.op.id} e={e} onPick={onPick} />
                   ))}
@@ -145,7 +147,7 @@ export function ActionFlowView({
         ) : (
           <div>{passive ? "패시브 본체 없음" : "피해·효과 op 없음"}</div>
         )}
-        {laneBlock("2", "타격 중 바로 (사건 순간)")}
+        {laneBlock("2", "macro 실행 중 바로 (사건 순간)")}
       </>
     ),
     3: laneBlock("3") ?? <div>이 스킬에서 macro 끝에 붙는 것 없음{macros.length > 1 ? ` (M1 끝 → M2 … 순서)` : ""}</div>,
@@ -169,8 +171,8 @@ export function ActionFlowView({
       {(flow.loose.start.length > 0 || itemsIn("start").length > 0) && (
         <div className="rounded-lg border border-[#d0d7de] bg-white px-3 py-2">
           <div className="text-[13px] font-bold mb-1">개전·상시 (행동 흐름 밖, 전투 시작 때 한 번)</div>
-          <div className="flex flex-wrap gap-1">
-            {flow.loose.start.map((e) => (
+          <div className="flex flex-col items-start gap-1">
+            {[...flow.loose.start].sort((x, y) => Number(x.no) - Number(y.no)).map((e) => (
               <OpChip key={e.op.id} e={e} onPick={onPick} />
             ))}
           </div>
@@ -193,8 +195,8 @@ export function ActionFlowView({
       {flow.loose.none.length > 0 && (
         <div className="rounded-lg border border-[#e7c96a] bg-[#fff8e1] px-3 py-2">
           <div className="text-[13px] font-bold mb-1">엔진이 실행하지 않는 op (발동 조건을 감시표가 못 읽음 → Micro-Ops 편집에서 발동 칸을 골라 주세요)</div>
-          <div className="flex flex-wrap gap-1">
-            {flow.loose.none.map((e) => (
+          <div className="flex flex-col items-start gap-1">
+            {[...flow.loose.none].sort((x, y) => Number(x.no) - Number(y.no)).map((e) => (
               <OpChip key={e.op.id} e={e} onPick={onPick} />
             ))}
           </div>

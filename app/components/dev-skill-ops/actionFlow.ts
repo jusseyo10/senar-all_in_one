@@ -1,7 +1,7 @@
 /**
  * Dev-스킬 ops 탭 '발동 순서' — 스킬 하나의 op 를 행동 흐름 0~7 단계에 놓는다.
  * 규칙은 엔진과 같다 (opTiming.listOpTimingItems 의 기본 시점 = opWatch.schedule·scheduleSurvival 규칙).
- *  - 스킬 본체(시전 시·적중 시·치명타 시) = 2 타격 중, macro 묶음(M1, M2…) 순서
+ *  - 스킬 본체(시전 시·적중 시·치명타 시) = 2 macro 실행, macro 묶음(M1, M2…) 순서
  *  - 상시·전투 시작 = 행동 흐름 밖 (개전)
  *  - 처치 시 = 4 행동 정산 ②
  *  - 감시 묶음·생존 후속·횟수 발동 = 고른 시점 → 없으면 기본 시점
@@ -38,7 +38,7 @@ export const LANE_SHORT: Record<FlowLane, string> = {
   start: "개전·상시",
   "0": "0 턴 시작",
   "1": "1 선언",
-  "2": "2 타격 중",
+  "2": "2 macro 실행",
   "3": "3 macro 끝",
   "4_1": "4① 생존 후속",
   "4_2": "4② 연속 발동·처치 시",

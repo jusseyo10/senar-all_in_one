@@ -22,6 +22,7 @@ export const CHECK_OPTS: Array<[string, string]> = [
   ["unres", "확인 필요"],
   ["handmade", "직접 작성 op"],
   ["timing", "시점 고른 것"],
+  ["namu", "나무위키 대조 X"],
 ];
 
 export type EffOpt = { id: string; name: string; cat: string; co: number; n: number };

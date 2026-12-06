@@ -31,14 +31,15 @@ import { ActionFlowView } from "./ActionFlowView";
 import { buildSkillFlow } from "./actionFlow";
 import { SkillHead, buildSections, callModesOf } from "./SkillUnitView";
 import { ActionStagesTable } from "./ActionStagesTable";
+import { namuStateOf } from "./namuCheck";
 import { ActiveFilterChips, EMPTY_FILTER, FilterPanel, type EffOpt, type FilterKey, type FilterState } from "./FilterPanel";
 
 type SubTab = "edit" | "flow" | "check" | "v3";
 const SUB_TABS: Array<[SubTab, string]> = [
   ["edit", "Micro-Ops 편집"],
   ["flow", "발동 순서"],
-  ["check", "예전 점검 (원문 글 규칙)"],
   ["v3", "새 엔진 표현"],
+  ["check", "예전 점검 (원문 글 규칙)"],
 ];
 
 const norm = (t: string) => t.replace(/\s+/g, "");
@@ -217,7 +218,7 @@ export default function SkillOpsStudio() {
   }, [heroes]);
 
   const checkOf = (h: HeroView, k: string) =>
-    k === "unres" ? unresOf(h) > 0 : k === "handmade" ? h.handMade > 0 : h.forms.some((f) => f.skills.some((s) => timingKeysBySkill.has(String(s.row.id))));
+    k === "unres" ? unresOf(h) > 0 : k === "handmade" ? h.handMade > 0 : k === "namu" ? h.forms.some((f) => namuStateOf(String(f.id))?.ok === false) : h.forms.some((f) => f.skills.some((s) => timingKeysBySkill.has(String(s.row.id))));
 
   const results = useMemo(() => {
     return (heroes || []).flatMap((h) => {
@@ -240,7 +241,7 @@ export default function SkillOpsStudio() {
       c.rar[h.rar] = (c.rar[h.rar] ?? 0) + 1;
       c.atk[h.atk] = (c.atk[h.atk] ?? 0) + 1;
       c.role[h.role] = (c.role[h.role] ?? 0) + 1;
-      for (const k of ["unres", "handmade", "timing"]) if (checkOf(h, k)) c.check[k] = (c.check[k] ?? 0) + 1;
+      for (const k of ["unres", "handmade", "timing", "namu"]) if (checkOf(h, k)) c.check[k] = (c.check[k] ?? 0) + 1;
     }
     return c;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -354,6 +355,14 @@ export default function SkillOpsStudio() {
                   <div className="text-[13px] font-bold truncate">
                     {h.name}
                     {h.forms.some((f) => f.form === "각성") && <span className="ml-1 text-[10px] px-1 rounded bg-[#ede9fe] text-[#6d28d9] align-middle">각성</span>}
+                    {h.forms.some((f) => namuStateOf(String(f.id))?.ok === false) && (
+                      <span
+                        className="ml-1 text-[10px] px-1 rounded border border-[#fca5a5] text-[#b42318] align-middle"
+                        title={h.forms.filter((f) => namuStateOf(String(f.id))?.ok === false).map((f) => `${f.form}: ${namuStateOf(String(f.id))!.why}`).join("\n")}
+                      >
+                        나무위키 X
+                      </span>
+                    )}
                   </div>
                   <div className="text-[11.5px] truncate">
                     {h.rar} · {h.role} · {h.atk}
@@ -417,6 +426,11 @@ export default function SkillOpsStudio() {
                       className={`px-3 py-1 text-[12.5px] font-bold ${i === formIdx ? "bg-[#2f6fed] text-white" : "bg-white"}`}
                     >
                       {f.form}
+                      {namuStateOf(String(f.id)) && (
+                        <span className="ml-1 text-[10.5px] font-semibold opacity-80" title={namuStateOf(String(f.id))!.why}>
+                          {namuStateOf(String(f.id))!.ok === false ? "· 나무위키 X" : "· DB 유지"}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -487,7 +501,7 @@ export default function SkillOpsStudio() {
                     <button
                       key={k}
                       onClick={() => setSub(k)}
-                      className={`px-3 py-1.5 text-[13.5px] font-bold border-b-2 -mb-px ${sub === k ? "border-[#2f6fed] text-[#1d4ed8]" : "border-transparent"}`}
+                      className={`px-3 py-1.5 text-[13.5px] font-bold border-b-2 -mb-px ${k === "check" ? "ml-auto font-medium " : ""}${sub === k ? (k === "check" ? "border-[#9aa4b2] text-[#57606a]" : "border-[#2f6fed] text-[#1d4ed8]") : k === "check" ? "border-transparent text-[#9aa4b2]" : "border-transparent"}`}
                     >
                       {l}
                       {k === "flow" && flow && flow.items.some((f) => f.chosen) && <span className="ml-1">●</span>}
@@ -532,7 +546,7 @@ export default function SkillOpsStudio() {
                       onToast={setToast}
                     />
                     <p className="mt-2 text-[12.5px]">
-                      op 단계는 칸 묶음(1 선언, 2 타격 중 · M1 …)으로 보여요. 발동 칸 옆 파란 표시는 시점을 직접 고른 op 에만 붙어요 (예: 4③* = 행동 정산 ③ 으로 옮김). 고를 수 있는 묶음은 칸 머리에서 시점을 바꿔요.
+                      op 단계는 칸 묶음(1 선언, 2 macro 실행 · M1 …)으로 보여요. 발동 칸 옆 파란 표시는 시점을 직접 고른 op 에만 붙어요 (예: 4③* = 행동 정산 ③ 으로 옮김). 고를 수 있는 묶음은 칸 머리에서 시점을 바꿔요.
                     </p>
                   </div>
                   {sub === "flow" && flow && (

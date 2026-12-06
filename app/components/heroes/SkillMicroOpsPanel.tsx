@@ -74,7 +74,7 @@ interface Props {
   onToast: (msg: string) => void;
   /** 처음에 펼쳐 둘지 (기본 true). 도감·스탯 DB 화면에서는 접어 둔 채로 시작 */
   defaultOpen?: boolean;
-  /** Dev-스킬 ops 탭: op 마다 발동 단계 표시 (예: '2 타격 중 M1', '4③') */
+  /** Dev-스킬 ops 탭: op 마다 발동 단계 표시 (예: '2 macro 실행 M1', '4③') */
   stageOf?: (op: EditableMicroOp) => string | undefined;
   /** Dev-스킬 ops 탭: 저장 전 편집 내용을 발동 순서 보기에 바로 반영 */
   onDraftChange?: (ops: EditableMicroOp[]) => void;

@@ -363,6 +363,11 @@ function makeEffectFinder(effects: DecodeEffectDef[]) {
       for (const m of text.matchAll(n.re)) {
         const at = m.index ?? 0;
         const end = at + m[0].length;
+        // 'X 효과 적용 확률 증가' 의 X 는 수식어 (아일린 각성 '감전 효과 적용 확률 증가' 가 아군에게 감전을 걸던 것)
+        if (/^\s*효과\s*적용\s*확률/.test(text.slice(end))) {
+          used.push([at, end]);
+          continue;
+        }
         if (!used.some(([a, b]) => at < b && end > a)) {
           found.push({ def: n.def, at, key: m[0] });
           used.push([at, end]);

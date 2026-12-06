@@ -15,9 +15,9 @@ import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watc
 
 /**
  * 발동 시점 (2026-12-06 확정 구조, docs/SIMULATOR_ENGINE.md '행동 정산'):
- *  0 턴 시작 → [행동] 1 선언 → 2 타격 중(macro 마다) → 3 macro 끝 → 4 행동 정산 ①②③ → 5 IRQ 실행 → 6 EQ → 7 턴 종료
+ *  0 턴 시작 → [행동] 1 선언 → 2 macro 실행(macro 마다) → 3 macro 끝 → 4 행동 정산 ①②③ → 5 IRQ 실행 → 6 EQ → 7 턴 종료
  * 고를 수 있는 값
- *  - instant     사건 순간 바로 (1 선언 때 생긴 사건이면 선언, 타격 중이면 그 타격 안)
+ *  - instant     사건 순간 바로 (1 선언 때 생긴 사건이면 선언, macro 실행 중이면 그 macro 안)
  *  - after_macro 3 그 사건이 난 macro op 가 끝난 뒤 (권능 보호막 자리)
  *  - settle_1/2/3 4 행동 정산 ① 생존 후속 / ② 연속 발동·처치 시 / ③ 사망·상태 반응 (행동 끝나자마자 IRQ 맨 위 한 묶음)
  *  - enqueue     6 EQ (차례 전체 IRQ 가 빈 뒤, 덱 맨 뒤)
@@ -57,7 +57,7 @@ export function isOpTiming(v: unknown): boolean {
 export const ACTION_STAGES: Array<{ no: number; key: string; name: string; desc: string }> = [
   { no: 0, key: "turn_start", name: "턴 시작", desc: "자기 기본 공격 차례에만. 지속 피해 틱마다 타격 1번짜리 작은 행동 (발동·적중 X, 방호·링크 X)" },
   { no: 1, key: "declare", name: "선언", desc: "[행동] 기본 공격·스킬 선언. 자기 공격 '1회 발동 시'(중첩형 제외)는 여기서 피해 전에 바로, N회 도달은 EQ 에 적재" },
-  { no: 2, key: "hit", name: "타격 중", desc: "macro op 마다 원문 순서대로 피해·효과. 피해 때 생존 판정(권능이 남은 타 막기, 부활·불사·불굴은 사망 처리만)" },
+  { no: 2, key: "hit", name: "macro 실행", desc: "macro op 마다 원문 순서대로 피해·효과. 피해 때 생존 판정(권능이 남은 타 막기, 부활·불사·불굴은 사망 처리만)" },
   { no: 3, key: "macro_end", name: "macro 끝", desc: "그 macro op 가 끝난 직후, 원문 다음 줄 전. 권능 보호막·'권능 발동 시' 후속" },
   { no: 4, key: "settle", name: "행동 정산", desc: "행동이 끝나자마자 모아 둔 반응을 IRQ 맨 위에 한 묶음으로. ① 생존 후속(부활 실행·부활/불사/불굴 시·CC 걸릴 시) ② 연속 발동·처치 시 ③ 사망 시 반응·HP N% 이하. 같은 칸은 속공 → 진형" },
   { no: 5, key: "irq", name: "IRQ 실행", desc: "맨 위부터 꺼내 실행. 꺼낸 것도 각자 하나의 [행동]이라 다시 1~4 를 거침 (파생 IRQ 는 맨 위)" },
