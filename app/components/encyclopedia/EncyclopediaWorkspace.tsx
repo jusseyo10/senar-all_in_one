@@ -4,11 +4,11 @@
  * 도감·스탯 DB
  * - 화면 모양: docs/ui-mapping/mockup-encyclopedia.html 목업(영웅 백과사전)을 그대로 옮김 (encyclopediaEngine.ts)
  * - 데이터: 실제 DB (/api/simulator/catalog, /api/effects, /api/heroes/micro-ops) 를 읽기만 함
- * - 스킬 카드 아래: 영웅 DB 화면의 SkillMicroOpsPanel(Micro-Ops v2 표시·편집·저장)을 그대로 붙임
+ * - 스킬 카드 아래: 스킬 단위 Micro-Ops 편집기(SkillUnitPanel = SkillMicroOpsPanel + 호출 방식 속성·단계/macro 칸, Dev-스킬 ops 탭과 같음)
  */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import SkillMicroOpsPanel from "@/components/heroes/SkillMicroOpsPanel";
+import SkillUnitPanel from "@/components/dev-skill-ops/SkillUnitPanel";
 import type { HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
 import { mountEncyclopedia } from "@/components/encyclopedia/encyclopediaEngine";
 import { HeroMetaEditor, NamuImporter, SkillTextEditor } from "@/components/encyclopedia/EncyclopediaTools";
@@ -183,6 +183,7 @@ let lastFocusNonce = 0;
 interface SkillsInfo {
   heroId: string;
   formId: string;
+  formName?: string;
   tr: number;
   slots: Array<{ skillId: string; host: HTMLElement }>;
 }
@@ -199,6 +200,7 @@ export default function EncyclopediaWorkspace({
   const engineRef = useRef<ReturnType<typeof mountEncyclopedia> | null>(null);
   const [data, setData] = useState<ReturnType<typeof buildData> | null>(null);
   const [error, setError] = useState("");
+  const [decodeEffects, setDecodeEffects] = useState<Array<{ name: string; category: string; aliases: string[] }>>([]);
   const [skillsInfo, setSkillsInfo] = useState<SkillsInfo | null>(null);
   const [hosts, setHosts] = useState<Record<string, HTMLElement>>({});
   const [overrides, setOverrides] = useState<Record<string, HeroSkillMicroOpsOverride>>({});
@@ -232,6 +234,17 @@ export default function EncyclopediaWorkspace({
       ])) as Row[];
       if (!cat?.heroes) throw new Error("영웅 데이터를 읽지 못했습니다.");
       setData(buildData(cat, (eff?.effects as Row[]) || [], por as Portraits, gp, gpre?.presetsByHero || {}));
+      setDecodeEffects(
+        ((cat.effects as Row[]) || []).map((e) => {
+          let aliases: string[] = [];
+          try {
+            aliases = Array.isArray(e.aliases_json) ? e.aliases_json : JSON.parse(e.aliases_json || "[]");
+          } catch {
+            aliases = [];
+          }
+          return { name: String(e.name), category: String(e.category || ""), aliases };
+        })
+      );
       if (mo?.overrides) setOverrides(mo.overrides);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -373,8 +386,10 @@ export default function EncyclopediaWorkspace({
           return createPortal(
             <div className="space-y-1.5">
               <SkillTextEditor heroId={hero.id} skill={sk} onToast={showToast} onSaved={() => refreshHero(hero.id)} />
-              <SkillMicroOpsPanel
+              <SkillUnitPanel
                 key={skillId}
+                formName={skillsInfo.formName || ""}
+                siblings={skillsInfo.slots.map((x) => data.skillRows[x.skillId]).filter(Boolean) as never}
                 heroId={hero.id}
                 heroName={hero.name}
                 attackType={hero.atk}
@@ -383,6 +398,7 @@ export default function EncyclopediaWorkspace({
                 skill={sk as any}
                 override={overrides[skillId]}
                 effectNames={effectNames}
+                catalogEffects={decodeEffects}
                 defaultOpen={false}
                 onSaved={(ov) => setOverrides(ov)}
                 onToast={showToast}

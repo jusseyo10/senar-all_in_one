@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRawD1 } from "@/db";
+import { loadOpTimingForEngine } from "@/lib/simulator/opTimingStore";
+import { loadDispelRulesForEngine } from "@/lib/simulator/dispelRuleStore";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +37,8 @@ export async function GET() {
         d1.prepare("SELECT * FROM gear_sets ORDER BY id").all(),
         d1.prepare("SELECT * FROM accessories ORDER BY category, base_name, grade DESC").all(),
         d1.prepare("SELECT * FROM pets ORDER BY rarity, name").all(),
-        d1.prepare("SELECT name, category, detail_template, aliases_json, ops_json, ops_dirty FROM effects").all(),
+        // SELECT * : sub_ops_json(0046) 이 아직 없는 DB 에서도 카탈로그가 죽지 않게
+        d1.prepare("SELECT * FROM effects").all(),
         d1.prepare("SELECT * FROM decks ORDER BY updated_at DESC").all(),
       ]);
 
@@ -89,6 +92,10 @@ export async function GET() {
       pets,
       effects: effRes.results ?? [],
       decks: deckRes.results ?? [],
+      // 발동 시점 검토(Dev-engine architecture 15절) 값 → compiler 가 읽음
+      opTiming: await loadOpTimingForEngine(),
+      // 해제 가능 여부 편집(16절) → battleEngine
+      dispelRules: await loadDispelRulesForEngine(),
     });
   } catch (error) {
     console.error("Simulator catalog GET error:", error);

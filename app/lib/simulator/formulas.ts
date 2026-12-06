@@ -1,3 +1,4 @@
+import { dictMechanicParams } from "./effectSubOps";
 import type { SeededRng } from "./prng";
 import type { DamageBreakdown, SimAttackType, UnitState } from "./simTypes";
 
@@ -57,29 +58,12 @@ const CC_STATS = new Set([
   "concussion",
 ]);
 
+/**
+ * 같은 스탯 버프는 이름이 달라도 큰 값 하나만 (사용자 확인 2026-12-05: 선란 물공 증가 + 여포 용이무모 → 용이무모만).
+ * 상시와 턴제는 따로 적용, 중첩형(maxStacks > 1·귀면 등)은 따로 더함. 펫·진형은 따로 더함. 디버프도 가장 센 것 하나.
+ */
 function sumUnitStatMods(unit: UnitState, stat: string): number {
-  const permMaxByGroup = new Map<string, number>();
-  let permDebuffSum = 0;
-  let fifoSum = 0;
-
-  for (const pm of unit.permanentMods) {
-    if (pm.stat !== stat) continue;
-    if (pm.value >= 0) {
-      const prev = permMaxByGroup.get(pm.groupKey) ?? 0;
-      if (pm.value > prev) permMaxByGroup.set(pm.groupKey, pm.value);
-    } else {
-      permDebuffSum += pm.value;
-    }
-  }
-
-  for (const fm of unit.fifoMods) {
-    if (fm.stat !== stat) continue;
-    fifoSum += fm.value * Math.max(1, fm.stacks || 1);
-  }
-
-  let permPos = 0;
-  for (const v of permMaxByGroup.values()) permPos += v;
-  return permPos + permDebuffSum + fifoSum;
+  return sumUnitStatModsPair(unit, stat, stat);
 }
 
 /**
@@ -87,10 +71,10 @@ function sumUnitStatMods(unit: UnitState, stat: string): number {
  * Within the same duration type (상시 vs 턴제), only the highest positive buff and strongest negative debuff
  * between "all" and "phys/magic" apply (while pet cheers and stackable passives remain additive slots).
  */
-function sumUnitStatModsPair(unit: UnitState, statAll: string, statSpec: string): number {
+export function sumUnitStatModsPair(unit: UnitState, statAll: string, statSpec: string): number {
   const isTarget = (s: string) => s === statAll || s === statSpec;
   const isStackGroup = (gk: string) =>
-    gk.startsWith("passive_gwimyeon") || gk.startsWith("passive_freya");
+    gk.startsWith("passive_gwimyeon") || gk.startsWith("passive_freya") || gk.startsWith("passive_stack_") || gk.startsWith("custom_");
 
   let petPos = 0;
   let petNeg = 0;
@@ -100,7 +84,7 @@ function sumUnitStatModsPair(unit: UnitState, statAll: string, statSpec: string)
 
   for (const pm of unit.permanentMods) {
     if (!isTarget(pm.stat)) continue;
-    if (pm.groupKey.startsWith("pet_")) {
+    if (pm.groupKey.startsWith("pet_") || pm.groupKey.startsWith("formation_")) {
       if (pm.value >= 0) petPos += pm.value;
       else petNeg += pm.value;
     } else if (isStackGroup(pm.groupKey)) {
@@ -301,6 +285,10 @@ export function computeSingleHitDamage(params: {
   precomputedMiss?: boolean;
   isBasicOrCounter?: boolean;
   aoeTargetCount?: number;
+  /** 치명타가 터진 타에만 더하는 공격력 계수 (조건부 추가 피해 "치명타 발생 시") */
+  onCritAtkCoeff?: number;
+  /** 약점 공격이 터진 타에만 더하는 공격력 계수 (조건부 추가 피해 "약점 공격 발생 시") */
+  onWeakAtkCoeff?: number;
 }): {
   damage: number;
   isCrit: boolean;
@@ -332,13 +320,15 @@ export function computeSingleHitDamage(params: {
     precomputedMiss,
     isBasicOrCounter = false,
     aoeTargetCount = 0,
+    onCritAtkCoeff = 0,
+    onWeakAtkCoeff = 0,
   } = params;
 
   const hpPortion =
     targetMaxHpCoeff > 0
       ? Math.min(defender.maxHp * targetMaxHpCoeff, atkSnap.atk * targetMaxHpAtkCap)
       : 0;
-  const baseDamage =
+  let baseDamage =
     atkSnap.atk * atkCoeff +
     atkSnap.def * defCoeff +
     defSnap.def * targetDefCoeff +
@@ -409,7 +399,8 @@ export function computeSingleHitDamage(params: {
   const blockRolled = defSnap.blockRate > 0 && rng.chance(effBlockPct);
 
   if (forcedMiss) {
-    missMult = superiorityMiss ? 0.64 : 0.8;
+    // 우위: 빗나감 0.8 에서 20%p 더 감소 = 0.6 (사용자 실측 2026-12-05: 동영 2스 → 바엘 빗나감 1187=×0.8, 선란 우위 921=×0.6)
+    missMult = superiorityMiss ? 0.8 - (dictMechanicParams("우위").percentage_1 ?? 20) / 100 : 0.8; // 우위 = 빗나감 + 추가 N% 감소 (효과 사전)
     // 인게임 도움말: 빗나감 시 치명타·약점 불가, 단 "빗나감 & 막기" 동시 발동 가능
     isBlock = blockRolled;
     blockMult = isBlock ? 0.5 : 1.0;
@@ -443,6 +434,9 @@ export function computeSingleHitDamage(params: {
     else if (isWeak) hitTag = "WEAK";
     else if (isBlock) hitTag = "BLOCK";
   }
+
+  if (isCrit && onCritAtkCoeff > 0) baseDamage += atkSnap.atk * onCritAtkCoeff;
+  if (isWeak && onWeakAtkCoeff > 0) baseDamage += atkSnap.atk * onWeakAtkCoeff;
 
   const totalMult = defMult * dmgUpMult * vulnMult * ampMult * drMult * condMult * hitMult;
   let dmg = Math.floor(baseDamage * totalMult);
@@ -499,12 +493,16 @@ export function computeDotTick(params: {
   casterDmgUpPct: number;
   target: UnitState;
   targetSnap: UnitCombatSnapshot;
-  dotBasis: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
+  dotBasis: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct" | "target_current_hp_pct";
   coeff: number;
   attackType: SimAttackType;
   dotStat?: string;
   bleedCount?: number;
 }): number {
+  // 즉사: 대상 현재 생명력의 N% 를 그대로 (방어·피해 증감 계산 없음)
+  if (params.dotBasis === "target_current_hp_pct") {
+    return Math.max(0, Math.floor(params.target.hp * params.coeff));
+  }
   let base =
     params.dotBasis === "atk_pct"
       ? params.casterSnapAtk * params.coeff

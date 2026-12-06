@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {
   BookOpen,
   Compass,
+  FlaskConical,
+  Network,
   Download,
   Gem,
   Layers,
   Library,
+  Menu,
   Shield,
   Sliders,
   Sparkles,
@@ -16,6 +19,8 @@ import {
 } from "lucide-react";
 import EffectsWorkspace from "@/components/effects/EffectsWorkspace";
 import EncyclopediaWorkspace from "@/components/encyclopedia/EncyclopediaWorkspace";
+import DevSkillOpsWorkspace from "@/components/dev-skill-ops/SkillOpsStudio";
+import EngineArchitectureWorkspace from "@/components/dev-engine-architecture/EngineArchitectureWorkspace";
 import HeroesWorkspace, { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import DecksWorkspace from "@/components/decks/DecksWorkspace";
 import GearPetsWorkspace from "@/components/gear-pets/GearPetsWorkspace";
@@ -27,7 +32,15 @@ import { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/gro
 // 예전 영웅 DB 탭(다른 개발자 작업)을 메뉴에 다시 보이게 하려면 true
 const SHOW_LEGACY_HERO_TAB = false;
 
-type TabKey = "overview" | "effects" | "encyclopedia" | "heroes" | "gearpets" | "decks" | "simulator" | "guild" | "presets";
+const TAB_KEYS = ["overview", "effects", "encyclopedia", "devops", "devarch", "heroes", "gearpets", "decks", "simulator", "guild", "presets"] as const;
+type TabKey = (typeof TAB_KEYS)[number];
+
+// 주소 끝(#devarch 등)에 지금 탭을 적어 두어 새로고침해도 같은 탭이 열리게 한다.
+function tabFromHash(): TabKey {
+  const key = window.location.hash.slice(1);
+  if (key === "heroes" && !SHOW_LEGACY_HERO_TAB) return "overview";
+  return (TAB_KEYS as readonly string[]).includes(key) ? (key as TabKey) : "overview";
+}
 
 interface OverviewStats {
   heroes: number;
@@ -47,7 +60,32 @@ interface OverviewStats {
 }
 
 export default function ChueokGuildPortalPage() {
-  const [tab, setTab] = useState<TabKey>("overview");
+  const [tab, setTabState] = useState<TabKey>("overview");
+  // 왼쪽 메뉴 접기 (임시): 창이 좁으면 기본 접힘, 넓어지면 다시 펼침
+  const [navOpen, setNavOpen] = useState(true);
+  useLayoutEffect(() => {
+    const mq = window.matchMedia("(min-width: 1280px)");
+    setNavOpen(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setNavOpen(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  // 처음 열 때·뒤로/앞으로 가기 때 주소의 탭을 읽는다.
+  useLayoutEffect(() => {
+    const sync = () => setTabState(tabFromHash());
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  const setTab = useCallback((next: TabKey) => {
+    setTabState(next);
+    const target = next === "overview" ? "" : `#${next}`;
+    if (window.location.hash !== target) {
+      window.history.pushState(null, "", target || window.location.pathname + window.location.search);
+    }
+  }, []);
   const [overview, setOverview] = useState<OverviewStats | null>(null);
   const [heroes, setHeroes] = useState<HeroListItem[]>([]);
   const [gearSets, setGearSets] = useState<GearSetItem[]>([]);
@@ -64,7 +102,7 @@ export default function ChueokGuildPortalPage() {
   const navigateToHero = useCallback((heroId: string, formName?: string, skillId?: string) => {
     setHeroFocus({ heroId, formName, skillId, nonce: Date.now() });
     setTab("encyclopedia");
-  }, []);
+  }, [setTab]);
 
   const loadOverview = useCallback(async () => {
     try {
@@ -126,10 +164,19 @@ export default function ChueokGuildPortalPage() {
   }
 
   return (
-    <div className="portal-shell">
+    <div className={`portal-shell ${navOpen ? "" : "nav-closed"}`}>
+      <button
+        type="button"
+        className="portal-nav-toggle"
+        onClick={() => setNavOpen((v) => !v)}
+        aria-label={navOpen ? "메뉴 접기" : "메뉴 펼치기"}
+        title={navOpen ? "메뉴 접기" : "메뉴 펼치기"}
+      >
+        <Menu className="w-5 h-5" />
+      </button>
       {/* Persistent Left Sidebar */}
       <aside className="portal-sidebar">
-        <div className="flex items-center gap-3 px-2">
+        <div className="flex items-center gap-3 px-2 pl-11">
           <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#efcf8d] to-[#b8893b] text-[#17263d] grid place-items-center font-black text-lg shadow">
             추억
           </div>
@@ -188,6 +235,24 @@ export default function ChueokGuildPortalPage() {
                 {overview.heroes}명
               </span>
             )}
+          </button>
+
+          <button
+            onClick={() => setTab("devops")}
+            className={`nav-btn ${tab === "devops" ? "active" : ""}`}
+          >
+            <span className="flex items-center gap-2.5">
+              <FlaskConical className="w-4 h-4" /> Dev-스킬 ops 분리
+            </span>
+          </button>
+
+          <button
+            onClick={() => setTab("devarch")}
+            className={`nav-btn ${tab === "devarch" ? "active" : ""}`}
+          >
+            <span className="flex items-center gap-2.5">
+              <Network className="w-4 h-4" /> Dev-engine architecture
+            </span>
           </button>
 
           {/* 예전 "영웅 도감 · 스탯 DB" 탭: 도감·스탯 DB 로 통합하면서 메뉴에서만 숨김 (코드는 그대로, 되돌리려면 SHOW_LEGACY_HERO_TAB 을 true 로) */}
@@ -419,6 +484,9 @@ export default function ChueokGuildPortalPage() {
             }}
           />
         )}
+
+        {tab === "devops" && <DevSkillOpsWorkspace />}
+        {tab === "devarch" && <EngineArchitectureWorkspace />}
 
         {tab === "heroes" && (
           <HeroesWorkspace

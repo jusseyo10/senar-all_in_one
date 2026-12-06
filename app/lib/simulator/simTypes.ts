@@ -54,6 +54,8 @@ export interface SimEffectEntry {
   aliases_json: string;
   ops_json?: string;
   ops_dirty?: number;
+  /** 효과 사전 sub-op (EffectSubOpsRecord JSON, lib/simulator/effectSubOps.ts) */
+  sub_ops_json?: string | null;
 }
 
 export interface SimCatalog {
@@ -62,6 +64,10 @@ export interface SimCatalog {
   accessories: AccessoryItem[];
   pets: PetItem[];
   effects?: SimEffectEntry[];
+  /** 발동 시점 검토 값 (portal_meta op_timing_v1 + seed). 키·값은 opTiming.ts */
+  opTiming?: Record<string, string>;
+  /** 해제 가능 여부 편집 값 (portal_meta dispel_rule_v1 + seed). dispelRules.ts */
+  dispelRules?: Record<string, string>;
 }
 
 export interface SimTuningConfig {
@@ -116,6 +122,8 @@ export type TargetSelectorKind =
   | "single_enemy"
   | "single_enemy_back_priority"
   | "single_enemy_front_priority"
+  /** '단일 적군 (강자 주시)'·'(전뢰의 표식 우선)': 자신이 표식을 건 적 우선 */
+  | "single_enemy_marked"
   | "single_enemy_highest_atk"
   | "single_enemy_lowest_atk"
   | "single_enemy_highest_max_hp"
@@ -126,6 +134,7 @@ export type TargetSelectorKind =
   | "single_enemy_lowest_hp"
   | "enemies_n"
   | "enemies_n_back_priority"
+  | "enemies_n_front_priority"
   | "enemies_n_most_buffs"
   | "enemies_n_highest_atk"
   | "enemies_n_lowest_atk"
@@ -162,13 +171,19 @@ export interface CompiledModifierTemplate {
   baseChance: number; // e.g. 100, 60
   undispellable?: boolean;
   maxStacks?: number;
-  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
+  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct" | "target_current_hp_pct";
   dotAttackType?: SimAttackType;
   timing?: "before_damage" | "per_hit" | "after_damage";
   lineIndex?: number;
   minTargetHpPct?: number;
   perDispelledBuff?: boolean;
+  /** 해제한 디버프 1개당 1개씩 (관우·하연 지속 회복). 해제가 없으면 안 걸림 */
+  perDispelledDebuff?: boolean;
   requireAllyRole?: { role: string; minCount: number };
+  /** '방어형, 지원형 영웅이 각각 1명 이상' 같은 여러 형 조건 (모두 만족해야 함) */
+  requireAllyRoles?: Array<{ role: string; minCount: number }>;
+  /** '대상이 [X] 상태일 경우 / N중첩 이상일 경우' — 대상마다 판정 */
+  requireTargetStatus?: { name: string; minStacks?: number };
   crystalHits?: number;
   crystalFixedDmg?: number;
   crystalCdIncSec?: number;
@@ -176,6 +191,8 @@ export interface CompiledModifierTemplate {
 }
 
 export interface CompiledSkillSpec {
+  /** '~경우 아래 효과 부여' 피해 (라드그리드): 조건 발동이지만 피해를 실제로 받은 적에게 적중 판정을 준다 (발동 판정 X) */
+  hitOnDamage?: boolean;
   skillId: string;
   heroId: string;
   slot: "basic" | "skill1" | "skill2" | "passive" | "awakening";
@@ -210,9 +227,43 @@ export interface CompiledSkillSpec {
     targetSkillName?: string;
     maxChains: number;
   };
+  /**
+   * 연속 발동으로 나간 스킬 사본에만: 원래 스킬 1회 시전의 연속 발동 카운터 (사용자 2026-12-06).
+   * 연속 발동이 또 처치하면 같은 카운터를 나눠 써서 원문 '최대 N회'에 닿으면 멈춤 (예전엔 연속 발동이 연속 발동을 무조건 막음)
+   */
+  chainBudget?: { remaining: number; root: NonNullable<CompiledSkillSpec["chainOnKill"]>; rootSkillId: string; rootCooldownSec: number; rootSlot: string };
   resetCdOnKill?: boolean;
+  /**
+   * 주 대상과 같은 열 적군 피해(Mac2, 파이 염룡의 연주·스파이크 혹한의 일격). 주 피해 macro 가 끝난 뒤 따로 실행.
+   * '해당 피해로 처치 시'(쿨 초기화)는 주 피해만 셈 (사용자 2026-12-06)
+   */
+  /** 조건부 추가 피해 op 를 이 macro 것만 쓰기 (주 피해 = 첫 피해 op 의 macro, 같은 열 피해 = 그 macro) */
+  mainMacroId?: string;
+  rowSplash?: {
+    macroGroupId: string;
+    hits: number;
+    atkCoeff: number;
+    casterMaxHpCoeff: number;
+    targetMaxHpCoeff: number;
+    targetMaxHpAtkCap: number;
+    piercing: boolean;
+  };
   fixedDamagePerHit?: number;
   hpRatioDmgUpMaxPct?: number;
+  /** '대상이 보유하고 있는 디버프(버프) 1개당 N%만큼 피해량 증가 [최대 K개]' — 피해 배율 (세인). 패시브에 있으면 모든 공격 */
+  dmgUpPerTargetStatus?: { kind: "debuff" | "buff"; pct: number; cap: number };
+  /** '피해 대상이 1명 줄어들 때마다 N%만큼 피해량 증가' (소이·차해인·오공) */
+  dmgUpPerFewerTargetPct?: number;
+  /** '해당 스킬의 직접 피해로 적군 처치 시 [이 스킬] 쿨타임 감소 N초' (차해인) */
+  killCdReduceSec?: number;
+  /** 현재 생명력 비례 피해량 증가의 대상 상태 조건 (이브 각성기 '[물리 취약] 보유 시') */
+  hpRatioReqStatus?: { name: string; minStacks?: number };
+  /** 대상 상태 조건 방어 무시 전환 (팔라누스 '[표식] 2중첩 이상일 경우 방어 무시 피해로 전환') */
+  condIgnoreDef?: { name: string; minStacks?: number; pct: number };
+  /** 조건 대상에게 준 피해량의 N% 만큼 모든 아군 회복 (팔라누스) */
+  damageHealAllies?: { pct: number; req?: { name: string; minStacks?: number } };
+  /** 쿨타임 증가의 조건·확률 (스쿨드 '[마법 취약] 상태일 경우 … [60% 확률]') */
+  increaseEnemyCdReq?: { name?: string; minStacks?: number; chance: number };
   hpConversion?: {
     targetPct: number;
     targetOverride?: TargetSelectorKind;
@@ -250,7 +301,28 @@ export interface CompiledSkillSpec {
   reduceEnemyBuffTurns: number;
   dispelBeforeDamage?: boolean;
   extendEnemyDebuffTurns?: number;
+  /** 아군 턴제 버프 증가 N턴 (하연 봉월문 '모든 아군 턴제 버프 증가 2턴', 본래 턴 초과 불가) */
+  extendAllyBuffTurns?: number;
+  /** 적 각성 게이지 감소 N (이브 기본 공격·루디 각성기) / 강탈 N (이브 창생의 시간: 뺀 만큼 자신 게이지 증가) */
+  awakeningDrain?: { amount: number; steal: boolean };
   reduceAllyCdSec: number;
+  /** 쿨타임 감소 대상이 '자신'뿐 (델론즈 변신 기본 공격 '자신 - 스킬 쿨타임 감소 19초') */
+  reduceCdSelfOnly?: boolean;
+  /** '[사냥술]을 4개 우선 소모하여 대상 최대 생명력 20%의 추가 피해 (공격력의 1,000% 제한)' (스니퍼·에스파다) */
+  stackConsumeBonus?: {
+    effect: string;
+    need: number;
+    targetMaxHpPct: number;
+    capAtkPct: number;
+    /** 카르마 '[인고]를 4개 소모하여 각 공격마다 마법 공격력의 39%, 방어력의 45% 관통 추가 피해' */
+    atkPct?: number;
+    defPct?: number;
+    everyHit?: boolean;
+  };
+  /** '출혈 폭발 120% 피해 [최대 3개]' (비담): 출혈 개수·남은 턴 비례, 소모. 공식은 추정 */
+  bleedExplode?: { pct: number; max: number };
+  /** 자신 + 다른 아군 (나타·라이언 '자신, 공격력이 가장 높은 아군', 리 '자신, 아군 후열 2명') */
+  reduceCdExtra?: { kind: "highest_atk" | "back_row"; count: number };
   increaseEnemyCdSec: number;
   opLineIndexMap?: Record<string, number>;
   castPrecondition: CastPrecondition;
@@ -258,6 +330,11 @@ export interface CompiledSkillSpec {
     side: "self" | "ally" | "enemy";
     targetOverride?: TargetSelectorKind;
     targetCount?: number;
+    /** '주 스킬 대상과 동일 열 적군' 머리줄 아래 효과: 주 대상과 같은 열(주 대상 제외) */
+    rowOfMain?: boolean;
+    /** '아군(마법형)' 처럼 머리줄에 형이 적힌 칸: 그 형 아군만 (자신 제외 = excludeSelf) */
+    targetRoles?: string[];
+    excludeSelf?: boolean;
     mod: CompiledModifierTemplate;
   }>;
   rawExcerpt: string;
@@ -268,13 +345,41 @@ export interface CompiledSurvivalSpec {
   authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number };
   revive?: { hpRatio: number; awGaugeGain?: number; nullifyHits?: number; camouflageTurns?: number };
   immortality?: { turns: number; fromRingOnly?: boolean };
-  indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number };
+  indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number; /** 적군 사망 시 불굴 피격 횟수 증가 (탄지로 상세 1회, 2초월 2회) */ gainOnEnemyDeath?: number };
   nullifyHits?: number;
+  nullifyRequireAllyRole?: { role: string; minCount: number };
   blessingRatio?: number; // e.g. 0.25 max damage per hit
+  /** 편성 조건이 붙은 축복 (여포 '공격형 3명 이상 있을 경우, 축복 [상시]'): 개전 시 형 수가 맞으면 적용 */
+  blessingConditional?: { ratio: number; requireAllyRole: { role: string; minCount: number } };
   startingShieldRatio?: { basis: "max_hp" | "atk" | "def"; coeff: number; turns: number };
   startingCamouflageTurns?: number;
+  /** 고통 감내 [상시] (기유·트루드): 한 행동 피해 합이 최대 생명력 thresholdPct% 이상이면 spreadPct% 를 turns 턴에 나눠 받음 (상세 원문) */
+  painEndurance?: { thresholdPct: number; spreadPct: number; turns: number };
   startingAllImmunityTurns?: number;
   startingAllImmunityUndispellable?: boolean;
+}
+
+/** 스킬 교체 (델론즈 변신·쥬피 저격 자세·오공): 버프 동안 기본 공격·스킬이 바뀌어 유지 */
+export interface SkillTransformSpec {
+  /** 버프 이름 (이 이름의 효과가 있는 동안 교체 유지) */
+  buffName: string;
+  /** 이 스킬을 쓰면 교체 시작 */
+  sourceSkillId: string;
+  /** 지속 턴 (null = [상시], 사망 시 해제) */
+  turns: number | null;
+  basic?: CompiledSkillSpec;
+  replace: Partial<Record<"skill1" | "skill2", CompiledSkillSpec>>;
+  /** 상세 '행동 제어에 대해 면역' */
+  ccImmune: boolean;
+}
+
+export interface FocusMarkSpec {
+  name: string;
+  /** 표식 대상에게 거는 상시 디버프 (부가효과 상세: '치명타 확률과 약점 공격 확률이 50% 감소') */
+  stats: Array<{ stat: string; value: number; label: string }>;
+  requireAllyRole?: { role: string; minCount: number };
+  /** 상세에 '우선하여 공격' → 이 영웅의 모든 단일 적군 공격이 표식 대상을 우선 */
+  preferAll: boolean;
 }
 
 export interface CompiledUnitSpec {
@@ -286,6 +391,8 @@ export interface CompiledUnitSpec {
   role: string;
   form: string;
   transcendence: number;
+  /** 6성 스킬 강화 효과 적용 여부 (각성은 항상 true) */
+  skillEnhanced?: boolean;
   slot: 1 | 2 | 3 | 4 | 5;
   row: "front" | "back";
   attackType: SimAttackType;
@@ -315,11 +422,22 @@ export interface CompiledUnitSpec {
   /** Compiled basic / skill1 / skill2 / passive / awakening */
   basicSkill: CompiledSkillSpec;
   counterSkill?: CompiledSkillSpec;
+  /** 반격 보유(특수 공격, 원문 '반격 [N% 확률]'): 반격 확률 증가는 보유자만 발동 (사용자 2026-12-06). 엄호=guard, 협공=coopSkill 로 이미 보유자만 */
+  hasCounter?: boolean;
+  /** 협공: 아군이 기본 공격 시 coopRate% (+ coop_rate_pct 버프) 확률로 같은 대상에게 이 스킬 */
+  coopSkill?: CompiledSkillSpec;
+  coopRate?: number;
   activeSkills: CompiledSkillSpec[];
   awakeningSkill: CompiledSkillSpec | null;
   passiveSkill?: CompiledSkillSpec | null;
   passiveRawText: string;
   passivePermanentMods: CompiledModifierTemplate[];
+  /** 감시표(CAM) 항목: 트리거로 발동하는 op 묶음 (opWatch.ts) */
+  watchGroups?: CompiledWatchGroup[];
+  /** 포털에서 고른 권능·부활·불사·불굴 후속 시점 */
+  survivalTiming?: Partial<Record<import("./opTiming").SurvivalKind, import("./opTiming").OpTiming>>;
+  /** 포털에서 고른 횟수 발동(자신 N회 적중당할 시 등) 시점. 키 = countTimingKey */
+  countTiming?: Record<string, import("./opTiming").OpTiming>;
   passiveTeamAuras: Array<{
     target:
       | "all_allies"
@@ -329,8 +447,19 @@ export interface CompiledUnitSpec {
       | "enemies_atk_mag"
       | "enemies_def_sup_uni";
     mod: CompiledModifierTemplate;
+    /** 머리줄 '아군(자신, 방어형, 지원형)': 이 형 아군만 (+ includeSelf 면 자신도) */
+    allyRoles?: string[];
+    includeSelf?: boolean;
   }>;
   hasRoleSupportBonus: boolean; // 하연 등 동일 역할 +1 지원
+  /** '자신의 기본 공격 1회 발동 시 모든 피해 무효화 [피격 N회] 증가 (최대 M회)' (윤건): 선언 순간 끼어들기로 더함 */
+  nullifyOnDeclare?: { basic: number; skill: number; max: number; requireAllyRole?: { role: string; minCount: number } };
+  /** 패시브 '공격력이 가장 높은 적군 - X [상시]' (카일 강자 주시·칼 헤론 전뢰의 표식): 개전 디버프 때 공격력 최고 적 1명에 고정 */
+  focusMark?: FocusMarkSpec;
+  /** 스킬 교체 (변신·저격 자세) */
+  transforms?: SkillTransformSpec[];
+  /** 패시브 '방호 [상시]' 대상 배정 (원문 머리줄: 아군 후열(만능형) / 아군 후열 2명 + 대상이 만능형일 경우) */
+  guard?: GuardSpec;
   /** Ring effects like 불사/권능/부활/건강/생명/기합/방어/철벽 etc. */
   ringEffects: {
     mainBaseName: string;
@@ -353,7 +482,11 @@ export interface CompiledTeamSpec {
   units: CompiledUnitSpec[];
   totalSpeed: number;
   roleCounts: Record<string, number>;
+  /** 해제 가능 여부 편집 값 (효과 이름 → dispellable/undispellable) */
+  dispelRules?: Record<string, string>;
   effectOpsByName?: Record<string, EffectMicroOp[]>;
+  /** 효과 사전 (name·detail_template·sub_ops_json, sub-op 있는 효과만) */
+  effectDict?: Array<{ name: string; detail_template?: string | null; sub_ops_json?: string | null }>;
 }
 
 /** Timed / Stackable / DoT / HoT modifier sitting inside UnitState.fifoMods */
@@ -370,7 +503,7 @@ export interface FifoModifier {
   stacks: number;
   maxStacks: number;
   undispellable: boolean;
-  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct";
+  dotBasis?: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct" | "target_current_hp_pct";
   dotAttackType?: SimAttackType;
   dotDmgMult?: number;
   crystalFixedDmg?: number;
@@ -403,6 +536,9 @@ export interface UnitState {
   awakeningPassiveActive?: boolean;
   /** Transformed state (e.g. 델론즈 강림) */
   transformed: boolean;
+  /** 교체 중인 버프 이름과 원래 기본 공격·스킬 */
+  transformBuff?: string;
+  transformBase?: { basic: CompiledSkillSpec; actives: CompiledSkillSpec[] };
   /** Survival states remaining */
   authorityAvailable: boolean;
   reviveAvailable: boolean;
@@ -537,6 +673,8 @@ export interface QueueOpTraceItem {
 
 export interface BattleEventLog {
   stepIdx: number;
+  /** 추가 행동(엄호·반격·협공·연속 발동·조건 발동·막기 반응) 안쪽 깊이. 없으면 자기 차례 본 행동 */
+  depth?: number;
   turn: number;
   elapsedSec: number;
   queuePhase?: "init" | "start" | "combat" | "post" | "end";
@@ -644,6 +782,8 @@ export type MicroOpKind =
   | "stat_mod"
   | "survival"
   | "resource_stack"
+  | "awakening_gauge"
+  | "skill_transform"
   | "passive_trigger"
   | "custom";
 
@@ -653,6 +793,10 @@ export type MicroOpTargetSelector =
   | "all"
   | "single"
   | "n_random"
+  /** 후열 우선 N명 (선란·브란즈&브란셀·룩·챈슬러) */
+  | "back_priority"
+  /** 전열 우선 N명 (란드그리드·카구라·시노부) */
+  | "front_priority"
   | "front_row"
   | "back_row"
   | "highest_atk"
@@ -714,17 +858,44 @@ export interface MicroOpPayload {
   piercing?: boolean;
   critRateBonusPct?: number;
   critDmgBonusPct?: number;
+  /** '대상의 현재 생명력에 비례해 최대 N%만큼 피해량 증가' (피해 op): 타격마다 피해 × (1 + N% × 대상 현재 HP 비율) */
+  hpRatioUpMaxPct?: number;
+  /** 위 증가의 대상 상태 조건 ('대상이 [물리 취약] 보유 시', 이브 각성기) */
+  hpRatioUpReq?: string;
+  /** 모아서 터지는 고유 중첩(운명의 실·마력 고치) 터질 때 무효화 횟수 (없으면 원문 부가효과 상세) */
+  burstNullify?: number;
+  /** 터질 때 자신 디버프 해제 개수 (스쿨드 6초월) */
+  burstDispel?: number;
+  /** 불굴: 적군 사망 시 피격 횟수 증가 (상세 1회, 탄지로 2초월 2회) */
+  gainOnEnemyDeath?: number;
+  /** 스킬 변환(skill_transform): 변신(델론즈 각성기 '변신 중' 스킬) / 분신(손오공 '기본 공격(분신)'·'환.X') / 변환(쥬피 '[저격 자세]에서 [연사]로') */
+  transformMode?: "변신" | "분신" | "변환";
+  /** 바뀌어 들어오는 기본 공격·스킬 이름 (분해 때 같은 형태 스킬에서 찾음) */
+  transformTo?: string[];
+  /** 변환 동안 행동 제어 면역 (델론즈 변신) */
+  ccImmune?: boolean;
   weakRateBonusPct?: number;
   ignoreMiss?: boolean;
   execute?: boolean;
   perHitOps?: EditableMicroOp[];
+  /** durationType "count" 효과(피격 N회)가 다 차면 그 대상에게 실행할 op (예: 수정 결정 폭발 피해·쿨타임 증가) */
+  onExpireOps?: EditableMicroOp[];
+  /** 부활 방식: 불굴·불사 상태로 부활 (생명력 % 부활이면 비움) */
+  reviveState?: "불굴" | "불사";
+  /** 처형 상한: 대상 현재 생명력이 시전자 공격력의 N% 를 넘으면 처형 안 됨 */
+  executeAtkCapPct?: number;
   // effect / stat / cc / dot / survival / resource_stack payload
   effectName?: string;
   value?: number;
   valueUnit?: "%" | "flat" | "stack" | "turn" | "sec" | "count";
   durationType?: "turn" | "count" | "always" | "instant";
   durationValue?: number;
+  /** 해제 불가 (편집기 체크). 값이 있으면 원문 [해제 불가] 보다 우선, 16절 편집값보다는 뒤 */
   unremovable?: boolean;
+  /** [N회 부여]: 같은 효과를 N개 따로 건다. 값이 있으면 원문 정규식보다 우선 */
+  applyTimes?: number;
+  /** 편집기 표시용(원문 줄 글). 엔진은 읽지 않음 */
+  srcLine?: string;
   maxStacks?: number;
   stacksPerApply?: number;
   stackRefreshMode?: "refresh_all" | "per_instance";
@@ -816,4 +987,82 @@ export interface EffectMicroOp {
   chancePct: number;
   condition: string;
   coeffOrValue: string;
+}
+
+/** 감시표가 기다리는 사건 (opWatch.ts) */
+export type WatchTriggerCode =
+  | "on_authority"
+  | "on_block_count"
+  | "on_revive"
+  | "on_immortal"
+  | "on_indomitable"
+  | "on_enemy_death"
+  | "on_ally_death"
+  | "on_any_death"
+  | "on_self_cc"
+  | "on_dispel"
+  | "ally_skill_count"
+  | "ally_hit_received_count"
+  /** '[귀면] 6중첩 보유 시' (선란): 자신의 고유 효과 중첩이 N 에 닿는 순간 */
+  | "on_stack_reached"
+  // 패시브 자기 사건 (op 공용 실행기)
+  | "self_attack_count"
+  | "self_basic_count"
+  | "self_skill_count"
+  | "self_hit_received_count"
+  | "self_hp_below"
+  | "self_death"
+  | "self_battle_start";
+
+/** 트리거 하나에 묶인 op 들 (같은 스킬·같은 조건 머리줄) */
+export interface CompiledWatchGroup {
+  id: string;
+  heroName: string;
+  skillName: string;
+  /** 화면·로그용 조건 글 (예: "권능 발동 시") */
+  label: string;
+  trigger: WatchTriggerCode;
+  /** 사건 N회마다 발동 */
+  need: number;
+  maxPerBattle?: number;
+  maxPerRound?: number;
+  queueType: "Interrupt" | "Enqueue";
+  /** 포털에서 고른 발동 시점 (없으면 queueType 기본 동작) */
+  timing?: import("./opTiming").OpTiming;
+  macroCondition?: MacroStartCondition;
+  /** 적에게 거는 피해·상태이상은 합성 스킬로 기존 스킬 파이프라인에서 실행 */
+  skill?: CompiledSkillSpec;
+  /** 자신·아군에게 바로 적용하는 op */
+  directOps: EditableMicroOp[];
+  /** 스킬 원문 (영웅 고유 효과의 부가효과 상세내용을 읽음) */
+  raw?: string;
+  /** 원문이 'N중첩' (돼오 7첩 반상·기유 피해량 증가 등): '1회 발동 시' 라도 공격이 끝난 뒤 쌓임 (사용자 테스트 2026-12-05) */
+  stackType?: boolean;
+  /** self_basic_count 의 '혹은 스킬 M회' */
+  altSkillNeed?: number;
+  /** self_hp_below: 생명력 N% 이하가 되는 순간 */
+  hpPct?: number;
+  /** 스킬 호출 (바엘 검은 밤의 탄식 등): 그 스킬 전체를 별개 행동으로 (쿨타임·각성 게이지 영향 없음) */
+  callSkill?: CompiledSkillSpec;
+  callSkillName?: string;
+  /** on_stack_reached: 지켜보는 고유 효과 이름 */
+  stackName?: string;
+  /** '[변신] 상태에서 …': 자신이 그 상태일 때만 발동 (횟수는 계속 셈) */
+  selfStatus?: string;
+  /** on_revive 묶음이 불사 발동에도 반응 (아일린 '자신 부활 시 [청천벽력·진] 발동') */
+  alsoOnImmortal?: boolean;
+  /** 각성 패시브 스킬의 op: 각성 패시브가 켜져 있을 때만 (아리스 위태로운 공존) */
+  requireAwakeningPassive?: boolean;
+}
+
+/** 방호 대상 배정 규칙 (사용자 설명 2026-12-05): 진형 번호 앞 방호자부터, 이미 방호받는 대상 제외, 최대 2명 */
+export interface GuardSpec {
+  row: "front" | "back" | "any";
+  /** 머리줄의 (만능형) 같은 형 필터: 먼저 거름 */
+  role?: string;
+  /** '* 대상이 만능형일 경우 아래 효과 부여': 고른 뒤 그 형만 방호 */
+  condRole?: string;
+  count: number;
+  /** 'N명' 머리줄 = 무작위, 형 필터 머리줄 = 진형 번호 순 */
+  random: boolean;
 }

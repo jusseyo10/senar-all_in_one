@@ -245,6 +245,7 @@ export default function SimulatorWorkspace({
           accessories: AccessoryItem[];
           pets: PetItem[];
           decks: RawDeckRow[];
+          opTiming?: Record<string, string>;
         }>;
       })
       .then((data) => {
@@ -254,6 +255,8 @@ export default function SimulatorWorkspace({
           gearSets: data.gearSets ?? gearSets,
           accessories: data.accessories ?? accessories,
           pets: data.pets ?? pets,
+          // 발동 시점 검토 값 (Dev-engine architecture 15절)
+          opTiming: data.opTiming ?? {},
         });
         const allDecks = data.decks ?? [];
         setSavedDecks(allDecks);
@@ -751,7 +754,7 @@ export default function SimulatorWorkspace({
       } else if (log.kind === "end") {
         pushNewGroup("end", log.title, log);
       } else if (log.kind === "turn_start") {
-        const isSkillTurn = log.title.startsWith("스킬 턴");
+        const isSkillTurn = log.title.startsWith("[스킬 차례]") || log.title.startsWith("스킬 턴");
         pushNewGroup(isSkillTurn ? "skill_turn" : "basic_turn", log.title, log, false);
       } else if (log.kind === "skill") {
         if (
@@ -762,19 +765,19 @@ export default function SimulatorWorkspace({
         ) {
           last.items.push(log);
         } else {
-          pushNewGroup("skill_turn", `스킬 턴 · ${log.title}`, log);
+          pushNewGroup("skill_turn", `[스킬 차례] ${log.title}`, log);
         }
       } else if (log.kind === "basic" || log.kind === "cc_skip") {
         if (last && last.kind === "basic_turn") {
           last.items.push(log);
         } else {
-          pushNewGroup("basic_turn", `평타 턴 · ${log.actorName || log.title}`, log);
+          pushNewGroup("basic_turn", `[턴 시작] ${log.actorName || log.title} 기본 공격 차례`, log);
         }
       } else if (log.kind === "dot" || log.kind === "hot") {
         if (last && last.kind === "basic_turn") {
           last.items.push(log);
         } else {
-          pushNewGroup("basic_turn", `평타 턴 · ${log.actorName || "지속 효과"}`, log);
+          pushNewGroup("basic_turn", `[턴 시작] ${log.actorName || "지속 효과"} 기본 공격 차례`, log);
         }
       } else if (last) {
         last.items.push(log);
@@ -1497,13 +1500,13 @@ export default function SimulatorWorkspace({
                                 : log.kind === "cc_skip"
                                 ? "행동불가"
                                 : log.kind === "chain"
-                                ? "연쇄"
+                                ? "연속 발동"
                                 : log.kind === "counter"
                                 ? "반격"
                                 : log.kind === "passive_proc"
                                 ? "패시브"
                                 : log.kind === "turn_tick"
-                                ? "1턴 감소"
+                                ? "턴 종료"
                                 : log.kind === "reserve_cancel"
                                 ? "예약해제"
                                 : "진행";
@@ -1516,6 +1519,7 @@ export default function SimulatorWorkspace({
                                   setIsAutoPlaying(false);
                                   setSelectedStepIdx(log.stepIdx);
                                 }}
+                                style={log.depth ? { marginLeft: `${log.depth * 16}px` } : undefined}
                                 className={`w-full text-left pl-4 pr-3 py-2 rounded-lg border-l-2 transition ${
                                   isSel
                                     ? "bg-indigo-50/90 border-l-indigo-500 ring-1 ring-indigo-200"
@@ -1595,14 +1599,14 @@ export default function SimulatorWorkspace({
                       id: "stage0" as const,
                       title: "1. 사전 큐 (Stage 0)",
                       subs: [
-                        { id: "turn_start", label: "턴 진입" },
+                        { id: "turn_start", label: "[턴 시작]" },
                         { id: "hot", label: "회복 효과" },
                         { id: "dot", label: "지속 피해" },
-                        { id: "declare", label: "공격 선언" },
+                        { id: "declare", label: "[행동] 선언" },
                         { id: "pre_passive", label: "시전 전 패시브" },
                         { id: "action", label: "스킬·평타 시전" },
                         { id: "cc_skip", label: "행동불가 스킵" },
-                        { id: "turn_tick", label: "1턴 감소·만료" },
+                        { id: "turn_tick", label: "[턴 종료] 1턴 감소" },
                       ],
                     },
                     {
@@ -1612,7 +1616,7 @@ export default function SimulatorWorkspace({
                         { id: "survival", label: "생존기 발동" },
                         { id: "death", label: "사망 처리" },
                         { id: "expire_proc", label: "만료·지연 발동" },
-                        { id: "chain", label: "연쇄·추가타" },
+                        { id: "chain", label: "연속 발동·추가타" },
                         { id: "counter", label: "반격" },
                         { id: "passive_proc", label: "패시브 반응" },
                         { id: "reserve_cancel", label: "예약·상태 정리" },
@@ -1626,9 +1630,9 @@ export default function SimulatorWorkspace({
                         <span className="font-bold text-slate-900">
                           현재 진행: {currentLog.turn}턴 ·{" "}
                           {activeGrp?.kind === "skill_turn"
-                            ? "스킬 턴"
+                            ? "스킬 차례"
                             : activeGrp?.kind === "basic_turn"
-                            ? "평타 턴"
+                            ? "기본 공격 차례"
                             : activeGrp?.kind === "init"
                             ? "전투 개시 (0턴)"
                             : "전투 종료"}

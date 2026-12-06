@@ -47,6 +47,11 @@ export async function POST(request: Request) {
         notes,
         updatedAt: now,
       };
+      // 효과 사전 sub-op (포털에서 고치면 dirty = 1 → 자동 채움이 덮지 않음)
+      if (body.subOps && typeof body.subOps === "object") {
+        updatePayload.subOpsJson = JSON.stringify(body.subOps);
+        updatePayload.subOpsDirty = body.subOpsDirty === false ? 0 : 1;
+      }
       if (Array.isArray(body.ops)) {
         updatePayload.opsJson = JSON.stringify(body.ops);
         updatePayload.opsDirty = body.opsDirty ? 1 : 0;

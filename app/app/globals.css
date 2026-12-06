@@ -1,6 +1,13 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";
+/* 개발 서버 실행 중 생기는 폴더는 Tailwind 가 클래스 이름을 찾는 대상에서 뺀다.
+   (miniflare 가 .local-runtime/wrangler/registry 파일 시각을 30초마다 갱신 →
+   Tailwind 가 이 CSS 를 다시 만들고 Vite 가 스타일을 통째로 교체해 화면이 움찔거렸음) */
+@source not "../.local-runtime";
+@source not "../.wrangler";
+@source not "../.vinext";
+@source not "../namu-cache";
 
 @font-face {
   font-family: "Pretendard";
@@ -94,6 +101,36 @@ button:disabled {
   margin-left: 252px;
   padding: 24px 28px 48px;
   min-width: 0;
+  overflow-x: auto;
+}
+
+/* 왼쪽 메뉴 접기 (햄버거) */
+.portal-sidebar {
+  transition: transform 0.18s ease;
+}
+.portal-nav-toggle {
+  position: fixed;
+  top: 22px;
+  left: 16px;
+  z-index: 40;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1px solid #324563;
+  background: #202f47;
+  color: #ffffff;
+}
+.portal-nav-toggle:hover {
+  background: #2d456b;
+}
+.nav-closed .portal-sidebar {
+  transform: translateX(-100%);
+}
+.nav-closed .portal-main {
+  margin-left: 0;
+  padding-left: 64px;
 }
 
 .nav-btn {
@@ -130,3 +167,8 @@ button:disabled {
   border-radius: 14px;
   box-shadow: 0 1px 3px rgba(23, 38, 61, 0.04);
 }
+
+/* Dev-스킬 ops 초월 슬라이더 (도감 .sl 과 같은 모양) */
+.dso-range{width:100%;margin:4px 0 2px;-webkit-appearance:none;appearance:none;height:6px;border-radius:3px;background:linear-gradient(90deg,#2f6fed var(--p),#d8dee4 var(--p));outline:none;cursor:pointer}
+.dso-range::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #2f6fed;box-shadow:0 1px 3px #0003}
+.dso-range::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:2px solid #2f6fed}

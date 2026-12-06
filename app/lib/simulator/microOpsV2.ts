@@ -16,7 +16,7 @@ export const OP_KIND_META: Record<
   { label: string; desc: string }
 > = {
   damage: { label: "직접 피해", desc: "스킬·반격·추가 타격 데미지" },
-  conditional_bonus_damage: { label: "조건부 추가 피해", desc: "화상·빙결 등 특정 상태 대상 추가 피해" },
+  conditional_bonus_damage: { label: "조건부 계수 추가", desc: "조건이 맞으면 주 피해 타격의 계수에 더함 (타수는 늘지 않음, '각 공격마다' 면 모든 타격, 아니면 첫 타격)" },
   execute: { label: "처형", desc: "생명력 % 이하 적군 즉시 처형" },
   stat_mod: { label: "스탯 버프/디버프", desc: "공·방·치확·피해량 등 능력치 증감" },
   status_cc: { label: "행동 제어(CC)", desc: "기절·마비·빙결·감전·침묵 등" },
@@ -28,12 +28,14 @@ export const OP_KIND_META: Record<
   buff_dispel: { label: "버프 해제", desc: "적군의 이로운 효과 제거" },
   debuff_dispel: { label: "디버프 해제", desc: "아군의 해로운 효과 제거" },
   turn_reduce: { label: "턴제 버프 감소", desc: "적군 턴제 버프 지속시간 단축" },
-  turn_extend: { label: "턴제 디버프 증가", desc: "적군 턴제 디버프 지속시간 연장" },
+  turn_extend: { label: "턴 증가", desc: "턴제 효과 지속 턴 늘림 (적 디버프 증가·아군 버프 증가)" },
   cd_shift: { label: "쿨타임 증감", desc: "스킬 재사용 대기시간 단축/연장/초기화" },
   hp_conversion: { label: "생명력 전환", desc: "현재 HP를 지정 비율로 강제 변환" },
   hp_swap: { label: "생명력 교환", desc: "대상과 시전자 현재 HP 비율 교환" },
-  resource_stack: { label: "고유 중첩/표식", desc: "귀면·우위·표식 등 스택 획득/소모" },
-  passive_trigger: { label: "패시브/연쇄 발동", desc: "조건 충족 시 연쇄/반격/추가 스킬 발동" },
+  resource_stack: { label: "고유 중첩/표식", desc: "영웅 고유 효과(귀면·표식·낙인·악성 채무 등) 부여·중첩" },
+  awakening_gauge: { label: "각성 게이지", desc: "각성 게이지 증가·감소·강탈" },
+  skill_transform: { label: "스킬 변환", desc: "버프가 있는 동안 기본 공격·스킬 칸 교체 (변신·분신·저격 자세)" },
+  passive_trigger: { label: "패시브/연속 발동", desc: "조건 충족 시 연속 발동/반격/추가 스킬 발동" },
   custom: { label: "기타", desc: "특수 기믹" },
 };
 
@@ -47,6 +49,8 @@ export const TARGET_SELECTOR_OPTIONS: Array<{ value: MicroOpTargetSelector; labe
   { value: "single", label: "단일 (기본)" },
   { value: "all", label: "전체" },
   { value: "n_random", label: "무작위 N명" },
+  { value: "back_priority", label: "후열 우선 N명" },
+  { value: "front_priority", label: "전열 우선 N명" },
   { value: "front_row", label: "전열" },
   { value: "back_row", label: "후열" },
   { value: "highest_atk", label: "공격력 높은 순" },
@@ -215,6 +219,8 @@ export const OP_NAME_PRESETS: Record<MicroOpKind, string[]> = {
     "방어자세",
     "독 축적",
   ],
+  awakening_gauge: ["각성 게이지 증가", "각성 게이지 감소", "각성 게이지 강탈"],
+  skill_transform: ["변신", "분신", "저격 자세"],
   heal: ["생명력 회복", "지속 회복"],
   shield: ["보호막"],
   revive: ["부활", "패시브 부활"],
@@ -225,7 +231,7 @@ export const OP_NAME_PRESETS: Record<MicroOpKind, string[]> = {
   cd_shift: ["쿨타임 감소", "쿨타임 초기화", "쿨타임 증가"],
   hp_conversion: ["생명력 전환"],
   hp_swap: ["생명력 교환"],
-  passive_trigger: ["연쇄 발동", "패시브 스킬 발동", "반격 발동", "협공 발동"],
+  passive_trigger: ["연속 발동", "패시브 스킬 발동", "반격 발동", "협공 발동"],
   custom: ["기타 효과"],
 };
 
@@ -269,9 +275,16 @@ export function formatPayloadSummary(opKind: MicroOpKind, payload: MicroOpPayloa
     return `${parts.join(" + ") || "피해"} × ${hits}타`;
   }
   if (opKind === "execute") {
-    return `HP ${payload.value ?? 24}% 이하 처형`;
+    const cap = payload.executeAtkCapPct ? ` (현재 생명력 ≤ 공격력 ${payload.executeAtkCapPct}%)` : "";
+    return `HP ${payload.value ?? 24}% 이하 처형${cap}`;
   }
-  if (opKind === "heal" || opKind === "shield" || opKind === "revive") {
+  if (opKind === "revive") {
+    // 부활은 '부활한 대상 생명력 N%' 또는 '불굴·불사 상태로 부활'
+    const dur = payload.durationType === "count" ? ` (피격 ${payload.durationValue}회)` : payload.durationValue ? ` (${payload.durationValue}턴)` : "";
+    if (payload.reviveState) return `${payload.reviveState} 상태로 부활${dur}`;
+    return payload.value !== undefined ? `생명력 ${payload.value}%로 부활` : "부활 (수치 없음)";
+  }
+  if (opKind === "heal" || opKind === "shield") {
     const basisLbl = SCALING_BASIS_OPTIONS.find((b) => b.value === payload.basis)?.label ?? "공격력";
     const dur = opKind === "shield" && payload.durationValue ? ` (${payload.durationValue}턴)` : "";
     return `${basisLbl} ${payload.value ?? 0}%${dur}`;
@@ -298,7 +311,9 @@ export function formatPayloadSummary(opKind: MicroOpKind, payload: MicroOpPayloa
       ? "[즉시]"
       : payload.durationType === "count"
       ? `[${payload.durationValue ?? 1}회]`
-      : `(${payload.durationValue ?? 2}턴)`;
+      : payload.durationValue
+      ? `(${payload.durationValue}턴)`
+      : ""; // 지속 칸이 비면(귀면처럼 중첩 [상시]) 턴을 지어내지 않음
   const stkStr = payload.maxStacks ? ` [최대 ${payload.maxStacks}중첩]` : "";
   return `${valStr}${durStr}${stkStr}`.trim();
 }
@@ -563,13 +578,27 @@ export function parsePayloadFromLegacy(
 
 export function hydrateVariantV2(
   opKind: MicroOpKind,
-  v: MicroOpVariant
+  v: MicroOpVariant,
+  base?: EditableMicroOp
 ): MicroOpVariant {
-  const tgt = parseTargetTextToV2(v.target);
-  const trg = parseConditionToTriggerV2(v.condition);
-  const pay = parsePayloadFromLegacy(opKind, v.name, v.coeffOrValue);
+  // 초월 분기는 바뀌는 칸만 적어도 됨: 빈 칸(대상·발동·확률·수치)은 기본 op 를 이어받는다.
+  // (예전엔 빈 대상 → '자신', 빈 발동 → '즉시' 로 채워 아일린 부활 시 청천벽력·진 2초월 분기가 자신 대상·즉시 발동이 됐음)
+  const sameTarget = base && (!v.target || v.target === base.target);
+  const sameCond = base && (!v.condition || v.condition === base.condition);
+  const tgt = sameTarget
+    ? { targetSide: base!.targetSide, targetSelector: base!.targetSelector, targetCount: base!.targetCount, targetFilter: base!.targetFilter }
+    : parseTargetTextToV2(v.target);
+  const trg = sameCond
+    ? { triggerType: base!.triggerType, triggerCount: base!.triggerCount, triggerParam: base!.triggerParam }
+    : parseConditionToTriggerV2(v.condition);
+  const pay = base?.payload ?? parsePayloadFromLegacy(opKind, v.name, v.coeffOrValue);
   return {
     ...v,
+    name: v.name || base?.name || "",
+    target: v.target || base?.target || "",
+    condition: v.condition ?? base?.condition ?? "",
+    chancePct: v.chancePct ?? base?.chancePct ?? 100,
+    ...(v.maxPerBattle === undefined && base?.maxPerBattle !== undefined ? { maxPerBattle: base.maxPerBattle } : {}),
     targetSide: v.targetSide ?? tgt.targetSide,
     targetSelector: v.targetSelector ?? tgt.targetSelector,
     targetCount: v.targetCount ?? tgt.targetCount,
@@ -607,7 +636,7 @@ export function hydrateMicroOpV2(op: EditableMicroOp): EditableMicroOp {
   const pay = parsePayloadFromLegacy(op.opKind, op.name, op.coeffOrValue);
   const inferredMacroCond =
     op.macroCondition ?? parseMacroConditionFromText(`${op.condition || ""} ${op.triggerParam || ""}`);
-  return {
+  const hydrated: EditableMicroOp = {
     ...op,
     ...(inferredMacroCond ? { macroCondition: inferredMacroCond } : {}),
     targetSide: op.targetSide ?? tgt.targetSide,
@@ -618,10 +647,9 @@ export function hydrateMicroOpV2(op: EditableMicroOp): EditableMicroOp {
     triggerCount: op.triggerCount ?? trg.triggerCount,
     triggerParam: op.triggerParam ?? trg.triggerParam,
     payload: op.payload ?? pay,
-    ...(op.variants
-      ? { variants: op.variants.map((v) => hydrateVariantV2(op.opKind, v)) }
-      : {}),
   };
+  if (op.variants) hydrated.variants = op.variants.map((v) => hydrateVariantV2(op.opKind, v, hydrated));
+  return hydrated;
 }
 
 export function v2TargetToSelectorKind(
@@ -665,6 +693,10 @@ export function v2TargetToSelectorKind(
   }
   // enemy
   switch (selector) {
+    case "back_priority":
+      return { kind: c > 1 ? "enemies_n_back_priority" : "single_enemy_back_priority", count: c };
+    case "front_priority":
+      return { kind: c > 1 ? "enemies_n_front_priority" : "single_enemy_front_priority", count: c };
     case "all":
       return { kind: "all_enemies", count: 5 };
     case "front_row":
@@ -694,6 +726,44 @@ export function v2TargetToSelectorKind(
     default:
       return { kind: c > 1 ? "enemies_n" : "single_enemy", count: c };
   }
+}
+
+/**
+ * macro op 번호 (사용자 규칙 2026-12-05): 기본은 스킬 1개 = macro op 1개. 적군 쪽·아군 쪽은 각자 한 벡터로 동시 적용.
+ * 같은 편 안에서 대상 묶음이 달라질 때만 나눔 (편마다 첫 대상 = macro_1, 두 번째 = macro_2 …, 적군 macro_1 과 아군 macro_1 은 같은 macro op).
+ * 조건·강화·초월 줄은 대상이 같으면 같은 macro. 패시브는 감시표가 조건 묶음별로 따로 실행하므로 전부 macro_1.
+ */
+export function macroGroupsByTarget<T extends Pick<EditableMicroOp, "targetSide" | "target" | "targetSelector" | "targetFilter" | "macroGroupId"> & { opKind?: string }>(ops: T[], isPassive: boolean, withFilter = false): T[] {
+  if (isPassive) return ops.map((o) => ({ ...o, macroGroupId: "macro_1" }));
+  const sets: Record<"E" | "A", string[]> = { E: [], A: [] };
+  const out = ops.map((o) => {
+    const sd = o.targetSide === "enemy" ? "E" : "A";
+    // 대상 = 머리줄 글 (분해기 op 는 머리줄 글이 대상 묶음 그대로. 거르기 칸엔 '대상이 ~일 경우' 조건도 들어 있어 안 씀)
+    // 손으로 만든 op 는 '모든 아군' + 거르기 '공격형, 마법형' 처럼 적혀 있어 거르기까지 봄 (withFilter)
+    const t = `${o.target || o.targetSelector || ""}|${withFilter ? o.targetFilter || "" : ""}`.replace(/\s+/g, "").replace(/^\|$/, "");
+    let i = t ? sets[sd].indexOf(t) : 0;
+    if (i < 0) {
+      sets[sd].push(t);
+      i = sets[sd].length - 1;
+    }
+    if (!t && !sets[sd].length) sets[sd].push("");
+    return { ...o, macroGroupId: `macro_${Math.max(0, i) + 1}` };
+  });
+  // 예외 (사용자 2026-12-06, 파이 기본 공격 '단일 적군 피해 + 적군 3명 화상'·겔리두스 6초월 기본 공격):
+  // 적군 쪽 대상 묶음에 자기 피해(damage op)가 없으면 대상만 다른 같은 macro → 적군 첫 macro 에 합침.
+  // 자기 피해가 있는 묶음(파이 2스 같은 열 피해)과 아군 쪽 묶음(클레미스 속성별)은 그대로 나눔
+  const enemyGroups = [...new Set(out.filter((o) => o.targetSide === "enemy").map((o) => o.macroGroupId))];
+  if (enemyGroups.length > 1) {
+    const first = enemyGroups[0];
+    const noDmg = new Set(enemyGroups.slice(1).filter((g) => !out.some((o) => o.targetSide === "enemy" && o.macroGroupId === g && o.opKind === "damage")));
+    if (noDmg.size) for (const o of out) if (o.targetSide === "enemy" && noDmg.has(o.macroGroupId)) o.macroGroupId = first;
+  }
+  return out;
+}
+
+/** macro 칸이 하나도 없는 op 목록(손으로 만든 op)만 대상 규칙으로 채움. 하나라도 있으면 포털에서 고친 묶음이라 그대로 */
+export function fillMissingMacroGroups<T extends Pick<EditableMicroOp, "targetSide" | "target" | "targetSelector" | "targetFilter" | "macroGroupId">>(ops: T[], isPassive: boolean): T[] {
+  return ops.some((o) => o.macroGroupId) ? ops : macroGroupsByTarget(ops, isPassive, true);
 }
 
 export function assignDefaultMacroGroups(ops: EditableMicroOp[]): EditableMicroOp[] {
