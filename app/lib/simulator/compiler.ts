@@ -1569,6 +1569,15 @@ function parseDamageAndEffectsFromText(
               mainDamageOp = activeOp;
               compiledSpec.targetKind = mappedTarget.kind;
               compiledSpec.targetCount = mappedTarget.count;
+              // 주 피해 계수는 op 가 전부 (C 4단계): 원문 해석이 '대상 방어력의 N%' 를 시전자 방어력으로도 읽어 두 번 더하던 것(아리스 기본 공격 등) 방지
+              if (activeOp.payload?.scalings?.length) {
+                if (compiledSpec.atkCoeffPerHit) compiledSpec.atkCoeffPerHit = 0;
+                if (compiledSpec.defCoeffPerHit) compiledSpec.defCoeffPerHit = 0;
+                if (compiledSpec.targetDefCoeffPerHit) compiledSpec.targetDefCoeffPerHit = 0;
+                if (compiledSpec.casterMaxHpCoeffPerHit) compiledSpec.casterMaxHpCoeffPerHit = 0;
+                if (compiledSpec.targetMaxHpCoeffPerHit) compiledSpec.targetMaxHpCoeffPerHit = 0;
+                if (compiledSpec.fixedDamagePerHit) compiledSpec.fixedDamagePerHit = 0;
+              }
             }
             const pay = activeOp.payload;
             if (pay?.hits && pay.hits > 0) compiledSpec.hits = pay.hits;
