@@ -5117,29 +5117,13 @@ export function runNvsNBattle(params: {
       run: () => {
         applyPetTurnBasedStartMods(params.allyTeam);
         applyPetTurnBasedStartMods(params.enemyTeam);
-        // 아군 역할 지원(하연·클레미스): 다른 아군 중 가장 많은 형이 5인 3명·3인 2명 이상이면 자신을 그 형으로 바꿔 판정
-        // (그 형이 1명 더 편성된 것으로 간주 = 자신이 그 형이 됨, 원래 형은 빠짐). 방호 대상(기유 후열 만능형 등)·편성 조건 모두 바뀐 형으로 (사용자 2026-12-06)
-        // 같은 수면 진형 번호가 앞인 영웅의 형
-        for (const u of units) {
-          if (!u.spec.hasRoleSupportBonus) continue;
-          const others = units.filter((x) => x !== u && x.spec.side === u.spec.side).sort((a, b) => a.spec.slot - b.spec.slot);
-          const need = others.length + 1 <= 3 ? 2 : 3;
-          let best: { role: string; n: number } | null = null;
-          for (const o of others) {
-            const n = others.filter((x) => x.spec.role === o.spec.role).length;
-            if (!best || n > best.n) best = { role: o.spec.role, n };
-          }
-          if (!best || best.n < need || best.role === u.spec.role) continue;
-          const from = u.spec.role;
-          u.spec = { ...u.spec, role: best.role };
-          pushLog("passive_proc", `${u.spec.name} 아군 역할 지원`, `${from} → ${best.role} (같은 편 ${best.role} ${best.n}명)`, u);
-        }
         // 편성 조건(예: 공격형 3명 이상 편성 시)이 붙은 상시 패시브·오라: 개전 시 같은 편 형 수로 판정 (역할 지원 보너스 포함)
         const roleOkAtStart = (u: UnitState, req?: { role: string; minCount: number }) => {
           if (!req) return true;
           const allies = units.filter((x) => x.spec.side === u.spec.side);
           const raw = allies.filter((a) => a.spec.role.includes(req.role)).length;
-          return raw >= req.minCount; // 역할 지원은 위에서 형을 바꿔 이미 셈
+          const sup = allies.some((a) => a.spec.hasRoleSupportBonus) && raw >= (allies.length <= 3 ? 2 : 3) ? 1 : 0;
+          return raw + sup >= req.minCount;
         };
         for (const u of initUnitsSorted) {
           for (const pm of u.spec.passivePermanentMods) {
@@ -5195,9 +5179,11 @@ export function runNvsNBattle(params: {
         // Record battle-start effective role counts per side (for e.g. 라드그리드 5공격형 조건)
         for (const side of ["ally", "enemy"] as const) {
           const sideUnits = units.filter((x) => x.spec.side === side);
-          // 아군 역할 지원(하연·클레미스)은 전투 시작 때 자기 형을 바꿔 이미 반영
+          // 아군 역할 지원(하연·클레미스): 같은 형이 5인 3명·3인 2명 이상이면 1명 더 (상세 원문)
+          const hasSupport = sideUnits.some((x) => x.spec.hasRoleSupportBonus);
           for (const role of ["공격", "마법", "방어", "지원", "만능"]) {
-            const cnt = sideUnits.filter((x) => x.spec.role.includes(role)).length;
+            const raw = sideUnits.filter((x) => x.spec.role.includes(role)).length;
+            const cnt = raw + (hasSupport && raw >= (sideUnits.length <= 3 ? 2 : 3) ? 1 : 0);
             for (const u of sideUnits) {
               u.customCounters[`start_role_${role}`] = cnt;
             }
