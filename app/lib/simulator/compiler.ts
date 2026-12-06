@@ -1762,6 +1762,45 @@ function parseDamageAndEffectsFromText(
           const mainPay = mainDamageOp?.payload;
           if (Number(mainPay?.weakRateBonusPct) >= 100) compiledSpec.isGuaranteedWeak = true;
           if (Number(mainPay?.critRateBonusPct) >= 100) compiledSpec.isGuaranteedCrit = true;
+          // 처형: '생명력 N% 이하의 적을 즉시 처형' (상한 공격력 N%, 동일 열 확장은 op 대상이 같은 열)
+          const exOp = activeOps.find((o) => o.opKind === "execute" && Number(o.payload?.value) > 0);
+          if (exOp) {
+            compiledSpec.isExecution = true;
+            compiledSpec.executionSpec = {
+              ...compiledSpec.executionSpec,
+              hpPct: Number(exOp.payload!.value),
+              atkCapPct: Number(exOp.payload?.executeAtkCapPct) || 120,
+              ...(/같은\s*열|동일\s*열/.test(`${exOp.target ?? ""} ${exOp.coeffOrValue ?? ""}`) ? { expandToTargetRow: true } : {}),
+            };
+          }
+          // 처치 시 아군 부활 (브란즈&브란셀): on_kill 부활 op + 같은 때 무효화 op
+          const rkOp = activeOps.find((o) => o.opKind === "revive" && o.triggerType === "on_kill" && Number(o.payload?.value) > 0);
+          if (rkOp) {
+            const nuOp = activeOps.find((o) => o.triggerType === "on_kill" && /피해\s*무효화/.test(String(o.payload?.effectName ?? "")));
+            const roleM = (rkOp.coeffOrValue || "").match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상/);
+            compiledSpec.reviveOnKill = {
+              ...compiledSpec.reviveOnKill,
+              hpRatio: Number(rkOp.payload!.value) / 100,
+              count: compiledSpec.reviveOnKill?.count ?? 1,
+              ...(nuOp && Number(nuOp.payload?.value) > 0 ? { nullifyHits: Number(nuOp.payload!.value) } : {}),
+              ...(roleM ? { requireAllyRoleAtStart: { role: roleM[1], minCount: Number(roleM[2]) } } : {}),
+            };
+          }
+          // 적 쿨타임 증가의 확률·대상 상태 조건 (값 칸 increaseEnemyCdSec 와 같은 op)
+          const cdUpOp = activeOps.find((o) => o.opKind === "cd_shift" && o.targetSide === "enemy" && Number(o.payload?.amount) > 0 && Number(o.payload?.amount) === compiledSpec.increaseEnemyCdSec);
+          if (cdUpOp && ((cdUpOp.chancePct ?? 100) < 100 || cdUpOp.payload?.requireTargetStatus)) {
+            compiledSpec.increaseEnemyCdReq = {
+              ...compiledSpec.increaseEnemyCdReq,
+              ...(cdUpOp.payload?.requireTargetStatus ? { name: String(cdUpOp.payload.requireTargetStatus) } : {}),
+              chance: cdUpOp.chancePct ?? 100,
+            };
+          }
+          // '피해량의 N% 만큼 생명력 회복' (카르마): 회복 op basis damage_ratio
+          const dhOp = activeOps.find((o) => o.opKind === "heal" && o.payload?.basis === "damage_ratio" && Number(o.payload?.value) > 0);
+          if (dhOp) compiledSpec.damageHealAllies = { ...compiledSpec.damageHealAllies, pct: Number(dhOp.payload!.value) };
+          // '피해 대상이 1명 줄어들 때마다 N% 피해량 증가' (여포)
+          const fewOp = activeOps.find((o) => Number(o.payload?.perFewerTargetPct) > 0 || /대상이\s*1명\s*줄어들\s*때마다/.test(o.coeffOrValue || ""));
+          if (fewOp) compiledSpec.dmgUpPerFewerTargetPct = Number(fewOp.payload?.perFewerTargetPct ?? fewOp.payload?.value) || compiledSpec.dmgUpPerFewerTargetPct;
           const hcOps = activeOps.filter((o) => o.opKind === "hp_conversion" && Number(o.payload?.value) > 0);
           const hcVals = [...new Set(hcOps.map((o) => Number(o.payload!.value)))];
           if (hcVals.length === 1) {

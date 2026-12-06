@@ -861,6 +861,8 @@ export interface MicroOpPayload {
   critDmgBonusPct?: number;
   /** '대상의 현재 생명력에 비례해 최대 N%만큼 피해량 증가' (피해 op): 타격마다 피해 × (1 + N% × 대상 현재 HP 비율) */
   hpRatioUpMaxPct?: number;
+  /** 피해 대상이 1명 줄어들 때마다 N% 피해량 증가 (여포, C 4단계) */
+  perFewerTargetPct?: number;
   /** 위 증가의 대상 상태 조건 ('대상이 [물리 취약] 보유 시', 이브 각성기) */
   hpRatioUpReq?: string;
   /** 모아서 터지는 고유 중첩(운명의 실·마력 고치) 터질 때 무효화 횟수 (없으면 원문 부가효과 상세) */
