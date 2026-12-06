@@ -2219,7 +2219,14 @@ function compileHeroSurvivalAndPassives(params: {
     survival.indomitable = {
       hits: hm ? Number(hm[1]) : 8,
       healAtkCoeff: healM ? Number(healM[1]) / 100 : undefined,
-      gainOnEnemyDeath: gainUp ? Number(gainUp[1]) : gainDet ? Number(gainDet[1]) : undefined,
+      // 불굴 효과 상세(공통): 적군 사망 시 피격 횟수 1회 증가, 8회 상한 (사용자 2026-12-06). 탄지로 2초월은 상세가 2회로 바뀜
+      gainOnEnemyDeath: gainUp
+        ? Number(gainUp[1])
+        : /효과\s*상승\s*:\s*적군\s*사망\s*시\s*,?\s*불굴/.test(passiveText)
+          ? 1 // 초월 전: 상세는 이미 초월 수치로 적혀 있음(탄지로 2) → 기본 1
+          : gainDet
+            ? Number(gainDet[1])
+            : 1,
     };
   }
 

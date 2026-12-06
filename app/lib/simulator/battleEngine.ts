@@ -1938,6 +1938,8 @@ export function runNvsNBattle(params: {
             defender
           );
           watch?.emit({ type: "revive", unit: defender });
+          // 부활도 '사망' (사망 후 부활): 다른 영웅의 '사망 시' 반응은 스킬 끝 정산 때 (사용자 확인 2026-12-06, 시노부 실험)
+          queueDeathSettle(defender);
         };
         scheduleSurvival(defender, "revive", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
