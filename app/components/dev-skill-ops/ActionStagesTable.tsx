@@ -39,7 +39,7 @@ export function ActionStagesTable() {
             {STAGE_ROWS.map((r) => (
               <tr key={r.no} className="border-t border-[#eef1f4] align-top">
                 <td className="px-3 py-1.5">
-                  <span className="inline-flex min-w-[28px] justify-center px-1.5 rounded-md bg-[#17263d] text-white font-bold">{r.no}</span>
+                  <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1 rounded-full bg-[#2f6fed] text-white text-[12px] font-bold">{r.no}</span>
                 </td>
                 <td className="px-2 py-1.5 font-bold">{r.name}</td>
                 <td className="px-2 py-1.5">{r.when}</td>

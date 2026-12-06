@@ -260,6 +260,7 @@ export function rebuildHeroViews(overrides: Record<string, HeroSkillMicroOpsOver
   return buildHeroes(lastLoad.cat, overrides, lastLoad.por);
 }
 export const getLastOverrides = () => lastLoad?.overrides ?? {};
+export const getLastCatalog = () => lastLoad?.cat ?? null;
 
 /** 오른쪽 셋째 칸을 바꿔 끼우기 위한 설정 (engine architecture 탭: 문제점 대신 '새 엔진 표현') */
 export interface ThirdCol {

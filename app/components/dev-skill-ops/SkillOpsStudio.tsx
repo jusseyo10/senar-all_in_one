@@ -25,11 +25,13 @@ import {
   rebuildHeroViews,
   type HeroView,
   type SkillView,
+  getLastCatalog,
 } from "./DevSkillOpsWorkspace";
 import { ActionFlowView } from "./ActionFlowView";
 import { buildSkillFlow } from "./actionFlow";
 import { SkillHead, buildSections, callModesOf } from "./SkillUnitView";
 import { ActionStagesTable } from "./ActionStagesTable";
+import { ActiveFilterChips, EMPTY_FILTER, FilterPanel, type EffOpt, type FilterKey, type FilterState } from "./FilterPanel";
 
 type SubTab = "edit" | "flow" | "check" | "v3";
 const SUB_TABS: Array<[SubTab, string]> = [
@@ -62,15 +64,20 @@ export default function SkillOpsStudio() {
   const [heroes, setHeroes] = useState<HeroView[] | null>(null);
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
-  const [rar, setRar] = useState("all");
-  const [onlyIssue, setOnlyIssue] = useState<"all" | "unres" | "handmade" | "timing">("all");
+  const [filt, setFilt] = useState<FilterState>(EMPTY_FILTER);
+  const [filtOpen, setFiltOpen] = useState(false);
+  const toggleFilt = useCallback(
+    (k: FilterKey, v: string) => setFilt((p) => ({ ...p, [k]: p[k].includes(v) ? p[k].filter((x) => x !== v) : [...p[k], v] })),
+    []
+  );
   /** 스킬별 '확인 필요' 줄 수 = 새 분해기 + 엔진 컴파일로도 처리 안 되는 원문 줄 (14절과 같은 판정). 예전 '불가'(원문 글 규칙) 대신 */
   const [unres, setUnres] = useState<Map<string, number> | null>(null);
   const [sel, setSel] = useState("");
   const [formIdx, setFormIdx] = useState(0);
   const [skillId, setSkillId] = useState("");
   const [sub, setSub] = useState<SubTab>("edit");
-  const [tr, setTr] = useState(6);
+  /** 초월 = 영웅·형태마다 따로 (기본 6) */
+  const [trMap, setTrMap] = useState<Record<string, number>>({});
   const [overrides, setOverrides] = useState<Record<string, HeroSkillMicroOpsOverride>>({});
   const [drafts, setDrafts] = useState<Record<string, EditableMicroOp[]>>({});
   const [focusOp, setFocusOp] = useState<{ id: string; n: number } | null>(null);
@@ -150,6 +157,9 @@ export default function SkillOpsStudio() {
 
   const hero = heroes?.find((h) => h.id === sel) || null;
   const form = hero ? hero.forms[Math.min(formIdx, hero.forms.length - 1)] : null;
+  const trKey = hero && form ? `${hero.id}|${form.form}` : "";
+  const tr = trMap[trKey] ?? 6;
+  const setTr = (v: number) => trKey && setTrMap((m) => ({ ...m, [trKey]: v }));
   const skill = form?.skills.find((s) => s.row.id === skillId) || form?.skills[0] || null;
 
   // 스킬 탭: 영웅·형태가 바뀌면 첫 스킬(또는 같은 슬롯)
@@ -167,18 +177,74 @@ export default function SkillOpsStudio() {
     return m;
   }, [timing]);
 
+  // 스킬별 보유 효과 (도감 키워드와 같은 기준: 원문 구성 applied_effect_ids + condition_effect_ids)
+  const effData = useMemo(() => {
+    const skillKw = new Map<string, string[]>();
+    const heroKw = new Map<string, Set<string>>();
+    const effOpts: EffOpt[] = [];
+    if (!heroes) return { skillKw, heroKw, effOpts, effName: new Map<string, string>() };
+    const effects = ((getLastCatalog()?.effects as Array<Record<string, unknown>>) || []).map((e) => ({
+      id: String(e.id),
+      name: String(e.name),
+      cat: String(e.category || ""),
+      co: Number(e.category_order ?? 99),
+      eo: Number(e.effect_order ?? 99),
+    }));
+    const known = new Set(effects.map((e) => e.id));
+    for (const h of heroes) {
+      const hs = new Set<string>();
+      for (const f of h.forms)
+        for (const s of f.skills) {
+          let comps: Array<Record<string, unknown>> = [];
+          try {
+            comps = JSON.parse(String(s.row.components_json || "[]"));
+          } catch {
+            comps = [];
+          }
+          const kw: string[] = [];
+          for (const c of comps || [])
+            for (const id of [...((c.applied_effect_ids as string[]) || []), ...((c.condition_effect_ids as string[]) || [])])
+              if (known.has(String(id)) && !kw.includes(String(id))) kw.push(String(id));
+          skillKw.set(String(s.row.id), kw);
+          kw.forEach((k) => hs.add(k));
+        }
+      heroKw.set(h.id, hs);
+    }
+    const cnt = new Map<string, number>();
+    heroKw.forEach((set) => set.forEach((k) => cnt.set(k, (cnt.get(k) ?? 0) + 1)));
+    for (const e of effects.sort((a, b) => a.co - b.co || a.eo - b.eo)) if (cnt.get(e.id)) effOpts.push({ id: e.id, name: e.name, cat: e.cat, co: e.co, n: cnt.get(e.id)! });
+    return { skillKw, heroKw, effOpts, effName: new Map(effects.map((e) => [e.id, e.name])) };
+  }, [heroes]);
+
+  const checkOf = (h: HeroView, k: string) =>
+    k === "unres" ? unresOf(h) > 0 : k === "handmade" ? h.handMade > 0 : h.forms.some((f) => f.skills.some((s) => timingKeysBySkill.has(String(s.row.id))));
+
   const results = useMemo(() => {
     return (heroes || []).flatMap((h) => {
-      if (rar !== "all" && h.rar !== rar) return [];
-      if (onlyIssue === "unres" && !unresOf(h)) return [];
-      if (onlyIssue === "handmade" && !h.handMade) return [];
-      if (onlyIssue === "timing" && !h.forms.some((f) => f.skills.some((s) => timingKeysBySkill.has(String(s.row.id))))) return [];
+      if (filt.rar.length && !filt.rar.includes(h.rar)) return [];
+      if (filt.atk.length && !filt.atk.includes(h.atk)) return [];
+      if (filt.role.length && !filt.role.includes(h.role)) return [];
+      if (filt.eff.length && !filt.eff.every((e) => effData.heroKw.get(h.id)?.has(e))) return [];
+      if (filt.check.length && !filt.check.every((k) => checkOf(h, k))) return [];
       const m = matchSkills(h, q);
       if (m === null) return [];
       return [{ h, skills: m }];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heroes, q, rar, onlyIssue, timingKeysBySkill, unres]);
+  }, [heroes, q, filt, effData, timingKeysBySkill, unres]);
+
+  // 선택지 옆 숫자 = 그 칸만 빼고 나머지 조건을 다 맞춘 영웅 수가 아니라, 단순히 그 값을 가진 전체 영웅 수
+  const filtCounts = useMemo(() => {
+    const c = { rar: {} as Record<string, number>, atk: {} as Record<string, number>, role: {} as Record<string, number>, check: {} as Record<string, number> };
+    for (const h of heroes || []) {
+      c.rar[h.rar] = (c.rar[h.rar] ?? 0) + 1;
+      c.atk[h.atk] = (c.atk[h.atk] ?? 0) + 1;
+      c.role[h.role] = (c.role[h.role] ?? 0) + 1;
+      for (const k of ["unres", "handmade", "timing"]) if (checkOf(h, k)) c.check[k] = (c.check[k] ?? 0) + 1;
+    }
+    return c;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heroes, unres, timingKeysBySkill]);
 
   const saveTiming = useCallback(async (key: string, v: string) => {
     setSavingKey(key);
@@ -250,44 +316,19 @@ export default function SkillOpsStudio() {
             <span>Dev · 스킬 ops 편집</span>
             <span className="text-[11.5px] font-semibold">{unres ? `확인 필요 줄 ${[...unres.values()].reduce((a, b) => a + b, 0)}` : "판정 중…"}</span>
           </div>
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="영웅 · 스킬 · 효과 · 원문 검색"
-              className="w-full pl-8 pr-2 py-1.5 text-[13px] border border-[#d5dde8] rounded-lg focus:outline-none focus:border-[#2f6fed]"
-            />
+          <div className="flex gap-1.5 items-start">
+            <div className="relative flex-1">
+              <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5" />
+              <input
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="영웅 · 스킬 · 효과 · 원문 검색"
+                className="w-full pl-8 pr-2 py-1.5 text-[13px] border border-[#d5dde8] rounded-lg focus:outline-none focus:border-[#2f6fed]"
+              />
+            </div>
+            <FilterPanel open={filtOpen} setOpen={setFiltOpen} f={filt} onToggle={toggleFilt} onReset={() => setFilt(EMPTY_FILTER)} counts={filtCounts} effOpts={effData.effOpts} />
           </div>
-          <div className="flex flex-wrap gap-1">
-            {["all", ...RARS].map((r) => (
-              <button
-                key={r}
-                onClick={() => setRar(r)}
-                className={`px-2 py-0.5 rounded-full text-[11.5px] font-bold border ${rar === r ? "bg-[#2f6fed] text-white border-[#2f6fed]" : "bg-white border-[#d5dde8]"}`}
-              >
-                {r === "all" ? "전체" : r}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-1 items-center">
-            {(
-              [
-                ["all", "모두"],
-                ["unres", "확인 필요"],
-                ["handmade", "직접 작성 op"],
-                ["timing", "시점 고른 것"],
-              ] as const
-            ).map(([k, l]) => (
-              <button
-                key={k}
-                onClick={() => setOnlyIssue(k)}
-                className={`px-2 py-0.5 rounded-md text-[11.5px] font-bold border ${onlyIssue === k ? "bg-[#17263d] text-white border-[#17263d]" : "bg-white border-[#d5dde8]"}`}
-              >
-                {l}
-              </button>
-            ))}
-          </div>
+          <ActiveFilterChips f={filt} effName={(id) => effData.effName.get(id) ?? id} onToggle={toggleFilt} onReset={() => setFilt(EMPTY_FILTER)} />
           <div className="text-[12px]">영웅 {results.length}명{q.trim() ? ` · 스킬 ${results.reduce((n, r) => n + r.skills.length, 0)}개 걸림` : ""}</div>
         </div>
         <div className="flex-1 overflow-y-auto">
@@ -380,16 +421,25 @@ export default function SkillOpsStudio() {
                   ))}
                 </div>
               )}
-              <label className="ml-auto flex items-center gap-1.5 text-[12.5px] font-semibold">
-                초월
-                <select value={tr} onChange={(e) => setTr(Number(e.target.value))} className="border border-[#d1d9e0] rounded-md px-1.5 py-1">
-                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((t) => (
-                    <option key={t} value={t}>
-                      {t}초월
-                    </option>
+              {/* 초월 = 가로 게이지 (칸을 눌러 고름) */}
+              <div className="flex items-center gap-2">
+                <span className="text-[12.5px] font-bold">초월</span>
+                <div className="flex items-center gap-[3px]" role="radiogroup" aria-label="초월">
+                  {Array.from({ length: 13 }, (_, t) => (
+                    <button
+                      key={t}
+                      onClick={() => setTr(t)}
+                      title={`${t}초월`}
+                      className={`h-6 ${t === 0 ? "w-6 rounded-l-md" : "w-[22px]"} ${t === 12 ? "rounded-r-md" : ""} text-[10.5px] font-bold border ${
+                        t <= tr && t > 0 ? (t <= 6 ? "bg-[#2f6fed] border-[#2f6fed] text-white" : "bg-[#7c3aed] border-[#7c3aed] text-white") : t === 0 && tr === 0 ? "bg-[#17263d] border-[#17263d] text-white" : "bg-white border-[#d5dde8] text-[#57606a] hover:bg-[#eef3ff]"
+                      } ${t === tr ? "ring-2 ring-offset-1 ring-[#2f6fed]" : ""}`}
+                    >
+                      {t}
+                    </button>
                   ))}
-                </select>
-              </label>
+                </div>
+                <b className="text-[13px] min-w-[44px]">{tr}초월</b>
+              </div>
             </section>
 
             {/* 스킬 탭 */}
@@ -398,6 +448,8 @@ export default function SkillOpsStudio() {
                 const on = skill?.row.id === s.row.id;
                 const nT = timingKeysBySkill.get(String(s.row.id)) ?? 0;
                 const dirty = overrides[String(s.row.id)]?.dirty || Number(s.row.micro_ops_dirty) === 1;
+                // 효과 필터로 찾았으면 그 효과를 가진 스킬을 살짝 강조
+                const effHit = filt.eff.filter((e) => effData.skillKw.get(String(s.row.id))?.includes(e));
                 return (
                   <button
                     key={String(s.row.id)}
@@ -405,7 +457,7 @@ export default function SkillOpsStudio() {
                       setSkillId(String(s.row.id));
                       setFocusOp(null);
                     }}
-                    className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-lg border text-left ${on ? "border-[#2f6fed] bg-[#e8f0fe]" : "border-[#d5dde8] bg-white hover:bg-[#f6f8fa]"}`}
+                    className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-lg border text-left ${on ? "border-[#2f6fed] bg-[#e8f0fe]" : effHit.length ? "border-[#f1c27a] bg-[#fff8eb] hover:bg-[#fff1d6]" : "border-[#d5dde8] bg-white hover:bg-[#f6f8fa]"} ${effHit.length ? "ring-2 ring-[#f5b544]/60" : ""}`}
                   >
                     {s.row.icon_path ? (
                       <img src={String(s.row.icon_path)} alt="" className="w-8 h-8 rounded-md object-cover bg-[#0f172a]" loading="lazy" />
@@ -415,6 +467,7 @@ export default function SkillOpsStudio() {
                     <span className="leading-tight">
                       <span className="block text-[11.5px]">{SLOT_LABEL[s.row.slot] || s.row.slot}</span>
                       <b className="block text-[13px]">{s.row.name}</b>
+                      {effHit.length > 0 && <span className="block text-[10.5px] font-bold text-[#b45309]">{effHit.map((e) => effData.effName.get(e)).join(" · ")}</span>}
                     </span>
                     <span className="flex flex-col items-end gap-0.5">
                       {(unres?.get(String(s.row.id)) ?? 0) > 0 && (
