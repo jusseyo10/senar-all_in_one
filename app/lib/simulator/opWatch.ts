@@ -484,7 +484,15 @@ export function createWatchTable(rt: WatchRuntime) {
       // 포털 '발동 시점 검토' 에서 고른 시점이 있으면 그대로, 없으면 DB queueType
       if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, run, st.owner, g.label);
       // '자신 부활 시' 자기에게 거는 효과(공격·스킬 호출 없음)는 부활과 한 번에 (시노부 위장·독 축적, 사용자 2026-12-06)
-      else if (ev.type === "revive" && g.trigger === "on_revive" && !g.skill && !g.callSkill && g.directOps.every((o) => (o.targetSide ?? "self") === "self")) run();
+      // 불사·불굴로 살아날 때도 같음: 살아남과 동시에 아이콘이 뜸 (사용자 2026-12-06)
+      else if (
+        (ev.type === "revive" || ev.type === "immortal" || ev.type === "indomitable") &&
+        (g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable") &&
+        !g.skill &&
+        !g.callSkill &&
+        g.directOps.every((o) => (o.targetSide ?? "self") === "self")
+      )
+        run();
       // 평타·스킬 선언 (사용자 규칙 2026-12-05): 자기 공격 '1회 발동 시' 는 선언 순간 피해 전에 바로.
       // 단 'N중첩' 효과(돼오·기유·프레이야)와 N회 발동은 카운터만 세고 끝난 뒤 enqueue
       else if (ev.type === "self_action" && g.need === 1 && !g.stackType && /^self_(attack|basic|skill)_count$/.test(g.trigger)) run();

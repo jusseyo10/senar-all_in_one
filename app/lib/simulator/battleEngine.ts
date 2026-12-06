@@ -994,12 +994,68 @@ export function runNvsNBattle(params: {
     );
   };
 
+  /**
+   * 불굴 발동 (피해로 사망 / 불사 상태에서 버프 제거·만료로 사망 둘 다). 불굴 부활도 '사망' 이라
+   * 다른 영웅의 '사망 시' 반응은 스킬 끝 정산 때 (사용자 2026-12-06). emit 은 부른 쪽이 시점에 맞춰 실행
+   */
+  const activateIndomitable = (defender: UnitState): (() => void) => {
+        (defender as UnitState & { _indomUsed?: boolean })._indomUsed = true;
+        defender.deathCount += 1;
+        const ind = defender.spec.survival.indomitable!;
+        defender.indomitableHitsRemaining = Math.max(1, ind.hits);
+        defender.initialIndomitableHits = defender.indomitableHitsRemaining;
+        let initHeal = 0;
+        if (ind.healAtkCoeff && ind.healAtkCoeff > 0) {
+          const dSnap = computeUnitCombatSnapshot(defender);
+          initHeal = Math.max(
+            0,
+            Math.floor(
+              dSnap.atk *
+                ind.healAtkCoeff *
+                Math.max(0, 1 + (dSnap.incomingHealPct + dSnap.regeneration - dSnap.healDownPct) / 100)
+            )
+          );
+          defender.totalHealingDone += 0;
+          defender.hp = Math.min(defender.maxHp, 1 + initHeal);
+        } else {
+          defender.hp = 1;
+        }
+        const emit = () => {
+          onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
+          pushLog(
+            "survival",
+            `${defender.spec.name} 불굴 발동!`,
+            initHeal > 0
+              ? `생명력 1 부활 + ${initHeal.toLocaleString()} 즉시 회복 (피격 ${defender.indomitableHitsRemaining}회 버팀)`
+              : `생명력 1로 부활 (피격 ${defender.indomitableHitsRemaining}회 버팀)`,
+            defender
+          );
+          watch?.emit({ type: "indomitable", unit: defender });
+          queueDeathSettle(defender);
+        };
+        return emit;
+  };
+
   const killUnitFromImmortalityLoss = (
     target: UnitState,
     reasonDetail: string,
     killer?: UnitState | null
   ) => {
     if (!target.alive) return;
+    // 불사가 버프 제거·만료로 풀려 사망 → 아직 불굴이 남아 있으면 사망 후 불굴로 부활 (사용자 2026-12-06)
+    if (
+      target.spec.survival.indomitable &&
+      !(target as UnitState & { _indomUsed?: boolean })._indomUsed &&
+      !target.fifoMods.some((m) => m.stat === "eternal_death")
+    ) {
+      target.immortalityTurnsRemaining = 0;
+      target.fifoMods = target.fifoMods.filter((m) => m.stat !== "immortality");
+      pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
+      const emitInd = activateIndomitable(target);
+      if (activeStackQueue) activeStackQueue.push({ unit: target, run: emitInd });
+      else emitInd();
+      return;
+    }
     target.hp = 0;
     target.alive = false;
     target.shield = 0;
@@ -1960,13 +2016,15 @@ export function runNvsNBattle(params: {
           checkSleepWakeup(hpLoss);
           const emit = () => {
             onSurvivalTriggeredHeroHook(hookRt, defender, "immortality");
-          watch?.emit({ type: "immortal", unit: defender });
             pushLog(
               "survival",
               `${defender.spec.name} 불사 발동!`,
               `생명력 1 상태로 ${imm.turns}턴간 사망 면역`,
               defender
             );
+            watch?.emit({ type: "immortal", unit: defender });
+            // 불사 부활도 '사망' (사용자 2026-12-06)
+            queueDeathSettle(defender);
           };
           scheduleSurvival(defender, "immortality", emit);
           return { shieldAbsorbed, hpLoss, survivalTriggered: "불사" };
@@ -1975,42 +2033,10 @@ export function runNvsNBattle(params: {
 
       // 4. 불굴 (indomitable, pierced by execution & blocked by eternal_death)
       if (!hasEternalDeath && defender.spec.survival.indomitable && !(defender as UnitState & { _indomUsed?: boolean })._indomUsed) {
-        (defender as UnitState & { _indomUsed?: boolean })._indomUsed = true;
-        defender.deathCount += 1;
-        const ind = defender.spec.survival.indomitable;
-        defender.indomitableHitsRemaining = Math.max(1, ind.hits);
-        defender.initialIndomitableHits = defender.indomitableHitsRemaining;
-        let initHeal = 0;
-        if (ind.healAtkCoeff && ind.healAtkCoeff > 0) {
-          const dSnap = computeUnitCombatSnapshot(defender);
-          initHeal = Math.max(
-            0,
-            Math.floor(
-              dSnap.atk *
-                ind.healAtkCoeff *
-                Math.max(0, 1 + (dSnap.incomingHealPct + dSnap.regeneration - dSnap.healDownPct) / 100)
-            )
-          );
-          defender.totalHealingDone += 0;
-          defender.hp = Math.min(defender.maxHp, 1 + initHeal);
-        } else {
-          defender.hp = 1;
-        }
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
-        const emit = () => {
-          onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
-          watch?.emit({ type: "indomitable", unit: defender });
-          pushLog(
-            "survival",
-            `${defender.spec.name} 불굴 발동!`,
-            initHeal > 0
-              ? `생명력 1 부활 + ${initHeal.toLocaleString()} 즉시 회복 (피격 ${defender.indomitableHitsRemaining}회 버팀)`
-              : `생명력 1로 부활 (피격 ${defender.indomitableHitsRemaining}회 버팀)`,
-            defender
-          );
-        };
+        const emit = activateIndomitable(defender);
         scheduleSurvival(defender, "indomitable", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "불굴" };
       }
