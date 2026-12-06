@@ -1224,6 +1224,8 @@ function parseDamageAndEffectsFromText(
       ["효과 적중 증가", "effect_hit_pct", 25],
       ["효과 저항 증가", "effect_resist_pct", 25],
       ["받는 피해 감소", "dr_pct", 18],
+      // 마법 감쇄 N턴 (헬레니아 2스 아군 3명, 2026-12-06): 받는 마법 피해 감소 = 버프
+      ["마법 감쇄", "magic_vuln_pct", -24],
       ["피해량 감소", "dmg_up_pct", -17],
       ["모든 공격력 감소", "all_atk_pct", -22],
       ["물리 공격력 감소", "phys_atk_pct", -25],
@@ -1274,7 +1276,7 @@ function parseDamageAndEffectsFromText(
               key: stat,
               // 효과 사전 이름은 '모든 피해량 감소' (DB op 와 짝짓기)
               label: kName === "피해량 감소" ? "모든 피해량 감소" : kName,
-              kind: signed < 0 || stat.includes("vuln") ? "debuff" : "buff",
+              kind: stat.includes("vuln") ? (signed > 0 ? "debuff" : "buff") : signed < 0 ? "debuff" : "buff",
               stat,
               value: signed,
               turns,
@@ -1556,6 +1558,13 @@ function parseDamageAndEffectsFromText(
           } else if (activeOp.opKind === "turn_extend") {
             // 적 디버프 턴 증가만 이 칸 (하연 '모든 아군 턴제 버프 증가 2턴' 은 아군 버프 연장 = 엔진 칸 없음)
             if (activeOp.payload?.amount !== undefined && activeOp.targetSide === "enemy") compiledSpec.extendEnemyDebuffTurns = activeOp.payload.amount;
+            // 아군 턴제 버프 증가 (하연 봉월문, 2026-12-06): 본래 턴 초과 불가
+            else if (activeOp.payload?.amount !== undefined && (activeOp.targetSide === "ally" || activeOp.targetSide === "self"))
+              compiledSpec.extendAllyBuffTurns = activeOp.payload.amount;
+          } else if (activeOp.opKind === "resource_stack" && activeOp.targetSide === "enemy" && /각성\s*게이지\s*(감소|강탈)/.test(activeOp.name)) {
+            // 적 각성 게이지 감소·강탈 (이브·루디, 2026-12-06). 수치 = op payload(효과 상승 반영) > 원문
+            const amt = activeOp.payload?.amount ?? Number((activeOp.coeffOrValue.match(/(\d+)/) || [])[1] ?? 0);
+            if (amt > 0) compiledSpec.awakeningDrain = { amount: amt, steal: /강탈/.test(activeOp.name) };
           } else if (activeOp.opKind === "cd_shift") {
             if (activeOp.payload?.amount !== undefined) {
               const isAllyOrSelf = activeOp.targetSide === "self" || activeOp.targetSide === "ally";
@@ -1874,6 +1883,29 @@ function buildSkillTransforms(
     y.slot = src.slot;
     out.push({ buffName, sourceSkillId: src.skillId, turns: turns ?? 2, replace: { [src.slot]: y }, ccImmune: false });
   });
+  // 3) 분신 (손오공): 상세 '[X] 버프 유지시간 동안 … 일반공격, 스킬이 변경되어 유지' → '기본 공격(X)' 가 기본 공격을, '환.Y' 가 Y 를 대신
+  formSkills.forEach((sk, i) => {
+    const raw = sk.raw_excerpt || "";
+    const dm = raw.match(/-\s*([^\n\[]+?)\s*\n[^\n]*\n?[^\n]*일반\s*공격\s*,\s*스킬이\s*변경/);
+    if (!dm) return;
+    const buffName = dm[1].trim();
+    const tm = raw.match(new RegExp(`-\\s*${buffName}\\s*\\[(\\d+)턴\\s*지속\\]`));
+    const sq = (x: string) => x.replace(/\s+/g, "");
+    const isAlt = (c: CompiledSkillSpec) => /^환\./.test(sq(c.name));
+    const basic = compiled.find((c) => sq(c.name) === sq(`기본 공격(${buffName})`));
+    const bases = compiled.filter((c) => (c.slot === "skill1" || c.slot === "skill2") && !isAlt(c));
+    const replace: import("./simTypes").SkillTransformSpec["replace"] = {};
+    bases.slice(0, 2).forEach((b, k) => {
+      b.slot = k === 0 ? "skill1" : "skill2";
+      const alt = compiled.find((c) => isAlt(c) && sq(c.name).replace(/^환\./, "") === sq(b.name));
+      if (alt) {
+        alt.slot = b.slot;
+        replace[b.slot] = alt;
+      }
+    });
+    if (basic) basic.slot = "basic";
+    out.push({ buffName, sourceSkillId: compiled[i].skillId, turns: tm ? Number(tm[1]) : 5, basic, replace, ccImmune: false });
+  });
   return out;
 }
 
@@ -2002,6 +2034,8 @@ function buildWatchGroups(
   const PIPE_KINDS = new Set(["damage", "status_dot", "status_cc", "stat_mod", "buff_dispel", "turn_reduce"]);
   compiledSkills.forEach((spec, idx) => {
     const sk = formSkills[idx];
+    // 교체 전용 기본 공격(손오공 '기본 공격(분신)' 이 패시브 칸에 있음)은 감시 묶음이 아님
+    if (spec.slot === "basic" && sk.slot !== "basic") return;
     const ops = spec.microOps ?? [];
     const groups = new Map<string, { code: string; count: number; ops: Op[]; callSkill?: string; hpPct?: number; stackName?: string; selfStatus?: string; timingKey: string }>();
     for (const op0 of ops) {
@@ -2429,6 +2463,8 @@ function compileHeroSurvivalAndPassives(params: {
     ["마법 피해량 증가", "magic_dmg_up_pct", 10],
     ["방어 무시 효율 증가", "def_ignore_pct", 10],
     ["감쇄", "dr_pct", 16],
+    // 마법 감쇄 [상시] = 받는 마법 피해 감소 (효과 사전 sub-op magic_vuln_pct -24, 세인·에스파다·헬레니아, 2026-12-06)
+    ["마법 감쇄", "magic_vuln_pct", -24],
     ["피해량 감소", "dmg_up_pct", -13],
   ];
 
@@ -2474,7 +2510,7 @@ function compileHeroSurvivalAndPassives(params: {
         const tpl: CompiledModifierTemplate = {
           key: `${hero.id}_${stat}`,
           label: kName,
-          kind: signed < 0 || stat.includes("vuln") ? "debuff" : "buff",
+          kind: stat.includes("vuln") ? (signed > 0 ? "debuff" : "buff") : signed < 0 ? "debuff" : "buff",
           stat,
           value: signed,
           turns: 99,
@@ -3946,7 +3982,8 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       activeSkills[1].slot = "skill2";
     }
     const awakeningSkill = compiledSkills.find((s) => s.slot === "awakening") || null;
-    const passiveSkill = compiledSkills.find((s) => s.slot === "passive") || null;
+    // 패시브 칸이 둘(손오공: '기본 공격(분신)' + 미후분신술)이면 교체 전용 기본 공격이 아닌 쪽
+    const passiveSkill = compiledSkills.find((s) => s.slot === "passive" && !transformOnly.has(s)) || null;
     const passiveRawText = passiveSkill?.rawExcerpt || "";
     const guard = parseGuardSpec(passiveRawText);
     const focusMark = parseFocusMarkSpec(passiveRawText);

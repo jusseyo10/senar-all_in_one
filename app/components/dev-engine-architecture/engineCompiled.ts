@@ -165,6 +165,9 @@ function otherSkillText(sk: CompiledSkillSpec): string[] {
   if (sk.dispelAllyDebuffCount) out.push(`아군 디버프 해제 ${sk.dispelAllyDebuffCount}개`);
   if (sk.reduceEnemyBuffTurns) out.push(`적 버프 턴 -${sk.reduceEnemyBuffTurns}`);
   if (sk.extendEnemyDebuffTurns) out.push(`적 디버프 턴 +${sk.extendEnemyDebuffTurns}`);
+  if (sk.extendAllyBuffTurns) out.push(`아군 턴제 버프 +${sk.extendAllyBuffTurns}턴 (본래 턴까지)`);
+  if (sk.awakeningDrain) out.push(`적 각성 게이지 ${sk.awakeningDrain.steal ? "강탈" : "감소"} ${sk.awakeningDrain.amount}`);
+  if (sk.rowSplash) out.push(`주 대상과 같은 열 피해 ${sk.rowSplash.hits}타 (${sk.rowSplash.macroGroupId})`);
   if (sk.increaseEnemyCdSec) out.push(`적 쿨타임 +${sk.increaseEnemyCdSec}초`);
   if (sk.reduceAllyCdSec >= 999) out.push(`아군 쿨타임 초기화`);
   if (sk.resetCdOnKill) out.push("처치 시 쿨타임 초기화");
@@ -231,6 +234,8 @@ export function engineSkillView(u: CompiledUnitSpec, slot: string, name: string,
     if (sk.dmgUpPerTargetStatus) labels.push(`보유하고 있는 ${sk.dmgUpPerTargetStatus.kind === "buff" ? "버프" : "디버프"} 1개당`);
     if (sk.dmgUpPerFewerTargetPct) labels.push("피해 대상이 1명 줄어들 때마다");
     if (sk.resetCdOnKill) labels.push("쿨타임 초기화");
+    if (sk.extendAllyBuffTurns) labels.push("턴제 버프 증가");
+    if (sk.awakeningDrain) labels.push(sk.awakeningDrain.steal ? "각성 게이지 강탈" : "각성 게이지 감소");
     if (sk.stackConsumeBonus) {
       const b = sk.stackConsumeBonus;
       items.push(`[${b.effect}] ${b.need}개 모였으면 모두 소모 → 대상 최대 생명력 ${b.targetMaxHpPct}% 추가 피해 (공격력 ${b.capAtkPct}% 제한)`);

@@ -6,7 +6,7 @@
  * 엔진은 op 값 > 그 스킬 부가효과 상세 > 이 기본값 순으로 쓴다.
  */
 import React from "react";
-import { statLabelKo, type EffectSubOp, type EffectSubOpsRecord } from "@/lib/simulator/effectSubOps";
+import { ENGINE_READS_MECH_PARAMS, statLabelKo, type EffectSubOp, type EffectSubOpsRecord } from "@/lib/simulator/effectSubOps";
 
 const STAT_KEYS = [
   "phys_atk_pct", "magic_atk_pct", "all_atk_pct", "def_pct", "hp_pct", "crit_rate_pct", "crit_dmg_pct", "weak_rate_pct",
@@ -165,7 +165,14 @@ export default function EffectSubOpsEditor({
                     <tr key={`${i}_${p.slot}`} className="border-b border-slate-100 align-top">
                       <td />
                       <td className="py-1 pr-2 pl-3">{p.context.replace(/\{\{\s*([a-z_]+\d*)\s*\}\}/g, (_m, s) => (s === p.slot ? "[ ]" : "N"))}</td>
-                      <td className="py-1 pr-2">{p.slot}</td>
+                      <td className="py-1 pr-2">
+                        {p.slot}
+                        {(ENGINE_READS_MECH_PARAMS[effectName] || []).includes(p.slot) ? (
+                          <span className="ml-1 px-1 rounded bg-emerald-50 text-emerald-800 font-semibold" title="전투 엔진이 이 기본값을 읽어요">엔진 사용</span>
+                        ) : (
+                          <span className="ml-1 px-1 rounded bg-slate-100 text-slate-700" title="엔진은 스킬 원문 값이나 코드 고정값을 써요 (이 칸을 고쳐도 전투는 안 바뀜)">참고</span>
+                        )}
+                      </td>
                       <td className="py-1 pr-2">
                         <input
                           value={p.value ?? ""}
