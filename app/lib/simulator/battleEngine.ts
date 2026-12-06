@@ -27,7 +27,7 @@ import { isUndispellableMod } from "./dispelRules";
 import { unitHasStatus } from "./targetStatus";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 import { evalBonusDamage } from "./bonusDamage";
-import { dictMechanicParams } from "./effectSubOps";
+import { dictMechanicParams, dictGrants } from "./effectSubOps";
 import { SeededRng } from "./prng";
 import {
   BattleEffectNote,
@@ -381,6 +381,35 @@ export function runNvsNBattle(params: {
     }
     const v = rec[slot];
     return typeof v === "number" && Number.isFinite(v) ? v : def;
+  };
+  // 우위 하위 부여 (사용자 2026-12-06 '본체 규칙 + 하위 부여'): 효과 사전 grant sub-op 대로 공격자에게 부여.
+  // 같은 공격 1회 제한·확정 빗나감·피해 감소는 본체 규칙(호출하는 쪽)이 맡는다. 사전에 부여가 없으면 예전 기본값
+  const superiorityGrantMods = (): CompiledModifierTemplate[] => {
+    const gs = dictGrants("우위").filter((g) => g.to === "attacker" && g.stat);
+    if (!gs.length)
+      return [
+        { key: "superiority_def_down", label: "방어력 감소(우위)", kind: "debuff", stat: "def_pct", value: -mp("우위", "probability_percent_1", 36), turns: mp("우위", "duration_turns_1", 2), baseChance: mp("우위", "probability_percent_2", 100) },
+        { key: "superiority_miss_up", label: "빗나감 확률 증가(우위)", kind: "debuff", stat: "miss_rate_pct", value: mp("우위", "percentage_2", 60), turns: mp("우위", "duration_turns_1", 2), baseChance: mp("우위", "probability_percent_2", 100) },
+      ];
+    return gs.map((g) => ({
+      key: g.stat === "def_pct" ? "superiority_def_down" : g.stat === "miss_rate_pct" ? "superiority_miss_up" : `superiority_${g.stat}`,
+      label: `${g.label}(우위)`,
+      kind: "debuff" as const,
+      stat: g.stat!,
+      value: g.value ?? 0,
+      turns: g.turns ?? 2,
+      baseChance: g.chance ?? 100,
+    }));
+  };
+  const applySuperiorityGrants = (caster: UnitState, holder: UnitState) => {
+    const mods = superiorityGrantMods();
+    for (const m of mods) addFifoMod(caster, holder.spec.unitId, m);
+    pushLog(
+      "passive_proc",
+      `${holder.spec.name} 우위 디버프 부여`,
+      `${caster.spec.name}에게 ${mods.map((m) => `${m.label.replace(/\(우위\)$/, "")} ${m.value > 0 ? "+" : ""}${m.value}% (${m.turns}턴)`).join(" · ")}`,
+      holder
+    );
   };
   // 감시표(CAM): hookRt 를 만든 뒤 채운다. 사건 지점에서 watch?.emit(...) 으로 알린다
   let watch: ReturnType<typeof createWatchTable> | null = null;
@@ -3393,30 +3422,7 @@ export function runNvsNBattle(params: {
                   const targetRef = target;
                   hookRt.enqueuePostAction(() => {
                     if (caster.alive && targetRef.alive) {
-                      addFifoMod(caster, targetRef.spec.unitId, {
-                        key: "superiority_def_down",
-                        label: "방어력 감소(우위)",
-                        kind: "debuff",
-                        stat: "def_pct",
-                        value: -mp("우위", "probability_percent_1", 36),
-                        turns: mp("우위", "duration_turns_1", 2),
-                        baseChance: mp("우위", "probability_percent_2", 100),
-                      });
-                      addFifoMod(caster, targetRef.spec.unitId, {
-                        key: "superiority_miss_up",
-                        label: "빗나감 확률 증가(우위)",
-                        kind: "debuff",
-                        stat: "miss_rate_pct",
-                        value: mp("우위", "percentage_2", 60),
-                        turns: mp("우위", "duration_turns_1", 2),
-                        baseChance: mp("우위", "probability_percent_2", 100),
-                      });
-                      pushLog(
-                        "passive_proc",
-                        `${targetRef.spec.name} 우위 디버프 부여`,
-                        `${caster.spec.name}에게 방어력 감소 -${mp("우위", "probability_percent_1", 36)}% · 빗나감 확률 증가 +${mp("우위", "percentage_2", 60)}% (${mp("우위", "duration_turns_1", 2)}턴)`,
-                        targetRef
-                      );
+                      applySuperiorityGrants(caster, targetRef);
                     }
                   }, targetRef.spec.unitId, `${targetRef.spec.name} 우위 디버프 부여`);
                 }
@@ -4559,30 +4565,7 @@ export function runNvsNBattle(params: {
               const targetRef = target;
               hookRt.enqueuePostAction(() => {
                 if (caster.alive && targetRef.alive) {
-                  addFifoMod(caster, targetRef.spec.unitId, {
-                    key: "superiority_def_down",
-                    label: "방어력 감소(우위)",
-                    kind: "debuff",
-                    stat: "def_pct",
-                    value: -mp("우위", "probability_percent_1", 36),
-                    turns: mp("우위", "duration_turns_1", 2),
-                    baseChance: mp("우위", "probability_percent_2", 100),
-                  });
-                  addFifoMod(caster, targetRef.spec.unitId, {
-                    key: "superiority_miss_up",
-                    label: "빗나감 확률 증가(우위)",
-                    kind: "debuff",
-                    stat: "miss_rate_pct",
-                    value: mp("우위", "percentage_2", 60),
-                    turns: mp("우위", "duration_turns_1", 2),
-                    baseChance: mp("우위", "probability_percent_2", 100),
-                  });
-                  pushLog(
-                    "passive_proc",
-                    `${targetRef.spec.name} 우위 디버프 부여`,
-                    `${caster.spec.name}에게 방어력 감소 -${mp("우위", "probability_percent_1", 36)}% · 빗나감 확률 증가 +${mp("우위", "percentage_2", 60)}% (${mp("우위", "duration_turns_1", 2)}턴)`,
-                    targetRef
-                  );
+                  applySuperiorityGrants(caster, targetRef);
                 }
               }, targetRef.spec.unitId, `${targetRef.spec.name} 우위 디버프 부여`);
               effectNotes.push({

@@ -121,6 +121,53 @@ export default function EffectSubOpsEditor({
                     </button>
                   </td>
                 </tr>
+              ) : o.kind === "grant" ? (
+                <tr key={i} className="border-b border-slate-100 align-top">
+                  <td className="py-1 pr-2 pl-3 font-semibold">└ 부여</td>
+                  <td className="py-1 pr-2">
+                    {o.when ? <span className="text-slate-700">{o.when} → </span> : null}
+                    {o.to === "attacker" ? "공격자에게 " : o.to === "holder_team" ? "같은 팀에게 " : "보유자에게 "}
+                    <b>{o.label}</b>
+                  </td>
+                  <td className="py-1 pr-2">{[o.slot, o.turnsSlot, o.chanceSlot, o.stackSlot, o.countSlot].filter(Boolean).join(" · ") || "-"}</td>
+                  <td className="py-1 pr-2" colSpan={2}>
+                    <div className="flex flex-wrap gap-1 items-center">
+                      {o.slot !== undefined && (
+                        <label>
+                          수치{" "}
+                          <input value={o.value ?? ""} onChange={(e) => set(i, { value: num(e.target.value) })} className="w-14 px-1 py-0.5 rounded border border-slate-300" />
+                          {o.unit ?? (o.stat ? "%" : "")}
+                        </label>
+                      )}
+                      {o.turnsSlot !== undefined && (
+                        <label>
+                          턴 <input value={o.turns ?? ""} onChange={(e) => set(i, { turns: num(e.target.value) })} className="w-10 px-1 py-0.5 rounded border border-slate-300" />
+                        </label>
+                      )}
+                      {o.chanceSlot !== undefined && (
+                        <label>
+                          확률 <input value={o.chance ?? ""} onChange={(e) => set(i, { chance: num(e.target.value) })} className="w-12 px-1 py-0.5 rounded border border-slate-300" />%
+                        </label>
+                      )}
+                      {o.stackSlot !== undefined && (
+                        <label>
+                          중첩 <input value={o.stacks ?? ""} onChange={(e) => set(i, { stacks: num(e.target.value) })} className="w-10 px-1 py-0.5 rounded border border-slate-300" />
+                          {o.maxStacks !== undefined ? ` (최대 ${o.maxStacks})` : ""}
+                        </label>
+                      )}
+                      {o.countSlot !== undefined && (
+                        <label>
+                          인원 <input value={o.count ?? ""} onChange={(e) => set(i, { count: num(e.target.value) })} className="w-10 px-1 py-0.5 rounded border border-slate-300" />명
+                        </label>
+                      )}
+                    </div>
+                  </td>
+                  <td className="py-1">
+                    <button type="button" className="text-slate-700 hover:text-red-600" onClick={() => onChange({ ...rec, auto: false, subOps: subs.filter((_, k) => k !== i) })}>
+                      ✕
+                    </button>
+                  </td>
+                </tr>
               ) : o.kind === "action" ? (
                 <tr key={i} className="border-b border-slate-100 align-top">
                   <td className="py-1 pr-2 font-semibold">동작</td>

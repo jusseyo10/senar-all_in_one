@@ -19,8 +19,9 @@ export interface EffectSubOpParam {
 }
 
 export interface EffectSubOp {
-  /** stat = 스탯 증감, mechanic = 엔진 규칙(코드), action = 부여 순간 한 번 하는 동작(쿨 초기화·쿨 증가·회복·무효화 증가) */
-  kind: "stat" | "mechanic" | "action";
+  /** stat = 스탯 증감, mechanic = 엔진 규칙(코드), action = 부여 순간 한 번 하는 동작(쿨 초기화·쿨 증가·회복·무효화 증가),
+   *  grant = 본체 규칙이 발동하는 순간 다른 효과를 부여·획득 (우위 → 공격자에게 방어력 감소, 사용자 2026-12-06) */
+  kind: "stat" | "mechanic" | "action" | "grant";
   /** stat: 엔진 스탯 키 (phys_atk_pct …) / mechanic: 엔진 규칙 이름 (효과 이름) */
   key: string;
   /** 사람이 읽는 이름 (물리 공격력 증가) */
@@ -43,6 +44,96 @@ export interface EffectSubOp {
   max?: number;
   /** action heal: 시전자 공격력 기준 */
   basis?: "phys_atk" | "magic_atk" | "atk";
+  /** grant: 받는 쪽 (효과 보유자 기준) = 공격자 / 보유자 자신 / 보유자와 같은 팀 */
+  to?: "attacker" | "holder" | "holder_team";
+  /** grant: 본체 규칙의 어느 순간 (화면용 글) */
+  when?: string;
+  /** grant: 부여 효과가 스탯이면 엔진 스탯 키 (방어력 감소 = def_pct) */
+  stat?: string;
+  /** grant: 수치 단위 (% 기본, 턴·초·회) */
+  unit?: string;
+  chanceSlot?: string;
+  chance?: number;
+  stackSlot?: string;
+  stacks?: number;
+  maxStackSlot?: string;
+  maxStacks?: number;
+  /** grant: 받는 인원 (마력 역류 전이 N명) */
+  countSlot?: string;
+  count?: number;
+}
+
+/**
+ * 본체 규칙 + 하위 부여 (사용자 결정 2026-12-06): 다른 효과를 부여·획득하는 효과는 그 부여를 grant sub-op 로 따로 둔다.
+ * 같은 공격 1회 제한·확정 빗나감 같은 판정은 본체(mechanic) 규칙에 남는다.
+ * slot 이름은 효과 상세 문형 자리표시 (값은 fillDefaults 가 채움)
+ */
+const GRANT_SPECS: Record<string, Array<Omit<EffectSubOp, "kind">>> = {
+  우위: [
+    { key: "방어력 감소", label: "방어력 감소", to: "attacker", when: "우위로 빗나갈 때 (한 공격에 1회)", stat: "def_pct", sign: -1, slot: "probability_percent_1", turnsSlot: "duration_turns_1", chanceSlot: "probability_percent_2" },
+    { key: "빗나감 확률 증가", label: "빗나감 확률 증가", to: "attacker", when: "우위로 빗나갈 때 (한 공격에 1회)", stat: "miss_rate_pct", sign: 1, slot: "percentage_2", turnsSlot: "duration_turns_1", chanceSlot: "probability_percent_2" },
+  ],
+  폭탄: [
+    { key: "턴제 버프 감소", label: "턴제 버프 감소", to: "holder", when: "만료되어 터질 때", slot: "duration_turns_1", unit: "턴", chanceSlot: "probability_percent_1" },
+    { key: "마비", label: "마비", to: "holder", when: "만료되어 터질 때", turnsSlot: "duration_turns_2", chanceSlot: "probability_percent_2" },
+  ],
+  "수정 결정": [{ key: "쿨타임 증가", label: "쿨타임 증가", to: "holder", when: "피격 횟수를 채워 터질 때", slot: "duration_seconds_1", unit: "초", chanceSlot: "probability_percent_1" }],
+  "악성 채무": [
+    { key: "방어력 감소", label: "방어력 감소", to: "holder", when: "피격 횟수를 채울 때 (보스 제외)", stat: "def_pct", sign: -1, slot: "percentage_1", stackSlot: "stack_count_1", maxStackSlot: "stack_count_2", chanceSlot: "probability_percent_1" },
+    { key: "물리 취약", label: "물리 취약", to: "holder", when: "피격 횟수를 채울 때 (보스 제외)", stat: "phys_vuln_pct", sign: 1, slot: "percentage_2", stackSlot: "stack_count_3", maxStackSlot: "stack_count_4", chanceSlot: "probability_percent_1" },
+  ],
+  "마력 역류": [{ key: "마력 역류", label: "마력 역류 전이", to: "holder_team", when: "만료되거나 보유자 사망 시", countSlot: "target_count_1", chanceSlot: "probability_percent_1" }],
+  "지연 버프": [
+    { key: "피해 무효화", label: "모든 피해 무효화", to: "holder", when: "턴이 지나 만료될 때", slot: "hit_count_1", unit: "회" },
+    { key: "물리 공격력 증가", label: "물리 공격력 증가", to: "holder", when: "턴이 지나 만료될 때", stat: "phys_atk_pct", sign: 1, slot: "percentage_1", turnsSlot: "duration_turns_2" },
+  ],
+  수호령: [
+    { key: "모든 피해 면역", label: "모든 피해 면역", to: "holder", when: "턴이 지나 만료될 때", turnsSlot: "duration_turns_2" },
+    { key: "행동 제어 면역", label: "행동 제어 면역", to: "holder", when: "턴이 지나 만료될 때", turnsSlot: "duration_turns_2" },
+  ],
+  "운명의 실": [{ key: "피해 무효화", label: "모든 피해 무효화", to: "holder", when: "N개 모여 모두 소모할 때", slot: "hit_count_2", unit: "회" }],
+  "마력 고치": [
+    { key: "피해 무효화", label: "모든 피해 무효화", to: "holder", when: "3개 모여 모두 소모할 때", slot: "hit_count_1", unit: "회" },
+    { key: "행동 제어 해제", label: "모든 행동 제어 해제", to: "holder", when: "3개 모여 모두 소모할 때" },
+  ],
+};
+const GRANT_SLOT_KEYS = [
+  ["slot", "value"],
+  ["turnsSlot", "turns"],
+  ["chanceSlot", "chance"],
+  ["stackSlot", "stacks"],
+  ["maxStackSlot", "maxStacks"],
+  ["countSlot", "count"],
+] as const;
+
+/** mechanic 의 부여 자리표시를 grant sub-op 로 옮긴다 (값 포함). 이미 grant 가 있으면 그대로 */
+export function splitGrantSubOps(subOps: EffectSubOp[]): EffectSubOp[] {
+  if (subOps.some((o) => o.kind === "grant")) return subOps;
+  const out: EffectSubOp[] = [];
+  for (const o of subOps) {
+    const spec = o.kind === "mechanic" ? GRANT_SPECS[o.key] : undefined;
+    if (!spec) {
+      out.push(o);
+      continue;
+    }
+    const vals: Record<string, number | undefined> = {};
+    for (const p of o.params || []) vals[p.slot] = p.value;
+    const moved = new Set<string>();
+    const grants: EffectSubOp[] = spec.map((g) => {
+      const r: EffectSubOp = { kind: "grant", ...g };
+      for (const [sk, vk] of GRANT_SLOT_KEYS) {
+        const slot = g[sk];
+        if (!slot) continue;
+        moved.add(slot);
+        const v = vals[slot];
+        if (v !== undefined) (r as unknown as Record<string, number>)[vk] = vk === "value" ? (g.sign ?? 1) * v : v;
+      }
+      return r;
+    });
+    // 여러 부여가 같이 쓰는 자리표시(우위 확률·턴)도 부여 쪽으로. 본체엔 본체 규칙 수치만
+    out.push({ ...o, params: (o.params || []).filter((p) => !moved.has(p.slot)) }, ...grants);
+  }
+  return out;
 }
 
 export interface EffectSubOpsRecord {
@@ -322,7 +413,7 @@ export function fillDefaults(subOps: EffectSubOp[], template: string, paragraphs
     if (o.kind === "mechanic" && o.params) return { ...o, params: o.params.map((p) => (best[p.slot] !== undefined ? { ...p, value: best[p.slot] } : p)) };
     return o;
   });
-  return { subOps: filled, samples, variants };
+  return { subOps: splitGrantSubOps(filled), samples, variants };
 }
 
 /** 효과 사전 sub-op + 그 스킬 상세 → 실제 스탯 값 (스킬 상세 > 사전 기본값) */
@@ -349,6 +440,14 @@ export function subOpText(o: EffectSubOp): string {
   if (o.kind === "action") {
     const v = o.value !== undefined ? ` ${o.value}` : o.key === "cd_reset" ? "" : " N";
     return `${rowTag}${o.label}${v}${o.max !== undefined ? ` (최대 ${o.max})` : ""}`;
+  }
+  if (o.kind === "grant") {
+    const who = o.to === "attacker" ? "공격자에게" : o.to === "holder_team" ? `같은 팀${o.count !== undefined ? ` ${o.count}명` : ""}에게` : "보유자에게";
+    const v = o.value !== undefined ? ` ${o.stat && o.value > 0 ? "+" : ""}${o.value}${o.unit ?? (o.stat ? "%" : "")}` : "";
+    const st = o.stacks !== undefined ? ` ${o.stacks}중첩${o.maxStacks !== undefined ? ` [최대 ${o.maxStacks}중첩]` : ""}` : "";
+    const t = o.turns !== undefined ? ` [${o.turns}턴]` : "";
+    const ch = o.chance !== undefined && o.chance < 100 ? ` [${o.chance}% 확률]` : "";
+    return `${o.when ? `${o.when} → ` : ""}${who} ${o.label}${v}${st}${t}${ch} 부여`;
   }
   if (o.kind === "stat" && (o.row || o.turns !== undefined)) {
     const v = o.value !== undefined ? ` ${o.value > 0 ? "+" : ""}${o.value}%` : " N%";
@@ -428,11 +527,37 @@ export const ENGINE_READS_MECH_PARAMS: Record<string, string[]> = {
   "지연 버프": ["hit_count_1", "percentage_1", "duration_turns_2"],
 };
 
+/** 효과의 하위 부여 목록 (값 = 그 스킬 상세 > 사전). 엔진이 부여를 이 목록대로 실행 */
+export function dictGrants(effect: string, skillRaw?: string | null): EffectSubOp[] {
+  const e = getEffectEntry(effect);
+  const grants = (e?.rec?.subOps || []).filter((o) => o.kind === "grant");
+  if (!grants.length || !e) return grants;
+  const fromSkill = readSlotValues(e.template, detailParagraph(skillRaw, effect));
+  if (!fromSkill) return grants;
+  return grants.map((g) => {
+    const r = { ...g } as unknown as Record<string, unknown>;
+    for (const [sk, vk] of GRANT_SLOT_KEYS) {
+      const slot = g[sk];
+      if (slot && fromSkill[slot] !== undefined) r[vk] = vk === "value" ? (g.sign ?? 1) * fromSkill[slot] : fromSkill[slot];
+    }
+    return r as unknown as EffectSubOp;
+  });
+}
+
 export function dictMechanicParams(effect: string, skillRaw?: string | null): Record<string, number> {
   const e = getEffectEntry(effect);
   const out: Record<string, number> = {};
   const mech = e?.rec?.subOps?.find((o) => o.kind === "mechanic");
   for (const p of mech?.params || []) if (p.value !== undefined) out[p.slot] = p.value;
+  // 하위 부여(grant)로 옮긴 자리표시도 같은 이름으로 (엔진 예전 읽기 그대로 동작, 값은 부여 칸이 기준)
+  for (const g of e?.rec?.subOps || []) {
+    if (g.kind !== "grant") continue;
+    for (const [sk, vk] of GRANT_SLOT_KEYS) {
+      const slot = g[sk];
+      const v = (g as unknown as Record<string, number | undefined>)[vk];
+      if (slot && v !== undefined && out[slot] === undefined) out[slot] = vk === "value" ? Math.abs(v) : v;
+    }
+  }
   const fromSkill = e ? readSlotValues(e.template, detailParagraph(skillRaw, effect)) : null;
   if (fromSkill) for (const [k, v] of Object.entries(fromSkill)) if (k in out || !mech) out[k] = v;
   return out;
@@ -449,7 +574,8 @@ export interface EffectPlan {
 export function dictEffectPlan(effect: string, skillRaw: string | null | undefined): EffectPlan | null {
   const e = getEffectEntry(effect);
   const subs = e?.rec?.subOps ?? [];
-  if (!subs.some((o) => o.kind === "action" || o.row || o.turns !== undefined || o.turnsSlot)) return null;
+  // 하위 부여(grant)는 본체 규칙이 발동할 때 쓰는 것이라 부여 순간 계획에 넣지 않음
+  if (!subs.some((o) => o.kind !== "grant" && (o.kind === "action" || o.row || o.turns !== undefined || o.turnsSlot))) return null;
   const vals = readSlotValues(e!.template, detailParagraph(skillRaw, effect)) ?? {};
   const pick = (slot: string | undefined, dflt: number | undefined) => (slot && vals[slot] !== undefined ? vals[slot] : dflt);
   const plan: EffectPlan = { stats: [], actions: [] };

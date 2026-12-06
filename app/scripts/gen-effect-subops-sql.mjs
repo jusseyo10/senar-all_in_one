@@ -44,11 +44,14 @@ await build({
 const m = await import(pathToFileURL(path.join(tmpDir, "effectSubOps.mjs")).href + `?t=${Date.now()}`);
 
 const raws = db.prepare("SELECT raw_excerpt FROM hero_skills").all().map((r) => String(r.raw_excerpt || ""));
-const effects = db.prepare("SELECT id, name, category, detail_template, COALESCE(sub_ops_dirty, 0) AS dirty FROM effects ORDER BY id").all();
+const effects = db.prepare("SELECT id, name, category, detail_template, sub_ops_json, COALESCE(sub_ops_dirty, 0) AS dirty FROM effects ORDER BY id").all();
+// 0047 뒤 번호 파일(0052 등)로 낼 때는 바뀐 효과만 쓴다
+const changedOnly = outBase !== "0047_seed_effect_sub_ops.sql";
 const q = (s) => `'${String(s).replace(/'/g, "''")}'`;
 const lines = [
   "-- 효과 사전 sub-op 자동 채움 (scripts/gen-effect-subops-sql.mjs 로 생성, 손으로 고치지 말 것)",
   "-- 포털에서 고친 효과(sub_ops_dirty = 1)는 건드리지 않음",
+  ...(outBase.startsWith("0052") ? ["-- 0052: 다른 효과를 부여·획득하는 효과를 본체 규칙 + 하위 부여(grant) sub-op 로 나눔 (우위·폭탄·수정 결정·악성 채무·마력 역류·지연 버프·수호령·운명의 실·마력 고치, 사용자 2026-12-06)"] : []),
 ];
 let n = 0;
 let skipped = 0;
@@ -62,6 +65,7 @@ for (const e of effects) {
   const paras = raws.map((r) => m.detailParagraph(r, String(e.name))).filter(Boolean);
   const f = m.fillDefaults(subs, tpl, paras);
   const rec = { subOps: f.subOps, samples: f.samples, ...(Object.keys(f.variants).length ? { variants: f.variants } : {}), auto: true };
+  if (changedOnly && JSON.stringify(rec) === String(e.sub_ops_json || "")) continue;
   lines.push(`UPDATE effects SET sub_ops_json = ${q(JSON.stringify(rec))} WHERE id = ${q(e.id)} AND COALESCE(sub_ops_dirty, 0) = 0;`);
   n++;
 }
