@@ -42,6 +42,18 @@ export function callModesOf(slot: string, ops: EditableMicroOp[], raw: string, h
   return out;
 }
 
+/** 표 칸 범례 (사용자 2026-12-06: 서술문 대신 칸마다 한 줄) */
+const HEAD_LEGEND: Array<[string, string]> = [
+  ["자기 차례 소모", "O = 자신의 차례(턴)를 소모함 · X = 차례와 상관없이 끼어듦"],
+  ["발동", "O = '~발동 시' 카운터·효과를 변화시킴 · X = 발동 카운터·효과에 영향 없음"],
+  ["적중", "O = 맞은 상대의 '적중 당할 시'·내 '적중 시' 반응이 나감 · X = 적중 반응 없음"],
+  ["각성 게이지", "이 방식으로 한 번 불릴 때 오르는 각성 게이지 (X = 안 오름)"],
+  ["쿨타임", "이 스킬 쿨타임이 어떻게 되는지"],
+  ["반격 부름", "O = 상대 반격을 부를 수 있음 · X = 반격을 부르지 않음"],
+  ["CC 상태면", "시전자가 행동 제어에 걸려 있을 때 처리"],
+  ["아래 macro 묶음", "대상·처치 판정·macro 끝은 macro 단위로 따로 셈"],
+];
+
 export function SkillHead({ modes }: { modes: Mode[] }) {
   const cols: Array<[keyof Mode, string]> = [
     ["turn", "자기 차례 소모"],
@@ -79,9 +91,14 @@ export function SkillHead({ modes }: { modes: Mode[] }) {
           ))}
         </tbody>
       </table>
-      <div className="px-3 py-1 border-t border-[#eaeef2] text-[12.5px]">
-        발동 X 인 방식으로 불리면 &lsquo;~발동 시&rsquo; 카운터가 안 오르고, 적중 X 면 &lsquo;적중 시&rsquo; 반응이 안 나가요. 아래 macro 묶음(대상·처치 판정·macro 끝)은 macro 단위예요.
-      </div>
+      <dl className="px-3 py-1.5 border-t border-[#eaeef2] text-[12px] grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+        {HEAD_LEGEND.map(([k, v]) => (
+          <React.Fragment key={k}>
+            <dt className="font-semibold whitespace-nowrap">{k}</dt>
+            <dd className="m-0">{v}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
     </div>
   );
 }

@@ -659,18 +659,33 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     // 피해: damage_spec, 없으면 글에서
     let ds = c.damage_spec;
     if ((!ds || !ds.terms?.length) && /피해/.test(effText)) {
-      const tms = [...effText.matchAll(/((?:물리\s*|마법\s*)?공격력|방어력|최대\s*생명력)의\s*(\d+(?:\.\d+)?)%(?:만큼)?\s*(?:(\d+)회\s*)?(?:추가\s*)?피해/g)];
+      // '물리 공격력의 62%, 대상 최대 생명력의 7%만큼 2회 피해' 처럼 쉼표로 이어진 계수도 함께 (대상·시전자 구분)
+      const tms = [...effText.matchAll(/((?:대상(?:의)?\s*|시전자(?:의)?\s*)?(?:(?:물리\s*|마법\s*)?공격력|방어력|최대\s*생명력))의\s*(\d+(?:\.\d+)?)%(?=(?:만큼)?\s*(?:\d+회\s*)?(?:[^,()\n]*?)?피해|,)/g)];
+      const hitM = effText.match(/(\d+)회\s*(?:[가-힣,\s]*?)피해/);
       if (tms.length)
         ds = {
-          terms: tms.map((m) => ({ stat: basisOf(m[1]) === "phys_atk" ? "physical_attack" : basisOf(m[1]) === "magic_atk" ? "magic_attack" : basisOf(m[1]) === "def" ? "defense" : basisOf(m[1]) === "caster_max_hp" ? "max_hp" : "attack", percent: Number(m[2]) })),
-          hits: Number(tms[0][3] || 1),
+          terms: tms.map((m) => {
+            const b = basisOf(m[1]);
+            const stat = b === "phys_atk" ? "physical_attack" : b === "magic_atk" ? "magic_attack" : b === "def" ? "defense" : b === "target_def" ? "target_defense" : b === "caster_max_hp" ? "max_hp" : b === "target_max_hp" ? "target_max_hp" : "attack";
+            const cap = b === "target_max_hp" ? effText.match(/생명력\s*비례\s*피해는\s*시전자\s*공격력의\s*(\d+)%\s*제한/) : null;
+            return { stat, percent: Number(m[2]), ...(cap ? { cap_attack_percent: Number(cap[1]) } : {}) };
+          }),
+          hits: Number(hitM?.[1] || 1),
           traits: /관통/.test(effText) ? ["관통"] : [],
           is_additional: /추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(effText),
         };
     }
     if (ds && ds.terms && ds.terms.length) {
       const scalings = ds.terms.map((tm) =>
-        tm.stat === "fixed" ? { basis: "fixed" as MicroOpScalingBasis, coeffPct: Number(tm.flat || 0) } : { basis: termBasis(tm.stat), coeffPct: Number(tm.percent || 0) }
+        tm.stat === "fixed" ? { basis: "fixed" as MicroOpScalingBasis, coeffPct: Number(tm.flat || 0) } : {
+              // 분석기가 '대상 방어력' 을 그냥 defense 로 적어 둠 (아리스) → 원문 글로 대상 방어력 판정
+              basis: (() => {
+                const b = termBasis(tm.stat);
+                return b === "def" && /대상(?:의)?\s*방어력/.test(`${(tm as { label?: string }).label || ""} ${effText}`) && !/시전자(?:의)?\s*방어력/.test(effText) ? ("target_def" as MicroOpScalingBasis) : b;
+              })(),
+              coeffPct: Number(tm.percent || 0),
+              ...((tm as { cap_attack_percent?: number }).cap_attack_percent ? { atkCapPct: (tm as { cap_attack_percent?: number }).cap_attack_percent } : {}),
+            }
       );
       const traits = ds.traits || [];
       // "공격력의 48% 방어 무시 추가 피해" 의 48 은 계수 → 방어 무시 % 아님

@@ -304,7 +304,7 @@ const extraMigrations = [
   { marker: ".seeded-v54", file: "0045_fix_trude_raw_glossary.sql", msg: "트루드 1스 원문의 빠진 부가효과 머리줄을 넣습니다(v54)..." },
   { marker: ".seeded-v61", file: "0048_fix_bidam_passive_raw.sql", msg: "비담 패시브 원문(모든 공격 3회 발동 시)을 고칩니다(v61)..." },
   { marker: ".seeded-v63", file: "0049_awakened_transcend_split_drop_handmade.sql", msg: "각성 형태 초월 값을 N초월 줄로 나누고(실베스타·델론즈·클레미스·스쿨드), 직접 작성 op 를 없앱니다(v63)..." },
-  { marker: ".seeded-v64", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op(v64 각성 6영웅 직접 작성 op 대체·초월 분리 반영, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
+  { marker: ".seeded-v65", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op(v65 각성 6영웅 직접 작성 op 대체·초월 분리·아리스 대상 방어력 반영, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
   { marker: ".seeded-v50", file: "0044_fix_t4_options_eve_bael_shinobu_judas.sql", msg: "4초월 옵션(이브 치피 24·바엘/시노부 약공 20·쥬다스 치확 18)을 바로잡습니다(v50)..." },
   { marker: ".seeded-v57", file: "0046_effect_sub_ops_columns.sql", allowFail: true, msg: "효과 사전에 sub-op 칸을 추가합니다(v57)..." },
   { marker: ".seeded-v59", file: "0047_seed_effect_sub_ops.sql", msg: "효과 사전 sub-op 를 상세 문형으로 자동 채웁니다(v59 위치별 효과·부여 시 동작 추가, 포털에서 고친 효과는 그대로)..." },

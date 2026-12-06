@@ -297,7 +297,8 @@ export function listOpTimingItems(
         .sort((a, b) => b.length - a.length)[0];
       const code = t0code(g.ops) ?? "";
       // 생존 후속(부활·불사·불굴 시, CC 걸릴 시)은 DB 큐 칸과 상관없이 행동 정산 ① (확정 규칙 2026-12-06)
-      const isInt = g.ops.some((o) => o.queueType === "Interrupt") || /^on_(revive|immortal|indomitable|self_cc)$/.test(code);
+      // 사망 시·HP N% 이하·디버프 해제 시 = ③ (사용자 결정 2026-12-06)
+      const isInt = g.ops.some((o) => o.queueType === "Interrupt") || /^(on_(revive|immortal|indomitable|self_cc|ally_death|enemy_death|any_death|dispel)|self_death|self_hp_below)$/.test(code);
       const below = isBelowEffectGroup(sk.raw_excerpt, g.ops);
       const need = g.ops[0] ? parseWatchTrigger(g.ops[0])?.count ?? g.ops[0].triggerCount ?? 1 : 1;
       const stackType = g.ops.some((o) => /\d+\s*(?:중첩|레벨\s*증가)/.test(String(o.coeffOrValue || "")));
@@ -318,7 +319,7 @@ export function listOpTimingItems(
                 ? /^on_(revive|immortal|indomitable|self_cc)$/.test(code)
                   ? ["settle_1", "4 행동 정산 ① 생존 후속"]
                   : ["settle_3", "4 행동 정산 ③ 사망·상태 반응"]
-                : ["enqueue", "6 EQ (DB Enqueue)"];
+                : ["enqueue", "6 EQ"];
       out.push({
         ...base,
         key,
