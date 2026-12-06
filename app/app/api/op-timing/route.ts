@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb, getRawD1 } from "@/db";
 import { portalMeta } from "@/db/schema";
-import { OP_TIMING_META_KEY, isOpTiming, listOpTimingItems } from "@/lib/simulator/opTiming";
+import { OP_TIMING_META_KEY, isOpTiming, listOpTimingItems, normalizeOpTiming } from "@/lib/simulator/opTiming";
 import { loadOpTimingMap } from "@/lib/simulator/opTimingStore";
 
 /**
@@ -15,8 +15,18 @@ export const dynamic = "force-dynamic";
 
 type TimingMap = Record<string, string>;
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    // ?only=values : 저장값만 (Dev-스킬 ops 탭은 항목을 스킬마다 화면에서 만든다)
+    if (new URL(request.url).searchParams.get("only") === "values") {
+      const values = Object.fromEntries(
+        Object.entries(await loadOpTimingMap()).flatMap(([k, v]) => {
+          const t = normalizeOpTiming(v);
+          return t ? [[k, t]] : [];
+        })
+      );
+      return NextResponse.json({ data: { values } });
+    }
     const d1 = getRawD1();
     const [heroRes, formRes, skillRes] = await Promise.all([
       d1.prepare("SELECT id, name, image_path FROM heroes ORDER BY rarity_code DESC, COALESCE(legendary_tier, 1) DESC, name").all(),
@@ -40,7 +50,13 @@ export async function GET() {
       it.heroImg = formImg.get(`${it.heroId}|${it.form}`) || heroImg.get(it.heroId) || undefined;
       it.skillIcon = iconOf.get(`${it.heroId}|${it.form}|${it.slot}`) || undefined;
     }
-    const values = Object.fromEntries(Object.entries(await loadOpTimingMap()).filter(([, v]) => isOpTiming(v)));
+    // 예전 값(interrupt·after_damage·after_skill)은 새 시점 이름으로 바꿔 내려 줌 (저장은 다음에 고를 때 새 이름으로)
+    const values = Object.fromEntries(
+      Object.entries(await loadOpTimingMap()).flatMap(([k, v]) => {
+        const t = normalizeOpTiming(v);
+        return t ? [[k, t]] : [];
+      })
+    );
     return NextResponse.json({ data: { items, values } });
   } catch (error) {
     console.error("Op timing read failed", error);
@@ -63,7 +79,7 @@ export async function PUT(request: Request) {
       dbMap = {};
     }
     for (const [k, v] of Object.entries(set)) {
-      if (typeof k === "string" && k.length < 400 && (v === "" || isOpTiming(v))) dbMap[k] = v as string;
+      if (typeof k === "string" && k.length < 400 && (v === "" || isOpTiming(v))) dbMap[k] = v === "" ? "" : normalizeOpTiming(v)!;
     }
     const valueJson = JSON.stringify(dbMap);
     const now = new Date().toISOString();

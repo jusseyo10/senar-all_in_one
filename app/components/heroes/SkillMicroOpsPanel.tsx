@@ -74,6 +74,12 @@ interface Props {
   onToast: (msg: string) => void;
   /** 처음에 펼쳐 둘지 (기본 true). 도감·스탯 DB 화면에서는 접어 둔 채로 시작 */
   defaultOpen?: boolean;
+  /** Dev-스킬 ops 탭: op 마다 발동 단계 표시 (예: '2 타격 중 M1', '4③') */
+  stageOf?: (op: EditableMicroOp) => string | undefined;
+  /** Dev-스킬 ops 탭: 저장 전 편집 내용을 발동 순서 보기에 바로 반영 */
+  onDraftChange?: (ops: EditableMicroOp[]) => void;
+  /** 바깥에서 고른 op 를 펼쳐 둠 (발동 순서 보기에서 op 를 누르면) */
+  focusOpId?: string | null;
 }
 
 const gidOf = (op: EditableMicroOp) => op.macroGroupId || `solo_${op.id}`;
@@ -91,6 +97,9 @@ export default function SkillMicroOpsPanel({
   onSaved,
   onToast,
   defaultOpen = true,
+  stageOf,
+  onDraftChange,
+  focusOpId,
 }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const [saving, setSaving] = useState(false);
@@ -134,6 +143,16 @@ export default function SkillMicroOpsPanel({
 
   const placed = useMemo(() => placeOps(draft, dec), [draft, dec]);
   const ops = placed.ops;
+  useEffect(() => {
+    onDraftChange?.(ops);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ops]);
+  useEffect(() => {
+    if (focusOpId) {
+      setOpen(true);
+      setOpenId(focusOpId);
+    }
+  }, [focusOpId]);
   const lineOf = placed.lineOf;
   const setDraft = (fn: (prev: EditableMicroOp[]) => EditableMicroOp[]) => setDraftRaw((prev) => placeOps(fn(placeOps(prev, dec).ops), dec).ops);
 
@@ -394,7 +413,14 @@ export default function SkillMicroOpsPanel({
             <b className="text-[#0f172a] break-keep">{cleanName(op.name)}</b>
             <span className="text-[#1d4ed8] break-keep">{valueText(op)}</span>
             <span className={`font-semibold break-keep ${op.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{targetText(op)}</span>
-            <span className="text-[#1f2328] break-keep">{trigText(op)}</span>
+            <span className="text-[#1f2328] break-keep">
+              {trigText(op)}
+              {stageOf?.(op) && (
+                <span className="ml-1 inline-block px-1 rounded border border-[#9dbcf2] bg-[#e4efff] text-[11px] font-semibold whitespace-nowrap" title="발동 순서 단계">
+                  {stageOf(op)}
+                </span>
+              )}
+            </span>
             <span className="text-right tabular-nums whitespace-nowrap">{chanceText(op)}</span>
           </button>
           {(op.variants || []).filter((v) => v.minTranscendence > 0).length > 0 && (

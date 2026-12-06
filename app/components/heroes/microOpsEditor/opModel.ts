@@ -193,7 +193,10 @@ export function targetText(op: Pick<EditableMicroOp, "targetSide" | "targetSelec
   if (op.targetSelector === "self" || op.targetSide === "self") return "자신";
   const side = op.targetSide === "enemy" ? "적군" : "아군";
   const sel = (SEL_KO[op.targetSelector || ""] || op.targetSelector || "").replace("N", String(op.targetCount ?? ""));
-  return `${side} ${sel}${op.targetFilter ? ` (${op.targetFilter})` : ""}`;
+  // 대상 필터 글이 고르는 법 이름과 같은 말이면 한 번만 (선란 귀면: back_priority + 필터 '후열 우선' → '(후열 우선) (후열 우선)' 이던 것)
+  const filt = String(op.targetFilter || "").trim();
+  const dup = !filt || sel.replace(/\s+/g, "").includes(filt.replace(/[()\s]/g, ""));
+  return `${side} ${sel}${dup ? "" : ` (${filt})`}`;
 }
 
 export function isCallSkill(op: EditableMicroOp): boolean {

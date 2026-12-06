@@ -18,7 +18,7 @@ import { assignDefaultMacroGroups, fillMissingMacroGroups, hydrateMicroOpV2, v2T
 import { registerEffectDictionary } from "./effectSubOps";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
-import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
+import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, normalizeOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 
 /** 포털에서 고른 생존 후속·횟수 발동 시점을 유닛 스펙에 붙인다 (없으면 엔진 기본) */
@@ -30,15 +30,15 @@ function readUnitTimings(
 ): { survivalTiming?: Partial<Record<SurvivalKind, OpTiming>>; countTiming?: Record<string, OpTiming> } {
   const survivalTiming: Partial<Record<SurvivalKind, OpTiming>> = {};
   for (const k of SURVIVAL_KINDS) {
-    const v = opTiming[survivalTimingKey(heroId, form, k)];
-    if (isOpTiming(v)) survivalTiming[k] = v;
+    const v = normalizeOpTiming(opTiming[survivalTimingKey(heroId, form, k)]);
+    if (v) survivalTiming[k] = v;
   }
   const countTiming: Record<string, OpTiming> = {};
   for (const op of passiveSkill?.microOps ?? []) {
     if (!COUNT_TIMING_TRIGGERS.includes(String(op.triggerType))) continue;
     const key = countTimingKey(passiveSkill!.skillId, op);
-    const v = opTiming[key];
-    if (isOpTiming(v)) countTiming[key] = v;
+    const v = normalizeOpTiming(opTiming[key]);
+    if (v) countTiming[key] = v;
   }
   return {
     ...(Object.keys(survivalTiming).length ? { survivalTiming } : {}),
@@ -2153,8 +2153,8 @@ function buildWatchGroups(
         selfStatus: g.selfStatus,
         stackType: g.ops.some((o) => /\d+\s*(?:중첩|레벨\s*증가)/.test(String(o.coeffOrValue || ""))), // 성진우 레벨도 스택형 (사용자 2026-12-05)
         timing: (() => {
-          const v = opTiming[g.timingKey];
-          if (isOpTiming(v)) return v;
+          const v = normalizeOpTiming(opTiming[g.timingKey]);
+          if (v) return v;
           // '~시 아래 효과 부여' 묶음은 기본 별개 enqueue (사용자 규칙)
           if (isBelowEffectGroup(sk.raw_excerpt, g.ops)) return "enqueue" as const;
           // '권능 발동 시 X' 는 권능 보호막과 같게 그 macro op 끝난 뒤 (사용자 규칙 2026-12-05: 무효화가 같은 macro op 남은 타를 막으면 안 됨)
