@@ -9,7 +9,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import SkillMicroOpsPanel from "@/components/heroes/SkillMicroOpsPanel";
 import type { EditableMicroOp } from "@/lib/simulator/simTypes";
 import { buildSkillFlow } from "./actionFlow";
-import { SkillHead, buildSections, callModesOf } from "./SkillUnitView";
+import { SkillHead, buildSections, callModesOf, gaugeInfoOf } from "./SkillUnitView";
 
 type PanelProps = React.ComponentProps<typeof SkillMicroOpsPanel>;
 type SiblingRow = { name: string; slot: string; raw_excerpt?: string | null; micro_ops_json?: string | null };
@@ -95,7 +95,7 @@ export default function SkillUnitPanel(props: Omit<PanelProps, "siblings"> & { f
       stageOf={(op) => flow.stageText.get(op.id)}
       onDraftChange={setDraft}
       skillHead={<SkillHead modes={callModesOf(panel.skill.slot, ops, raw, sib, panel.skill.name)} />}
-      sections={buildSections({ flow, slot: panel.skill.slot, raw, saving, onSave: save })}
+      sections={buildSections({ flow, slot: panel.skill.slot, raw, saving, onSave: save, gauge: gaugeInfoOf(sib) })}
     />
   );
 }

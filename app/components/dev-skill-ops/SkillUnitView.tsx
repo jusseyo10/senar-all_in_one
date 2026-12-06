@@ -7,7 +7,7 @@
  * - 시점을 고를 수 있는 묶음은 칸 머리에서 바로 고름 (/api/op-timing)
  */
 import React from "react";
-import type { EditableMicroOp } from "@/lib/simulator/simTypes";
+import { DEFAULT_SIM_TUNING, type EditableMicroOp } from "@/lib/simulator/simTypes";
 import { OP_TIMINGS, OP_TIMING_LABEL, type OpTiming } from "@/lib/simulator/opTiming";
 import { parseWatchTrigger } from "@/lib/simulator/opWatch";
 import { LANE_SHORT, type FlowItem, type FlowLane, type SkillFlow } from "./actionFlow";
@@ -186,6 +186,54 @@ const Stage = ({ no, name, children }: { no: string; name: string; children?: Re
   </div>
 );
 
+/** 각성 게이지 (엔진 공통, 스킬 op 아님): 같은 형태의 각성 스킬 원문으로 각성 패시브 여부·게이지·감소량 */
+export type GaugeInfo = { basic: number; skill: number; passive: null | { cost: number; decay: number } };
+export function gaugeInfoOf(siblings: Array<{ slot: string; raw?: string | null }>): GaugeInfo | null {
+  const aw = siblings.find((x) => x.slot === "awakening");
+  if (!aw) return null;
+  const raw = String(aw.raw || "");
+  const active = raw.split(/부가효과\s*상세|스킬\s*강화\s*효과/)[0];
+  const cost = Number((raw.match(/\[각성\s*게이지\]\s*:\s*(\d+)/) || [])[1] ?? 100);
+  // 엔진 compiler isAwakeningPassive 와 같은 기준: [상시] 효과가 있고, 막기·피격 반응 말고는 피해 줄이 없음
+  const dmgLines = active.split(/\r?\n/).filter((l) => /\d+%\s*만큼.*\d+\s*회\s*(?:관통\s*)?(?:고정\s*)?피해/.test(l) && !/막기\s*성공|적중당할\s*시|피격\s*시/.test(l));
+  const passive = /\[상시\]/.test(active) && !/변신\s*\[상시\]/.test(active) && !dmgLines.length;
+  const decayM = raw.match(/\[각성\s*게이지\s*감소\]\s*:\s*(\d+)/);
+  return {
+    basic: DEFAULT_SIM_TUNING.basicGaugeGain,
+    skill: DEFAULT_SIM_TUNING.skillGaugeGain,
+    passive: passive ? { cost, decay: decayM ? Number(decayM[1]) : Math.round(cost * 0.33) } : null,
+  };
+}
+/** 엔진 공통 줄 (편집 불가): 연한 회색 상자 */
+const EngineNote = ({ children }: { children: React.ReactNode }) => (
+  <span className="px-2 py-0.5 rounded-md bg-[#eef1f4] border border-[#d5dbe3] text-[12.5px] font-semibold text-[#334155]">
+    <b className="mr-1">엔진 공통</b>
+    {children}
+  </span>
+);
+const gaugeNotes = (g: GaugeInfo | null | undefined, at: "declare" | "skill_end" | "turn_end", slot: string): React.ReactNode[] => {
+  if (!g) return [];
+  const isSkill = /^skill/.test(slot);
+  const isBasic = slot === "basic";
+  if (g.passive) {
+    // 각성 패시브 영웅(아리스): 켜져 있으면 스킬·기본 공격으로 게이지가 오르지 않고, 기본 공격 턴 끝마다 감소
+    if (at === "declare" && isSkill)
+      return [
+        <EngineNote key="off">각성 패시브 꺼짐: 각성 게이지 +{g.skill} (선언 때) → {g.passive.cost} 도달 시 각성 패시브 켜짐, [상시] 효과는 이 스킬부터 · 회복·해제는 이 행동 정산 뒤</EngineNote>,
+        <EngineNote key="on">각성 패시브 켜짐: 각성 게이지 증가 없음</EngineNote>,
+      ];
+    if (at === "turn_end" && isBasic)
+      return [
+        <EngineNote key="off">각성 패시브 꺼짐: 각성 게이지 +{g.basic}</EngineNote>,
+        <EngineNote key="on">각성 패시브 켜짐: 각성 게이지 증가 없음, 각성 게이지 −{g.passive.decay} (0 이 되면 꺼짐)</EngineNote>,
+      ];
+    return [];
+  }
+  if (at === "skill_end" && isSkill) return [<EngineNote key="g">각성 게이지 +{g.skill} (스킬 차례 끝)</EngineNote>];
+  if (at === "turn_end" && isBasic) return [<EngineNote key="g">각성 게이지 +{g.basic} (기본 공격 턴 끝)</EngineNote>];
+  return [];
+};
+
 const GROUP_LABEL: Record<string, string> = { survival: "생존 후속", watch: "조건 발동", count: "조건 발동" };
 
 export function buildSections(params: {
@@ -194,8 +242,10 @@ export function buildSections(params: {
   raw: string;
   saving: string | null;
   onSave: (k: string, v: string) => void;
+  /** 각성 게이지 (엔진 공통) 줄 표시용, gaugeInfoOf(같은 형태 스킬) */
+  gauge?: GaugeInfo | null;
 }) {
-  const { flow, slot, raw, saving, onSave } = params;
+  const { flow, slot, raw, saving, onSave, gauge } = params;
   type Sec = { key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null; group?: string };
   return (ops: EditableMicroOp[]): Sec[] => {
     const out: Sec[] = [];
@@ -241,7 +291,7 @@ export function buildSections(params: {
         key: "s1",
         tone: "stage",
         head: (
-          <Stage no="1" name="선언" />
+          <Stage no="1" name="선언">{gaugeNotes(gauge, "declare", slot)}</Stage>
         ),
         opIds: ids("1"),
       });
@@ -328,9 +378,13 @@ export function buildSections(params: {
       out.push({ key: "s6", tone: "stage", head: <Stage no="6" name="EQ (차례 끝 적재)" />, opIds: ids("6") });
       out.push(...itemSecs("6"));
     } else empty("6", "6", "EQ (차례 끝 적재)");
+    // 스킬 차례 끝: 각성 게이지 (엔진 공통, 스킬 op 아님)
+    const skillEnd = gaugeNotes(gauge, "skill_end", slot);
+    if (skillEnd.length) out.push({ key: "sEnd", tone: "stage", head: <Stage no="·" name="스킬 차례 끝">{skillEnd}</Stage>, opIds: [], add: null });
     // 7 턴 종료
-    if (ids("7").length || itemSecs("7").length) {
-      out.push({ key: "s7", tone: "stage", head: <Stage no="7" name="턴 종료" />, opIds: ids("7") });
+    const turnEnd = gaugeNotes(gauge, "turn_end", slot);
+    if (ids("7").length || itemSecs("7").length || turnEnd.length) {
+      out.push({ key: "s7", tone: "stage", head: <Stage no="7" name="턴 종료">{turnEnd}</Stage>, opIds: ids("7") });
       out.push(...itemSecs("7"));
     } else empty("7", "7", "턴 종료", slot === "basic" ? "턴제 효과 1턴 감소 (이 스킬 op 없음)" : "이 스킬에 없음");
     if (ids("none").length) out.push({ key: "none", tone: "stage", head: <Stage no="?" name="엔진이 실행하지 않는 op (발동 칸을 골라 주세요)" />, opIds: ids("none") });

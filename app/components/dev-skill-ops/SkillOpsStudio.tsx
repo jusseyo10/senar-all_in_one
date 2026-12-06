@@ -29,7 +29,7 @@ import {
 } from "./DevSkillOpsWorkspace";
 import { ActionFlowView } from "./ActionFlowView";
 import { buildSkillFlow } from "./actionFlow";
-import { CallModesTable, SkillHead, buildSections, callModesOf } from "./SkillUnitView";
+import { CallModesTable, SkillHead, buildSections, callModesOf, gaugeInfoOf } from "./SkillUnitView";
 import { ActionStagesTable } from "./ActionStagesTable";
 import { namuStateOf } from "./namuCheck";
 import { ReviewIcon, heroReviewState, opsReviewKey, useSkillReview } from "./review";
@@ -590,7 +590,7 @@ export default function SkillOpsStudio() {
                           )}
                         />
                       }
-                      sections={flow ? buildSections({ flow, slot: String(skill.row.slot), raw: skill.text, saving: savingKey, onSave: saveTiming }) : undefined}
+                      sections={flow ? buildSections({ flow, slot: String(skill.row.slot), raw: skill.text, saving: savingKey, onSave: saveTiming, gauge: gaugeInfoOf(form.skills.map((x) => ({ slot: String(x.row.slot), raw: x.text }))) }) : undefined}
                       onSaved={(ov) => {
                         setOverrides(ov);
                         const hs = rebuildHeroViews(ov);
