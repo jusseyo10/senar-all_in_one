@@ -319,6 +319,7 @@ const extraMigrations = [
   { marker: ".seeded-v80", file: "0058_fix_lee_counter_ops.sql", msg: "리 각성 반격 시 물리 공격력 감소·혼란 op(v80)를 바로잡습니다..." },
   { marker: ".seeded-v81", file: "0059_fill_empty_ops.sql", msg: "빈 Micro-Op 칸(리나·돼오·쥬다스 6성, v81)을 채웁니다..." },
   { marker: ".seeded-v82", file: "0060_fix_hevnia_passive_awakening.sql", msg: "헤브니아 패시브·각성기 원문·op 를 인게임 기준으로 고칩니다 (v82)..." },
+  { marker: ".seeded-v83", file: "0061_fill_op_gaps_c5.sql", msg: "op 빈칸(루디 링크·녹스 즉사 턴·쥬다스 회복 불가·편성 조건 효과 적중 시)을 채웁니다 (v83)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);

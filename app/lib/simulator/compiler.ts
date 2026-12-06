@@ -90,7 +90,9 @@ function getEffectiveSkillLines(
   const out: string[] = [];
   let skipUntilNextSection = false;
 
-  for (const ln of allLines) {
+  for (const ln0 of allLines) {
+    // '[스킬 강화 효과]'·'[6초월 효과]' 처럼 대괄호로 싼 머리줄도 같은 단락 (쥬다스 6성 원문)
+    const ln = /^\[(?:스킬 강화 효과|\d+초월 효과)\]$/.test(ln0) ? ln0.slice(1, -1) : ln0;
     if (ln.startsWith("부가효과 상세내용")) {
       break;
     }
@@ -1529,7 +1531,17 @@ function parseDamageAndEffectsFromText(
               // 조건부 추가 피해는 조건 글(대상이 [X] 상태일 경우, 각 공격마다 …)을 원래 줄에서 읽으므로 글은 원래 것을 유지
               const keepText = activeOp.opKind === "conditional_bonus_damage" ? { coeffOrValue: activeOp.coeffOrValue } : {};
               const baseText = activeOp.coeffOrValue;
-              activeOp = hydrateMicroOpV2({ ...activeOp, ...matchedVar, ...keepText });
+              // 강화 OFF: 초월 변형은 강화 값 위에 적혀 있으므로, 변형이 강화 값을 그대로 둔 칸은 강화 전 값(upgradeBase)으로 (멜키르 6초월 마력 역류 확률 50 → 45)
+              let varFix: Partial<typeof matchedVar> = {};
+              if (ub) {
+                const p0 = (rawOp0.payload ?? {}) as Record<string, unknown>;
+                const pb = (ub.payload ?? {}) as Record<string, unknown>;
+                const pv = { ...((matchedVar.payload ?? {}) as Record<string, unknown>) };
+                for (const k of Object.keys(pb)) if (pv[k] !== undefined && pv[k] === p0[k] && pb[k] !== p0[k]) pv[k] = pb[k];
+                varFix = { payload: pv as typeof matchedVar.payload };
+                if (matchedVar.chancePct !== undefined && matchedVar.chancePct === rawOp0.chancePct && ub.chancePct !== undefined) varFix.chancePct = ub.chancePct;
+              }
+              activeOp = hydrateMicroOpV2({ ...activeOp, ...matchedVar, ...varFix, ...keepText });
               OP_BASE_TEXT.set(activeOp, baseText);
             }
           }
@@ -1759,8 +1771,10 @@ function parseDamageAndEffectsFromText(
               if (activeOp.payload?.durationValue !== undefined && (activeOp.payload.durationType ?? "turn") === "turn") matchedMod.mod.turns = activeOp.payload.durationValue;
               if (activeOp.targetSide) matchedMod.side = activeOp.targetSide;
               // 편성 조건(마법형 5명 이상 편성 시 등)은 op 의 macroCondition 을 따른다 (원문 파싱이 놓친 경우 보충)
-              const mc = activeOp.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
-              if (mc?.type === "ally_role_min" && mc.role) {
+              const mc = activeOp.macroCondition as { type?: string; role?: string; roles?: string[]; minCount?: number } | undefined;
+              if (mc?.type === "ally_role_min" && mc.roles?.length) {
+                matchedMod.mod.requireAllyRoles = mc.roles.map((r) => ({ role: r.replace(/형$/, ""), minCount: mc.minCount ?? 1 }));
+              } else if (mc?.type === "ally_role_min" && mc.role) {
                 matchedMod.mod.requireAllyRole = { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 };
               }
               // 편집기 [해제 불가] 체크: 값이 있으면 원문 [해제 불가] 판정을 덮는다 (16절 편집값은 엔진에서 더 우선)
@@ -2123,7 +2137,7 @@ function opTemplateModifier(
   // 부활 스킬의 '불사 발동 시 / 부활 시 X' 는 부활시킨 대상에게 거는 효과 (클레미스 각성 구원의 힘)
   const coreNoRev = coreNoReq.replace(/^(?:불사\s*발동|부활)\s*시\s*/, "");
   if (!inWatch && /마다|비례|경우|보유\s*시|발동\s*시|상태일|상태인/.test(coreNoRev)) return undefined;
-  const mc = op.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
+  const mc = op.macroCondition as { type?: string; role?: string; roles?: string[]; minCount?: number } | undefined;
   let value = t.value;
   const hitsM = (OP_BASE_TEXT.get(op) ?? txt).match(/피격\s*(\d+)회/);
   if (t.stat === "nullify") value = Number(pay.value ?? pay.durationValue ?? (hitsM?.[1] ?? 1));
@@ -2156,7 +2170,9 @@ function opTemplateModifier(
       ...(typeof pay.unremovable === "boolean" ? { undispellable: pay.unremovable } : t.stat === "nullify" ? { undispellable: true } : {}),
       ...(req ? { requireTargetStatus: req } : {}),
       ...(minHpM ? { minTargetHpPct: Number(minHpM[1]) } : {}),
-      ...(mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
+      ...(mc?.type === "ally_role_min" && mc.roles?.length
+        ? { requireAllyRoles: mc.roles.map((r) => ({ role: r.replace(/형$/, ""), minCount: mc.minCount ?? 1 })) }
+        : mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
       ...(t.stat === "crystal" ? { crystalHits: value } : {}),
       ...(t.extra ?? {}),
     } as CompiledSkillSpec["appliedModifiers"][number]["mod"],
@@ -3288,7 +3304,7 @@ function compileHeroSurvivalAndPassives(params: {
       else if (o.targetSide === "enemy" && hit && !hit[1].includes("vuln") && hit[2] > 0) continue;
       else if (o.targetSide === "enemy") target = roles.length ? (roles.includes("공격") || roles.includes("마법") ? "enemies_atk_mag" : "enemies_def_sup_uni") : "all_enemies";
       else continue;
-      const mc = o.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
+      const mc = o.macroCondition as { type?: string; role?: string; roles?: string[]; minCount?: number } | undefined;
       for (const { kName, stat, signed, key } of entries) {
         const same = (m: CompiledModifierTemplate) => (hit ? m.stat === stat : m.key === key);
         const exists = target === "self" ? permanentMods.some(same) : teamAuras.some((a) => a.target === target && same(a.mod));
@@ -3303,7 +3319,9 @@ function compileHeroSurvivalAndPassives(params: {
           turns: 99,
           baseChance: 100,
           undispellable: true,
-          ...(mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
+          ...(mc?.type === "ally_role_min" && mc.roles?.length
+        ? { requireAllyRoles: mc.roles.map((r) => ({ role: r.replace(/형$/, ""), minCount: mc.minCount ?? 1 })) }
+        : mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
         };
         if (target === "self") permanentMods.push(tpl);
         else

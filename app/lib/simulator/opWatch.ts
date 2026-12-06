@@ -370,8 +370,8 @@ export function createWatchTable(rt: WatchRuntime) {
   const roleOk = (st: WatchState) => {
     const c = st.group.macroCondition;
     if (!c || c.type !== "ally_role_min" || !c.role) return true;
-    const roleShort = c.role.replace(/형$/, "");
-    return (st.owner.customCounters[`start_role_${roleShort}`] ?? 0) >= (c.minCount ?? 3);
+    const roles = c.roles?.length ? c.roles : [c.role];
+    return roles.every((r) => (st.owner.customCounters[`start_role_${r.replace(/형$/, "")}`] ?? 0) >= (c.minCount ?? 3));
   };
 
   const matches = (st: WatchState, ev: WatchEvent): boolean => {

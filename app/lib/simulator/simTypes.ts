@@ -933,6 +933,8 @@ export interface MacroStartCondition {
   type: "none" | "ally_role_min";
   role?: "공격형" | "마법형" | "방어형" | "지원형" | "만능형";
   minCount?: number;
+  /** 여러 형이 각각 minCount 명 이상 (팔라누스 '방어형, 지원형 영웅이 각각 1명 이상', 0061) */
+  roles?: Array<"공격형" | "마법형" | "방어형" | "지원형" | "만능형">;
 }
 
 export interface EditableMicroOp {

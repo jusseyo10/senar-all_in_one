@@ -5406,9 +5406,8 @@ export function runNvsNBattle(params: {
               sk.microOps = sk.microOps.filter((op) => {
                 const cond = op.macroCondition;
                 if (!cond || cond.type !== "ally_role_min" || !cond.role) return true;
-                const roleShort = cond.role.replace(/형$/, "");
-                const actual = u.customCounters[`start_role_${roleShort}`] ?? 0;
-                return actual >= (cond.minCount ?? 3);
+                const roles = cond.roles?.length ? cond.roles : [cond.role];
+                return roles.every((r) => (u.customCounters[`start_role_${r.replace(/형$/, "")}`] ?? 0) >= (cond.minCount ?? 3));
               });
             };
             filterSkillMacroCond(u.spec.basicSkill);
