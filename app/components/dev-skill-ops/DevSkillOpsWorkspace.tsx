@@ -528,8 +528,20 @@ function OpLine({ op, i, hm, sev }: { op: OpLike; i: number; hm: boolean; sev: S
 
 /** 도감·스탯 DB 스킬 글씨 양식: 숫자 주황 굵게, [효과] 보라 굵게, [확률·지속 등] 묶음은 회색 + 안 숫자 주황 */
 const HL_NUM = "(?<![\\w가-힣.])[-+]?\\d[\\d,]*(?:\\.\\d+)?\\s*(?:%|회|턴|중첩|명|개|초|단계|배)?";
-export function SkillText({ text, numOnly }: { text: string; numOnly?: boolean }) {
-  const re = numOnly ? new RegExp(`()(${HL_NUM})`, "g") : new RegExp(`(\\[[^\\]]+\\])|(${HL_NUM})`, "g");
+/** 스킬 강화로 바뀐 값 (\u0001…\u0002 로 감싼 글, skillEnhance.ts) */
+const ENH_RE = "\u0001[^\u0002]*\u0002";
+const enhSpan = (t: string, k: number) => (
+  <span key={k} className="font-bold text-[#047857] bg-[#d1fae5] rounded px-0.5">
+    {t.slice(1, -1)}
+  </span>
+);
+
+export function SkillText({ text, numOnly, plainBracket }: { text: string; numOnly?: boolean; plainBracket?: boolean }) {
+  const re = plainBracket
+    ? new RegExp(`(${ENH_RE})`, "g")
+    : numOnly
+    ? new RegExp(`(${ENH_RE})|()(${HL_NUM})`, "g")
+    : new RegExp(`(${ENH_RE})|(\\[[^\\]]+\\])|(${HL_NUM})`, "g");
   const out: React.ReactNode[] = [];
   let last = 0;
   let m: RegExpExecArray | null;
@@ -541,7 +553,8 @@ export function SkillText({ text, numOnly }: { text: string; numOnly?: boolean }
     }
     if (m.index > last) out.push(text.slice(last, m.index));
     const t = m[0];
-    if (m[1]) {
+    if (m[1]) out.push(enhSpan(t, k++));
+    else if (m[2]) {
       if (/(확률|지속|상시|피격|최대|쿨타임)/.test(t))
         out.push(
           <span key={k++} className="text-[#334155]">
@@ -551,7 +564,7 @@ export function SkillText({ text, numOnly }: { text: string; numOnly?: boolean }
       else
         out.push(
           <span key={k++} className="font-bold text-[#5856d6]">
-            {t}
+            <SkillText text={t} plainBracket />
           </span>
         );
     } else

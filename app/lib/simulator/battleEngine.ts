@@ -1586,6 +1586,16 @@ export function runNvsNBattle(params: {
     pushEnqueueOp(cancelOnCdInc, target.spec.unitId, `${target.spec.name} 예약 취소 (쿨증)`);
   };
 
+  /** 각성 패시브로 건 [상시] 효과를 모두 걷고, 로그용 요약을 돌려준다 (같은 효과는 한 번만) */
+  const removeAwakeningPassiveMods = (owner: UnitState): string => {
+    const prefix = `awakening_passive_${owner.spec.unitId}_`;
+    const labels = new Set<string>();
+    for (const u of units) {
+      for (const m of u.permanentMods) if (m.key.startsWith(prefix)) labels.add(m.label.replace(/^.*\(|\)$/g, ""));
+      u.permanentMods = u.permanentMods.filter((m) => !m.key.startsWith(prefix));
+    }
+    return [...labels].join(", ");
+  };
   const gainAwakening = (target: UnitState, amount: number, isNaturalGain = false) => {
     if (!target.alive || !target.spec.awakeningSkill || target.awakeningUsed) return;
     const awSkill = target.spec.awakeningSkill;
@@ -1613,12 +1623,15 @@ export function runNvsNBattle(params: {
         const enemyApps = awSkill.appliedModifiers.filter((ap) => ap.side === "enemy");
         const enemyLabels = new Set(enemyApps.map((ap) => ap.mod.label));
         const seen = new Set<string>();
+        const applied: Record<string, string[]> = {}; // 로그용: 받는 쪽 → 효과
+        const note = (side: string, text: string) => (applied[side] ??= []).push(text);
         for (const ap of awSkill.appliedModifiers) {
           if (ap.side === "ally" && enemyLabels.has(ap.mod.label)) continue; // 강화 줄이 아군 머리줄 아래로 읽힌 복제
           const k = `${ap.side}|${ap.mod.label}`;
           if (seen.has(k)) continue;
           seen.add(k);
           const recv = ap.side === "self" ? [target] : units.filter((u) => u.alive && (ap.side === "enemy" ? u.spec.side !== target.spec.side : u.spec.side === target.spec.side));
+          if (recv.length) note(ap.side === "self" ? "자신" : ap.side === "enemy" ? "모든 적군" : "모든 아군", `${ap.mod.label} ${ap.mod.value}%${isPerm(ap.mod.label) ? " [상시]" : ""}`);
           for (const r of recv) {
             if (isPerm(ap.mod.label)) {
               addPermMod(r, {
@@ -1646,6 +1659,15 @@ export function runNvsNBattle(params: {
             stat: "def_ignore_pct",
             value: ignPct,
           });
+          note("자신", `방어 무시 ${ignPct}% [상시]`);
+        }
+        if (Object.keys(applied).length) {
+          pushLog(
+            "skill",
+            `${target.spec.name} [${awSkill.name}] 각성 패시브 효과 적용`,
+            Object.entries(applied).map(([who, list]) => `${who}: ${list.join(", ")}`).join(" / "),
+            target
+          );
         }
         // 모든 아군 회복·디버프 해제는 그 행동과 거기서 생긴 반응(부활·청천벽력 등)이 끝난 뒤 = EQ (사용자 2026-12-06)
         if (awSkill.healCoeff || awSkill.dispelAllyDebuffCount > 0) {
@@ -2362,10 +2384,8 @@ export function runNvsNBattle(params: {
           defender.awakeningGauge < defender.spec.awakeningSkill.awakeningCost
         ) {
           defender.awakeningPassiveActive = false;
-          const prefix = `awakening_passive_${defender.spec.unitId}_`;
-          for (const u of units) {
-            u.permanentMods = u.permanentMods.filter((m) => !m.key.startsWith(prefix));
-          }
+          const removed = removeAwakeningPassiveMods(defender);
+          pushLog("skill", `${defender.spec.name} 각성 패시브 종료`, `사망으로 게이지 감소 → [${defender.spec.awakeningSkill.name}] 비활성화${removed ? ` · [상시] 효과 해제: ${removed}` : ""}`, defender);
         }
       }
       if (attacker) {
@@ -5799,14 +5819,11 @@ export function runNvsNBattle(params: {
         if (actor.awakeningGauge <= 0) {
           actor.awakeningPassiveActive = false;
           actor.awakeningUsed = true;
-          const prefix = `awakening_passive_${actor.spec.unitId}_`;
-          for (const u of units) {
-            u.permanentMods = u.permanentMods.filter((m) => !m.key.startsWith(prefix));
-          }
+          const removed = removeAwakeningPassiveMods(actor);
           pushLog(
             "skill",
             `${actor.spec.name} 각성 패시브 종료`,
-            `게이지 소진으로 [${actor.spec.awakeningSkill.name}] 비활성화`,
+            `게이지 소진으로 [${actor.spec.awakeningSkill.name}] 비활성화${removed ? ` · [상시] 효과 해제: ${removed}` : ""}`,
             actor
           );
         }

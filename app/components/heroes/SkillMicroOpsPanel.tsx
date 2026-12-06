@@ -11,6 +11,7 @@
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, CheckCircle2, MessageSquare, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { enhancedLineTexts } from "@/components/dev-skill-ops/skillEnhance";
 import { decodeComponentsToMicroOps, type DecodeEffectDef, type DecodeLine } from "@/lib/simulator/componentOpsDecoder";
 import { ALLY_ROLE_OPTIONS, fillMissingMacroGroups, hydrateMicroOpV2 } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, HeroSkillMicroOpsOverride, MacroStartCondition, MicroOpTranscendenceTag, MicroOpVariant } from "@/lib/simulator/simTypes";
@@ -85,6 +86,8 @@ interface Props {
   skillHead?: React.ReactNode;
   /** 같은 형태의 다른 스킬 (스킬 변환 op 가 바뀌는 스킬 이름을 찾을 때) */
   siblings?: Array<{ name: string; slot: string; kind?: string | null }>;
+  /** 원문 칸에 스킬 강화 줄 값을 넣어 보여 줌 (Dev-스킬 ops, 표시 전용) */
+  skillEnhanced?: boolean;
   sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null; group?: string }>;
 }
 
@@ -118,6 +121,7 @@ export default function SkillMicroOpsPanel({
   skillHead,
   sections,
   siblings,
+  skillEnhanced = false,
 }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const [saving, setSaving] = useState(false);
@@ -134,6 +138,9 @@ export default function SkillMicroOpsPanel({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [skill.id, skill.components_json, skill.raw_excerpt, catalogEffects, simAttackType, (siblings || []).map((x) => `${x.slot}:${x.name}`).join("|")]);
+
+  const enhLines = useMemo(() => (skillEnhanced ? enhancedLineTexts(dec.lines) : new Map<number, string>()), [skillEnhanced, dec]);
+  const lineText = (li: number) => enhLines.get(li) ?? dec.lines[li].text;
 
   const dbOps = useMemo<EditableMicroOp[] | null>(() => {
     if (override?.ops && override.ops.length > 0) return fillMissingMacroGroups(override.ops, /^passive/.test(skill.slot)).map(hydrateMicroOpV2);
@@ -736,7 +743,7 @@ export default function SkillMicroOpsPanel({
             {l ? (
               <>
                 <span className="mr-1.5 text-[#94a3b8]">-</span>
-                <SkillText text={l.text} />
+                <SkillText text={lineText(li)} />
               </>
             ) : (
               <span>원문 줄을 정하지 않은 op</span>
@@ -798,7 +805,7 @@ export default function SkillMicroOpsPanel({
             {l ? (
               <>
                 {/* 초월·강화로 추가된 줄은 종류 칸 태그로 충분 → 원문 앞 pill 없음 */}
-                <SkillText text={l.text} />
+                <SkillText text={lineText(lineOf[i])} />
               </>
             ) : (
               <span>원문 줄 없음</span>
