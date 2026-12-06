@@ -11,11 +11,11 @@
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, CheckCircle2, MessageSquare, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
-import { enhancedLineTexts } from "@/components/dev-skill-ops/skillEnhance";
+import { enhancedLineTexts } from "@/components/skill-ops-shared/skillEnhance";
 import { decodeComponentsToMicroOps, type DecodeEffectDef, type DecodeLine } from "@/lib/simulator/componentOpsDecoder";
 import { ALLY_ROLE_OPTIONS, fillMissingMacroGroups, hydrateMicroOpV2 } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, HeroSkillMicroOpsOverride, MacroStartCondition, MicroOpTranscendenceTag, MicroOpVariant } from "@/lib/simulator/simTypes";
-import { KIND_COLOR, SkillText, TargetIcon } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
+import { KIND_COLOR, SkillText, TargetIcon } from "@/components/skill-ops-shared/SkillText";
 import OpForm, { BTN, BTN_DEL, F, INPUT, Row } from "@/components/heroes/microOpsEditor/OpForm";
 import { placeOps, srcOf, type Dec } from "@/components/heroes/microOpsEditor/placeOps";
 import {

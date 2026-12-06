@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import EffectsWorkspace from "@/components/effects/EffectsWorkspace";
 import EncyclopediaWorkspace from "@/components/encyclopedia/EncyclopediaWorkspace";
-import DevSkillOpsWorkspace from "@/components/dev-skill-ops/SkillOpsStudio";
+import SkillOpsStudio from "@/components/dev-skill-ops/SkillOpsStudio";
 import EngineArchitectureWorkspace from "@/components/dev-engine-architecture/EngineArchitectureWorkspace";
 import HeroesWorkspace, { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import DecksWorkspace from "@/components/decks/DecksWorkspace";
@@ -485,7 +485,7 @@ export default function ChueokGuildPortalPage() {
           />
         )}
 
-        {tab === "devops" && <DevSkillOpsWorkspace />}
+        {tab === "devops" && <SkillOpsStudio />}
         {tab === "devarch" && <EngineArchitectureWorkspace />}
 
         {tab === "heroes" && (
