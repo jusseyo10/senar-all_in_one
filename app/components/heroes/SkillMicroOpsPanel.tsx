@@ -829,7 +829,6 @@ export default function SkillMicroOpsPanel({
             [
               ["Sub Macro-op", `${gidNo.size}개`],
               ["micro-op", `${ops.length}개`],
-              ["초월", `${transcendence}`],
             ] as Array<[string, string]>
           ).map(([k, v]) => (
             <span key={k} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[#d0d7de] bg-[#f6f8fa] text-[12.5px]">
@@ -837,6 +836,18 @@ export default function SkillMicroOpsPanel({
               <b className="font-extrabold">{v}</b>
             </span>
           ))}
+          {/* 초월 = 'N초월', 각성 형태 파스텔 보라 / 6성 형태 파스텔 노랑 (사용자 2026-12-06) */}
+          {(() => {
+            const awk = /각성|awakened/i.test(String(formId || ""));
+            return (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[12.5px] font-extrabold ${awk ? "border-[#c9b8f0] bg-[#efe9fc] text-[#5b3fa8]" : "border-[#ecd58a] bg-[#fdf6d8] text-[#7a5d00]"}`}
+                title={awk ? "각성 형태" : "6성 형태"}
+              >
+                {transcendence}초월
+              </span>
+            );
+          })()}
           {isDirty && (
             <span className="px-1.5 rounded text-[11.5px] font-bold" style={{ background: MOD_BG, border: `1px solid ${MOD_BD}` }}>
               수정됨 (검토 필요)

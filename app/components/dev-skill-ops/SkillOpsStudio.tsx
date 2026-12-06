@@ -318,7 +318,6 @@ export default function SkillOpsStudio() {
         <div className="p-3 space-y-2 border-b border-[#e3e8ef]">
           <div className="text-[14px] font-extrabold flex items-center justify-between">
             <span>Dev · 스킬 ops 편집</span>
-            <span className="text-[11.5px] font-semibold">{unres ? `확인 필요 줄 ${[...unres.values()].reduce((a, b) => a + b, 0)}` : "판정 중…"}</span>
           </div>
           <div className="flex gap-1.5 items-start">
             <div className="relative flex-1">
@@ -333,7 +332,7 @@ export default function SkillOpsStudio() {
             <FilterPanel open={filtOpen} setOpen={setFiltOpen} f={filt} onToggle={toggleFilt} onReset={() => setFilt(EMPTY_FILTER)} counts={filtCounts} effOpts={effData.effOpts} />
           </div>
           <ActiveFilterChips f={filt} effName={(id) => effData.effName.get(id) ?? id} onToggle={toggleFilt} onReset={() => setFilt(EMPTY_FILTER)} />
-          <div className="text-[12px]">영웅 {results.length}명{q.trim() ? ` · 스킬 ${results.reduce((n, r) => n + r.skills.length, 0)}개 걸림` : ""}</div>
+          <div className="text-[12px]">영웅 {q.trim() || filt.rar.length || filt.atk.length || filt.role.length || filt.eff.length || filt.check.length ? `${results.length}명/${(heroes || []).length}명` : `${results.length}명`}{q.trim() ? ` · 스킬 ${results.reduce((n, r) => n + r.skills.length, 0)}개 걸림` : ""}</div>
         </div>
         <div className="flex-1 overflow-y-auto">
           {results.map(({ h, skills }) => (
@@ -476,6 +475,16 @@ export default function SkillOpsStudio() {
                     }}
                     className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-lg border text-left ${on ? "border-[#2f6fed] bg-[#e8f0fe]" : effHit.length ? "border-[#f1c27a] bg-[#fff8eb] hover:bg-[#fff1d6]" : "border-[#d5dde8] bg-white hover:bg-[#f6f8fa]"} ${effHit.length ? "ring-2 ring-[#f5b544]/60" : ""}`}
                   >
+                    {s.row.icon_path ? (
+                      <img src={String(s.row.icon_path)} alt="" className="w-8 h-8 rounded-md object-cover bg-[#0f172a]" loading="lazy" />
+                    ) : (
+                      <div className="w-8 h-8 rounded-md bg-[#eef2f7]" />
+                    )}
+                    <span className="leading-tight">
+                      <span className="block text-[11.5px]">{SLOT_LABEL[s.row.slot] || s.row.slot}</span>
+                      <b className="block text-[13px]">{s.row.name}</b>
+                      {effHit.length > 0 && <span className="block text-[10.5px] font-bold text-[#b45309]">{effHit.map((e) => effData.effName.get(e)).join(" · ")}</span>}
+                    </span>
                     {(() => {
                       // 검토 체크 (글씨 없이 체크 표시만, 누르면 탭 선택 없이 토글)
                       const rk = opsReviewKey(hero.id, form.form, s.row.slot, s.row.name);
@@ -495,16 +504,6 @@ export default function SkillOpsStudio() {
                         </span>
                       );
                     })()}
-                    {s.row.icon_path ? (
-                      <img src={String(s.row.icon_path)} alt="" className="w-8 h-8 rounded-md object-cover bg-[#0f172a]" loading="lazy" />
-                    ) : (
-                      <div className="w-8 h-8 rounded-md bg-[#eef2f7]" />
-                    )}
-                    <span className="leading-tight">
-                      <span className="block text-[11.5px]">{SLOT_LABEL[s.row.slot] || s.row.slot}</span>
-                      <b className="block text-[13px]">{s.row.name}</b>
-                      {effHit.length > 0 && <span className="block text-[10.5px] font-bold text-[#b45309]">{effHit.map((e) => effData.effName.get(e)).join(" · ")}</span>}
-                    </span>
                     <span className="flex flex-col items-end gap-0.5">
                       {(unres?.get(String(s.row.id)) ?? 0) > 0 && (
                         <span className="px-1 rounded border border-[#f1a7a0] bg-[#fdecea] text-[10.5px] font-bold text-[#b42318]">확인 {unres!.get(String(s.row.id))}</span>
