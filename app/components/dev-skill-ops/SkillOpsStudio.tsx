@@ -32,6 +32,7 @@ import {
 } from "./DevSkillOpsWorkspace";
 import { ActionFlowView } from "./ActionFlowView";
 import { buildSkillFlow } from "./actionFlow";
+import { SkillHead, buildSections, callModesOf } from "./SkillUnitView";
 
 type SubTab = "edit" | "flow" | "check" | "v3";
 const SUB_TABS: Array<[SubTab, string]> = [
@@ -430,6 +431,18 @@ export default function SkillOpsStudio() {
                       stageOf={(op) => flow?.stageText.get(op.id)}
                       onDraftChange={(ops) => setDrafts((d) => ({ ...d, [String(skill.row.id)]: ops }))}
                       focusOpId={focusOp?.id ?? null}
+                      skillHead={
+                        <SkillHead
+                          modes={callModesOf(
+                            String(skill.row.slot),
+                            opsOf(skill),
+                            skill.text,
+                            form.skills.map((x) => ({ name: String(x.row.name), ops: opsOf(x), raw: x.text, slot: String(x.row.slot) })),
+                            String(skill.row.name)
+                          )}
+                        />
+                      }
+                      sections={flow ? buildSections({ flow, slot: String(skill.row.slot), raw: skill.text, saving: savingKey, onSave: saveTiming }) : undefined}
                       onSaved={(ov) => {
                         setOverrides(ov);
                         const hs = rebuildHeroViews(ov);
@@ -438,7 +451,7 @@ export default function SkillOpsStudio() {
                       onToast={setToast}
                     />
                     <p className="mt-2 text-[12.5px]">
-                      발동 칸 옆 파란 표시 = 이 op 가 한 행동 안에서 실행되는 단계 (2 M1 = 타격 중 첫 macro, 4③ = 행동 정산 ③, * = 시점을 직접 고름). 시점은 &lsquo;발동 순서&rsquo;에서 바꿔요.
+                      발동 칸 옆 파란 표시 = 이 op 가 한 행동 안에서 실행되는 단계 (2 M1 = 타격 중 첫 macro, 4③ = 행동 정산 ③, * = 시점을 직접 고름). 고를 수 있는 묶음은 칸 머리에서 시점을 바꿔요.
                     </p>
                   </div>
                   {sub === "flow" && flow && (
