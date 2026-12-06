@@ -1231,8 +1231,14 @@ export function runNvsNBattle(params: {
     syncUnitImmortalityAndImmunity(target);
   };
 
-  /** 불사 상태(생명력 1 고정)에선 보호막이 생기지 않음. 피해 무효화·피해 면역은 그대로 적용·차감 (사용자 2026-12-06 정정) */
-  const isImmortalNow = (u: UnitState) => u.immortalityTurnsRemaining > 0;
+  /**
+   * 불사·불굴 상태(생명력 1 고정으로 부활한 상태)에선 회복·보호막이 적용되지 않음. 피해 무효화·피해 면역은 그대로 적용·차감 (사용자 2026-12-06)
+   */
+  const isHpFixedSurvival = (u: UnitState) => u.immortalityTurnsRemaining > 0 || u.indomitableHitsRemaining > 0;
+  /** 불굴은 피격 횟수: 무효화·면역으로 막힌 피격도 1회 차감 (사용자 2026-12-06) */
+  const consumeIndomitableOnBlockedHit = (u: UnitState, isExecution = false) => {
+    if (!isExecution && u.indomitableHitsRemaining > 0) u.indomitableHitsRemaining -= 1;
+  };
 
   const IMMUNITY_STATS = new Set(["all_immunity", "phys_immunity", "magic_immunity"]);
 
@@ -1256,22 +1262,9 @@ export function runNvsNBattle(params: {
         const ind = defender.spec.survival.indomitable!;
         defender.indomitableHitsRemaining = Math.max(1, ind.hits);
         defender.initialIndomitableHits = defender.indomitableHitsRemaining;
-        let initHeal = 0;
-        if (ind.healAtkCoeff && ind.healAtkCoeff > 0) {
-          const dSnap = computeUnitCombatSnapshot(defender);
-          initHeal = Math.max(
-            0,
-            Math.floor(
-              dSnap.atk *
-                ind.healAtkCoeff *
-                Math.max(0, 1 + (dSnap.incomingHealPct + dSnap.regeneration - dSnap.healDownPct) / 100)
-            )
-          );
-          defender.totalHealingDone += 0;
-          defender.hp = Math.min(defender.maxHp, 1 + initHeal);
-        } else {
-          defender.hp = 1;
-        }
+        // 불굴 = 생명력 1 고정으로 부활: '불굴 발동 시 회복'(동영·카구라)도 불굴 중엔 적용 안 됨 (사용자 2026-12-06)
+        const initHeal = 0;
+        defender.hp = 1;
         const emit = () => {
           if (defender.transformBuff) setTransform(defender, null); // 불굴도 사망 후 부활 → 변신 초기화
           resetOnRevival(defender);
@@ -1415,6 +1408,7 @@ export function runNvsNBattle(params: {
     _label: string
   ): number => {
     if (!target.alive || amount <= 0) return 0;
+    if (isHpFixedSurvival(target)) return 0; // 불사·불굴 중 회복 X
     const tSnap = computeUnitCombatSnapshot(target);
     if (tSnap.healBlocked || tSnap.hpLocked) return 0;
     const prevHp = target.hp;
@@ -1434,7 +1428,7 @@ export function runNvsNBattle(params: {
   ) => {
     if (!target.alive || amount <= 0) return;
     // 불사 상태(생명력 1 고정)에선 보호막이 의미 없어 생기지 않음 (사용자 2026-12-06)
-    if (isImmortalNow(target)) return;
+    if (isHpFixedSurvival(target)) return;
     const snap = computeUnitCombatSnapshot(target);
     if (snap.buffBlocked) return;
     // 받는 보호막 감소 (이브 6초월·스쿨드): 받는 보호막량이 N% 줄어듦, 최대 100%
@@ -2024,9 +2018,11 @@ export function runNvsNBattle(params: {
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (target.nullifyHitsRemaining > 0) {
       target.nullifyHitsRemaining -= 1;
+      consumeIndomitableOnBlockedHit(target);
       return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
     }
     if (!isPenetrate && hasDamageImmunity(target, attacker?.spec.attackType)) {
+      consumeIndomitableOnBlockedHit(target);
       return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
     }
     if (
@@ -2106,6 +2102,7 @@ export function runNvsNBattle(params: {
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
+      consumeIndomitableOnBlockedHit(defender);
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
@@ -2115,6 +2112,7 @@ export function runNvsNBattle(params: {
       };
     }
     if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
+      consumeIndomitableOnBlockedHit(defender);
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
@@ -2239,11 +2237,13 @@ export function runNvsNBattle(params: {
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
+      consumeIndomitableOnBlockedHit(defender);
       return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
     }
 
     // Damage immunity (turn-based all/physical/magic, ignored by penetrate!)
     if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
+      consumeIndomitableOnBlockedHit(defender);
       return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
     }
 
