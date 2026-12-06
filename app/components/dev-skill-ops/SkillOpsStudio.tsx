@@ -32,6 +32,7 @@ import { buildSkillFlow } from "./actionFlow";
 import { CallModesTable, SkillHead, buildSections, callModesOf } from "./SkillUnitView";
 import { ActionStagesTable } from "./ActionStagesTable";
 import { namuStateOf } from "./namuCheck";
+import { ReviewIcon, heroReviewState, opsReviewKey, useSkillReview } from "./review";
 import { ActiveFilterChips, EMPTY_FILTER, FilterPanel, type EffOpt, type FilterKey, type FilterState } from "./FilterPanel";
 
 type SubTab = "edit" | "flow" | "check" | "v3";
@@ -39,7 +40,7 @@ const SUB_TABS: Array<[SubTab, string]> = [
   ["edit", "Micro-Ops 편집"],
   ["flow", "발동 순서"],
   ["v3", "새 엔진 표현"],
-  ["check", "예전 점검 (원문 글 규칙)"],
+  ["check", "(구)엔진"],
 ];
 
 const norm = (t: string) => t.replace(/\s+/g, "");
@@ -85,6 +86,7 @@ export default function SkillOpsStudio() {
   const [timing, setTiming] = useState<Record<string, string>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+  const { rv, setReview, err: rvErr } = useSkillReview();
   // 왼쪽 목록이 페이지 스크롤을 따라오게 (포털 main 이 overflow-x:auto 라 CSS sticky 가 안 먹음)
   const asideRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -218,7 +220,7 @@ export default function SkillOpsStudio() {
   }, [heroes]);
 
   const checkOf = (h: HeroView, k: string) =>
-    k === "unres" ? unresOf(h) > 0 : k === "handmade" ? h.handMade > 0 : k === "namu" ? h.forms.some((f) => namuStateOf(String(f.id))?.ok === false) : h.forms.some((f) => f.skills.some((s) => timingKeysBySkill.has(String(s.row.id))));
+    k === "unres" ? unresOf(h) > 0 : k === "handmade" ? h.handMade > 0 : k === "namu" ? h.forms.some((f) => namuStateOf(String(f.id))?.ok === false) : k === "reviewed" ? heroReviewState(h, rv) === "done" : k === "unreviewed" ? heroReviewState(h, rv) !== "done" : h.forms.some((f) => f.skills.some((s) => timingKeysBySkill.has(String(s.row.id))));
 
   const results = useMemo(() => {
     return (heroes || []).flatMap((h) => {
@@ -232,7 +234,7 @@ export default function SkillOpsStudio() {
       return [{ h, skills: m }];
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heroes, q, filt, effData, timingKeysBySkill, unres]);
+  }, [heroes, q, filt, effData, timingKeysBySkill, unres, rv]);
 
   // 선택지 옆 숫자 = 그 칸만 빼고 나머지 조건을 다 맞춘 영웅 수가 아니라, 단순히 그 값을 가진 전체 영웅 수
   const filtCounts = useMemo(() => {
@@ -241,11 +243,11 @@ export default function SkillOpsStudio() {
       c.rar[h.rar] = (c.rar[h.rar] ?? 0) + 1;
       c.atk[h.atk] = (c.atk[h.atk] ?? 0) + 1;
       c.role[h.role] = (c.role[h.role] ?? 0) + 1;
-      for (const k of ["unres", "handmade", "timing", "namu"]) if (checkOf(h, k)) c.check[k] = (c.check[k] ?? 0) + 1;
+      for (const k of ["unres", "handmade", "timing", "namu", "reviewed", "unreviewed"]) if (checkOf(h, k)) c.check[k] = (c.check[k] ?? 0) + 1;
     }
     return c;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [heroes, unres, timingKeysBySkill]);
+  }, [heroes, unres, timingKeysBySkill, rv]);
 
   const saveTiming = useCallback(async (key: string, v: string) => {
     setSavingKey(key);
@@ -370,6 +372,7 @@ export default function SkillOpsStudio() {
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-0.5">
+                  <ReviewIcon st={heroReviewState(h, rv)} />
                   {unresOf(h) > 0 && (
                     <span className="px-1 rounded border border-[#f1a7a0] bg-[#fdecea] text-[10.5px] font-bold text-[#b42318]" title="새 분해기·엔진으로도 처리 안 되는 원문 줄">
                       확인 {unresOf(h)}
@@ -387,6 +390,7 @@ export default function SkillOpsStudio() {
                     >
                       {h.forms.length > 1 && <span className="mr-1">{h.forms[fi].form}</span>}
                       {SLOT_LABEL[s.row.slot] || s.row.slot} · {s.row.name}
+                      {rv[opsReviewKey(h.id, h.forms[fi].form, s.row.slot, s.row.name)] && <span className="ml-1 text-[#1a7f37] font-bold">✓</span>}
                       {where !== "이름" && <span className="ml-1">({where})</span>}
                     </button>
                   ))}
@@ -488,6 +492,7 @@ export default function SkillOpsStudio() {
                       )}
                       {nT > 0 && <span className="px-1 rounded border border-[#9dbcf2] bg-[#e4efff] text-[10.5px] font-bold">시점 {nT}</span>}
                       {dirty && <span className="px-1 rounded border border-[#e7c96a] bg-[#fff3c9] text-[10.5px] font-bold">수정됨</span>}
+                      {rv[opsReviewKey(hero.id, form.form, s.row.slot, s.row.name)] && <span className="px-1 rounded border border-[#86d3a0] bg-[#dcfce7] text-[10.5px] font-bold text-[#1a7f37]">검토 ✓</span>}
                       {isHM(s) && <span className="px-1 rounded border border-[#d0d7de] text-[10.5px] font-bold">직접 작성</span>}
                     </span>
                   </button>
@@ -499,15 +504,29 @@ export default function SkillOpsStudio() {
               <section className="bg-white border border-[#e3e8ef] rounded-xl">
                 <div className="flex flex-wrap items-center gap-1 px-3 pt-2 border-b border-[#e3e8ef]">
                   {SUB_TABS.map(([k, l]) => (
+                    <React.Fragment key={k}>
                     <button
                       key={k}
                       onClick={() => setSub(k)}
-                      className={`px-3 py-1.5 text-[13.5px] font-bold border-b-2 -mb-px ${k === "check" ? "ml-auto font-medium " : ""}${sub === k ? (k === "check" ? "border-[#9aa4b2] text-[#57606a]" : "border-[#2f6fed] text-[#1d4ed8]") : k === "check" ? "border-transparent text-[#9aa4b2]" : "border-transparent"}`}
+                      className={`px-3 py-1.5 text-[13.5px] font-bold border-b-2 -mb-px ${k === "check" ? "font-medium " : ""}${sub === k ? (k === "check" ? "border-[#9aa4b2] text-[#57606a]" : "border-[#2f6fed] text-[#1d4ed8]") : k === "check" ? "border-transparent text-[#9aa4b2]" : "border-transparent"}`}
                     >
                       {l}
                       {k === "flow" && flow && flow.items.some((f) => f.chosen) && <span className="ml-1">●</span>}
                     </button>
+                    </React.Fragment>
                   ))}
+                    {(() => {
+                      const rk = opsReviewKey(hero.id, form.form, skill.row.slot, skill.row.name);
+                      const on = !!rv[rk];
+                      return (
+                        <label className={`ml-auto mb-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer text-[13px] font-bold ${on ? "border-[#86d3a0] bg-[#dcfce7] text-[#1a7f37]" : "border-[#d0d7de] bg-white"}`}>
+                          <input type="checkbox" checked={on} onChange={(e) => setReview(rk, e.target.checked)} className="w-4 h-4 accent-[#1a7f37]" />
+                          검토 완료
+                          {rvErr && <span className="text-[11.5px] text-[#b42318] font-semibold">{rvErr}</span>}
+                        </label>
+                      );
+                    })()}
+
                 </div>
                 <div className="p-3">
                   {/* 편집기는 다른 탭으로 가도 그대로 둠 (저장 전 편집 유지, 발동 순서에 바로 반영) */}

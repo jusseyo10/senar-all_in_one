@@ -23,6 +23,8 @@ export const CHECK_OPTS: Array<[string, string]> = [
   ["handmade", "직접 작성 op"],
   ["timing", "시점 고른 것"],
   ["namu", "나무위키 대조 X"],
+  ["reviewed", "검토 완료"],
+  ["unreviewed", "검토 미완료"],
 ];
 
 export type EffOpt = { id: string; name: string; cat: string; co: number; n: number };
@@ -135,7 +137,6 @@ export function FilterPanel({
         <div className="absolute z-40 left-0 top-[38px] w-[860px] bg-white border border-[#d0d7de] rounded-xl shadow-[0_12px_32px_rgba(23,38,61,.18)]">
           <div className="flex items-center px-4 py-2.5 border-b border-[#e3e8ef]">
             <b className="text-[14px]">필터</b>
-            <span className="ml-2 text-[12px]">같은 칸 안에서 여럿 고르면 그중 하나라도 · 효과는 고른 것을 모두 가진 영웅</span>
             <button onClick={onReset} className="ml-auto inline-flex items-center gap-1 px-2 py-1 rounded-md border border-[#d5dde8] text-[12px] font-bold hover:bg-[#f6f8fa]">
               <RotateCcw className="w-3.5 h-3.5" /> 필터 초기화
             </button>
