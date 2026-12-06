@@ -819,13 +819,23 @@ export function createWatchTable(rt: WatchRuntime) {
             const cur = mod?.stacks ?? 1;
             if (cur >= collect.need) {
               t.fifoMods = t.fifoMods.filter((m) => m.key !== k);
-              if (nullify) t.nullifyHitsRemaining += nullify;
-              if (collect.cleanseCc) rt.cleanseCC(t, 99);
+              // 소모 시 부여 = 효과 사전 하위 부여 (무효화·행동 제어 해제, 무효화 수치는 op 칸(초월) > 스킬 상세 > 사전)
+              const done = rt.applyEffectGrants(effName2, t, {
+                sourceUnitId: owner.spec.unitId,
+                skillRaw: g.raw,
+                nullify: "add",
+                override: pp.burstNullify !== undefined ? { "피해 무효화": { value: pp.burstNullify } } : undefined,
+              });
+              if (done === null) {
+                if (nullify) t.nullifyHitsRemaining += nullify;
+                if (collect.cleanseCc) rt.cleanseCC(t, 99);
+              }
               const dispelled = pp.burstDispel ? rt.dispelAllyDebuffs(t, pp.burstDispel) : 0;
+              const what = done ?? [`무효화 ${nullify}회`, ...(collect.cleanseCc ? ["행동 제어 해제"] : [])];
               rt.pushLog(
                 "survival",
                 label,
-                `${effName2} ${collect.need}개 소모 → 무효화 ${nullify}회${collect.cleanseCc ? " · 행동 제어 해제" : ""}${pp.burstDispel ? ` · 디버프 해제 ${dispelled}개` : ""}`,
+                `${effName2} ${collect.need}개 소모 → ${[...what, ...(pp.burstDispel ? [`디버프 해제 ${dispelled}개`] : [])].join(" · ")}`,
                 owner
               );
             } else {

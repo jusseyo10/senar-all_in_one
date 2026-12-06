@@ -83,6 +83,8 @@ interface Props {
   focusOpId?: string | null;
   /** 스킬 단위 보기 (Dev-스킬 ops 탭): 머리(호출 방식·속성) + 칸(단계·macro 묶음)마다 op. 없으면 원문 줄 단위 보기 */
   skillHead?: React.ReactNode;
+  /** 같은 형태의 다른 스킬 (스킬 변환 op 가 바뀌는 스킬 이름을 찾을 때) */
+  siblings?: Array<{ name: string; slot: string; kind?: string | null }>;
   sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null; group?: string }>;
 }
 
@@ -115,6 +117,7 @@ export default function SkillMicroOpsPanel({
   focusOpId,
   skillHead,
   sections,
+  siblings,
 }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const [saving, setSaving] = useState(false);
@@ -124,13 +127,13 @@ export default function SkillMicroOpsPanel({
 
   const dec = useMemo<Dec>(() => {
     try {
-      const r = decodeComponentsToMicroOps({ skill, effects: catalogEffects, attackType: simAttackType });
+      const r = decodeComponentsToMicroOps({ skill, effects: catalogEffects, attackType: simAttackType, siblings });
       return { ops: r.ops, lines: r.lines };
     } catch {
       return { ops: [], lines: [] };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skill.id, skill.components_json, skill.raw_excerpt, catalogEffects, simAttackType]);
+  }, [skill.id, skill.components_json, skill.raw_excerpt, catalogEffects, simAttackType, (siblings || []).map((x) => `${x.slot}:${x.name}`).join("|")]);
 
   const dbOps = useMemo<EditableMicroOp[] | null>(() => {
     if (override?.ops && override.ops.length > 0) return fillMissingMacroGroups(override.ops, /^passive/.test(skill.slot)).map(hydrateMicroOpV2);

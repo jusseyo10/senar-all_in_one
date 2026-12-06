@@ -578,6 +578,7 @@ export default function SkillOpsStudio() {
                       stageOf={(op) => flow?.stageText.get(op.id)}
                       onDraftChange={(ops) => setDrafts((d) => ({ ...d, [String(skill.row.id)]: ops }))}
                       focusOpId={focusOp?.id ?? null}
+                      siblings={form.skills.map((x) => ({ name: String(x.row.name), slot: String(x.row.slot), kind: (x.row as { kind?: string | null }).kind ?? null }))}
                       skillHead={
                         <SkillHead
                           modes={callModesOf(

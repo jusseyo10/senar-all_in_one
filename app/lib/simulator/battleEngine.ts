@@ -12,6 +12,7 @@ import {
 } from "./formulas";
 import {
   HookRuntime,
+  type EffectGrantOpts,
   onAnyUnitDiedHeroHook,
   onBattleStartHeroHook,
   onFifoModifierExpired,
@@ -410,6 +411,69 @@ export function runNvsNBattle(params: {
       `${caster.spec.name}에게 ${mods.map((m) => `${m.label.replace(/\(우위\)$/, "")} ${m.value > 0 ? "+" : ""}${m.value}% (${m.turns}턴)`).join(" · ")}`,
       holder
     );
+  };
+  // 효과 사전 하위 부여(grant) 공통 실행 (사용자 2026-12-06): 폭탄·수정 결정·지연 버프·수호령·운명의 실·마력 고치 등
+  // '언제' 는 본체 규칙(호출하는 쪽: 만료·폭발·N개 소모)이 정하고, '무엇을 얼마나' 는 사전 부여 칸(+ 스킬 상세·op 칸 덮어쓰기)
+  const GRANT_CC_STATS: Record<string, string> = { 마비: "paralysis", 기절: "stun", 빙결: "freeze", 석화: "petrify", 수면: "sleep" };
+  const GRANT_IMMUNITY_STATS: Record<string, string> = { "모든 피해 면역": "all_immunity", "행동 제어 면역": "cc_immunity" };
+  /** 그 효과의 부가효과 상세가 있는 시전자 스킬 원문 (상세 수치가 사전보다 우선) */
+  const sourceRawFor = (src: UnitState | null | undefined, effect: string): string | null => {
+    if (!src) return null;
+    const re = new RegExp(`부가\\s*효과\\s*상세[\\s\\S]*\\n-\\s*${effect.replace(/\s+/g, "\\s*")}\\s*(?:\\(중첩\\))?\\s*\\r?\\n`);
+    for (const k of [src.spec.basicSkill, ...src.spec.activeSkills, src.spec.passiveSkill, src.spec.awakeningSkill]) {
+      const r = k?.rawExcerpt;
+      if (r && re.test(r)) return r;
+    }
+    return null;
+  };
+  const applyEffectGrants = (effect: string, holder: UnitState, opts: EffectGrantOpts): string[] | null => {
+    const gs = dictGrants(effect, opts.skillRaw).filter((g) => g.to === "holder");
+    if (!gs.length) return null;
+    const src = units.find((u) => u.spec.unitId === opts.sourceUnitId) ?? null;
+    const notes: string[] = [];
+    const keyOf = opts.keyOf ?? ((k: string, stat: string) => `grant_${effect}_${stat || k}`);
+    const labelOf = opts.labelOf ?? ((l: string) => `${l}(${effect})`);
+    for (const g of gs) {
+      if (!holder.alive) break;
+      const ov = opts.override?.[g.key] ?? {};
+      const value = ov.value ?? g.value ?? 0;
+      const turns = ov.turns ?? g.turns ?? 2;
+      const chance = g.chance ?? 100;
+      if (g.key === "쿨타임 증가" && (value <= 0 || holder.fifoMods.some((x) => x.stat === "cd_inc_immunity"))) continue;
+      if (opts.roll === "status") {
+        const pct = src ? computeStatusSuccessPct(chance, computeUnitCombatSnapshot(src), computeUnitCombatSnapshot(holder)) : chance;
+        if (!rng.chance(pct)) continue;
+      } else if (chance < 100 && !rng.chance(chance)) continue;
+      if (g.key === "피해 무효화") {
+        if (value <= 0) continue;
+        holder.nullifyHitsRemaining = opts.nullify === "add" ? holder.nullifyHitsRemaining + value : Math.max(holder.nullifyHitsRemaining, value);
+        notes.push(`모든 피해 무효화 ${value}회`);
+      } else if (g.key === "턴제 버프 감소") {
+        reduceEnemyBuffTurns(holder, value, src);
+        notes.push(`턴제 버프 감소 ${value}턴`);
+      } else if (g.key === "쿨타임 증가") {
+        increaseCooldowns(holder, value);
+        notes.push(`쿨타임 +${value}초`);
+      } else if (g.key === "행동 제어 해제") {
+        cleanseCC(holder, 99);
+        notes.push("행동 제어 해제");
+      } else if (GRANT_CC_STATS[g.key]) {
+        const stat = GRANT_CC_STATS[g.key];
+        addFifoMod(holder, opts.sourceUnitId, { key: keyOf(g.key, stat), label: labelOf(g.label), kind: "cc", stat, value: 1, turns, baseChance: 100 });
+        notes.push(`${g.label} ${turns}턴`);
+      } else if (GRANT_IMMUNITY_STATS[g.key]) {
+        const stat = GRANT_IMMUNITY_STATS[g.key];
+        addFifoMod(holder, opts.sourceUnitId, { key: keyOf(g.key, stat), label: labelOf(g.label), kind: "buff", stat, value: 1, turns, baseChance: 100 });
+        notes.push(`${g.label} ${turns}턴`);
+      } else if (g.stat) {
+        const kind = value < 0 || /취약/.test(g.key) ? "debuff" : "buff";
+        const tpl: CompiledModifierTemplate = { key: keyOf(g.key, g.stat), label: labelOf(g.label), kind, stat: g.stat, value, turns, baseChance: 100 };
+        if (g.maxStacks && g.maxStacks > 1) tpl.maxStacks = g.maxStacks;
+        addFifoMod(holder, opts.sourceUnitId, tpl);
+        notes.push(`${g.label} ${value}% (${turns}턴)`);
+      }
+    }
+    return notes;
   };
   // 감시표(CAM): hookRt 를 만든 뒤 채운다. 사건 지점에서 watch?.emit(...) 으로 알린다
   let watch: ReturnType<typeof createWatchTable> | null = null;
@@ -1271,18 +1335,19 @@ export function runNvsNBattle(params: {
       const atk = srcSnap ? srcSnap.atk : 1000;
       const dmg = Math.max(0, Math.floor(atk * 1.2 * stacks * (467 / (tSnap.def * 0.6 + 467))));
       if (dmg > 0) applyDirectSingleHpDamage(src, target, dmg, false, false);
+      // 터질 때 부여 = 효과 사전 하위 부여 (턴제 버프 감소·마비, 스킬 상세 수치 우선)
       if (target.alive) {
-        reduceEnemyBuffTurns(target, 1, src);
-        if (target.alive && rng.chance(60)) {
-          addFifoMod(target, m.sourceUnitId, {
-            key: "bomb_paralysis",
-            label: "마비(폭탄)",
-            kind: "cc",
-            stat: "paralysis",
-            value: 1,
-            turns: 2,
-            baseChance: 100,
-          });
+        const done = applyEffectGrants("폭탄", target, {
+          sourceUnitId: m.sourceUnitId,
+          skillRaw: sourceRawFor(src, "폭탄"),
+          roll: "raw",
+          keyOf: (_k, stat) => (stat === "paralysis" ? "bomb_paralysis" : `bomb_${stat}`),
+          labelOf: (l) => `${l}(폭탄)`,
+        });
+        if (done === null) {
+          reduceEnemyBuffTurns(target, 1, src);
+          if (target.alive && rng.chance(60))
+            addFifoMod(target, m.sourceUnitId, { key: "bomb_paralysis", label: "마비(폭탄)", kind: "cc", stat: "paralysis", value: 1, turns: 2, baseChance: 100 });
         }
       }
     }
@@ -1571,16 +1636,24 @@ export function runNvsNBattle(params: {
         `${fixedDmg.toLocaleString()} 고정 피해`,
         target
       );
-      if (target.alive && (cm.crystalCdIncSec ?? 14) > 0 && !target.fifoMods.some((x) => x.stat === "cd_inc_immunity")) {
-        const srcSnap = srcUnit ? computeUnitCombatSnapshot(srcUnit) : null;
-        const tSnap = computeUnitCombatSnapshot(target);
-        const effPct = srcSnap ? computeStatusSuccessPct(100, srcSnap, tSnap) : 100;
-        if (rng.chance(effPct)) {
-          increaseCooldowns(target, cm.crystalCdIncSec ?? 14);
-          activeEffectNotes?.push({
-            kind: "cd",
-            text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cm.crystalCdIncSec ?? 14}초`,
-          });
+      // 터질 때 쿨타임 증가 = 효과 사전 하위 부여 (값은 스킬에서 읽은 crystalCdIncSec 우선, 확률은 효과 적중·저항 반영)
+      if (target.alive) {
+        const cdSec = cm.crystalCdIncSec ?? 14;
+        const done = applyEffectGrants("수정 결정", target, {
+          sourceUnitId: cm.sourceUnitId,
+          skillRaw: sourceRawFor(srcUnit, "수정 결정"),
+          roll: "status",
+          override: { "쿨타임 증가": { value: cdSec } },
+        });
+        if (done?.length)
+          activeEffectNotes?.push({ kind: "cd", text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cdSec}초` });
+        if (done === null && cdSec > 0 && !target.fifoMods.some((x) => x.stat === "cd_inc_immunity")) {
+          const srcSnap = srcUnit ? computeUnitCombatSnapshot(srcUnit) : null;
+          const effPct = srcSnap ? computeStatusSuccessPct(100, srcSnap, computeUnitCombatSnapshot(target)) : 100;
+          if (rng.chance(effPct)) {
+            increaseCooldowns(target, cdSec);
+            activeEffectNotes?.push({ kind: "cd", text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cdSec}초` });
+          }
         }
       }
       // 수정 결정이 터지면서 이 역시 도트 딜 처리가 되어 다른 수정 결정의 카운트를 줄임
@@ -3037,6 +3110,8 @@ export function runNvsNBattle(params: {
         } else {
           modTargets = targets.filter((t) => t.spec.side !== caster.spec.side);
         }
+        if (app.targetRoles?.length && app.side === "ally")
+          modTargets = modTargets.filter((u) => (!app.excludeSelf || u !== caster) && app.targetRoles!.some((r) => u.spec.role.includes(r)));
         for (const mt of modTargets) {
           // '대상이 [X] 상태일 경우' 조건 (대상마다)
           const rts = app.mod.requireTargetStatus;
@@ -4364,6 +4439,8 @@ export function runNvsNBattle(params: {
               : targets.filter((t) => t.alive && t.spec.side !== caster.spec.side);
         }
 
+        if (app.targetRoles?.length && app.side === "ally")
+          modTargets = modTargets.filter((u) => (!app.excludeSelf || u !== caster) && app.targetRoles!.some((r) => u.spec.role.includes(r)));
         for (const mt of modTargets) {
           // '대상이 [X] 상태일 경우' 조건 (대상마다)
           const rts = app.mod.requireTargetStatus;
@@ -4975,6 +5052,7 @@ export function runNvsNBattle(params: {
   };
 
   const hookRt: HookRuntime = {
+    applyEffectGrants,
     units,
     rng,
     turn,

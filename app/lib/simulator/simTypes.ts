@@ -332,6 +332,9 @@ export interface CompiledSkillSpec {
     targetCount?: number;
     /** '주 스킬 대상과 동일 열 적군' 머리줄 아래 효과: 주 대상과 같은 열(주 대상 제외) */
     rowOfMain?: boolean;
+    /** '아군(마법형)' 처럼 머리줄에 형이 적힌 칸: 그 형 아군만 (자신 제외 = excludeSelf) */
+    targetRoles?: string[];
+    excludeSelf?: boolean;
     mod: CompiledModifierTemplate;
   }>;
   rawExcerpt: string;

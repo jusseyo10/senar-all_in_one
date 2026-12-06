@@ -40,7 +40,7 @@ const parseOps = (j?: string | null): EditableMicroOp[] => {
   }
 };
 
-export default function SkillUnitPanel(props: PanelProps & { formName: string; siblings: SiblingRow[] }) {
+export default function SkillUnitPanel(props: Omit<PanelProps, "siblings"> & { formName: string; siblings: SiblingRow[] }) {
   const { formName, siblings, ...panel } = props;
   const [timing, setTiming] = useState<Record<string, string>>(timingCache ?? {});
   const [draft, setDraft] = useState<EditableMicroOp[] | null>(null);
@@ -91,6 +91,7 @@ export default function SkillUnitPanel(props: PanelProps & { formName: string; s
   return (
     <SkillMicroOpsPanel
       {...panel}
+      siblings={siblings.map((s) => ({ name: s.name, slot: s.slot, kind: (s as { kind?: string | null }).kind ?? null }))}
       stageOf={(op) => flow.stageText.get(op.id)}
       onDraftChange={setDraft}
       skillHead={<SkillHead modes={callModesOf(panel.skill.slot, ops, raw, sib, panel.skill.name)} />}

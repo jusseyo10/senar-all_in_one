@@ -632,6 +632,7 @@ function parseDamageAndEffectsFromText(
   // Also parse 생명력 전환 (HP conversion) along with section target overrides
   const appliedModifiers: CompiledSkillSpec["appliedModifiers"] = [];
   let hpConversion: CompiledSkillSpec["hpConversion"];
+  let curSectionRoles: { targetRoles?: string[]; excludeSelf?: boolean } = {};
   let curSectionHeader: { kind: TargetSelectorKind; count: number; rowOfMain?: boolean } | undefined =
     firstHeader ?? undefined;
   let curTargetSide: "self" | "ally" | "enemy" =
@@ -664,6 +665,9 @@ function parseDamageAndEffectsFromText(
     if (hdr) {
       curTargetSide = hdr.side;
       curSectionHeader = { kind: hdr.kind, count: hdr.count, rowOfMain: /주\s*(?:스킬\s*)?대상과\s*(?:동일|같은)\s*열/.test(ln) || undefined };
+      // '아군(마법형)'·'아군(공격형)(자신 제외)': 그 형 아군만 (2026-12-06, 전엔 형을 무시하고 아군 전체)
+      const roles = hdr.side === "ally" ? [...ln.matchAll(/(공격|마법|방어|지원|만능)형/g)].map((m) => m[1]) : [];
+      curSectionRoles = roles.length ? { targetRoles: roles, ...(/자신\s*제외/.test(ln) ? { excludeSelf: true } : {}) } : {};
       continue;
     }
     const targetOverrideLine = ln.match(/대상\s*수\s*변경\s*:\s*(.+)/);
@@ -796,8 +800,8 @@ function parseDamageAndEffectsFromText(
     const modTargetOverride =
       curSectionHeader &&
       (curSectionHeader.kind !== targetKind || curSectionHeader.count !== targetCount || curSectionHeader.rowOfMain)
-        ? { targetOverride: curSectionHeader.kind, targetCount: curSectionHeader.count, ...(curSectionHeader.rowOfMain ? { rowOfMain: true } : {}) }
-        : {};
+        ? { targetOverride: curSectionHeader.kind, targetCount: curSectionHeader.count, ...(curSectionHeader.rowOfMain ? { rowOfMain: true } : {}), ...curSectionRoles }
+        : { ...curSectionRoles };
 
     // 깊은 수면 업그레이드 ("수면이 최대 생명력의 30% 이상 피해를 받을 시 해제되는 [깊은 수면] 으로 변경")
     if (/깊은\s*수면/.test(ln) && /변경/.test(ln)) {
@@ -879,6 +883,26 @@ function parseDamageAndEffectsFromText(
     }
     if (/출혈\s*폭발/.test(ln)) {
       markOpLine("bleed_detonate", li);
+    }
+    // 수호령 (오목): 턴이 지나 만료되면 후속 부여(모든 피해 면역·행동 제어 면역) = heroHooks.onFifoModifierExpired + 효과 사전 하위 부여.
+    // 전엔 resource_stack op 만 있고 실제로 걸리지 않았음 (2026-12-06)
+    if (/수호령/.test(ln) && !/면역/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: {
+          key: "guardian_spirit",
+          label: "수호령",
+          kind: "buff",
+          stat: "guardian_spirit",
+          value: 1,
+          turns,
+          baseChance: chance,
+          timing: modTiming,
+          lineIndex: li,
+          requireAllyRole,
+        },
+      });
     }
     if (/폭탄/.test(ln) && !/면역|폭파/.test(ln)) {
       appliedModifiers.push({

@@ -12,7 +12,25 @@ import type {
   UnitState,
 } from "./simTypes";
 
+/** 효과 사전 하위 부여(grant) 공통 실행 옵션 (사용자 2026-12-06 '본체 규칙 + 하위 부여') */
+export interface EffectGrantOpts {
+  sourceUnitId: string;
+  /** 시전자 스킬 원문: 부가효과 상세 수치가 사전 기본값보다 우선 */
+  skillRaw?: string | null;
+  /** 확률 판정: status = 효과 적중·저항 반영(항상 굴림), raw = 확률 그대로(100% 면 굴리지 않음) */
+  roll?: "status" | "raw";
+  /** 피해 무효화: max = 남은 횟수와 큰 쪽, add = 더함 */
+  nullify?: "max" | "add";
+  /** 칸 덮어쓰기 (op 칸·초월 값이 사전·상세보다 우선): 부여 key → 값 */
+  override?: Record<string, { value?: number; turns?: number }>;
+  /** 붙일 버프·디버프 key·이름 (같은 효과 갱신 규칙이 key 로 묶임) */
+  keyOf?: (grantKey: string, stat: string) => string;
+  labelOf?: (grantLabel: string) => string;
+}
+
 export interface HookRuntime {
+  /** 효과 사전 하위 부여 실행 (holder 대상). 반환 = 로그용 글 목록, 사전에 부여가 없으면 null */
+  applyEffectGrants: (effect: string, holder: UnitState, opts: EffectGrantOpts) => string[] | null;
   units: UnitState[];
   rng: SeededRng;
   turn: number;
@@ -77,7 +95,8 @@ function getEnemies(rt: HookRuntime, unit: UnitState, aliveOnly = true): UnitSta
 }
 
 export function isDelayedBuff(mod: FifoModifier): boolean {
-  return mod.stat === "delayed_buff" || mod.key === "delayed_atk_nullify" || mod.label.includes("지연 버프");
+  // 후속으로 얻은 버프(key delayed_<스탯>, 이름 '지연 버프 물리 공격력 증가')는 지연 버프 자체가 아님
+  return mod.stat === "delayed_buff" || mod.key === "delayed_atk_nullify" || (mod.label.includes("지연 버프") && !mod.key.startsWith("delayed_"));
 }
 
 /**
@@ -100,6 +119,19 @@ export function onFifoModifierExpired(
     const raws = src
       ? [src.spec.passiveSkill, src.spec.awakeningSkill, src.spec.basicSkill, ...src.spec.activeSkills].map((k) => k?.rawExcerpt)
       : [];
+    // 후속 효과 = 효과 사전 하위 부여 (스킬 상세 수치 우선, 2026-12-06 '본체 규칙 + 하위 부여'). 사전에 부여가 없으면 예전 상세 읽기
+    const detailRaw = raws.find((r) => delayedFollowUp(r, name, false)) ?? null;
+    const done = rt.applyEffectGrants(name, unit, {
+      sourceUnitId: mod.sourceUnitId,
+      skillRaw: detailRaw,
+      nullify: "max",
+      keyOf: (_k, stat) => `delayed_${stat}`,
+      labelOf: (l) => `${name} ${l}`,
+    });
+    if (done) {
+      if (done.length) rt.pushLog("survival", `${unit.spec.name} ${name} 발동`, done.join(" + ") + " 획득", unit);
+      return;
+    }
     // 스킬 상세 먼저, 없으면 효과 사전 (2026-12-06)
     const fu = raws.map((r) => delayedFollowUp(r, name, false)).find(Boolean) ?? delayedFollowUp(null, name, true);
     if (!fu) return;
@@ -114,6 +146,21 @@ export function onFifoModifierExpired(
     );
   }
   if (mod.stat === "guardian_spirit" || mod.key.includes("guardian_spirit") || mod.label.includes("수호령")) {
+    // 만료 시 부여 = 효과 사전 하위 부여 (모든 피해 면역·행동 제어 면역)
+    const src = rt.units.find((u) => u.spec.unitId === mod.sourceUnitId);
+    const srcRaw = src
+      ? [src.spec.passiveSkill, src.spec.awakeningSkill, src.spec.basicSkill, ...src.spec.activeSkills].map((k) => k?.rawExcerpt).find((r) => r && /부가\s*효과\s*상세[\s\S]*-\s*수호령/.test(r)) ?? null
+      : null;
+    const done = rt.applyEffectGrants("수호령", unit, {
+      sourceUnitId: mod.sourceUnitId,
+      skillRaw: srcRaw,
+      keyOf: (_k, stat) => (stat === "all_immunity" ? "guardian_spirit_all_imm" : stat === "cc_immunity" ? "guardian_spirit_cc_imm" : `guardian_spirit_${stat}`),
+      labelOf: (l) => `수호령 ${l}`,
+    });
+    if (done) {
+      rt.pushLog("survival", `${unit.spec.name} 수호령 발동`, done.join(" + ") + " 획득", unit);
+      return;
+    }
     rt.addFifoMod(unit, mod.sourceUnitId, {
       key: "guardian_spirit_all_imm",
       label: "수호령 모든 피해 면역",
