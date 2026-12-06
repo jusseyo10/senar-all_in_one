@@ -273,7 +273,7 @@ export const fixLine = (x?: string) => String(x || "").replace(/\s+/g, "");
 
 /** 초월 분기 한 줄: 바뀐 것만 */
 export function variantText(op: EditableMicroOp, vr: MicroOpVariant): string {
-  const merged = { ...op, ...vr, opKind: op.opKind } as EditableMicroOp;
+  const merged = { ...op, ...vr, opKind: op.opKind, ...(op.opKind === "conditional_bonus_damage" ? { coeffOrValue: op.coeffOrValue } : {}) } as EditableMicroOp;
   const parts: string[] = [];
   const tChanged =
     (vr.targetSelector && vr.targetSelector !== op.targetSelector) ||

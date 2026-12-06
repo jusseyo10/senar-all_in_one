@@ -443,7 +443,8 @@ export default function SkillMicroOpsPanel({
     idxs.map((i) => {
       const op = ops[i];
       const actV = (op.variants || []).filter((v) => v.minTranscendence > 0 && transcendence >= v.minTranscendence).sort((a, b) => b.minTranscendence - a.minTranscendence)[0];
-      const actM = actV ? ({ ...op, ...actV, opKind: op.opKind, variants: undefined } as EditableMicroOp) : null;
+      // 조건부 추가 피해는 엔진처럼 원래 문장(각 공격마다 등)을 유지 (compiler variant 적용과 같음)
+      const actM = actV ? ({ ...op, ...actV, opKind: op.opKind, variants: undefined, ...(op.opKind === "conditional_bonus_damage" ? { coeffOrValue: op.coeffOrValue } : {}) } as EditableMicroOp) : null;
       const strike = (now: string, base: string) => (actM && now !== base ? "line-through decoration-[#7c3aed] opacity-60" : "");
       const addTag =
         op.transcendenceTag === "t2_add" ? 2 : op.transcendenceTag === "t6_add" ? 6 : op.transcendenceTag === "t12_add" ? 12 : 0;
@@ -500,7 +501,7 @@ export default function SkillMicroOpsPanel({
             if (!vars.length) return null;
             const activeVr = [...vars].reverse().find((v) => transcendence >= v.minTranscendence);
             return vars.map((vr, k) => {
-              const merged = { ...op, ...vr, opKind: op.opKind, variants: undefined } as EditableMicroOp;
+              const merged = { ...op, ...vr, opKind: op.opKind, variants: undefined, ...(op.opKind === "conditional_bonus_damage" ? { coeffOrValue: op.coeffOrValue } : {}) } as EditableMicroOp;
               const on = vr === activeVr;
               const reached = transcendence >= vr.minTranscendence;
               const dv = valueText(merged, vr.payload || {});

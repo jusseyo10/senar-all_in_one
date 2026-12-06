@@ -306,7 +306,7 @@ const extraMigrations = [
   { marker: ".seeded-v63", file: "0049_awakened_transcend_split_drop_handmade.sql", msg: "각성 형태 초월 값을 N초월 줄로 나누고(실베스타·델론즈·클레미스·스쿨드), 직접 작성 op 를 없앱니다(v63)..." },
   { marker: ".seeded-v69a", file: "0051_aris_awakening_gauge_decay.sql", msg: "아리스 각성 패시브 각성 게이지 감소 25 를 원문에 넣습니다(v69a)..." },
   { marker: ".seeded-v68b", file: "0050_op_kind_unique_gauge.sql", msg: "직접 작성 op 종류를 바로잡습니다(쥬다스 칠흑의 낙인 → 고유 중첩/표식, v68b)..." },
-  { marker: ".seeded-v72", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op(v72 스킬 변환 op(변신·분신·저격 자세), v71 동영 아군 사망 불굴 op 칸 정리, v70 백룡 방무 효율·쥬피 저격 자세·성진우 레벨 op, v69 운명의 실·마력 고치 터질 때 수치·탄지로 불굴/내비치는 세계 초월·차해인 처치 쿨 op, v68 각성 6영웅 직접 작성 op 대체·초월 분리·아리스 대상 방어력·피해 없는 적 대상 묶음 macro 합침·고유 효과/각성 게이지 종류 분리, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
+  { marker: ".seeded-v75", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op(v75 초월 방어 무시는 피해 op 에만(조건부 추가 피해 제외), v72 스킬 변환 op(변신·분신·저격 자세), v71 동영 아군 사망 불굴 op 칸 정리, v70 백룡 방무 효율·쥬피 저격 자세·성진우 레벨 op, v69 운명의 실·마력 고치 터질 때 수치·탄지로 불굴/내비치는 세계 초월·차해인 처치 쿨 op, v68 각성 6영웅 직접 작성 op 대체·초월 분리·아리스 대상 방어력·피해 없는 적 대상 묶음 macro 합침·고유 효과/각성 게이지 종류 분리, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
   { marker: ".seeded-v50", file: "0044_fix_t4_options_eve_bael_shinobu_judas.sql", msg: "4초월 옵션(이브 치피 24·바엘/시노부 약공 20·쥬다스 치확 18)을 바로잡습니다(v50)..." },
   { marker: ".seeded-v57", file: "0046_effect_sub_ops_columns.sql", allowFail: true, msg: "효과 사전에 sub-op 칸을 추가합니다(v57)..." },
   { marker: ".seeded-v59", file: "0047_seed_effect_sub_ops.sql", msg: "효과 사전 sub-op 를 상세 문형으로 자동 채웁니다(v59 위치별 효과·부여 시 동작 추가, 포털에서 고친 효과는 그대로)..." },

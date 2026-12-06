@@ -1178,7 +1178,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       const pierce = /^관통$/.test(body);
       const pct = pierce ? 1 : Number(ignM[1] ?? detail.get("방어 무시")?.pct ?? 0);
       const patch: MicroOpPayload = pierce ? { piercing: true } : { ignoreDefensePct: pct };
-      const dmgs = ops.filter((o) => o.opKind === "damage" || o.opKind === "conditional_bonus_damage");
+      // 피해 op 가 있으면 피해 op 에만: 조건부 추가 피해는 같은 타격 계수에 더해져 방어 무시가 이미 적용됨 (오르카 최후통첩, 사용자 2026-12-06)
+      const mains = ops.filter((o) => o.opKind === "damage");
+      const dmgs = mains.length ? mains : ops.filter((o) => o.opKind === "conditional_bonus_damage");
       if (pct && dmgs.length) {
         for (const o of dmgs) {
           if (level === 0) {
