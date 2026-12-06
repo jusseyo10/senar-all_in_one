@@ -306,7 +306,7 @@ export default function SkillOpsStudio() {
 
   return (
     <div className="-mx-7 -mt-6 -mb-12 bg-[#f3f5f8] text-[#17263d]">
-      <div className="p-3 pb-0">
+      <div className="p-3 pb-0 space-y-3">
         <ActionStagesTable />
         <CallModesTable />
       </div>

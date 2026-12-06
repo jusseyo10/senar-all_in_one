@@ -10,8 +10,6 @@ import React from "react";
 import type { EditableMicroOp } from "@/lib/simulator/simTypes";
 import { OP_TIMINGS, OP_TIMING_LABEL, type OpTiming } from "@/lib/simulator/opTiming";
 import { parseWatchTrigger } from "@/lib/simulator/opWatch";
-import { targetText } from "@/components/heroes/microOpsEditor/opModel";
-import { TargetIcon } from "./DevSkillOpsWorkspace";
 import { LANE_SHORT, type FlowItem, type FlowLane, type SkillFlow } from "./actionFlow";
 
 /* ---------- 호출 방식별 공격 속성 ---------- */
@@ -259,25 +257,12 @@ export function buildSections(params: {
       .sort((a, b) => a - b)[0];
     macros.forEach((m, k) => {
       const mops = flow.body.filter((b) => b.macro === m && byId.has(b.op.id)).map((b) => byId.get(b.op.id)!);
-      const first = mops.find((o) => o.opKind === "damage") ?? mops[0];
       out.push({
         key: `m${m}`,
         tone: "macro",
         head: (
           <Stage no="2" name={`macro 실행 · M${m}`}>
-            {first && (() => {
-              // 원문 머리줄의 대상 표현 그대로 (예: '단일 적군', '주 스킬 대상과 동일 열 적군'), 없으면 칸 값으로 만든 글
-              const t = String(first.target || "").trim() || targetText(first);
-              const enemy = first.targetSide === "enemy" || (!first.targetSide && /적/.test(t));
-              return (
-                <span
-                  className={`inline-flex items-center pl-1 pr-2 py-0.5 rounded-full border text-[12.5px] font-semibold ${enemy ? "border-[#f1a7a0] bg-[#fdecea] text-[#b42318]" : "border-[#9dbcf2] bg-[#e4efff] text-[#1d5fae]"}`}
-                >
-                  <TargetIcon t={t} />
-                  {t}
-                </span>
-              );
-            })()}
+            {/* 대상 pill 은 뺌: 초월로 대상 수가 바뀌어도 그대로라 헷갈림, 대상은 아래 표에 다 있음 (사용자 2026-12-06) */}
             {killByHit && k === 0 && <span className="px-1.5 rounded border border-[#e7c96a] bg-[#fff3c9] text-[12px] font-semibold">이 macro 로 처치 = &lsquo;해당 피해로 처치 시&rsquo;</span>}
           </Stage>
         ),
