@@ -15,7 +15,7 @@ import {
 import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, fillMissingMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
-import { registerEffectDictionary } from "./effectSubOps";
+import { dictMechanicParams, registerEffectDictionary } from "./effectSubOps";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
 import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, isOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
@@ -2242,8 +2242,10 @@ function compileHeroSurvivalAndPassives(params: {
   // 보호막은 '권능 발동 시 … 공격력의 N% 만큼 보호막 [N턴' 줄이 있을 때만 (사용자 2026-12-05: 쥬다스·델론즈 등은 보호막 없음)
   if (/(?:^|[-:]\s*)권능\s*\(/m.test(activeText)) {
     const sm = activeText.match(/권능\s*발동\s*시.*?공격력의\s*(\d+)%\s*만큼\s*보호막\s*\[?(\d+)턴/);
+    // 스킬 강화 '효과 상승 : 보호막 흡수량이 마법 공격력의 155%' (손오공 미후분신술, 2026-12-06): 권능 보호막 수치를 바꿈
+    const upM = sm ? activeText.match(/효과\s*상승\s*:?\s*보호막\s*흡수량이?\s*.*?공격력의\s*(\d+)%/) : null;
     survival.authority = {
-      shieldAtkRatio: sm ? Number(sm[1]) / 100 : 0,
+      shieldAtkRatio: upM ? Number(upM[1]) / 100 : sm ? Number(sm[1]) / 100 : 0,
       shieldTurns: sm ? Number(sm[2]) : 0,
     };
   }
@@ -2337,7 +2339,7 @@ function compileHeroSurvivalAndPassives(params: {
       if (!pct) {
         const det = passiveText.split(/부가\s*효과\s*상세내용/)[1] || "";
         const m = det.match(/-\s*축복\s*\r?\n[^\n]*?최대\s*생명력의\s*(\d+)%를?\s*넘을\s*수\s*없/);
-        pct = m ? Number(m[1]) : 40;
+        pct = m ? Number(m[1]) : dictMechanicParams("축복").percentage_1 ?? 40; // 상세 없으면 효과 사전 값
       }
       const roleM = blLine.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상/);
       if (roleM) survival.blessingConditional = { ratio: pct / 100, requireAllyRole: { role: roleM[1], minCount: Number(roleM[2]) } };
@@ -4152,6 +4154,9 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       survival: passiveInfo.survival,
       basicSkill,
       counterSkill,
+      hasCounter:
+        Boolean(counterSkill) ||
+        formSkills.some((fs) => /반격\s*\[\s*\d+(?:\.\d+)?%\s*확률\]/.test(String(fs.raw_excerpt || "").split(/부가\s*효과\s*상세/)[0])),
       activeSkills,
       awakeningSkill,
       passiveSkill,
