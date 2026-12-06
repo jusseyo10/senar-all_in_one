@@ -87,6 +87,14 @@ interface Props {
 
 const gidOf = (op: EditableMicroOp) => op.macroGroupId || `solo_${op.id}`;
 
+/** sub-macro(M1, M2 …) 묶음 색: 중괄호·라벨·macro 실행 머리 (차분한 파스텔) */
+const GROUP_TONE = [
+  { text: "#1d4ed8", line: "#9db4dd", head: "#eef3ff" },
+  { text: "#13795b", line: "#94c9b0", head: "#e9f6ef" },
+  { text: "#9a6700", line: "#e0c27a", head: "#fbf4e2" },
+  { text: "#6d28d9", line: "#c3b1ea", head: "#f3eefc" },
+];
+
 export default function SkillMicroOpsPanel({
   heroId,
   heroName,
@@ -373,7 +381,7 @@ export default function SkillMicroOpsPanel({
       const data = await put({ action: "save", skillId: skill.id, heroId, heroName, formId, slot: skill.slot, skillName: skill.name, comment: commentDraft, ops });
       if (data.ok && data.overrides) {
         onSaved(data.overrides);
-        onToast(`[${skill.name}] Micro-Ops 저장 완료 (Dirty 표시됨)`);
+        onToast(`[${skill.name}] μ-Ops 저장 완료 (Dirty 표시됨)`);
       }
     } finally {
       setSaving(false);
@@ -450,7 +458,7 @@ export default function SkillMicroOpsPanel({
               )}
               {!noGroup && groupStart[i] && <span className={`relative ml-[16px] text-[11px] font-bold ${multi ? "text-[#2f55b5]" : "text-[#57606a]"}`}>M{groupNo[i]}</span>}
             </span>
-            <span className="font-mono text-[11px] text-[#57606a]">{i + 1}</span>
+            <span className="text-[13.5px] font-extrabold text-[#1f2328] pl-1">{i + 1}</span>
             <span className="flex flex-wrap items-start gap-1 min-w-0">
               <span className="px-1 rounded text-[10.5px] font-bold text-white whitespace-nowrap" style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}>
                 {kindLabel(op.opKind)}
@@ -526,7 +534,7 @@ export default function SkillMicroOpsPanel({
                   className={`w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1 text-[12.5px] leading-snug hover:bg-[#eef2f7]`}
                 >
                   <span />
-                  <span className="font-mono text-[11px] text-[#57606a]">
+                  <span className="text-[12.5px] font-bold text-[#1f2328] pl-1">
                     {i + 1}.{k + 1}
                   </span>
                   <span>
@@ -803,7 +811,7 @@ export default function SkillMicroOpsPanel({
         <div className="pt-1.5 pb-1 border-b border-[#eaeef2] bg-[#f8fafc]">
           <div className={`${OP_COLS} pl-1 pr-3 text-[12px] font-semibold text-[#1f2328]`}>
             <span className="pl-[16px]">묶음</span>
-            <span>#</span>
+            <span className="whitespace-nowrap">μ-ops #</span>
             <span>종류</span>
             <span>효과</span>
             <span>수치</span>
@@ -828,7 +836,7 @@ export default function SkillMicroOpsPanel({
           {(
             [
               ["Sub Macro-op", `${gidNo.size}개`],
-              ["micro-op", `${ops.length}개`],
+              ["μ-ops", `${ops.length}개`],
             ] as Array<[string, string]>
           ).map(([k, v]) => (
             <span key={k} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[#d0d7de] bg-[#f6f8fa] text-[12.5px]">
@@ -888,7 +896,7 @@ export default function SkillMicroOpsPanel({
                       <span className="flex-1 border-t-2 border-[#2f6fed]/40" />
                     </div>
                     {(() => {
-                      const renderSec = (sec: (typeof secs)[number]) => {
+                      const renderSec = (sec: (typeof secs)[number], gc?: (typeof GROUP_TONE)[number]) => {
                       const idxs = sec.opIds.map((id) => idxOf.get(id)).filter((x): x is number => x !== undefined);
                       // 이 단계 op 가 전부 아직 안 열린 초월 추가 op 면 단계 전체를 비활성처럼 (바엘 2초월 연속 발동 등)
                       const allOff = idxs.length > 0 && idxs.every((i) => inactive(ops[i]));
@@ -900,10 +908,10 @@ export default function SkillMicroOpsPanel({
                           </div>
                         );
                       const headCls =
-                        sec.tone === "macro" ? "bg-[#eef3ff]" : sec.tone === "item" ? "bg-[#f6f8fa]" : "bg-[#f1f2f4]";
+                        sec.tone === "macro" ? (gc ? "" : "bg-[#eef3ff]") : sec.tone === "item" ? "bg-[#f6f8fa]" : "bg-[#f1f2f4]";
                       return (
                         <div key={sec.key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
-                          <div className={`px-3 py-1.5 text-[13px] ${headCls} flex items-center gap-2`}>
+                          <div className={`px-3 py-1.5 text-[13px] ${headCls} flex items-center gap-2`} style={gc && sec.tone === "macro" ? { background: gc.head } : undefined}>
                             <div className={`min-w-0 flex-1 ${allOff ? "opacity-45" : ""}`}>{sec.head}</div>
                             {stageAddBtn(sec.add)}
                           </div>
@@ -914,7 +922,7 @@ export default function SkillMicroOpsPanel({
                               <div className="pt-1.5 pb-1 border-b-2 border-[#c9d3df] bg-[#e9eef5]">
                                 <div className={`${OP_COLS_NG} pl-1 pr-3 text-[12.5px] font-bold text-[#1f2328]`}>
                                   <span />
-                                  <span>#</span>
+                                  <span className="whitespace-nowrap">μ-ops #</span>
                                   <span>종류</span>
                                   <span>효과</span>
                                   <span>수치</span>
@@ -939,20 +947,26 @@ export default function SkillMicroOpsPanel({
                       }
                       return runs.map((r, ri) =>
                         r.group ? (
-                          <div key={`g${ri}`} className="flex items-stretch gap-1.5">
-                            <div className="w-[30px] flex-none flex items-center justify-end gap-0.5" title={`${r.group} = macro op 한 묶음 (대상·처치 판정·macro 끝 단위)`}>
-                              <span className="text-[13px] font-extrabold text-[#1d4ed8]">{r.group}</span>
-                              <span className="self-stretch w-[7px] my-1 border-y-2 border-l-2 border-[#9db4dd] rounded-l-md" />
-                            </div>
-                            <div className="flex-1 min-w-0 space-y-2.5">{r.items.map(renderSec)}</div>
-                          </div>
+                          (() => {
+                            // sub-macro 마다 차분한 색 (M1 파랑, M2 초록, M3 주황, M4 보라 …)
+                            const gc = GROUP_TONE[(Number(r.group.replace(/\D/g, "")) - 1 + GROUP_TONE.length) % GROUP_TONE.length];
+                            return (
+                              <div key={`g${ri}`} className="flex items-stretch gap-1.5">
+                                <div className="w-[30px] flex-none flex items-center justify-end gap-0.5" title={`${r.group} = sub-macro 한 묶음 (대상·처치 판정·macro 끝 단위)`}>
+                                  <span className="text-[13px] font-extrabold" style={{ color: gc.text }}>{r.group}</span>
+                                  <span className="self-stretch w-[7px] my-1 border-y-2 border-l-2 rounded-l-md" style={{ borderColor: gc.line }} />
+                                </div>
+                                <div className="flex-1 min-w-0 space-y-2.5">{r.items.map((x) => renderSec(x, gc))}</div>
+                              </div>
+                            );
+                          })()
                         ) : (
-                          <div key={`s${ri}`} className="pl-[36px]">{renderSec(r.items[0])}</div>
+                          <div key={`s${ri}`}>{renderSec(r.items[0])}</div>
                         )
                       );
                     })()}
                     {rest.length > 0 && (
-                      <div className="ml-[36px] border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+                      <div className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
                         <div className="px-3 py-1.5 text-[13px] font-semibold bg-[#f1f2f4]">어느 단계에도 안 들어간 op</div>
                         <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">{opLineRows(rest)}</div>
                       </div>
@@ -1025,9 +1039,9 @@ export default function SkillMicroOpsPanel({
   );
 }
 
-const OP_COLS = "grid grid-cols-[46px_20px_92px_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
+const OP_COLS = "grid grid-cols-[46px_52px_92px_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
 /** 스킬 단위 보기: macro 묶음은 바깥 상자라 '묶음' 칸 없음 */
-const OP_COLS_NG = "grid grid-cols-[2px_20px_92px_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
+const OP_COLS_NG = "grid grid-cols-[2px_52px_92px_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
 
 function VariantRow({
   op,

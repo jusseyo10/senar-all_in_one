@@ -16,7 +16,7 @@ function OpChip({ e, onPick }: { e: FlowBodyOp; onPick?: (id: string) => void })
     <button
       type="button"
       onClick={() => onPick?.(e.op.id)}
-      title="Micro-Ops 편집에서 열기"
+      title="μ-Ops 편집에서 열기"
       className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-left border-[#d0d7de] bg-white text-[12.5px] hover:border-[#2f6fed] hover:bg-[#f0f6ff]"
     >
       <span className="font-mono text-[11px] text-[#57606a]">{e.no}</span>
@@ -194,7 +194,7 @@ export function ActionFlowView({
       </ol>
       {flow.loose.none.length > 0 && (
         <div className="rounded-lg border border-[#e7c96a] bg-[#fff8e1] px-3 py-2">
-          <div className="text-[13px] font-bold mb-1">엔진이 실행하지 않는 op (발동 조건을 감시표가 못 읽음 → Micro-Ops 편집에서 발동 칸을 골라 주세요)</div>
+          <div className="text-[13px] font-bold mb-1">엔진이 실행하지 않는 op (발동 조건을 감시표가 못 읽음 → μ-Ops 편집에서 발동 칸을 골라 주세요)</div>
           <div className="flex flex-col items-start gap-1">
             {[...flow.loose.none].sort((x, y) => Number(x.no) - Number(y.no)).map((e) => (
               <OpChip key={e.op.id} e={e} onPick={onPick} />

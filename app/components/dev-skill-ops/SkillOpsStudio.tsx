@@ -37,7 +37,7 @@ import { ActiveFilterChips, EMPTY_FILTER, FilterPanel, type EffOpt, type FilterK
 
 type SubTab = "edit" | "flow" | "check" | "v3";
 const SUB_TABS: Array<[SubTab, string]> = [
-  ["edit", "Micro-Ops 편집"],
+  ["edit", "μ-Ops 편집"],
   ["flow", "발동 순서"],
   ["v3", "새 엔진 표현"],
   ["check", "(구)엔진"],
