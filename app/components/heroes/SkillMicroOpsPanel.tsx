@@ -469,7 +469,7 @@ export default function SkillMicroOpsPanel({
                   className={`px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${transcendence >= addTag ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}
                   title={transcendence >= addTag ? `${addTag}초월 달성: 추가된 효과` : `${addTag}초월 미달성: 달성하면 추가`}
                 >
-                  {addTag}초월 추가
+                  {addTag}초월
                 </span>
               )}
               {op.transcendenceTag === "upgrade" && <span className="px-1 rounded text-[10.5px] font-bold whitespace-nowrap bg-[#d1fae5] text-[#064e3b] border border-[#6ee7b7]" title="스킬 강화로 추가된 효과">강화</span>}
