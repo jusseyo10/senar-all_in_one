@@ -2954,6 +2954,8 @@ function compileHeroSurvivalAndPassives(params: {
     // 마법 감쇄 [상시] = 받는 마법 피해 감소 (효과 사전 sub-op magic_vuln_pct -24, 세인·에스파다·헬레니아, 2026-12-06)
     ["마법 감쇄", "magic_vuln_pct", -24],
     ["피해량 감소", "dmg_up_pct", -13],
+    // '약점 공격 피해량 증가 [상시]' (린·미호) 가 '피해량 증가' 로 잘못 읽히던 것 (C 5단계에서 op 와 대조하다 발견)
+    ["약점 공격 피해량 증가", "weak_dmg_up_pct", 23],
   ];
 
   let curAllyRoles: ReturnType<typeof allyHeaderRoles>;
@@ -3151,9 +3153,12 @@ function compileHeroSurvivalAndPassives(params: {
     const keep = (m: CompiledModifierTemplate) =>
       !fromText(m) || byName.has(nk(m.label)) || [...byName.keys()].some((n) => n.endsWith(nk(m.label)));
     // 수치: 이름이 정확히 같은 op 하나의 % 값 (여러 스탯을 가진 고유 효과(custom_)는 상세 값 유지)
-    const opValue = (m: CompiledModifierTemplate) => {
+    const opValue = (m: CompiledModifierTemplate, side?: "self" | "ally" | "enemy") => {
       if (!m.key.startsWith(`${hero.id}_`)) return undefined;
-      const os = byName.get(nk(m.label)) ?? [];
+      const all = byName.get(nk(m.label)) ?? [];
+      // 같은 편 op 만 (헤브니아: 자신 31·아군 25 → 자신 상시는 31). 편이 맞는 op 가 없으면 전체
+      const sideOps = side ? all.filter((o) => (o.targetSide ?? "self") === side && o.triggerType === "always") : [];
+      const os = sideOps.length ? sideOps : all;
       const vs = [...new Set(os.map((o) => o.payload?.value).filter((x): x is number => typeof x === "number" && x > 0))];
       // 같은 이름 op 가 서로 다른 값이면(헤브니아: 자신 25·아군 19) 어느 쪽 값인지 몰라 원문 값 유지
       return vs.length === 1 ? vs[0] : undefined;
@@ -3161,13 +3166,20 @@ function compileHeroSurvivalAndPassives(params: {
     for (let i = permanentMods.length - 1; i >= 0; i--) {
       const m = permanentMods[i];
       if (!keep(m)) { permanentMods.splice(i, 1); continue; }
-      const v = opValue(m);
+      const v = opValue(m, "self");
       if (v !== undefined) m.value = m.value < 0 ? -v : v;
     }
     for (let i = teamAuras.length - 1; i >= 0; i--) {
       const m = teamAuras[i].mod;
       if (!keep(m)) { teamAuras.splice(i, 1); continue; }
-      const v = opValue(m);
+      const auraSide = teamAuras[i].target === "all_allies" ? "ally" : "enemy";
+      const v = opValue(m, auraSide);
+      // 형 거르기도 op 가 기준: 원문 머리줄 '아군 - 만능형' 을 못 읽어 모든 아군에 걸던 것 (카르마)
+      if (auraSide === "ally" && !teamAuras[i].allyRoles) {
+        const ro = (byName.get(nk(m.label)) ?? []).find((o) => o.targetSide === "ally" && o.triggerType === "always" && (o.targetSelector ?? "all") === "all");
+        const roles = ro ? [...new Set([...`${ro.targetFilter || ""} ${ro.target || ""}`.matchAll(/(공격|마법|방어|지원|만능)형/g)].map((x) => x[1]))] : [];
+        if (roles.length) Object.assign(teamAuras[i], { allyRoles: roles, includeSelf: /자신(?!\s*제외)/.test(`${ro!.targetFilter || ""} ${ro!.target || ""}`) });
+      }
       if (v !== undefined) m.value = m.value < 0 ? -v : v;
     }
   }
@@ -3185,16 +3197,25 @@ function compileHeroSurvivalAndPassives(params: {
     ];
     const TRIG = /발동\s*(?:시|마다)|사망\s*시|이하가\s*되면|이상일\s*(?:시|경우)|당할\s*시|부활\s*시|처치\s*시|피격\s*시|보유\s*시|마다|비례/;
     for (const o of pOps) {
-      if (o.triggerType !== "always" || o.opKind !== "stat_mod") continue;
+      if (o.triggerType !== "always" || !["stat_mod", "resource_stack", "custom"].includes(o.opKind)) continue;
       // 초월 variant 는 글이 '효과 상승 : …' 으로 바뀌므로 원래 글로 확인
       const txt = (OP_BASE_TEXT.get(o) ?? o.coeffOrValue ?? "").replace(/\([^)]*\)/g, "");
       if (!/\[상시\]/.test(txt) || TRIG.test(txt)) continue;
-      const n = nkP(String(o.payload?.effectName ?? o.name ?? ""));
-      const hit = permMapX.find(([k]) => k.replace(/\s+/g, "") === n);
-      if (!hit) continue;
-      const [kName, stat, fb] = hit;
-      const v = typeof o.payload?.value === "number" && o.payload.value !== 0 ? Math.abs(o.payload.value) : Math.abs(fb);
-      const signed = fb < 0 ? -v : v;
+      const effName = String(o.payload?.effectName ?? o.name ?? "").replace(/^-/, "").trim();
+      const n = nkP(effName);
+      const hit = o.opKind === "stat_mod" ? permMapX.find(([k]) => k.replace(/\s+/g, "") === n) : undefined;
+      // 고유 효과(용이무모·내비치는 세계·무도의 경지 등): 효과 사전 sub-op 의 스탯들 (값: 사전, 스탯 하나면 op 값)
+      const customStats = !hit && !permMapX.some(([k]) => k.replace(/\s+/g, "") === n) ? customEffectStats(passiveText, effName, compilingSkillEnhanced, transcendence) : [];
+      if (!hit && !customStats.length) continue;
+      const opV = typeof o.payload?.value === "number" && o.payload.value !== 0 ? Math.abs(o.payload.value) : undefined;
+      const entries: Array<{ kName: string; stat: string; signed: number; key: string }> = hit
+        ? [{ kName: hit[0], stat: hit[1], signed: (hit[2] < 0 ? -1 : 1) * (opV ?? Math.abs(hit[2])), key: permMap.includes(hit) ? `${hero.id}_${hit[1]}` : `custom_${hit[0]}_${hit[1]}` }]
+        : customStats.map((st) => ({
+            kName: effName,
+            stat: st.stat,
+            signed: customStats.length === 1 && opV !== undefined ? Math.sign(st.value || 1) * opV : st.value,
+            key: `custom_${effName}_${st.stat}`,
+          }));
       const filter = `${o.targetFilter || ""} ${o.target || ""}`;
       const roles = [...new Set([...filter.matchAll(/(공격|마법|방어|지원|만능)형/g)].map((x) => x[1]))];
       let target: "self" | "all_allies" | "all_enemies" | "enemies_atk_mag" | "enemies_def_sup_uni";
@@ -3203,33 +3224,34 @@ function compileHeroSurvivalAndPassives(params: {
       else if (o.targetSelector && o.targetSelector !== "all") continue;
       else if (o.targetSide === "ally") target = "all_allies";
       // 적에게 거는 버프(파이 6초월 '약점 공격 확률 증가 100%' = 확정 약점, 다른 칸)는 제외
-      else if (o.targetSide === "enemy" && !stat.includes("vuln") && signed > 0) continue;
+      else if (o.targetSide === "enemy" && hit && !hit[1].includes("vuln") && hit[2] > 0) continue;
       else if (o.targetSide === "enemy") target = roles.length ? (roles.includes("공격") || roles.includes("마법") ? "enemies_atk_mag" : "enemies_def_sup_uni") : "all_enemies";
       else continue;
-      const exists =
-        target === "self"
-          ? permanentMods.some((m) => m.stat === stat)
-          : teamAuras.some((a) => a.target === target && a.mod.stat === stat);
-      if (exists) continue;
       const mc = o.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
-      const tpl: CompiledModifierTemplate = {
-        key: `${hero.id}_${stat}`,
-        label: kName,
-        kind: stat.includes("vuln") ? (signed > 0 ? "debuff" : "buff") : signed < 0 ? "debuff" : "buff",
-        stat,
-        value: signed,
-        turns: 99,
-        baseChance: 100,
-        undispellable: true,
-        ...(mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
-      };
-      if (target === "self") permanentMods.push(tpl);
-      else
-        teamAuras.push({
-          target,
-          mod: tpl,
-          ...(target === "all_allies" && roles.length ? { allyRoles: roles, includeSelf: /자신(?!\s*제외)/.test(filter) } : {}),
-        });
+      for (const { kName, stat, signed, key } of entries) {
+        const same = (m: CompiledModifierTemplate) => (hit ? m.stat === stat : m.key === key);
+        const exists = target === "self" ? permanentMods.some(same) : teamAuras.some((a) => a.target === target && same(a.mod));
+        if (exists) continue;
+        const tpl: CompiledModifierTemplate = {
+          key,
+          label: kName,
+          // 고유 효과는 원문 경로와 같이 '감소(음수, 취약 제외)만 디버프' (자신에게 거는 효과 묶음)
+          kind: hit ? (stat.includes("vuln") ? (signed > 0 ? "debuff" : "buff") : signed < 0 ? "debuff" : "buff") : signed < 0 && !stat.includes("vuln") ? "debuff" : "buff",
+          stat,
+          value: signed,
+          turns: 99,
+          baseChance: 100,
+          undispellable: true,
+          ...(mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
+        };
+        if (target === "self") permanentMods.push(tpl);
+        else
+          teamAuras.push({
+            target,
+            mod: tpl,
+            ...(target === "all_allies" && roles.length ? { allyRoles: roles, includeSelf: /자신(?!\s*제외)/.test(filter) } : {}),
+          });
+      }
     }
   }
 
