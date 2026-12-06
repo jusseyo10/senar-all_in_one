@@ -1021,6 +1021,7 @@ export function runNvsNBattle(params: {
           defender.hp = 1;
         }
         const emit = () => {
+          if (defender.transformBuff) setTransform(defender, null); // 불굴도 사망 후 부활 → 변신 초기화
           onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
           pushLog(
             "survival",
@@ -1952,6 +1953,8 @@ export function runNvsNBattle(params: {
         defender.alive = false;
         defender.hp = 0;
         const emit = () => {
+          // 변신 등 교체 상태는 [상시]여도 사망 후 부활하면 초기화 (델론즈, 사용자 2026-12-06)
+          if (defender.transformBuff) setTransform(defender, null);
           defender.alive = true;
           defender.fifoMods = defender.fifoMods.filter(
             (m) => m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
@@ -2015,6 +2018,7 @@ export function runNvsNBattle(params: {
           defender.totalDamageTaken += hpLoss;
           checkSleepWakeup(hpLoss);
           const emit = () => {
+            if (defender.transformBuff) setTransform(defender, null); // 불사도 사망 후 부활 → 변신 초기화
             onSurvivalTriggeredHeroHook(hookRt, defender, "immortality");
             pushLog(
               "survival",
