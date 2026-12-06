@@ -201,7 +201,7 @@ export type WatchEvent =
 
 export interface WatchRuntime extends HookRuntime {
   /** 포털에서 고른 발동 시점에 실행 (battleEngine.runAtTiming) */
-  runAtTiming?: (timing: import("./opTiming").OpTiming, fn: () => void, owner: UnitState, label: string) => void;
+  runAtTiming?: (timing: import("./opTiming").OpTiming | string, fn: () => void, owner: UnitState, label: string) => void;
   getTurn: () => number;
   dispelAllyDebuffs: (target: UnitState, count: number) => number;
 }
@@ -491,8 +491,20 @@ export function createWatchTable(rt: WatchRuntime) {
           rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "행동 제어 상태라 취소 → 다음 사건 때 발동 대기", st.owner);
         }
       };
-      // 포털 '발동 시점 검토' 에서 고른 시점이 있으면 그대로, 없으면 DB queueType
-      if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, run, st.owner, g.label);
+      // 'HP N% 이하' 는 꺼낼 때 다시 확인: 같은 행동에서 죽었거나 부활로 회복했으면 발동 X (고른 시점이 있어도 같음)
+      const runChecked =
+        g.trigger === "self_hp_below"
+          ? () => {
+              const o = st.owner;
+              if (!o.alive || o.hp > o.maxHp * ((g.hpPct ?? 50) / 100)) {
+                rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "정산 때 조건 불충족(사망·회복) → 발동 X", o);
+                return;
+              }
+              run();
+            }
+          : run;
+      // 포털 '발동 시점' 에서 고른 시점이 있으면 그대로 (opTiming.ts), 없으면 아래 기본 규칙
+      if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, runChecked, st.owner, g.label);
       // '자신 부활 시' 자기에게 거는 효과(공격·스킬 호출 없음)는 부활과 한 번에 (시노부 위장·독 축적, 사용자 2026-12-06)
       // 불사·불굴로 살아날 때도 같음: 살아남과 동시에 아이콘이 뜸 (사용자 2026-12-06)
       else if (
@@ -510,18 +522,6 @@ export function createWatchTable(rt: WatchRuntime) {
       // 끼어들기 = 행동 정산 묶음 (사용자 2026-12-06): ① 생존 후속(부활·불사·불굴 시, CC 걸릴 시) ③ 그 밖의 상태 변화 반응
       else if (g.queueType === "Interrupt") {
         const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" ? 1 : 3;
-        // 'HP N% 이하' 는 꺼낼 때 다시 확인: 같은 행동에서 죽었거나 부활로 회복했으면 발동 X
-        const runChecked =
-          g.trigger === "self_hp_below"
-            ? () => {
-                const o = st.owner;
-                if (!o.alive || o.hp > o.maxHp * ((g.hpPct ?? 50) / 100)) {
-                  rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "정산 때 조건 불충족(사망·회복) → 발동 X", o);
-                  return;
-                }
-                run();
-              }
-            : run;
         rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
       }
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);

@@ -1,0 +1,235 @@
+"use client";
+
+/**
+ * 스킬 단위 편집 보기 (Dev-스킬 ops 탭, 사용자 2026-12-06 "스킬 단위, 스킬 attribute 기반으로 판단")
+ * - 머리: 이 스킬이 불리는 호출 방식마다 공격 속성 (docs/SIMULATOR_ENGINE.md '호출 방식별 공격 속성' 표와 같음) = 행동 단위
+ * - 본체: 1 선언 → 2 타격 중 macro 묶음(M1, M2 …: 대상·처치 판정·macro 끝이 macro 단위) → 3 macro 끝 → 4 행동 정산 ①②③ → 6 EQ
+ * - 시점을 고를 수 있는 묶음은 칸 머리에서 바로 고름 (/api/op-timing)
+ */
+import React from "react";
+import type { EditableMicroOp } from "@/lib/simulator/simTypes";
+import { OP_TIMINGS, OP_TIMING_LABEL, type OpTiming } from "@/lib/simulator/opTiming";
+import { targetText } from "@/components/heroes/microOpsEditor/opModel";
+import { LANE_SHORT, type FlowItem, type FlowLane, type SkillFlow } from "./actionFlow";
+
+/* ---------- 호출 방식별 공격 속성 ---------- */
+type Mode = { key: string; name: string; turn: string; cast: string; hit: string; gauge: string; cd: string; counter: string; cc: string };
+export const CALL_MODES: Record<string, Mode> = {
+  basic: { key: "basic", name: "자기 기본 공격 차례", turn: "O", cast: "O", hit: "O", gauge: "+15", cd: "-", counter: "O", cc: "행동 건너뜀" },
+  skill: { key: "skill", name: "스킬 차례", turn: "X", cast: "O", hit: "O", gauge: "+45", cd: "시전 시작에 설정", counter: "O", cc: "행동 건너뜀" },
+  chain: { key: "chain", name: "연속 발동", turn: "X", cast: "X", hit: "O", gauge: "X", cd: "시전 뒤부터 다시", counter: "X", cc: "취소" },
+  called: { key: "called", name: "조건 발동·스킬 호출", turn: "X", cast: "X", hit: "X", gauge: "X", cd: "영향 없음", counter: "X", cc: "대기 → 다음 같은 사건" },
+  passive: { key: "passive", name: "조건 발동 (패시브 사건)", turn: "X", cast: "X", hit: "X", gauge: "X", cd: "-", counter: "X", cc: "취소 (스킬 호출은 대기)" },
+  counter: { key: "counter", name: "엄호·반격·협공", turn: "X", cast: "O (평타)", hit: "O", gauge: "+15", cd: "-", counter: "X", cc: "취소" },
+};
+
+export function callModesOf(slot: string, ops: EditableMicroOp[], raw: string, heroSkills: Array<{ name: string; ops: EditableMicroOp[]; raw: string; slot: string }>, selfName: string): Mode[] {
+  const out: Mode[] = [];
+  if (slot === "basic") {
+    out.push(CALL_MODES.basic);
+    if (heroSkills.some((s) => /^passive/.test(s.slot) && /(반격|엄호|협공)/.test(s.raw))) out.push(CALL_MODES.counter);
+  } else if (/^passive/.test(slot)) out.push(CALL_MODES.passive);
+  else {
+    out.push(CALL_MODES.skill);
+    if (/연속\s*발동/.test(raw) || ops.some((o) => o.opKind === "passive_trigger" && !/callSkill:/.test(o.triggerParam || ""))) {
+      const pw = raw.match(/연속\s*발동[^\n]*?위력[^\d\n]*(\d+)\s*%/) ?? raw.match(/위력[^\d\n]*(\d+)\s*%[^\n]*연속\s*발동/);
+      out.push(pw ? { ...CALL_MODES.chain, name: `연속 발동 (위력 ${pw[1]}%)` } : CALL_MODES.chain);
+    }
+  }
+  const callers = heroSkills.filter((s) => s.name !== selfName && s.ops.some((o) => new RegExp(`callSkill:\\s*${selfName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(o.triggerParam || "")));
+  if (callers.length) out.push({ ...CALL_MODES.called, name: `조건 발동·스킬 호출 (${callers.map((c) => c.name).join(", ")})` });
+  return out;
+}
+
+export function SkillHead({ modes }: { modes: Mode[] }) {
+  const cols: Array<[keyof Mode, string]> = [
+    ["turn", "자기 차례 소모"],
+    ["cast", "발동"],
+    ["hit", "적중"],
+    ["gauge", "각성 게이지"],
+    ["cd", "쿨타임"],
+    ["counter", "반격 부름"],
+    ["cc", "CC 상태면"],
+  ];
+  return (
+    <div className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+      <div className="px-3 py-1.5 text-[13px] font-bold bg-[#17263d] text-white">호출 방식 · 공격 속성 (행동 단위: 한 번 불릴 때마다 한 번)</div>
+      <table className="w-full text-[12.5px]">
+        <thead>
+          <tr className="bg-[#f6f8fa]">
+            <th className="text-left px-3 py-1 font-semibold">호출 방식</th>
+            {cols.map(([, l]) => (
+              <th key={l} className="text-left px-2 py-1 font-semibold whitespace-nowrap">
+                {l}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {modes.map((m) => (
+            <tr key={m.name} className="border-t border-[#eaeef2]">
+              <td className="px-3 py-1 font-semibold">{m.name}</td>
+              {cols.map(([k]) => (
+                <td key={k} className={`px-2 py-1 ${m[k] === "X" ? "text-[#b42318]" : ""}`}>
+                  {m[k]}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="px-3 py-1 border-t border-[#eaeef2] text-[12.5px]">
+        발동 X 인 방식으로 불리면 &lsquo;~발동 시&rsquo; 카운터가 안 오르고, 적중 X 면 &lsquo;적중 시&rsquo; 반응이 안 나가요. 아래 macro 묶음(대상·처치 판정·macro 끝)은 macro 단위예요.
+      </div>
+    </div>
+  );
+}
+
+/* ---------- 단계·macro 칸 ---------- */
+function TimingSelect({ fi, saving, onSave }: { fi: FlowItem; saving: boolean; onSave: (k: string, v: string) => void }) {
+  return (
+    <select
+      value={fi.chosen ?? ""}
+      disabled={saving}
+      onChange={(e) => onSave(fi.item.key, e.target.value)}
+      onClick={(e) => e.stopPropagation()}
+      className={`border rounded-md px-1.5 py-0.5 text-[12.5px] ${fi.chosen ? "border-[#9dbcf2] bg-[#e4efff] font-semibold" : "border-[#d1d9e0] bg-white"}`}
+    >
+      <option value="">기본 · {fi.item.defaultLabel}</option>
+      {OP_TIMINGS.map((t: OpTiming) => (
+        <option key={t} value={t}>
+          {OP_TIMING_LABEL[t]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+const Stage = ({ no, name, children }: { no: string; name: string; children?: React.ReactNode }) => (
+  <div className="flex flex-wrap items-center gap-2">
+    <span className="inline-flex items-center justify-center min-w-[24px] h-6 px-1 rounded-full bg-[#2f6fed] text-white text-[12px] font-bold">{no}</span>
+    <b className="text-[13.5px]">{name}</b>
+    {children}
+  </div>
+);
+
+const GROUP_LABEL: Record<string, string> = { survival: "생존 후속", watch: "조건 발동", count: "횟수 발동" };
+
+export function buildSections(params: {
+  flow: SkillFlow;
+  slot: string;
+  raw: string;
+  saving: string | null;
+  onSave: (k: string, v: string) => void;
+}) {
+  const { flow, slot, raw, saving, onSave } = params;
+  type Sec = { key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" };
+  return (ops: EditableMicroOp[]): Sec[] => {
+    const out: Sec[] = [];
+    const byId = new Map(ops.map((o) => [o.id, o]));
+    const ids = (lane: FlowLane) => (flow.loose[lane] ?? []).map((e) => e.op.id).filter((id) => byId.has(id));
+    const itemSecs = (lane: FlowLane) =>
+      flow.items
+        .filter((f) => f.lane === lane)
+        .map<Sec>((fi) => ({
+          key: fi.item.key,
+          tone: "item",
+          opIds: (fi.item.opIds ?? []).filter((id) => byId.has(id)),
+          head: (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-1.5 rounded bg-white border border-[#d0d7de] text-[11.5px] font-semibold">{GROUP_LABEL[fi.item.group]}</span>
+              <b>{fi.item.trigger}</b>
+              <span className="ml-auto">
+                <TimingSelect fi={fi} saving={saving === fi.item.key} onSave={onSave} />
+              </span>
+            </div>
+          ),
+          tail: fi.item.group === "survival" && !(fi.item.opIds ?? []).length ? "보호막·영웅 후속 효과 (엔진 생존 처리)" : undefined,
+        }));
+    const passive = /^passive/.test(slot);
+
+    // 개전·상시
+    if (ids("start").length) out.push({ key: "start", head: <Stage no="·" name="개전·상시 (행동 흐름 밖, 전투 시작 때)" />, opIds: ids("start") });
+
+    // 1 선언
+    const s1 = itemSecs("1");
+    if (!passive || s1.length || ids("1").length)
+      out.push({
+        key: "s1",
+        tone: "stage",
+        head: (
+          <Stage no="1" name="선언">
+            <span>{passive ? "패시브는 선언 없음 (아래 사건을 기다림)" : slot === "basic" ? "기본 공격 선언 (게이지 +15, 자기 공격 '1회 발동 시' 는 여기서 피해 전에)" : "스킬 선언 (쿨타임 설정, 게이지 +45)"}</span>
+          </Stage>
+        ),
+        opIds: ids("1"),
+      });
+    out.push(...s1);
+
+    // 2 타격 중: macro 묶음 (macro 단위 = 대상·처치 판정·macro 끝)
+    const macros = [...new Set(flow.body.map((b) => b.macro))];
+    const killByHit = /해당\s*스킬의\s*직접\s*피해로/.test(raw);
+    // 처형 대상을 같은 열로 넓히는 초월 분기 (파이 2초월·6성 6초월) = 마지막 macro(같은 열 피해) 끝에 처형
+    const execExt = ops
+      .filter((o) => /처형/.test(String(o.name || "")))
+      .flatMap((o) => (o.variants || []).filter((v) => /같은\s*열|동일\s*열/.test(String(v.targetFilter || "") + String(v.target || ""))).map((v) => v.minTranscendence))
+      .sort((a, b) => a - b)[0];
+    macros.forEach((m, k) => {
+      const mops = flow.body.filter((b) => b.macro === m && byId.has(b.op.id)).map((b) => byId.get(b.op.id)!);
+      const first = mops.find((o) => o.opKind === "damage") ?? mops[0];
+      const row = /같은\s*열|동일\s*열/.test(String(first?.target || "") + String(first?.targetFilter || ""));
+      out.push({
+        key: `m${m}`,
+        tone: "macro",
+        head: (
+          <Stage no="2" name={`타격 중 · M${m}`}>
+            <span className={`font-semibold ${first?.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{first ? (row ? String(first.target || targetText(first)) : targetText(first)) : ""}</span>
+            {killByHit && k === 0 && <span className="px-1.5 rounded border border-[#e7c96a] bg-[#fff3c9] text-[12px] font-semibold">이 macro 로 처치 = &lsquo;해당 피해로 처치 시&rsquo;</span>}
+            {killByHit && k > 0 && <span className="px-1.5 rounded border border-[#d0d7de] text-[12px]">이 macro 처치는 &lsquo;해당 피해로 처치 시&rsquo; 아님</span>}
+          </Stage>
+        ),
+        opIds: mops.map((o) => o.id),
+        tail: (
+          <span>
+            <b>3 macro 끝</b> M{m}: 맞은 쪽 권능 보호막·&lsquo;권능 발동 시&rsquo; 후속
+            {k === macros.length - 1 && k > 0 && execExt ? ` · 처형 대상 같은 열 확장 (${execExt}초월부터, 같은 열 피해 뒤)` : ""}
+            {macros.length > k + 1 ? ` → M${macros[k + 1]}` : " → 행동 끝"}
+          </span>
+        ),
+      });
+    });
+    if (!macros.length && !passive) out.push({ key: "m0", tone: "macro", head: <Stage no="2" name="타격 중" />, opIds: [], tail: "피해·효과 op 없음" });
+    if (ids("2").length || itemSecs("2").length) {
+      out.push({ key: "s2j", tone: "stage", head: <Stage no="2" name="피해 순간 판정·사건 순간 바로" />, opIds: ids("2") });
+      out.push(...itemSecs("2"));
+    }
+    // 3 macro 끝에 붙는 이 스킬의 묶음 (권능 발동 시 등)
+    if (ids("3").length || itemSecs("3").length) {
+      out.push({ key: "s3", tone: "stage", head: <Stage no="3" name="macro 끝" />, opIds: ids("3") });
+      out.push(...itemSecs("3"));
+    }
+    // 4 행동 정산
+    for (const lane of ["4_1", "4_2", "4_3"] as FlowLane[]) {
+      const its = itemSecs(lane);
+      if (!ids(lane).length && !its.length) continue;
+      out.push({
+        key: `s${lane}`,
+        tone: "stage",
+        head: (
+          <Stage no="4" name={`행동 정산 ${LANE_SHORT[lane].slice(1)}`}>
+            {lane === "4_2" && killByHit && <span>처치 시 쿨 초기화·감소 = M1 처치만, 연속 발동 = 스킬 전체 처치</span>}
+          </Stage>
+        ),
+        opIds: ids(lane),
+      });
+      out.push(...its);
+    }
+    // 6 EQ
+    if (ids("6").length || itemSecs("6").length) {
+      out.push({ key: "s6", tone: "stage", head: <Stage no="6" name="EQ (차례 끝 적재)" />, opIds: ids("6") });
+      out.push(...itemSecs("6"));
+    }
+    if (ids("none").length) out.push({ key: "none", tone: "stage", head: <Stage no="?" name="엔진이 실행하지 않는 op (발동 칸을 골라 주세요)" />, opIds: ids("none") });
+    return out;
+  };
+}

@@ -22,7 +22,7 @@ import {
   getPreHitConditionalMult,
 } from "./heroHooks";
 import { createWatchTable } from "./opWatch";
-import { SURVIVAL_DEFAULT_TIMING, countTimingKey } from "./opTiming";
+import { SURVIVAL_DEFAULT_TIMING, countTimingKey, normalizeOpTiming } from "./opTiming";
 import { isUndispellableMod } from "./dispelRules";
 import { unitHasStatus } from "./targetStatus";
 import type { OpTiming, SurvivalKind } from "./opTiming";
@@ -406,16 +406,16 @@ export function runNvsNBattle(params: {
   // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
   let currentMacroEnd: Array<() => void> | null = null;
   let currentSkillEnd: Array<() => void> | null = null;
-  /** 포털에서 고른 시점에 fn 을 실행한다 */
-  const runAtTiming = (timing: OpTiming, fn: () => void, owner: UnitState, label: string) => {
-    if (timing === "interrupt") fn();
-    else if (timing === "after_damage") {
-      if (activeStackQueue) activeStackQueue.push({ unit: owner, run: fn });
-      else fn();
-    } else if (timing === "after_macro") {
+  /** 포털에서 고른 시점에 fn 을 실행한다 (opTiming.ts: 사건 순간 / macro 끝 / 행동 정산 ①②③ / EQ, 예전 값은 변환) */
+  const runAtTiming = (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => {
+    const t = normalizeOpTiming(timing) ?? "enqueue";
+    if (t === "instant") fn();
+    else if (t === "after_macro") {
       if (currentMacroEnd) currentMacroEnd.push(fn);
       else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
-    } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // enqueue (예전 after_skill 도 여기, 사용자 2026-12-05)
+    } else if (t === "settle_1" || t === "settle_2" || t === "settle_3") {
+      pushActionIrq(Number(t.slice(-1)) as ActionIrqTier, fn, owner, label);
+    } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ
   };
   const SURVIVAL_NAME: Partial<Record<SurvivalKind, string>> = { revive: "부활", immortality: "불사", indomitable: "불굴", authority: "권능" };
   /** 권능·부활·불사·불굴 후속: 설정이 없으면 권능은 macro op 끝난 뒤, 나머지는 행동 정산 ① */

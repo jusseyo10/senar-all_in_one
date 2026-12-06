@@ -2,11 +2,9 @@
 import { registerEffectDictionary } from "@/lib/simulator/effectSubOps";
 
 /**
- * Dev-스킬 ops 분리
- * - 왼쪽: 영웅 검색 목록 (도감·스탯 DB 와 같은 정렬)
- * - 오른쪽 위: 영웅 사진 + 스킬별 Micro-Op 요약
- * - 아래: 스킬마다 원문(구역별) ↔ 나뉜 Micro-Op 순서, 지금 op 로 표현 못 하는 부분 표시
- * 데이터는 기존 API 를 읽기만 한다 (/api/simulator/catalog, /api/heroes/micro-ops). 저장·수정 없음.
+ * Dev-스킬 ops 분리 — 공용 부품 (불러오기·분석·스킬 원문 표시·점검 표)
+ * 탭 화면 자체는 SkillOpsStudio.tsx (검색 → 스킬 → Micro-Ops 편집 · 발동 순서 · 점검).
+ * Dev-engine architecture 탭도 여기 부품을 같이 쓴다.
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Search } from "lucide-react";
@@ -43,8 +41,8 @@ export const SLOT_LABEL: Record<string, string> = {
   other: "변신 스킬",
 };
 const FORM_ORDER = ["각성", "6성"];
-const RARS = ["구세나", "전설 스페셜", "전설", "희귀"];
-const SEVS: Severity[] = ["gap", "partial", "wrong", "missing"];
+export const RARS = ["구세나", "전설 스페셜", "전설", "희귀"];
+export const SEVS: Severity[] = ["gap", "partial", "wrong", "missing"];
 
 const QUEUE_META: Record<string, { label: string; cls: string; desc: string }> = {
   Pre: { label: "선행", cls: "bg-sky-100 text-sky-800 border-sky-300", desc: "스킬 본체와 같은 묶음에서 순서대로 실행" },
@@ -201,9 +199,9 @@ function buildHeroes(catalog: Row, overrides: Record<string, HeroSkillMicroOpsOv
 }
 
 /** Claude 가 직접 나눈 op (DB 에 저장된 것 포함) */
-const isHM = (s: { opsSource: string }) => s.opsSource === "handmade" || s.opsSource === "handmade_db";
+export const isHM = (s: { opsSource: string }) => s.opsSource === "handmade" || s.opsSource === "handmade_db";
 
-function SevBadge({ sev, n, small }: { sev: Severity; n?: number; small?: boolean }) {
+export function SevBadge({ sev, n, small }: { sev: Severity; n?: number; small?: boolean }) {
   const m = SEVERITY_META[sev];
   return (
     <span
@@ -251,8 +249,17 @@ export async function loadHeroViews(): Promise<HeroView[]> {
   registerEffectDictionary(cat.effects as Array<{ name: string; detail_template?: string; sub_ops_json?: string }>);
   // 14절 엔진 컴파일 보기용 (engineCompiled.ts 가 읽음)
   (globalThis as unknown as { __chueokCatalogRaw?: Row }).__chueokCatalogRaw = cat;
-  return buildHeroes(cat, (mo?.overrides as Record<string, HeroSkillMicroOpsOverride>) || {}, por);
+  lastLoad = { cat, por, overrides: (mo?.overrides as Record<string, HeroSkillMicroOpsOverride>) || {} };
+  return buildHeroes(cat, lastLoad.overrides, por);
 }
+let lastLoad: { cat: Row; por: Row; overrides: Record<string, HeroSkillMicroOpsOverride> } | null = null;
+/** 편집기 저장 뒤: 새 override 로 분석만 다시 (API 다시 안 부름) */
+export function rebuildHeroViews(overrides: Record<string, HeroSkillMicroOpsOverride>): HeroView[] | null {
+  if (!lastLoad) return null;
+  lastLoad.overrides = overrides;
+  return buildHeroes(lastLoad.cat, overrides, lastLoad.por);
+}
+export const getLastOverrides = () => lastLoad?.overrides ?? {};
 
 /** 오른쪽 셋째 칸을 바꿔 끼우기 위한 설정 (engine architecture 탭: 문제점 대신 '새 엔진 표현') */
 export interface ThirdCol {
@@ -262,303 +269,7 @@ export interface ThirdCol {
   badge?: (s: SkillView) => React.ReactNode;
 }
 
-export default function DevSkillOpsWorkspace() {
-  const [heroes, setHeroes] = useState<HeroView[] | null>(null);
-  const [error, setError] = useState("");
-  const [q, setQ] = useState("");
-  const [rar, setRar] = useState("all");
-  const [onlyIssue, setOnlyIssue] = useState<"all" | "gap" | "wrong" | "handmade">("all");
-  const [gapFilter, setGapFilter] = useState<string>("");
-  const [sel, setSel] = useState<string>("");
-  const [formIdx, setFormIdx] = useState(0);
-  const [showCatalog, setShowCatalog] = useState(false);
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const hs = await loadHeroViews();
-        setHeroes(hs);
-        const eve = hs.find((h) => h.name === "이브");
-        setSel((eve || hs[0])?.id || "");
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
-      }
-    })();
-  }, []);
-
-  const totals = useMemo(() => {
-    const t: Record<Severity, number> = { gap: 0, partial: 0, wrong: 0, missing: 0 };
-    const byGap: Record<string, { lines: number; heroes: Set<string> }> = {};
-    let skills = 0, skillsWithGap = 0;
-    for (const h of heroes || [])
-      for (const f of h.forms)
-        for (const s of f.skills) {
-          skills++;
-          if (s.ana.counts.gap) skillsWithGap++;
-          for (const k of SEVS) t[k] += s.ana.counts[k];
-          for (const fd of [...s.ana.lines.flatMap((l) => l.findings), ...Object.values(s.ana.opFindings).flat()])
-              if (fd.gapId) {
-                const b = (byGap[fd.gapId] ||= { lines: 0, heroes: new Set() });
-                b.lines++;
-                b.heroes.add(h.id);
-              }
-        }
-    return { t, byGap, skills, skillsWithGap };
-  }, [heroes]);
-
-  const filtered = useMemo(() => {
-    const qq = q.trim();
-    return (heroes || []).filter((h) => {
-      if (rar !== "all" && h.rar !== rar) return false;
-      if (onlyIssue === "gap" && !h.counts.gap) return false;
-      if (onlyIssue === "wrong" && !h.counts.wrong) return false;
-      if (onlyIssue === "handmade" && !h.handMade) return false;
-      if (gapFilter && !h.gapIds.has(gapFilter)) return false;
-      if (qq && !h.name.includes(qq) && !h.fac.includes(qq)) return false;
-      return true;
-    });
-  }, [heroes, q, rar, onlyIssue, gapFilter]);
-
-  const hero = heroes?.find((h) => h.id === sel) || null;
-  const form = hero ? hero.forms[Math.min(formIdx, hero.forms.length - 1)] : null;
-
-  if (!heroes)
-    return <div className="p-10 text-sm text-slate-500">{error ? `불러오기 실패: ${error}` : "스킬·Micro-Ops 를 불러와 분석하는 중..."}</div>;
-
-  return (
-    <div className="-mx-7 -mt-6 -mb-12 flex min-h-[calc(100vh-0px)] bg-[#f3f5f8] text-[#17263d]">
-      {/* ── 왼쪽: 영웅 검색 ── */}
-      <aside className="w-[330px] flex-none bg-white border-r border-[#e3e8ef] flex flex-col h-screen sticky top-0">
-        <div className="p-3 space-y-2 border-b border-[#e3e8ef]">
-          <div className="text-[13px] font-extrabold flex items-center justify-between">
-            <span>Dev · 스킬 ops 분리</span>
-            <button
-              onClick={() => setShowCatalog((v) => !v)}
-              className="text-[11px] font-bold px-2 py-1 rounded-md border border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
-            >
-              부족한 op 종류 {Object.keys(GAP_KINDS).length}개
-            </button>
-          </div>
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="영웅 이름 · 진영 검색"
-              className="w-full pl-8 pr-2 py-1.5 text-[13px] border border-[#d5dde8] rounded-lg focus:outline-none focus:border-[#2f6fed]"
-            />
-          </div>
-          <div className="flex flex-wrap gap-1">
-            {["all", ...RARS].map((r) => (
-              <button
-                key={r}
-                onClick={() => setRar(r)}
-                className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-                  rar === r ? "bg-[#2f6fed] text-white border-[#2f6fed]" : "bg-white text-slate-600 border-[#d5dde8]"
-                }`}
-              >
-                {r === "all" ? "전체" : r}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-1 items-center">
-            {(
-              [
-                ["all", "모두"],
-                ["gap", "표현 불가 있음"],
-                ["wrong", "op 오류 의심"],
-                ["handmade", "직접 작성 op"],
-              ] as const
-            ).map(([k, l]) => (
-              <button
-                key={k}
-                onClick={() => setOnlyIssue(k)}
-                className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
-                  onlyIssue === k ? "bg-[#17263d] text-white border-[#17263d]" : "bg-white text-slate-600 border-[#d5dde8]"
-                }`}
-              >
-                {l}
-              </button>
-            ))}
-            {gapFilter && (
-              <button
-                onClick={() => setGapFilter("")}
-                className="px-2 py-0.5 rounded-md text-[11px] font-bold border bg-rose-600 text-white border-rose-600"
-                title="패턴 필터 해제"
-              >
-                {gapFilter} {GAP_KINDS[gapFilter]?.title} ✕
-              </button>
-            )}
-          </div>
-          <div className="text-[11px] text-slate-500">영웅 {filtered.length}명</div>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          {filtered.map((h) => (
-            <div
-              key={h.id}
-              onClick={() => {
-                setSel(h.id);
-                setFormIdx(0);
-              }}
-              className={`flex items-center gap-2.5 px-3 py-1.5 border-b border-[#eef1f5] cursor-pointer ${
-                h.id === sel ? "bg-[#e8f0fe]" : "hover:bg-[#f6f8fa]"
-              }`}
-            >
-              <div className="w-11 h-11 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
-                {h.img && <img src={h.img} alt="" className="w-full h-full object-cover" loading="lazy" />}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-bold truncate">
-                  {h.name}
-                  {h.forms.some((f) => f.form === "각성") && (
-                    <span className="ml-1 text-[9px] px-1 rounded bg-amber-100 text-amber-700 align-middle">각성</span>
-                  )}
-                </div>
-                <div className="text-[10.5px] text-slate-500 truncate">
-                  {h.rar} · {h.role} · {h.atk}
-                </div>
-              </div>
-              <div className="flex flex-col items-end gap-0.5">
-                {h.counts.gap > 0 && <SevBadge sev="gap" n={h.counts.gap} small />}
-                {h.counts.wrong > 0 && <SevBadge sev="wrong" n={h.counts.wrong} small />}
-                {h.handMade > 0 && (
-                  <span title="DB 에 op 가 없어 Claude 가 직접 나눠 본 스킬 수" className="px-1 rounded text-[10px] font-bold bg-teal-600 text-white whitespace-nowrap">
-                    직접 {h.handMade}
-                  </span>
-                )}
-              </div>
-            </div>
-          ))}
-          {!filtered.length && <div className="p-6 text-center text-[12px] text-slate-400">조건에 맞는 영웅이 없어요.</div>}
-        </div>
-      </aside>
-
-      {/* ── 오른쪽 ── */}
-      <main className="flex-1 min-w-0 p-5 space-y-4">
-        {/* 전체 통계 */}
-        <div className="bg-white border border-[#e3e8ef] rounded-xl px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px]">
-          <span className="font-bold">전체 {totals.skills}개 스킬 자동 점검</span>
-          <span className="text-slate-500">
-            표현 불가 줄이 있는 스킬 <b className="text-rose-600">{totals.skillsWithGap}</b>개
-          </span>
-          <span className="flex gap-1.5">
-            {SEVS.map((s) => (
-              <SevBadge key={s} sev={s} n={totals.t[s]} />
-            ))}
-          </span>
-          <span className="text-[11px] text-slate-400 ml-auto">원문 글 규칙으로 자동 판정 · 참고용 (DB·엔진 변경 없음)</span>
-        </div>
-
-        {showCatalog && (
-          <GapCatalog
-            byGap={totals.byGap}
-            onPick={(id) => {
-              setGapFilter(id);
-              setShowCatalog(false);
-            }}
-          />
-        )}
-
-        {hero && form && (
-          <>
-            {/* 영웅 사진 + 스킬별 요약 */}
-            <section className="bg-white border border-[#e3e8ef] rounded-xl p-4 flex gap-5">
-              <div className="w-[150px] flex-none">
-                <div className="w-[150px] h-[150px] rounded-xl overflow-hidden bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee] shadow-sm">
-                  {(form.img || hero.img) && <img src={form.img || hero.img} alt="" className="w-full h-full object-cover" />}
-                </div>
-                <div className="mt-2 text-[17px] font-extrabold leading-tight">{hero.name}</div>
-                <div className="text-[11px] text-slate-500 leading-snug">
-                  {hero.rar} · {hero.role} · {hero.atk}
-                  <br />
-                  {hero.fac}
-                </div>
-                {hero.forms.length > 1 && (
-                  <div className="mt-2 inline-flex rounded-lg border border-[#d5dde8] overflow-hidden">
-                    {hero.forms.map((f, i) => (
-                      <button
-                        key={f.id}
-                        onClick={() => setFormIdx(i)}
-                        className={`px-2.5 py-1 text-[11px] font-bold ${
-                          i === formIdx ? "bg-[#2f6fed] text-white" : "bg-white text-slate-600"
-                        }`}
-                      >
-                        {f.form}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-2">
-                  <h2 className="text-[14px] font-extrabold">스킬별 Micro-Op 요약</h2>
-                  <span className="text-[11px] text-slate-400">색 점 = op 종류 · 숫자 = 실행 순서</span>
-                </div>
-                <table className="w-full text-[12px]">
-                  <tbody>
-                    {form.skills.map((s) => (
-                      <tr key={s.row.id} className="border-t border-[#eef1f5] align-top">
-                        <td className="py-1.5 pr-2 w-[150px]">
-                          <a href={`#sk-${s.row.id}`} className="font-bold hover:text-[#2f6fed]">
-                            <span className="text-[10px] text-slate-400 mr-1">{SLOT_LABEL[s.row.slot] || s.row.slot}</span>
-                            {s.row.name}
-                          </a>
-                          {isHM(s) && (
-                            <div className="mt-0.5">
-                              <span className="px-1 rounded text-[10px] font-bold bg-teal-600 text-white">Claude 직접 작성 op</span>
-                            </div>
-                          )}
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          <div className="flex flex-wrap gap-1">
-                            {s.ops.map((op, i) => (
-                              <span
-                                key={i}
-                                title={`${OP_KIND_META[op.opKind as keyof typeof OP_KIND_META]?.label || op.opKind} · ${op.target || ""} · ${opValueText(op)}`}
-                                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] ${
-                                  isHM(s)
-                                    ? "border-teal-500 border-dashed bg-teal-50"
-                                    : s.ana.opFindings[i]
-                                    ? "border-fuchsia-400 bg-fuchsia-50"
-                                    : "border-[#e3e8ef] bg-[#f8fafc]"
-                                }`}
-                              >
-                                <span className="text-[9.5px] text-slate-400 tabular-nums">{i + 1}</span>
-                                <KindDot kind={op.opKind} />
-                                {String(op.name || "").replace(/^-/, "")}
-                              </span>
-                            ))}
-                            {!s.ops.length && <span className="text-[11px] text-slate-400">op 없음</span>}
-                          </div>
-                        </td>
-                        <td className="py-1.5 w-[150px] text-right">
-                          <div className="flex flex-wrap gap-1 justify-end">
-                            {SEVS.map((sv) => (s.ana.counts[sv] ? <SevBadge key={sv} sev={sv} n={s.ana.counts[sv]} small /> : null))}
-                            {!SEVS.some((sv) => s.ana.counts[sv]) && (
-                              <span className="text-[10.5px] font-bold text-emerald-600">표현 가능</span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <Legend />
-              </div>
-            </section>
-
-            {/* 스킬별 상세 */}
-            {form.skills.map((s) => (
-              <SkillDetail key={s.row.id} s={s} />
-            ))}
-          </>
-        )}
-      </main>
-    </div>
-  );
-}
-
-function Legend() {
+export function Legend() {
   return (
     <div className="mt-3 pt-2 border-t border-dashed border-[#e3e8ef] flex flex-wrap gap-x-3 gap-y-1 text-[10.5px] text-slate-500">
       {SEVS.map((s) => (
@@ -570,7 +281,7 @@ function Legend() {
   );
 }
 
-function GapCatalog({
+export function GapCatalog({
   byGap,
   onPick,
 }: {

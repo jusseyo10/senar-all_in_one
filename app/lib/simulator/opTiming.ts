@@ -13,23 +13,64 @@ import type { EditableMicroOp } from "./simTypes";
 import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 
-export type OpTiming = "interrupt" | "after_damage" | "after_macro" | "after_skill" | "enqueue";
+/**
+ * 발동 시점 (2026-12-06 확정 구조, docs/SIMULATOR_ENGINE.md '행동 정산'):
+ *  0 턴 시작 → [행동] 1 선언 → 2 타격 중(macro 마다) → 3 macro 끝 → 4 행동 정산 ①②③ → 5 IRQ 실행 → 6 EQ → 7 턴 종료
+ * 고를 수 있는 값
+ *  - instant     사건 순간 바로 (1 선언 때 생긴 사건이면 선언, 타격 중이면 그 타격 안)
+ *  - after_macro 3 그 사건이 난 macro op 가 끝난 뒤 (권능 보호막 자리)
+ *  - settle_1/2/3 4 행동 정산 ① 생존 후속 / ② 연속 발동·처치 시 / ③ 사망·상태 반응 (행동 끝나자마자 IRQ 맨 위 한 묶음)
+ *  - enqueue     6 EQ (차례 전체 IRQ 가 빈 뒤, 덱 맨 뒤)
+ * 예전 값(interrupt·after_damage·after_skill)은 normalizeOpTiming 으로 새 값으로 읽는다.
+ */
+export type OpTiming = "instant" | "after_macro" | "settle_1" | "settle_2" | "settle_3" | "enqueue";
+type LegacyOpTiming = "interrupt" | "after_damage" | "after_skill";
 
-/** after_skill(상대 스킬 전체 끝난 뒤)은 enqueue 와 합침 (사용자 2026-12-05). 예전 저장값은 enqueue 로 읽음 */
-export const OP_TIMINGS: OpTiming[] = ["interrupt", "after_damage", "after_macro", "enqueue"];
+export const OP_TIMINGS: OpTiming[] = ["instant", "after_macro", "settle_1", "settle_2", "settle_3", "enqueue"];
 
 export const OP_TIMING_LABEL: Record<OpTiming, string> = {
-  interrupt: "즉시 (타격 중 바로)",
-  after_damage: "피해 직후",
-  after_macro: "그 macro op 끝난 뒤",
-  after_skill: "별개 enqueue (행동 뒤 적재)",
-  enqueue: "별개 enqueue (행동 뒤 적재)",
+  instant: "1·2 사건 순간 바로",
+  after_macro: "3 macro 끝",
+  settle_1: "4 행동 정산 ① 생존 후속",
+  settle_2: "4 행동 정산 ② 연속 발동·처치 시",
+  settle_3: "4 행동 정산 ③ 사망·상태 반응",
+  enqueue: "6 EQ (차례 끝 적재)",
 };
+
+/** 예전 저장값 → 새 값 (interrupt = 즉시 = 사건 순간, after_damage = 피해 직후 = 전부 부활·불사·불굴 후속 → ①, after_skill = enqueue) */
+const LEGACY_TIMING: Record<LegacyOpTiming, OpTiming> = { interrupt: "instant", after_damage: "settle_1", after_skill: "enqueue" };
 
 export const OP_TIMING_META_KEY = "op_timing_v1";
 
-export function isOpTiming(v: unknown): v is OpTiming {
-  return typeof v === "string" && ([...OP_TIMINGS, "after_skill"] as string[]).includes(v);
+/** 저장값 → 시점 (예전 값 변환, 모르는 값은 undefined) */
+export function normalizeOpTiming(v: unknown): OpTiming | undefined {
+  if (typeof v !== "string") return undefined;
+  if ((OP_TIMINGS as string[]).includes(v)) return v as OpTiming;
+  return LEGACY_TIMING[v as LegacyOpTiming];
+}
+
+export function isOpTiming(v: unknown): boolean {
+  return normalizeOpTiming(v) !== undefined;
+}
+
+/** 화면용 0~7 단계 (발동 순서 편집기·15절 설명) */
+export const ACTION_STAGES: Array<{ no: number; key: string; name: string; desc: string }> = [
+  { no: 0, key: "turn_start", name: "턴 시작", desc: "자기 기본 공격 차례에만. 지속 피해 틱마다 타격 1번짜리 작은 행동 (발동·적중 X, 방호·링크 X)" },
+  { no: 1, key: "declare", name: "선언", desc: "[행동] 기본 공격·스킬 선언. 자기 공격 '1회 발동 시'(중첩형 제외)는 여기서 피해 전에 바로, N회 도달은 EQ 에 적재" },
+  { no: 2, key: "hit", name: "타격 중", desc: "macro op 마다 원문 순서대로 피해·효과. 피해 때 생존 판정(권능이 남은 타 막기, 부활·불사·불굴은 사망 처리만)" },
+  { no: 3, key: "macro_end", name: "macro 끝", desc: "그 macro op 가 끝난 직후, 원문 다음 줄 전. 권능 보호막·'권능 발동 시' 후속" },
+  { no: 4, key: "settle", name: "행동 정산", desc: "행동이 끝나자마자 모아 둔 반응을 IRQ 맨 위에 한 묶음으로. ① 생존 후속(부활 실행·부활/불사/불굴 시·CC 걸릴 시) ② 연속 발동·처치 시 ③ 사망 시 반응·HP N% 이하. 같은 칸은 속공 → 진형" },
+  { no: 5, key: "irq", name: "IRQ 실행", desc: "맨 위부터 꺼내 실행. 꺼낸 것도 각자 하나의 [행동]이라 다시 1~4 를 거침 (파생 IRQ 는 맨 위)" },
+  { no: 6, key: "eq", name: "EQ", desc: "차례 전체 IRQ 가 빈 뒤. N회 발동 시·N회 적중당할 시·반격·엄호·협공·'~발동 시 아래 효과 부여'" },
+  { no: 7, key: "turn_end", name: "턴 종료", desc: "턴제 효과 1턴 감소(기본 공격 차례만, 감소 먼저). 만료로 죽으면 다시 4 정산" },
+];
+
+/** 시점 → 단계 번호 (instant 는 사건이 선언이면 1, 아니면 2) */
+export function stageOfTiming(t: OpTiming, declareEvent = false): number {
+  if (t === "instant") return declareEvent ? 1 : 2;
+  if (t === "after_macro") return 3;
+  if (t === "enqueue") return 6;
+  return 4;
 }
 
 export const SURVIVAL_KINDS = ["authority", "revive", "immortality", "indomitable"] as const;
@@ -99,6 +140,14 @@ export interface OpTimingItem {
   effects: string[];
   /** 설정이 없을 때 엔진 기본 동작 */
   defaultLabel: string;
+  /** 설정이 없을 때 엔진 기본 시점 (opWatch.schedule·scheduleSurvival 과 같은 규칙) */
+  defaultTiming: OpTiming;
+  /** 사건이 자기 공격 선언(1)인지 — instant 를 1 선언 칸에 둘지 */
+  declareEvent?: boolean;
+  /** 이 항목에 든 op id (발동 순서 편집기가 op 와 잇는다) */
+  opIds?: string[];
+  /** 발동 코드 (parseWatchTrigger) */
+  code?: string;
   /** 스킬 원문 줄 (부가효과 상세 전까지, 첫 줄 스킬 이름 뺌) — 같은 스킬 항목끼리 같은 배열 */
   raw?: string[];
   /** 이 항목이 가리키는 원문 줄 번호 (raw 기준) */
@@ -178,7 +227,7 @@ const SURVIVAL_LINE_RE: Record<SurvivalKind, RegExp> = {
   indomitable: /불굴/,
 };
 
-const t0code = (ops: EditableMicroOp[]) => (ops[0] ? parseWatchTrigger(ops[0])?.code : undefined);
+const t0code = (ops: EditableMicroOp[]) => (ops[0] ? parseWatchTrigger(ops[0])?.code ?? SELF_TRIGGER_CODE[String(ops[0].triggerType)] : undefined);
 
 /** 포털 표에 보여 줄 항목 목록 (DB 스킬 행에서 만든다) */
 export function listOpTimingItems(
@@ -220,7 +269,8 @@ export function listOpTimingItems(
         if (seenSurvival.has(key)) continue;
         seenSurvival.add(key);
         const lineIdx = base.raw.map((l, k) => (l.startsWith("-") && SURVIVAL_LINE_RE[kind].test(l) && !/시,/.test(l) ? k : -1)).filter((k) => k >= 0);
-        out.push({ ...base, key, lineIdx, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultLabel: SURVIVAL_DEFAULT_TIMING[kind] ? OP_TIMING_LABEL[SURVIVAL_DEFAULT_TIMING[kind]!] : "행동 정산 ① (그 행동 끝난 직후, 그때까지 사망 상태)" });
+        const dt: OpTiming = SURVIVAL_DEFAULT_TIMING[kind] ?? "settle_1";
+        out.push({ ...base, key, lineIdx, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultTiming: dt, defaultLabel: dt === "after_macro" ? `${OP_TIMING_LABEL.after_macro} (권능 보호막)` : "4 행동 정산 ① (그 행동 끝날 때까지 사망 상태)" });
       }
     }
 
@@ -245,8 +295,29 @@ export function listOpTimingItems(
         .map((o) => (o.condition && o.condition !== "즉시" ? conditionTail(o.condition) : ""))
         .filter(Boolean)
         .sort((a, b) => b.length - a.length)[0];
-      const isInt = g.ops.some((o) => o.queueType === "Interrupt") || t0code(g.ops) === "on_self_cc";
+      const code = t0code(g.ops) ?? "";
+      const isInt = g.ops.some((o) => o.queueType === "Interrupt") || code === "on_self_cc";
       const below = isBelowEffectGroup(sk.raw_excerpt, g.ops);
+      const need = g.ops[0] ? parseWatchTrigger(g.ops[0])?.count ?? g.ops[0].triggerCount ?? 1 : 1;
+      const stackType = g.ops.some((o) => /\d+\s*(?:중첩|레벨\s*증가)/.test(String(o.coeffOrValue || "")));
+      const declare = /^self_(attack|basic|skill)_count$/.test(code) && Number(need) === 1 && !stackType;
+      const survivalSelf =
+        /^on_(revive|immortal|indomitable)$/.test(code) &&
+        g.ops.every((o) => (o.targetSide ?? "self") === "self" && !/callSkill:/.test(o.triggerParam || "") && o.payload?.effectName !== "callSkill");
+      // opWatch.schedule 과 같은 순서로 기본 시점을 정한다
+      const [dt, dl]: [OpTiming, string] = below
+        ? ["enqueue", "6 EQ (발동 시 아래 효과 부여)"]
+        : code === "on_authority"
+          ? ["after_macro", "3 macro 끝 (권능 후속)"]
+          : survivalSelf
+            ? ["instant", "살아나는 순간 같이 (자기 효과)"]
+            : declare
+              ? ["instant", "1 선언 때 바로 (피해 전)"]
+              : isInt
+                ? /^on_(revive|immortal|indomitable|self_cc)$/.test(code)
+                  ? ["settle_1", "4 행동 정산 ① 생존 후속"]
+                  : ["settle_3", "4 행동 정산 ③ 사망·상태 반응"]
+                : ["enqueue", "6 EQ (DB Enqueue)"];
       out.push({
         ...base,
         key,
@@ -254,15 +325,11 @@ export function listOpTimingItems(
         lineIdx: linesOfOps(g.ops),
         trigger: cond || g.trigger,
         effects: g.ops.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
-        defaultLabel: below
-          ? "별개 enqueue (아래 효과 부여)"
-          : t0code(g.ops) === "on_authority"
-            ? `${OP_TIMING_LABEL.after_macro} (권능 후속)`
-            : isInt
-            ? ["on_revive", "on_immortal", "on_indomitable", "on_self_cc"].includes(t0code(g.ops) ?? "")
-              ? "행동 정산 ① 생존 후속 (그 행동 끝난 직후)"
-              : "행동 정산 ③ 상태 변화 반응 (그 행동 끝난 직후)"
-            : "별개 enqueue (DB Enqueue)",
+        defaultLabel: dl,
+        defaultTiming: dt,
+        declareEvent: declare,
+        opIds: g.ops.map((o) => o.id),
+        code,
       });
     }
 
@@ -282,7 +349,10 @@ export function listOpTimingItems(
         lineIdx: linesOfOps(cOps),
         trigger: cOps[0].condition || "자신이 적의 공격 N회 적중당할 시",
         effects: cOps.map((o) => `${String(o.name || "").replace(/^-/, "")}: ${o.coeffOrValue}`),
-        defaultLabel: "별개 enqueue (DB Enqueue)",
+        defaultLabel: "6 EQ (DB Enqueue)",
+        defaultTiming: "enqueue",
+        opIds: cOps.map((o) => o.id),
+        code: String(cOps[0].triggerType),
       });
     }
   }

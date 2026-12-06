@@ -74,6 +74,15 @@ interface Props {
   onToast: (msg: string) => void;
   /** 처음에 펼쳐 둘지 (기본 true). 도감·스탯 DB 화면에서는 접어 둔 채로 시작 */
   defaultOpen?: boolean;
+  /** Dev-스킬 ops 탭: op 마다 발동 단계 표시 (예: '2 타격 중 M1', '4③') */
+  stageOf?: (op: EditableMicroOp) => string | undefined;
+  /** Dev-스킬 ops 탭: 저장 전 편집 내용을 발동 순서 보기에 바로 반영 */
+  onDraftChange?: (ops: EditableMicroOp[]) => void;
+  /** 바깥에서 고른 op 를 펼쳐 둠 (발동 순서 보기에서 op 를 누르면) */
+  focusOpId?: string | null;
+  /** 스킬 단위 보기 (Dev-스킬 ops 탭): 머리(호출 방식·속성) + 칸(단계·macro 묶음)마다 op. 없으면 원문 줄 단위 보기 */
+  skillHead?: React.ReactNode;
+  sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" }>;
 }
 
 const gidOf = (op: EditableMicroOp) => op.macroGroupId || `solo_${op.id}`;
@@ -91,10 +100,16 @@ export default function SkillMicroOpsPanel({
   onSaved,
   onToast,
   defaultOpen = true,
+  stageOf,
+  onDraftChange,
+  focusOpId,
+  skillHead,
+  sections,
 }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const [saving, setSaving] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [lineView, setLineView] = useState(false);
   const simAttackType: "physical" | "magic" = attackType?.includes("마법") ? "magic" : "physical";
 
   const dec = useMemo<Dec>(() => {
@@ -134,6 +149,16 @@ export default function SkillMicroOpsPanel({
 
   const placed = useMemo(() => placeOps(draft, dec), [draft, dec]);
   const ops = placed.ops;
+  useEffect(() => {
+    onDraftChange?.(ops);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ops]);
+  useEffect(() => {
+    if (focusOpId) {
+      setOpen(true);
+      setOpenId(focusOpId);
+    }
+  }, [focusOpId]);
   const lineOf = placed.lineOf;
   const setDraft = (fn: (prev: EditableMicroOp[]) => EditableMicroOp[]) => setDraftRaw((prev) => placeOps(fn(placeOps(prev, dec).ops), dec).ops);
 
@@ -364,7 +389,7 @@ export default function SkillMicroOpsPanel({
   const inactive = (op: EditableMicroOp) =>
     (op.transcendenceTag === "t2_add" && transcendence < 2) || (op.transcendenceTag === "t6_add" && transcendence < 6) || (op.transcendenceTag === "t12_add" && transcendence < 12);
 
-  const renderOpRows = (idxs: number[]) =>
+  const renderOpRows = (idxs: number[], noGroup = false) =>
     idxs.map((i) => {
       const op = ops[i];
       const multi = (groupSize.get(groupNo[i]) ?? 1) > 1;
@@ -374,16 +399,16 @@ export default function SkillMicroOpsPanel({
           <button
             type="button"
             onClick={() => setOpenId(sel ? null : op.id)}
-            className={`relative w-full text-left ${OP_COLS} pl-1 pr-3 py-1.5 text-[12.5px] leading-snug ${sel ? "bg-[#e4efff]" : "hover:bg-[#eef2f7]"}`}
+            className={`relative w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1.5 text-[12.5px] leading-snug ${sel ? "bg-[#e4efff]" : "hover:bg-[#eef2f7]"}`}
           >
             <span className="relative self-stretch">
-              {multi && (
+              {!noGroup && multi && (
                 <span
                   className="absolute left-[9px] w-[3px] bg-[#8fa9e8]"
                   style={{ top: groupStart[i] ? 6 : -6, bottom: groupEnd[i] ? 6 : -6, borderRadius: 2 }}
                 />
               )}
-              {groupStart[i] && <span className={`relative ml-[16px] text-[11px] font-bold ${multi ? "text-[#2f55b5]" : "text-[#57606a]"}`}>M{groupNo[i]}</span>}
+              {!noGroup && groupStart[i] && <span className={`relative ml-[16px] text-[11px] font-bold ${multi ? "text-[#2f55b5]" : "text-[#57606a]"}`}>M{groupNo[i]}</span>}
             </span>
             <span className="font-mono text-[11px] text-[#57606a]">{i + 1}</span>
             <span>
@@ -394,7 +419,14 @@ export default function SkillMicroOpsPanel({
             <b className="text-[#0f172a] break-keep">{cleanName(op.name)}</b>
             <span className="text-[#1d4ed8] break-keep">{valueText(op)}</span>
             <span className={`font-semibold break-keep ${op.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{targetText(op)}</span>
-            <span className="text-[#1f2328] break-keep">{trigText(op)}</span>
+            <span className="text-[#1f2328] break-keep">
+              {trigText(op)}
+              {stageOf?.(op) && (
+                <span className="ml-1 inline-block px-1 rounded border border-[#9dbcf2] bg-[#e4efff] text-[11px] font-semibold whitespace-nowrap" title="발동 순서 단계">
+                  {stageOf(op)}
+                </span>
+              )}
+            </span>
             <span className="text-right tabular-nums whitespace-nowrap">{chanceText(op)}</span>
           </button>
           {(op.variants || []).filter((v) => v.minTranscendence > 0).length > 0 && (
@@ -652,6 +684,30 @@ export default function SkillMicroOpsPanel({
     });
   };
 
+  /** 스킬 단위 보기: op 하나 = 한 줄 (왼쪽 = 그 op 의 원문 줄) */
+  const opLineRows = (idxs: number[]) =>
+    idxs.map((i, ri) => {
+      const op = ops[i];
+      const l = lineOf[i] >= 0 ? dec.lines[lineOf[i]] : undefined;
+      return (
+        <React.Fragment key={op.id}>
+          <div className={`px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""}`}>
+            {l ? (
+              <>
+                {l.section === "transcendence" && <span className="mr-1 px-1 rounded bg-[#6741d9] text-white text-[11px] font-semibold">{l.level}초월</span>}
+                {l.section === "upgrade" && <span className="mr-1 px-1 rounded bg-[rgba(209,250,229,.9)] text-[#064e3b] text-[11px] font-semibold">강화</span>}
+                <SkillText text={l.text} />
+              </>
+            ) : (
+              <span>원문 줄 없음</span>
+            )}
+          </div>
+          <div className={`bg-[#f8fafc] ${ri ? "border-t border-[#eaeef2]" : ""}`}>{renderOpRows([i], true)}</div>
+          {openId === op.id && renderEditor(i)}
+        </React.Fragment>
+      );
+    });
+
   const blockBox = (key: string, band: React.ReactNode, head: React.ReactNode, body: React.ReactNode) => (
     <div key={key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
       {band}
@@ -703,8 +759,62 @@ export default function SkillMicroOpsPanel({
         <div className="p-3 border-t border-[#d0d7de] bg-[#fbfcfd] space-y-2.5">
           <div className="overflow-x-auto">
             <div className="space-y-2.5 min-w-[760px]">
-              {!hasLines && <div className="text-[13px]">원문 구성 데이터가 없어 줄을 나눌 수 없어요. 아래에서 op 를 바로 고칠 수 있어요.</div>}
-              {blocks.map((b, bi) => {
+              {sections && (
+                <div className="flex items-center gap-2 text-[12.5px]">
+                  <button type="button" className={BTN} onClick={() => setLineView((v) => !v)}>
+                    {lineView ? "스킬 단위로 보기" : "원문 줄 단위로 보기"}
+                  </button>
+                  <span>{lineView ? "원문 구역 순서 (예전 보기)" : "호출 방식 → 단계·macro 묶음 순서 (엔진 실행 순서)"}</span>
+                </div>
+              )}
+              {sections && !lineView && skillHead}
+              {sections && !lineView && (() => {
+                const secs = sections(ops);
+                const used = new Set(secs.flatMap((x) => x.opIds));
+                const idxOf = new Map(ops.map((o, i) => [o.id, i]));
+                const rest = ops.map((_, i) => i).filter((i) => !used.has(ops[i].id));
+                return (
+                  <>
+                    {secs.map((sec) => {
+                      const idxs = sec.opIds.map((id) => idxOf.get(id)).filter((x): x is number => x !== undefined);
+                      const headCls =
+                        sec.tone === "macro" ? "bg-[#eef3ff]" : sec.tone === "item" ? "bg-[#f6f8fa]" : "bg-[#f1f2f4]";
+                      return (
+                        <div key={sec.key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+                          <div className={`px-3 py-1.5 text-[13px] ${headCls}`}>{sec.head}</div>
+                          {idxs.length > 0 && (
+                            <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">
+                              <div className="px-3 pt-1.5 pb-1 text-[12px] font-semibold text-[#1f2328] border-b border-[#eaeef2]">원문 줄</div>
+                              <div className="pt-1.5 pb-1 border-b border-[#eaeef2] bg-[#f8fafc]">
+                                <div className={`${OP_COLS_NG} pl-1 pr-3 text-[12px] font-semibold text-[#1f2328]`}>
+                                  <span />
+                                  <span>#</span>
+                                  <span>종류</span>
+                                  <span>효과</span>
+                                  <span>수치</span>
+                                  <span>대상</span>
+                                  <span>발동</span>
+                                  <span className="text-right">확률</span>
+                                </div>
+                              </div>
+                              {opLineRows(idxs)}
+                            </div>
+                          )}
+                          {sec.tail && <div className="px-3 py-1.5 border-t border-[#eaeef2] text-[12.5px]">{sec.tail}</div>}
+                        </div>
+                      );
+                    })}
+                    {rest.length > 0 && (
+                      <div className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+                        <div className="px-3 py-1.5 text-[13px] font-semibold bg-[#f1f2f4]">어느 단계에도 안 들어간 op</div>
+                        <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">{opLineRows(rest)}</div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+              {(!sections || lineView) && !hasLines && <div className="text-[13px]">원문 구성 데이터가 없어 줄을 나눌 수 없어요. 아래에서 op 를 바로 고칠 수 있어요.</div>}
+              {(!sections || lineView) && blocks.map((b, bi) => {
                 const enemy = /적/.test(b.header);
                 const band =
                   b.section === "upgrade" ? (
@@ -723,7 +833,7 @@ export default function SkillMicroOpsPanel({
                 );
                 return blockBox(`${bi}|${b.key}`, band, head, lineRows(b.lis));
               })}
-              {(orphanIdx.length > 0 || !hasLines) &&
+              {(!sections || lineView) && (orphanIdx.length > 0 || !hasLines) &&
                 blockBox(
                   "orphan",
                   null,
@@ -769,6 +879,8 @@ export default function SkillMicroOpsPanel({
 }
 
 const OP_COLS = "grid grid-cols-[46px_20px_92px_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
+/** 스킬 단위 보기: macro 묶음은 바깥 상자라 '묶음' 칸 없음 */
+const OP_COLS_NG = "grid grid-cols-[2px_20px_92px_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
 
 function VariantRow({
   op,
