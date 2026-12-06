@@ -909,9 +909,10 @@ export default function SkillMicroOpsPanel({
                           </div>
                           {idxs.length > 0 && (
                             <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">
-                              <div className="px-3 pt-1.5 pb-1 text-[12px] font-semibold text-[#1f2328] border-b border-[#eaeef2]">원문 줄</div>
-                              <div className="pt-1.5 pb-1 border-b border-[#eaeef2] bg-[#f8fafc]">
-                                <div className={`${OP_COLS_NG} pl-1 pr-3 text-[12px] font-semibold text-[#1f2328]`}>
+                              {/* 표 머리줄 = 연한 회청 배경 + 굵은 글씨 + 두꺼운 아래 선 (사용자 2026-12-06: 제목·내용 구분) */}
+                              <div className="px-3 pt-1.5 pb-1 text-[12.5px] font-bold text-[#1f2328] border-b-2 border-[#c9d3df] bg-[#e9eef5]">원문 줄</div>
+                              <div className="pt-1.5 pb-1 border-b-2 border-[#c9d3df] bg-[#e9eef5]">
+                                <div className={`${OP_COLS_NG} pl-1 pr-3 text-[12.5px] font-bold text-[#1f2328]`}>
                                   <span />
                                   <span>#</span>
                                   <span>종류</span>
