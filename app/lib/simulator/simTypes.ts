@@ -952,6 +952,11 @@ export interface EditableMicroOp {
   maxPerRound?: number;
   payload?: MicroOpPayload;
   variants?: MicroOpVariant[];
+  /**
+   * 스킬 강화 전 값 (스킬 강화 '효과 상승·확률 상승·턴 상승' 이 바꾼 칸의 원래 값).
+   * 스킬 강화 OFF 면 엔진이 이 값으로 되돌려 쓴다. 강화로 바뀐 칸이 없으면 비어 있음 (C 1.5단계, 2026-12-06)
+   */
+  upgradeBase?: Partial<Pick<EditableMicroOp, "name" | "target" | "targetSide" | "targetSelector" | "targetCount" | "chancePct" | "maxPerBattle" | "payload">>;
 }
 
 export interface HeroSkillMicroOpsOverride {

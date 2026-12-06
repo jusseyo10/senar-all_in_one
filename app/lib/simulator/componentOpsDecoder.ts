@@ -1476,7 +1476,18 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       return;
     }
     if (level === 0) {
-      // 강화는 항상 적용: 값을 바로 덮는다
+      // 강화는 항상 적용: 값을 바로 덮는다. 덮기 전 값은 upgradeBase 에 남겨 스킬 강화 OFF 때 엔진이 되돌려 쓴다
+      if (!target.upgradeBase)
+        target.upgradeBase = {
+          name: target.name,
+          target: target.target,
+          targetSide: target.targetSide,
+          targetSelector: target.targetSelector,
+          targetCount: target.targetCount,
+          chancePct: target.chancePct,
+          maxPerBattle: target.maxPerBattle,
+          payload: target.payload ? JSON.parse(JSON.stringify(target.payload)) : undefined,
+        };
       if (v.chancePct !== undefined) target.chancePct = v.chancePct;
       if (v.maxPerBattle !== undefined) target.maxPerBattle = v.maxPerBattle;
       if (v.name) target.name = v.name;
