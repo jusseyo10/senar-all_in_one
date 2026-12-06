@@ -12,7 +12,7 @@ import { compareHeroes } from "./heroReleaseDates";
 
 export interface EncyclopediaHooks {
   /** 스킬 목록을 다시 그릴 때마다 호출. host 에 Micro-Ops 패널을 붙인다. */
-  onSkills: (info: { heroId: string; formId: string; tr: number; slots: Array<{ skillId: string; host: HTMLElement }> }) => void;
+  onSkills: (info: { heroId: string; formId: string; formName?: string; tr: number; slots: Array<{ skillId: string; host: HTMLElement }> }) => void;
   /** 왼쪽 위 도구 칸(tools)·프로필 아래 칸(prof) 자리. React 화면을 여기에 붙인다 */
   onHosts?: (hosts: Record<string, HTMLElement>) => void;
 }
@@ -71,7 +71,7 @@ function attachMo() {
     slot.replaceWith(host);
     slots.push({ skillId: id, host });
   });
-  hooks.onSkills({ heroId: h.id, formId: f.id, tr: S.tr, slots });
+  hooks.onSkills({ heroId: h.id, formId: f.id, formName: f.form, tr: S.tr, slots });
 }
 
 /* 영웅 목록 순서(등급 → 각성 → 최신 출시)와 출시일 표: heroReleaseDates.ts */
