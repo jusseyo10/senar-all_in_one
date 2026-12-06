@@ -835,10 +835,13 @@ export function createWatchTable(rt: WatchRuntime) {
       case "turn_extend": {
         // 턴제 버프 증가 N턴 (본래 턴 초과 불가)
         const n = p.amount ?? Number((op.coeffOrValue.match(/(\d+)\s*턴/) || [])[1] ?? 1);
+        // 적 대상·'디버프' = 턴제 디버프 증가, 아니면 턴제 버프 증가. 둘 다 본래 턴 초과 불가 (효과 사전)
+        const deb = op.targetSide === "enemy" || /디버프/.test(name);
+        const isKind = (m: { kind: string }) => (deb ? m.kind === "debuff" || m.kind === "cc" || m.kind === "dot" : m.kind === "buff" || m.kind === "hot");
         for (const t of targets)
           for (const m of t.fifoMods)
-            if ((m.kind === "buff" || m.kind === "hot") && m.turnsRemaining < 999) m.turnsRemaining = Math.min(m.initialTurns ?? m.turnsRemaining, m.turnsRemaining + n);
-        rt.pushLog("passive_proc", label, `턴제 버프 증가 ${n}턴`, owner);
+            if (isKind(m) && m.turnsRemaining < 99) m.turnsRemaining = Math.min(m.initialTurns ?? m.turnsRemaining, m.turnsRemaining + n);
+        rt.pushLog("passive_proc", label, `턴제 ${deb ? "디버프" : "버프"} 증가 ${n}턴`, owner);
         return;
       }
       default:

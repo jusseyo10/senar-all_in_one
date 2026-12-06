@@ -126,7 +126,8 @@ function evalBonusOps(
   for (const op of ops) {
     if (op.opKind !== "conditional_bonus_damage") continue;
     if (op.triggerType && op.triggerType !== "immediate" && op.triggerType !== "on_hit") continue;
-    const everyHit = /각\s*공격\s*마다|각\s*공격마다/.test(op.coeffOrValue || "");
+    // '약점 공격 피해 발생 시 추가 피해' 도 각 공격마다 (약점 판정이 스킬 단위라 모든 타가 약점, 사용자 2026-12-06 루리)
+    const everyHit = /각\s*공격\s*마다|각\s*공격마다|약점\s*공격\s*(?:피해\s*)?발생\s*시/.test(op.coeffOrValue || "");
     if (!everyHit && hitIndex > 0) continue;
     const c = evalCondition(op, caster, target, units);
     if (!c) continue;

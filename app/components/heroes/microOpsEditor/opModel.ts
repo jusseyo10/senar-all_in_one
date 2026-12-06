@@ -225,7 +225,7 @@ export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload ||
   let v = formatPayloadSummary(op.opKind, rest);
   // 조건부 추가 피해 = 타격을 새로 만들지 않고 주 피해 타격의 계수에 더함 (엔진 bonusDamage). '× 1타' 로 보이면 추가타로 오해 (사용자 2026-12-06)
   if (op.opKind === "conditional_bonus_damage") {
-    const every = /각\s*공격\s*마다/.test(String(op.coeffOrValue || ""));
+    const every = /각\s*공격\s*마다|약점\s*공격\s*(?:피해\s*)?발생\s*시/.test(String(op.coeffOrValue || ""));
     const txt = String(op.coeffOrValue || "");
     const per = txt.match(/보유하고\s*있는\s*(디버프|버프)\s*1개당/);
     const perCap = txt.match(/\[최대\s*(\d+)개\]/)?.[1];

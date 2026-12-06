@@ -3031,6 +3031,8 @@ export function runNvsNBattle(params: {
           } else {
             // 해제한 디버프 1개당 1개씩 (관우·하연 지속 회복). 해제가 없으면 안 걸림
             const allyRepeat = app.mod.perDispelledDebuff ? (allyDispelledByTarget.get(mt.spec.unitId) ?? 0) : 1;
+            // '적용 없음' 이유를 로그에 남김 (사용자 2026-12-06 점검)
+            if (allyRepeat <= 0) notes.push({ kind: "blocked", text: `${mt.spec.name}: 해제한 디버프 없음 → ${app.mod.label} 없음` });
             for (let ri = 0; ri < allyRepeat; ri++) {
             const modToAdd = app.mod.perDispelledDebuff ? { ...app.mod, key: `${app.mod.key}_${caster.spec.unitId}_${ri}` } : app.mod;
             if (rng.chance(app.mod.baseChance)) {
@@ -3039,6 +3041,10 @@ export function runNvsNBattle(params: {
                   kind: "buff",
                   text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.turns}턴) 획득`,
                 });
+              } else if (tSnap.buffBlocked && (app.mod.kind === "buff" || app.mod.kind === "hot" || app.mod.kind === "shield")) {
+                notes.push({ kind: "blocked", text: `${mt.spec.name}: 버프 차단으로 ${app.mod.label} 미적용` });
+              } else {
+                notes.push({ kind: "blocked", text: `${mt.spec.name}: ${app.mod.label} 미적용 (같은 효과가 더 크게 있음 등)` });
               }
             }
             }
@@ -3086,8 +3092,12 @@ export function runNvsNBattle(params: {
                 m.turnsRemaining > 0 &&
                 m.turnsRemaining < 99
               ) {
-                m.turnsRemaining += extTurns;
-                extendedCnt += 1;
+                // 디버프의 본래 턴을 넘을 수 없음 (효과 사전 '턴제 디버프 증가', 사용자 2026-12-06)
+                const next = Math.min(m.initialTurns ?? m.turnsRemaining, m.turnsRemaining + extTurns);
+                if (next > m.turnsRemaining) {
+                  m.turnsRemaining = next;
+                  extendedCnt += 1;
+                }
               }
             }
             if (extendedCnt > 0) {

@@ -43,6 +43,9 @@ export function countTargetStatuses(u: UnitState, kind: "buff" | "debuff"): numb
   const fifo = u.fifoMods.filter((m) =>
     kind === "debuff" ? m.kind === "debuff" || m.kind === "dot" || m.kind === "cc" : m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
   ).length;
-  const perm = new Set(u.permanentMods.filter((m) => m.kind === kind).map((m) => m.label)).size;
-  return fifo + perm;
+  // 펫·진형 보너스는 효과 아이콘이 아니라 제외
+  const perm = new Set(u.permanentMods.filter((m) => m.kind === kind && !/^(pet_|formation_)/.test(m.key)).map((m) => m.label)).size;
+  // 피해 무효화는 칸(nullifyHitsRemaining)으로만 들고 있어 따로 1개 (봉월문 등, 사용자 2026-12-06)
+  const nullify = kind === "buff" && u.nullifyHitsRemaining > 0 && !u.fifoMods.some((m) => /무효화/.test(m.label)) ? 1 : 0;
+  return fifo + perm + nullify;
 }
