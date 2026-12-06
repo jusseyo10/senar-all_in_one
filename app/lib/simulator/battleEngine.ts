@@ -2592,7 +2592,10 @@ export function runNvsNBattle(params: {
         wasAliveMap.set(t.spec.unitId, t.alive);
         prevDeathCountMap.set(t.spec.unitId, t.deathCount);
         const tSnap = computeUnitCombatSnapshot(t);
-        const roll = rollTargetHitDecision({
+        // 고정 피해만 있는 스킬은 빗나감이 없음 (인게임 도움말 '고정 피해: 치명타·막기·빗나감 불가', 사용자 2026-12-06)
+        const fixedOnly =
+          (skill.fixedDamagePerHit ?? 0) > 0 && skill.atkCoeffPerHit === 0 && skill.defCoeffPerHit === 0 && skill.casterMaxHpCoeffPerHit === 0 && skill.targetMaxHpCoeffPerHit === 0;
+        const roll = fixedOnly ? { hit: true as const } : rollTargetHitDecision({
           attacker: caster,
           defender: t,
           atkSnap: casterSnap,
@@ -3317,6 +3320,7 @@ export function runNvsNBattle(params: {
               let baseBd: Omit<DamageBreakdown, "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered">;
 
               if (isSkillFixed) {
+                singleMiss = false; // 고정 피해 = 빗나감 불가 (인게임 도움말)
                 rawHitDmg = Math.max(0, Math.floor((skill.fixedDamagePerHit ?? 0) * powerScale));
                 baseBd = {
                   attackerName: caster.spec.name,
@@ -4495,8 +4499,8 @@ export function runNvsNBattle(params: {
 
           if (isSkillFixed) {
             rawHitDmg = Math.floor((skill.fixedDamagePerHit ?? 0) * powerScale);
-            singleMiss = hitIsMiss;
-            if (singleMiss) rawHitDmg = Math.floor(rawHitDmg * 0.8);
+            // 고정 피해 = 빗나감 불가 (인게임 도움말)
+            singleMiss = false;
             baseBd = {
               attackerName: caster.spec.name,
               defenderName: target.spec.name,
