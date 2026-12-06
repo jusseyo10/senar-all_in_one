@@ -233,7 +233,7 @@ export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload ||
     const mult = per ? ` × 대상 ${per[1]} 수${perCap ? `(최대 ${perCap})` : ""}` : perStack ? ` × [${perStack[1]}] ${perStack[2]}중첩당` : "";
     // 주 피해가 1타면 그냥 '+ 계수', 여러 타면 '각 타격에 +' / '첫 타격에만 +' (사용자 2026-12-06)
     const hits = mainHitsNow ?? 0;
-    const head = every ? (hits === 1 ? "+" : "각 타격에 +") : hits === 1 ? "+" : hits > 1 ? "첫 타격에만 +" : "+";
+    const head = every ? (hits === 1 ? "+" : "각 타격에 +") : hits === 1 ? "+" : hits > 1 ? "마지막 타격에만 +" : "+";
     v = `${head} ${v.replace(/\s*×\s*\d+타$/, "")}${mult}${!every && hits === 0 ? " (스킬당 1번)" : ""}`;
   }
   // 대상 현재 생명력 비례 피해량 증가 (피해 op 칸)

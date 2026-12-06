@@ -3,7 +3,7 @@
  *
  * 스킬의 주 피해 한 타마다 불러서, 조건이 맞는 추가 피해 op 의 계수를 그 타의 계수에 더한다.
  *  - 치명타 발생 시 / 약점 공격 발생 시: 판정 뒤에 정해지므로 onCrit/onWeak 계수로 따로 돌려주고 computeSingleHitDamage 가 판정 후 더한다
- *  - "각 공격마다" 가 없으면 첫 타에만 붙인다
+ *  - "각 공격마다" 가 없으면 마지막 타에만 붙인다 (스킬당 한 번)
  *  - 탑 한정·자원 소모(인고·마력 정화) 줄은 실행하지 않는다
  * 추가 피해 부분의 관통·방어 무시는 주 피해 판정을 같이 쓴다(따로 계산하지 않음).
  */
@@ -93,7 +93,7 @@ export function evalBonusDamage(
   // 중첩 소모 추가 피해 (스니퍼 사냥술·에스파다 마력 정화·카르마 인고): 시전 때 엔진이 N개를 소모했으면(consume_on_스킬) 추가
   let consumed: BonusDamageResult | null = null;
   const scb = skill.stackConsumeBonus;
-  if (scb && caster.customCounters[`consume_on_${skill.skillId}`] && (scb.everyHit || hitIndex === 0)) {
+  if (scb && caster.customCounters[`consume_on_${skill.skillId}`] && (scb.everyHit || hitIndex === Math.max(1, skill.hits) - 1)) {
     consumed = { ...ZERO, extraTargetMaxHpCoeff: scb.targetMaxHpPct / 100, extraAtkCoeff: (scb.atkPct ?? 0) / 100, extraDefCoeff: (scb.defPct ?? 0) / 100 };
   }
   const base = evalBonusOps(caster, target, skill, hitIndex, units);
@@ -128,7 +128,8 @@ function evalBonusOps(
     if (op.triggerType && op.triggerType !== "immediate" && op.triggerType !== "on_hit") continue;
     // '약점 공격 피해 발생 시 추가 피해' 도 각 공격마다 (약점 판정이 스킬 단위라 모든 타가 약점, 사용자 2026-12-06 루리)
     const everyHit = /각\s*공격\s*마다|각\s*공격마다|약점\s*공격\s*(?:피해\s*)?발생\s*시/.test(op.coeffOrValue || "");
-    if (!everyHit && hitIndex > 0) continue;
+    // '각 공격마다' 가 없으면 스킬당 한 번 = 마지막 타격에 더함 (사용자 인게임 확인 2026-12-06: 카일 2스 강자 주시 1타 70%, 2타 70+65%)
+    if (!everyHit && hitIndex !== Math.max(1, skill.hits) - 1) continue;
     const c = evalCondition(op, caster, target, units);
     if (!c) continue;
     out = out ?? { ...ZERO };
