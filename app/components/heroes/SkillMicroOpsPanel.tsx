@@ -4,7 +4,7 @@
  * Micro-Ops 편집기 (원문 대조형, 2026-12-05 개편)
  * - 14절 '새 분해기 보기'와 같은 모양: 원문 블록(대상·조건) 안에서 왼쪽 = 원문 줄, 오른쪽 = 그 줄의 op
  * - op 줄을 누르면 원문 줄 바로 아래에 편집 칸이 열림 (한 번에 하나)
- * - 묶음(Macro): 같은 macroGroupId 로 이어진 op 는 왼쪽 세로선으로 이어 보여 줌. 위와 묶기·여기서 나누기
+ * - 묶음(Macro): 같은 macroGroupId 로 이어진 op 는 왼쪽 세로선으로 이어 보여 줌. 위 Sub-macro에 묶기·Sub-macro op 나누기
  * - 딸린 op(타격당 효과·횟수 다 차면)로 넣기·꺼내기, 다른 원문 줄로 옮기기, 줄마다 op 추가
  * - 저장 형식은 기존 micro_ops_json 그대로. op 가 붙은 원문 줄은 payload.srcLine 에 남김(엔진은 무시)
  * - 원문 글(coeffOrValue·condition)은 엔진이 읽는 곳이 있어 수치를 바꿔도 자동으로 덮지 않음
@@ -477,13 +477,13 @@ export default function SkillMicroOpsPanel({
             <ArrowDown className="w-3.5 h-3.5" />
           </button>
           {prevOp && !sameAsPrev && (
-            <button type="button" className={BTN} onClick={() => bindUp(i)}>
-              위 op와 묶기
+            <button type="button" className={BTN} onClick={() => bindUp(i)} title="이 op 를 바로 위 op 의 sub-macro(같은 macro 묶음)에 넣음">
+              위 Sub-macro에 묶기
             </button>
           )}
           {sameAsPrev && (
-            <button type="button" className={BTN} onClick={() => splitHere(i)}>
-              여기서 나누기
+            <button type="button" className={BTN} onClick={() => splitHere(i)} title="이 op 부터 새 sub-macro 로 나눔 (위 op 들과 다른 macro 묶음)">
+              Sub-macro op 나누기
             </button>
           )}
           {prevOp && (prevOp.opKind === "damage" || prevOp.opKind === "conditional_bonus_damage") && (
