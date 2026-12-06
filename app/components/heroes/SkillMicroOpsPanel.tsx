@@ -82,7 +82,7 @@ interface Props {
   focusOpId?: string | null;
   /** 스킬 단위 보기 (Dev-스킬 ops 탭): 머리(호출 방식·속성) + 칸(단계·macro 묶음)마다 op. 없으면 원문 줄 단위 보기 */
   skillHead?: React.ReactNode;
-  sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty" }>;
+  sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null }>;
 }
 
 const gidOf = (op: EditableMicroOp) => op.macroGroupId || `solo_${op.id}`;
@@ -300,6 +300,41 @@ export default function SkillMicroOpsPanel({
       return out;
     });
   };
+  /** 실행 순서 단계 머리 '+ op': 그 단계 발동 칸으로 새 op */
+  const addOpAtStage = (preset: Partial<EditableMicroOp>) => {
+    const id = newId(`${skill.id}_op`);
+    const op = hydrateMicroOpV2({
+      id,
+      macroGroupId: preset.macroGroupId ?? newId("macro"),
+      queueType: "Pre",
+      opKind: "stat_mod",
+      transcendenceTag: "base",
+      name: "-새 효과",
+      target: "단일 적군",
+      chancePct: 100,
+      condition: "즉시",
+      coeffOrValue: "",
+      targetSide: "enemy",
+      targetSelector: "single",
+      targetCount: 1,
+      ...preset,
+      payload: { effectName: "새 효과", durationType: "turn", durationValue: 2, srcLine: "(붙지 않음)" } as EditableMicroOp["payload"],
+    } as EditableMicroOp);
+    setDraft((prev) => [...prev, op]);
+    setOpenId(id);
+  };
+  const stageAddBtn = (preset: Partial<EditableMicroOp> | null | undefined) =>
+    preset === undefined ? null : (
+      <button
+        type="button"
+        disabled={!preset}
+        onClick={() => preset && addOpAtStage(preset)}
+        title={preset ? "이 단계에 새 op 추가 (발동 칸이 이 단계로 맞춰짐)" : "엔진에 이 단계에서 발동하는 조건이 없어요"}
+        className="ml-auto shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#d0d7de] bg-white text-[11.5px] font-semibold hover:border-[#2f6fed] disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        <Plus className="w-3 h-3" /> op
+      </button>
+    );
   const addOpToLine = (li: number) => {
     const l = li >= 0 ? dec.lines[li] : undefined;
     const sameBlock = ops.find((_, j) => lineOf[j] >= 0 && l && dec.lines[lineOf[j]].header === l.header);
@@ -837,16 +872,18 @@ export default function SkillMicroOpsPanel({
                       const allOff = idxs.length > 0 && idxs.every((i) => inactive(ops[i]));
                       if (sec.tone === "empty")
                         return (
-                          <div key={sec.key} className="border border-dashed border-[#d0d7de] rounded-xl px-3 py-1 text-[12.5px] opacity-50">
-                            {sec.head}
+                          <div key={sec.key} className="border border-dashed border-[#d0d7de] rounded-xl px-3 py-1 text-[12.5px] flex items-center gap-2">
+                            <div className="opacity-50 min-w-0">{sec.head}</div>
+                            {stageAddBtn(sec.add)}
                           </div>
                         );
                       const headCls =
                         sec.tone === "macro" ? "bg-[#eef3ff]" : sec.tone === "item" ? "bg-[#f6f8fa]" : "bg-[#f1f2f4]";
                       return (
                         <div key={sec.key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
-                          <div className={`px-3 py-1.5 text-[13px] ${headCls} ${allOff ? "opacity-45" : ""}`}>
-                            {sec.head}
+                          <div className={`px-3 py-1.5 text-[13px] ${headCls} flex items-center gap-2`}>
+                            <div className={`min-w-0 flex-1 ${allOff ? "opacity-45" : ""}`}>{sec.head}</div>
+                            {stageAddBtn(sec.add)}
                           </div>
                           {idxs.length > 0 && (
                             <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">

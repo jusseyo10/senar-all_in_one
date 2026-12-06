@@ -141,7 +141,7 @@ export function buildSections(params: {
   onSave: (k: string, v: string) => void;
 }) {
   const { flow, slot, raw, saving, onSave } = params;
-  type Sec = { key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty" };
+  type Sec = { key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null };
   return (ops: EditableMicroOp[]): Sec[] => {
     const out: Sec[] = [];
     const byId = new Map(ops.map((o) => [o.id, o]));
@@ -283,6 +283,23 @@ export function buildSections(params: {
       out.push(...itemSecs("7"));
     } else empty("7", "7", "턴 종료", slot === "basic" ? "턴제 효과 1턴 감소 (이 스킬 op 없음)" : "이 스킬에 없음");
     if (ids("none").length) out.push({ key: "none", tone: "stage", head: <Stage no="?" name="엔진이 실행하지 않는 op (발동 칸을 골라 주세요)" />, opIds: ids("none") });
+    // 단계 머리 '+ op': 그 단계에 들어가는 발동 칸으로 새 op (사용자 2026-12-06: 비활성 단계에도 직접 추가). 0·5·7 은 엔진에 그 단계 발동 조건이 없어 null
+    const firstMacroGid = (m: string) => flow.body.find((b) => String(b.macro) === m)?.op.macroGroupId;
+    const presetOf = (key: string): Partial<EditableMicroOp> | null => {
+      const k = key.replace(/^[es]/, "");
+      if (key === "start") return { triggerType: "always", condition: "상시" };
+      if (k === "1") return { triggerType: slot === "basic" ? "on_basic_count" : "on_skill_count", triggerCount: 1, condition: slot === "basic" ? "자신의 기본 공격 1회 발동 시" : "자신의 스킬 1회 발동 시" };
+      const mm = key.match(/^m(\d+)$/);
+      if (mm) return { triggerType: "immediate", condition: "즉시", macroGroupId: firstMacroGid(mm[1]) };
+      if (key === "m0" || k === "2" || key === "s2j") return { triggerType: "immediate", condition: "즉시" };
+      if (/^m\d+end$/.test(key) || k === "3") return { triggerType: "condition", triggerParam: "on_authority", condition: "권능 발동 시" };
+      if (k === "4_1") return { triggerType: "condition", triggerParam: "on_revive", condition: "자신 부활 시" };
+      if (k === "4_2") return { triggerType: "on_kill", condition: "적군 처치 시" };
+      if (k === "4_3") return { triggerType: "condition", triggerParam: "on_enemy_death", condition: "적군 사망 시" };
+      if (k === "6") return { triggerType: "on_hit_received_count", triggerCount: 3, queueType: "Enqueue", condition: "자신이 적의 공격 3회 적중 당할 시" };
+      return null;
+    };
+    for (const sec of out) if (sec.tone !== "item" && sec.add === undefined) sec.add = presetOf(sec.key);
     return out;
   };
 }
