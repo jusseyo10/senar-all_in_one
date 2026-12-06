@@ -412,6 +412,19 @@ export function dictEffectStats(effect: string, skillRaw: string | null | undefi
 }
 
 /** 엔진 규칙 sub-op 의 수치 (스킬 상세 > 사전 기본값). 자리표시 이름 → 값 */
+/** 엔진이 사전 '엔진 규칙' 수치를 읽는 자리 (2026-12-06). 여기 없는 자리는 엔진 코드 고정값·스킬 원문 값을 씀 (포털 효과 탭 표시용) */
+export const ENGINE_READS_MECH_PARAMS: Record<string, string[]> = {
+  우위: ["percentage_1", "probability_percent_1", "percentage_2", "probability_percent_2", "duration_turns_1"],
+  감전: ["percentage_1"],
+  오라: ["percentage_1"],
+  빙극: ["percentage_1", "percentage_2"],
+  빙결: ["percentage_1", "percentage_2", "percentage_3"],
+  "마력 역류": ["percentage_1", "percentage_2"],
+  링크: ["percentage_1"],
+  "고통 감내": ["percentage_1", "percentage_2", "duration_turns_1"],
+  진탕: ["hit_count_1", "duration_turns_1"],
+};
+
 export function dictMechanicParams(effect: string, skillRaw?: string | null): Record<string, number> {
   const e = getEffectEntry(effect);
   const out: Record<string, number> = {};
