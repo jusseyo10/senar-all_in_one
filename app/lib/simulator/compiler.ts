@@ -258,7 +258,8 @@ function parseDamageAndEffectsFromText(
   attackType: SimAttackType
 ): CompiledSkillSpec {
   const raw = resolveSkillRawText(sk);
-  const activeLines = getEffectiveSkillLines(raw, transcendence);
+  // 첫 줄 스킬 이름은 효과 줄이 아님 (파이 '홍염의 대지' 이름에서 홍염이 한 번 더 걸리던 것). 줄 번호는 유지
+  const activeLines = getEffectiveSkillLines(raw, transcendence).map((l, i) => (i === 0 && l === sk.name.trim() ? "" : l));
   const glossaryMap = extractGlossaryValues(raw);
 
   // Extract glossary tail text separately so upgrades in raw text override base glossary values
@@ -1503,6 +1504,8 @@ function parseDamageAndEffectsFromText(
         const activeOps: import("./simTypes").EditableMicroOp[] = [];
         let seenDamage = false;
         const opMatchedMods = new Set<object>();
+        // op 로 새로 만든 효과 (같은 이름 다른 op 가 이미 짝지은 효과로 덮어쓰지 않게)
+        const opCreatedMods = new Set<object>();
         // 주 피해 op(스킬 시전에 바로 실행되는 첫 적군 피해 op). 같은 대상의 피해 op 는 수치를 합친다 (예: 공격력 % + 고정 피해가 두 op 로 나뉜 경우)
         let mainDamageOp: import("./simTypes").EditableMicroOp | null = null;
         // 피해 op 가 없는 스킬(버프·회복 스킬)의 대상 칸 = 첫 시전 op 의 대상 (C 2단계)
@@ -1542,12 +1545,15 @@ function parseDamageAndEffectsFromText(
           ) {
             const nk2 = (x: string) => x.replace(/^-/, "").replace(/[\[\]\s]/g, "").replace(/^모든/, "");
             const tmpl = effectTemplateFromName(activeOp.name, activeOp.coeffOrValue || "");
-            if (tmpl && !compiledSpec.appliedModifiers.some((m) => nk2(m.mod.label) === nk2(tmpl.label))) {
+            // 같은 효과·같은 대상 상태 조건인 원문 효과가 이미 있으면 그대로 (조건 없는 같은 이름 효과는 별개: 칼 헤론 감전 + 전뢰의 표식 대상 감전)
+            const reqName = String(activeOp.payload.requireTargetStatus).replace(/[\[\]]/g, "").replace(/\s*\d+\s*중첩\s*이상$/, "").trim();
+            if (tmpl && !compiledSpec.appliedModifiers.some((m) => nk2(m.mod.label) === nk2(tmpl.label) && (!m.mod.requireTargetStatus || m.mod.requireTargetStatus.name === reqName))) {
               const mt = v2TargetToSelectorKind(activeOp.targetSide, activeOp.targetSelector, activeOp.targetCount);
               const fb = opTemplateModifier(activeOp, activeOp.name, mt, seenDamage, /_watch\d+$/.test(sk.id), compiledSpec.attackType);
               if (fb) {
                 compiledSpec.appliedModifiers.push(fb);
                 opMatchedMods.add(fb);
+                opCreatedMods.add(fb);
               }
             }
           }
@@ -1729,7 +1735,7 @@ function parseDamageAndEffectsFromText(
             const matchedMod =
               compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName && !opMatchedMods.has(m)) ??
               compiledSpec.appliedModifiers.find((m) => sameName(m) && !opMatchedMods.has(m)) ??
-              compiledSpec.appliedModifiers.find((m) => sameName(m)) ??
+              compiledSpec.appliedModifiers.find((m) => sameName(m) && !opCreatedMods.has(m)) ??
               // op '피해 면역' ↔ 원문 '물리 피해 면역'·'마법 피해 면역' (호킨·리·헬레니아 강화 지속 3턴)
               (/면역$/.test(cleanName) ? compiledSpec.appliedModifiers.find((m) => nk(m.mod.label).endsWith(nk(cleanName)) && !opMatchedMods.has(m)) : undefined);
             // 원문 해석에 없는 효과라도 엔진 칸이 있으면 op 로 효과를 만든다 (전엔 짝 없는 op 를 버림: 중독·도발·빗나감 확률 증가·혼란 등)
@@ -1737,6 +1743,7 @@ function parseDamageAndEffectsFromText(
             if (fb) {
               compiledSpec.appliedModifiers.push(fb);
               opMatchedMods.add(fb);
+              opCreatedMods.add(fb);
             }
             if (matchedMod) {
               opMatchedMods.add(matchedMod);
@@ -2096,18 +2103,25 @@ function opTemplateModifier(
   const nTxt = txt.replace(/\([^)]*\)/g, "").replace(/[\s\[\]]+/g, "");
   const nLbl = t.label.replace(/^표식:\s*/, "").replace(/[\s\[\]]+/g, "").replace(/^모든/, "");
   const baseTxt = (OP_BASE_TEXT.get(op) ?? txt).replace(/\([^)]*\)/g, "").replace(/[\s\[\]]+/g, "");
-  if (txt && !nTxt.includes(nLbl) && !baseTxt.includes(nLbl) && !(t.stat === "nullify" && /무효화/.test(nTxt)) && !(t.stat === "dmg_up_pct" && /피해량/.test(nTxt))) return undefined;
+  if (nTxt && !nTxt.includes(nLbl) && !baseTxt.includes(nLbl) && !(t.stat === "nullify" && /무효화/.test(nTxt)) && !(t.stat === "dmg_up_pct" && /피해량/.test(nTxt))) return undefined;
   const perHit = /^각\s*공격\s*마다/.test(txt);
   // 괄호 안 글은 조건이 아님 (편성 조건은 macroCondition, '(대상이 공포 상태일 경우 해제 불가 …)' 는 부가 설명)
   const core = txt.replace(/\([^)]*\)/g, "").replace(/^각\s*공격\s*마다/, "");
   const pay = op.payload || {};
   // 대상 상태 조건은 효과에 requireTargetStatus 로 (괄호 밖 조건 글일 때만)
   const baseCore = (OP_BASE_TEXT.get(op) ?? txt).replace(/\([^)]*\)/g, "");
-  const reqRaw = typeof pay.requireTargetStatus === "string" && /상태일\s*경우|중첩\s*이상\s*보유|대상에게/.test(`${core} ${baseCore}`) ? pay.requireTargetStatus : undefined;
+  // 조건 글이 괄호 안에만 있으면(미스트 '(대상이 공포 상태일 경우 해제 불가 …)') 조건 아님. 그 밖에는 op 칸을 따름
+  const parenOnlyReq = /\([^)]*(?:상태일|이상일)\s*경우[^)]*\)/.test(OP_BASE_TEXT.get(op) ?? txt) && !/상태일\s*경우|중첩\s*이상|대상에게/.test(`${core} ${baseCore}`);
+  const reqRaw = typeof pay.requireTargetStatus === "string" && !parenOnlyReq ? pay.requireTargetStatus : undefined;
   const reqM = reqRaw?.match(/^(.+?)\s*(\d+)\s*중첩\s*이상$/);
   const req = reqRaw ? (reqM ? { name: reqM[1].replace(/[\[\]]/g, "").trim(), minStacks: Number(reqM[2]) } : { name: reqRaw.replace(/[\[\]]/g, "").trim(), minStacks: 1 }) : undefined;
-  const coreNoReq = req ? core.replace(/^.*?(?:상태일\s*경우|보유\s*중이면|대상에게)\s*,?/, "") : core;
-  if (!inWatch && /마다|비례|경우|보유\s*시|발동\s*시|상태일|상태인/.test(coreNoReq)) return undefined;
+  // '대상의 현재 생명력이 N% 이상일 경우' 는 엔진 칸(minTargetHpPct)이 있음 (윤건 오라)
+  const minHpM = core.match(/현재\s*생명력이\s*(\d+)%\s*이상일\s*경우\s*,?/);
+  const coreNoReq0 = req ? core.replace(/^.*?(?:상태일\s*경우|보유\s*중이면|대상에게)\s*,?/, "") : core;
+  const coreNoReq = minHpM ? coreNoReq0.replace(/^.*?현재\s*생명력이\s*\d+%\s*이상일\s*경우\s*,?/, "") : coreNoReq0;
+  // 부활 스킬의 '불사 발동 시 / 부활 시 X' 는 부활시킨 대상에게 거는 효과 (클레미스 각성 구원의 힘)
+  const coreNoRev = coreNoReq.replace(/^(?:불사\s*발동|부활)\s*시\s*/, "");
+  if (!inWatch && /마다|비례|경우|보유\s*시|발동\s*시|상태일|상태인/.test(coreNoRev)) return undefined;
   const mc = op.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
   let value = t.value;
   const hitsM = (OP_BASE_TEXT.get(op) ?? txt).match(/피격\s*(\d+)회/);
@@ -2134,12 +2148,13 @@ function opTemplateModifier(
       turns,
       baseChance: op.chancePct ?? 100,
       // 지속 회복은 시점 없음 (원문 경로와 같음)
-      timing: t.kind === "hot" ? undefined : perHit ? "per_hit" : seenDamage ? "after_damage" : "before_damage",
+      timing: t.kind === "hot" ? undefined : perHit ? "per_hit" : seenDamage && !minHpM && t.stat !== "aura" ? "after_damage" : "before_damage",
       ...(t.kind === "dot" ? { dotBasis: t.stat === "instant_death" ? ("target_current_hp_pct" as const) : ("atk_pct" as const), dotAttackType: attackType } : {}),
       ...(t.stat === "aura" ? { auraFixedAtkPct: Number(pay.value ?? 15) } : {}),
       ...(pay.maxStacks || stacksM ? { maxStacks: Number(pay.maxStacks ?? stacksM![1]) } : {}),
       ...(typeof pay.unremovable === "boolean" ? { undispellable: pay.unremovable } : t.stat === "nullify" ? { undispellable: true } : {}),
       ...(req ? { requireTargetStatus: req } : {}),
+      ...(minHpM ? { minTargetHpPct: Number(minHpM[1]) } : {}),
       ...(mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
       ...(t.stat === "crystal" ? { crystalHits: value } : {}),
       ...(t.extra ?? {}),
