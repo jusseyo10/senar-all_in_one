@@ -788,9 +788,9 @@ export default function SkillMicroOpsPanel({
     <div className="mt-1.5 rounded-xl border border-[#d0d7de] bg-white overflow-hidden">
       <button type="button" onClick={() => setOpen((v) => !v)} className="w-full px-3 py-2 flex items-center justify-between text-[13px] font-semibold text-[#1f2328] hover:bg-[#f6f8fa]">
         <span className="flex flex-wrap items-center gap-2">
-          <span>Micro-Ops 편집</span>
+          <span>Sub-Ops:</span>
           <span className="font-normal">
-            op {ops.length}개 · 묶음 {gidNo.size}개 · 현재 {transcendence}초월
+            Sub Macro-op x {gidNo.size} | micro-op x {ops.length} | {transcendence}초월
           </span>
           {isDirty && (
             <span className="px-1.5 rounded text-[11.5px] font-bold" style={{ background: MOD_BG, border: `1px solid ${MOD_BD}` }}>
