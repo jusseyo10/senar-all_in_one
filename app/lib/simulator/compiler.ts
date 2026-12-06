@@ -1951,6 +1951,19 @@ function parseDamageAndEffectsFromText(
             (m) => opMatchedMods.has(m) || opNames.has(nk2(m.mod.label)) || [...opNames].some((n) => n.endsWith(nk2(m.mod.label)) && /면역$/.test(n))
           );
         }
+        // op 로 만든 효과의 대상이 주 피해 대상과 같으면 대상 칸을 비움 = 스킬이 고른 그 대상에게 (원문 경로와 같음).
+        // 전엔 'single_enemy' 를 따로 다시 골라 표식 우선 대상(칼 헤론 전뢰의 표식) 대신 다른 적에게 감전이 걸렸음
+        {
+          const md = activeOps.find((o) => o.opKind === "damage" && isCastTimeOp(o));
+          if (md) {
+            const mt = v2TargetToSelectorKind(md.targetSide, md.targetSelector, md.targetCount);
+            for (const m of compiledSpec.appliedModifiers)
+              if (opCreatedMods.has(m) && m.side === md.targetSide && m.targetOverride === mt.kind && m.targetCount === mt.count && !m.rowOfMain) {
+                delete m.targetOverride;
+                delete m.targetCount;
+              }
+          }
+        }
         compiledSpec.microOps = activeOps;
         compiledSpec.effectDetails = effectDetailsOfOps(rawOps);
         // '방어 무시 효율 증가 N%' (백룡 6초월) = 방어 무시 % 가 N 으로 바뀜. DB op 값보다 우선
@@ -4551,11 +4564,23 @@ export function decodeSkillToMicroOps(params: {
   return assignDefaultMacroGroups(merged.map(hydrateMicroOpV2));
 }
 
+const OP_ONLY_CACHE = new WeakMap<SimHeroData, SimHeroData>();
+function opOnlyHero(h: SimHeroData): SimHeroData {
+  const hit = OP_ONLY_CACHE.get(h);
+  if (hit) return hit;
+  const hasOps = (sk: SimHeroSkillData) => safeJson<unknown[]>(sk.micro_ops_json, []).length > 0;
+  const out: SimHeroData = { ...h, skills: (h.skills || []).map((sk) => (hasOps(sk) ? { ...sk, raw_excerpt: sk.name, components_json: "[]" } : sk)) };
+  OP_ONLY_CACHE.set(h, out);
+  return out;
+}
+
 export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): CompiledTeamSpec {
   // 효과 사전 sub-op 등록 (고유 효과 스탯·엔진 규칙 수치를 사전에서 읽음)
   registerEffectDictionary(catalog.effects);
   const { side, teamConfig } = setup;
-  const heroMap = new Map(catalog.heroes.map((h) => [h.id, h]));
+  // 엔진은 op 만 읽는다 (C 5단계 마무리, 2026-12-06 사용자 규칙): op 가 있는 스킬은 원문 글·분해 칸을 비우고 컴파일.
+  // 원문 해석 코드는 op 가 없는 스킬(손으로 넣은 새 영웅 등)에만 남는다
+  const heroMap = new Map(catalog.heroes.map((h) => [h.id, opOnlyHero(h)]));
   const formationKey = parseFormationKey(teamConfig.formation);
   const formBonus = FORMATION_TABLE[formationKey];
   const { front } = formationCounts(teamConfig.formation);
