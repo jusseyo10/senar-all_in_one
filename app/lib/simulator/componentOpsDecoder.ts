@@ -1531,7 +1531,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const d = nm ? detail.get(nm)?.text || "" : "";
     if (!d || !op.payload) continue;
     // 불굴 상세 '적군 사망 시, 불굴 효과의 피격 횟수가 1회만큼 증가'
-    const g = op.opKind === "survival" && nm === "불굴" ? d.match(/적군\s*사망\s*시\s*,?\s*불굴\s*효과의\s*피격\s*횟수가?\s*(\d+)\s*회/) : null;
+    const g = op.opKind === "survival" && nm === "불굴" && op.triggerType === "on_death" ? d.match(/적군\s*사망\s*시\s*,?\s*불굴\s*효과의\s*피격\s*횟수가?\s*(\d+)\s*회/) : null;
     if (g && op.payload.gainOnEnemyDeath === undefined) op.payload.gainOnEnemyDeath = Number(g[1]);
     // 모아서 터지는 고유 중첩 상세 'N개 보유할 시, … 모든 피해 무효화 [피격 M회]'
     const b = op.opKind === "resource_stack" && /\d+\s*개\s*보유할\s*시/.test(d) ? d.match(/무효화\s*\[?\s*피격\s*(\d+)\s*회/) : null;
