@@ -2721,6 +2721,18 @@ function buildWatchGroups(
         // 사망 시·HP N% 이하·디버프 해제 시 = 행동 정산 ③ (DB Enqueue 여도, 사용자 결정 2026-12-06). '아래 효과 부여' 묶음은 timing 이 enqueue 로 먼저 잡음
         queueType: /^(on_(self_cc|revive|immortal|indomitable|ally_death|enemy_death|any_death|dispel)|self_death|self_hp_below)$/.test(g.code) || g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         hpPct: g.hpPct,
+        // 원문이 '자신 부활 시' 가 아니라 그냥 '부활 시 X' 인 줄(선란 각성 우위·파이 6성 보호막)은 진짜 부활 때만:
+        // 불사·불굴로 살아날 땐 안 생김 (사용자 2026-12-06 인게임 관찰, 가설 b '부활만 뜻함')
+        reviveOnly:
+          g.code === "on_revive" &&
+          (() => {
+            const body = String(sk.raw_excerpt || "").split(/부가\s*효과\s*상세/)[0];
+            const plain = body.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^-\s*(?:효과\s*추가\s*[:：]\s*)?부활\s*시(?!\s*생명력)/.test(l));
+            if (!plain.length) return false;
+            const sq = (x: string) => x.replace(/[\s\[\]-]/g, "");
+            const names = g.ops.map((o) => sq(String(o.payload?.effectName ?? o.name ?? ""))).filter(Boolean);
+            return names.length > 0 && names.every((nm) => plain.some((l) => sq(l).includes(nm)));
+          })(),
         requireAwakeningPassive: sk.slot === "awakening" && Boolean(spec.isAwakeningPassive),
         raw: sk.raw_excerpt ?? undefined,
         altSkillNeed: (() => {

@@ -291,9 +291,10 @@ export function createWatchTable(rt: WatchRuntime) {
         return t === "on_revive" && ev.unit === o;
       case "immortal":
         // 불사 = 사망 후 생명력 1 고정으로 부활 → '자신 부활 시' 도 발동 (아일린 청천벽력, 사용자 2026-12-06)
-        return (t === "on_immortal" || t === "on_revive") && ev.unit === o;
+        return (t === "on_immortal" || (t === "on_revive" && !st.group.reviveOnly)) && ev.unit === o;
       case "indomitable":
-        return t === "on_indomitable" && ev.unit === o;
+        // 불굴 상태로 부활도 '부활' → '자신 부활 시' 발동, '불굴 발동 시' 는 불굴 때만 (사용자 2026-12-06)
+        return (t === "on_indomitable" || (t === "on_revive" && !st.group.reviveOnly)) && ev.unit === o;
       case "self_cc":
         return t === "on_self_cc" && ev.unit === o;
       case "dispel":

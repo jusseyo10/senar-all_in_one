@@ -1275,6 +1275,7 @@ export function runNvsNBattle(params: {
         const emit = () => {
           if (defender.transformBuff) setTransform(defender, null); // 불굴도 사망 후 부활 → 변신 초기화
           resetOnRevival(defender);
+          applyReviveExtras(defender);
           onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
           pushLog(
             "survival",
@@ -1308,6 +1309,29 @@ export function runNvsNBattle(params: {
    * 지금은 '사망은 사망' 으로 보고 발동. 실험 결과가 '안 나감' 이면 false 로
    */
   const SELF_DEATH_ON_IMMORTALITY_END = true;
+  /**
+   * 패시브 '자신 부활 시' 자기 효과(무효화·각성 게이지·위장, 생존 칸 survival.revive): 부활·불사·불굴 어느 쪽으로 살아나도 (사용자 2026-12-06).
+   * 대부분 원문이 전투당 1회라 한 번만 (부활 패시브는 어차피 1회)
+   */
+  const applyReviveExtras = (u: UnitState) => {
+    const rev = u.spec.survival.revive;
+    const flag = u as UnitState & { _reviveExtrasUsed?: boolean };
+    if (!rev || flag._reviveExtrasUsed) return;
+    flag._reviveExtrasUsed = true;
+    if (rev.nullifyHits) u.nullifyHitsRemaining = Math.max(u.nullifyHitsRemaining, rev.nullifyHits);
+    if (rev.awGaugeGain) gainAwakening(u, rev.awGaugeGain);
+    if (rev.camouflageTurns) {
+      addFifoMod(u, u.spec.unitId, {
+        key: "revive_camouflage",
+        label: "위장",
+        kind: "buff",
+        stat: "camouflage",
+        value: 1,
+        turns: rev.camouflageTurns,
+        baseChance: 100,
+      });
+    }
+  };
   const emitSelfDeath = (u: UnitState) => watch?.emit({ type: "death", unit: u, scope: "self" });
 
   const killUnitFromImmortalityLoss = (
@@ -2335,23 +2359,7 @@ export function runNvsNBattle(params: {
           resetOnRevival(defender);
           defender.customCounters["revived_this_action"] = 1;
           defender.hp = Math.max(1, Math.floor(defender.maxHp * rev.hpRatio));
-          if (rev.nullifyHits) {
-            defender.nullifyHitsRemaining = Math.max(defender.nullifyHitsRemaining, rev.nullifyHits);
-          }
-          if (rev.awGaugeGain) {
-            gainAwakening(defender, rev.awGaugeGain);
-          }
-          if (rev.camouflageTurns) {
-            addFifoMod(defender, defender.spec.unitId, {
-              key: "revive_camouflage",
-              label: "위장",
-              kind: "buff",
-              stat: "camouflage",
-              value: 1,
-              turns: rev.camouflageTurns,
-              baseChance: 100,
-            });
-          }
+          applyReviveExtras(defender);
           onSurvivalTriggeredHeroHook(hookRt, defender, "revive");
           pushLog(
             "survival",
@@ -2388,6 +2396,7 @@ export function runNvsNBattle(params: {
             defender.customCounters["revived_this_action"] = 1;
             defender.hp = 1;
             grantImmortalityBuff(defender, imm.turns);
+            applyReviveExtras(defender);
             onSurvivalTriggeredHeroHook(hookRt, defender, "immortality");
             pushLog(
               "survival",

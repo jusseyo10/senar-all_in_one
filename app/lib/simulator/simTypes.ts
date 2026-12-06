@@ -1119,6 +1119,8 @@ export interface CompiledWatchGroup {
   selfStatus?: string;
   /** on_revive 묶음이 불사 발동에도 반응 (아일린 '자신 부활 시 [청천벽력·진] 발동') */
   alsoOnImmortal?: boolean;
+  /** 원문 '부활 시 X'(자신 없음) = 진짜 부활 때만, 불사·불굴로 살아날 땐 X (선란 우위) */
+  reviveOnly?: boolean;
   /** 각성 패시브 스킬의 op: 각성 패시브가 켜져 있을 때만 (아리스 위태로운 공존) */
   requireAwakeningPassive?: boolean;
 }
