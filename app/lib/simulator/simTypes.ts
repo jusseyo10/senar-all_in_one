@@ -294,6 +294,10 @@ export interface CompiledSkillSpec {
   reduceEnemyBuffTurns: number;
   dispelBeforeDamage?: boolean;
   extendEnemyDebuffTurns?: number;
+  /** 아군 턴제 버프 증가 N턴 (하연 봉월문 '모든 아군 턴제 버프 증가 2턴', 본래 턴 초과 불가) */
+  extendAllyBuffTurns?: number;
+  /** 적 각성 게이지 감소 N (이브 기본 공격·루디 각성기) / 강탈 N (이브 창생의 시간: 뺀 만큼 자신 게이지 증가) */
+  awakeningDrain?: { amount: number; steal: boolean };
   reduceAllyCdSec: number;
   /** 쿨타임 감소 대상이 '자신'뿐 (델론즈 변신 기본 공격 '자신 - 스킬 쿨타임 감소 19초') */
   reduceCdSelfOnly?: boolean;
