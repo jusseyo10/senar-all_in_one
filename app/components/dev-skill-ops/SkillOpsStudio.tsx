@@ -8,7 +8,7 @@
  *   · 발동 순서 = 행동 흐름 0~7 단계에 op 를 놓고, 고를 수 있는 항목은 시점 저장 = /api/op-timing (엔진이 같은 값을 읽음)
  *   · 점검 = 원문 ↔ op 3열 표(문제점), 새 엔진 표현 = 14절과 같은 화면
  */
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import SkillMicroOpsPanel from "@/components/heroes/SkillMicroOpsPanel";
 import type { EditableMicroOp, HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
@@ -77,6 +77,28 @@ export default function SkillOpsStudio() {
   const [timing, setTiming] = useState<Record<string, string>>({});
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [toast, setToast] = useState("");
+  // 왼쪽 목록이 페이지 스크롤을 따라오게 (포털 main 이 overflow-x:auto 라 CSS sticky 가 안 먹음)
+  const asideRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const follow = () => {
+      const a = asideRef.current;
+      const row = a?.parentElement;
+      if (!a || !row) return;
+      const r = row.getBoundingClientRect();
+      const off = Math.max(0, Math.min(-r.top, r.height - a.offsetHeight));
+      a.style.transform = off ? `translateY(${off}px)` : "";
+    };
+    follow();
+    window.addEventListener("scroll", follow, { passive: true });
+    window.addEventListener("resize", follow);
+    const ro = new ResizeObserver(follow);
+    if (asideRef.current?.parentElement) ro.observe(asideRef.current.parentElement);
+    return () => {
+      window.removeEventListener("scroll", follow);
+      window.removeEventListener("resize", follow);
+      ro.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -222,7 +244,7 @@ export default function SkillOpsStudio() {
       </div>
     <div className="flex min-h-screen">
       {/* ── 왼쪽: 검색 ── */}
-      <aside className="w-[320px] flex-none bg-white border-r border-[#e3e8ef] flex flex-col h-screen sticky top-0">
+      <aside ref={asideRef} className="w-[320px] flex-none self-start bg-white border-r border-[#e3e8ef] flex flex-col h-screen relative z-10">
         <div className="p-3 space-y-2 border-b border-[#e3e8ef]">
           <div className="text-[14px] font-extrabold flex items-center justify-between">
             <span>Dev · 스킬 ops 편집</span>
@@ -271,9 +293,21 @@ export default function SkillOpsStudio() {
         <div className="flex-1 overflow-y-auto">
           {results.map(({ h, skills }) => (
             <div key={h.id} className={`border-b border-[#eef1f5] ${h.id === sel ? "bg-[#e8f0fe]" : ""}`}>
-              <div onClick={() => pick(h)} className={`flex items-center gap-2.5 px-3 py-1.5 cursor-pointer ${h.id === sel ? "" : "hover:bg-[#f6f8fa]"}`}>
-                <div className="w-10 h-10 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
+              <div onClick={() => pick(h)} className={`flex items-center gap-3 px-3 py-2 cursor-pointer ${h.id === sel ? "" : "hover:bg-[#f6f8fa]"}`}>
+                <div className="relative w-14 h-14 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
                   {h.img && <img src={h.img} alt="" className="w-full h-full object-cover" loading="lazy" />}
+                  {(() => {
+                    // 도감·스탯 DB 와 같은 반짝이 (구세나 = 보라, 전설 스페셜 = 주황)
+                    const sp = h.rar === "구세나" ? { img: "sparkle-legend.png", g: "rgba(175,120,255,.62)" } : h.rar === "전설 스페셜" ? { img: "sparkle-special.webp", g: "rgba(255,160,90,.55)" } : null;
+                    if (!sp) return null;
+                    const mask = "radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)";
+                    return (
+                      <>
+                        <div className="absolute inset-0 pointer-events-none" style={{ background: `radial-gradient(circle at 92% 7%,${sp.g} 0%,transparent 24%)`, mixBlendMode: "screen", opacity: 0.7 }} />
+                        <img src={`/encyclopedia/assets/${sp.img}`} alt="" className="absolute pointer-events-none" style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: mask, maskImage: mask }} />
+                      </>
+                    );
+                  })()}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-bold truncate">
