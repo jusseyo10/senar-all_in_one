@@ -82,7 +82,7 @@ interface Props {
   focusOpId?: string | null;
   /** 스킬 단위 보기 (Dev-스킬 ops 탭): 머리(호출 방식·속성) + 칸(단계·macro 묶음)마다 op. 없으면 원문 줄 단위 보기 */
   skillHead?: React.ReactNode;
-  sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" }>;
+  sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty" }>;
 }
 
 const gidOf = (op: EditableMicroOp) => op.macroGroupId || `solo_${op.id}`;
@@ -777,6 +777,12 @@ export default function SkillMicroOpsPanel({
                   <>
                     {secs.map((sec) => {
                       const idxs = sec.opIds.map((id) => idxOf.get(id)).filter((x): x is number => x !== undefined);
+                      if (sec.tone === "empty")
+                        return (
+                          <div key={sec.key} className="border border-dashed border-[#d0d7de] rounded-xl px-3 py-1 text-[12.5px] opacity-50">
+                            {sec.head}
+                          </div>
+                        );
                       const headCls =
                         sec.tone === "macro" ? "bg-[#eef3ff]" : sec.tone === "item" ? "bg-[#f6f8fa]" : "bg-[#f1f2f4]";
                       return (

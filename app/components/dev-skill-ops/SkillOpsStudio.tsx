@@ -29,6 +29,7 @@ import {
 import { ActionFlowView } from "./ActionFlowView";
 import { buildSkillFlow } from "./actionFlow";
 import { SkillHead, buildSections, callModesOf } from "./SkillUnitView";
+import { ActionStagesTable } from "./ActionStagesTable";
 
 type SubTab = "edit" | "flow" | "check" | "v3";
 const SUB_TABS: Array<[SubTab, string]> = [
@@ -215,7 +216,11 @@ export default function SkillOpsStudio() {
   };
 
   return (
-    <div className="-mx-7 -mt-6 -mb-12 flex min-h-screen bg-[#f3f5f8] text-[#17263d]">
+    <div className="-mx-7 -mt-6 -mb-12 bg-[#f3f5f8] text-[#17263d]">
+      <div className="p-3 pb-0">
+        <ActionStagesTable />
+      </div>
+    <div className="flex min-h-screen">
       {/* ── 왼쪽: 검색 ── */}
       <aside className="w-[320px] flex-none bg-white border-r border-[#e3e8ef] flex flex-col h-screen sticky top-0">
         <div className="p-3 space-y-2 border-b border-[#e3e8ef]">
@@ -273,7 +278,7 @@ export default function SkillOpsStudio() {
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-bold truncate">
                     {h.name}
-                    {h.forms.some((f) => f.form === "각성") && <span className="ml-1 text-[10px] px-1 rounded bg-amber-100 text-amber-800 align-middle">각성</span>}
+                    {h.forms.some((f) => f.form === "각성") && <span className="ml-1 text-[10px] px-1 rounded bg-[#ede9fe] text-[#6d28d9] align-middle">각성</span>}
                   </div>
                   <div className="text-[11.5px] truncate">
                     {h.rar} · {h.role} · {h.atk}
@@ -490,6 +495,7 @@ export default function SkillOpsStudio() {
       {toast && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] px-4 py-2 rounded-xl bg-[#17263d] text-white text-xs font-bold shadow-lg">{toast}</div>
       )}
+    </div>
     </div>
   );
 }

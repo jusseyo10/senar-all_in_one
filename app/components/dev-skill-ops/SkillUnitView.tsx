@@ -124,7 +124,7 @@ export function buildSections(params: {
   onSave: (k: string, v: string) => void;
 }) {
   const { flow, slot, raw, saving, onSave } = params;
-  type Sec = { key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" };
+  type Sec = { key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty" };
   return (ops: EditableMicroOp[]): Sec[] => {
     const out: Sec[] = [];
     const byId = new Map(ops.map((o) => [o.id, o]));
@@ -148,9 +148,18 @@ export function buildSections(params: {
           tail: fi.item.group === "survival" && !(fi.item.opIds ?? []).length ? "보호막·영웅 후속 효과 (엔진 생존 처리)" : undefined,
         }));
     const passive = /^passive/.test(slot);
+    // 이 스킬에 없는 단계도 번호 순서가 보이게 흐린 줄로 남김
+    const empty = (key: string, no: string, name: string, note = "이 스킬에 없음") =>
+      out.push({ key: `e${key}`, tone: "empty", opIds: [], head: <Stage no={no} name={name}><span>{note}</span></Stage> });
 
     // 개전·상시
     if (ids("start").length) out.push({ key: "start", head: <Stage no="·" name="개전·상시 (행동 흐름 밖, 전투 시작 때)" />, opIds: ids("start") });
+
+    // 0 턴 시작
+    if (ids("0").length || itemSecs("0").length) {
+      out.push({ key: "s0", tone: "stage", head: <Stage no="0" name="턴 시작" />, opIds: ids("0") });
+      out.push(...itemSecs("0"));
+    } else empty("0", "0", "턴 시작", slot === "basic" ? "지속 피해 틱만 (이 스킬 op 없음)" : "이 스킬에 없음");
 
     // 1 선언
     const s1 = itemSecs("1");
@@ -165,6 +174,7 @@ export function buildSections(params: {
         ),
         opIds: ids("1"),
       });
+    else empty("1", "1", "선언");
     out.push(...s1);
 
     // 2 타격 중: macro 묶음 (macro 단위 = 대상·처치 판정·macro 끝)
@@ -218,6 +228,12 @@ export function buildSections(params: {
       });
     });
     if (!macros.length && !passive) out.push({ key: "m0", tone: "macro", head: <Stage no="2" name="타격 중" />, opIds: [], tail: "피해·효과 op 없음" });
+    const hasS2 = ids("2").length || itemSecs("2").length;
+    const hasS3 = ids("3").length || itemSecs("3").length;
+    if (!macros.length && passive) {
+      if (!hasS2) empty("2", "2", "타격 중");
+      if (!hasS3) empty("3", "3", "macro 끝");
+    }
     if (ids("2").length || itemSecs("2").length) {
       out.push({ key: "s2j", tone: "stage", head: <Stage no="2" name="피해 순간 판정·사건 순간 바로" />, opIds: ids("2") });
       out.push(...itemSecs("2"));
@@ -230,7 +246,10 @@ export function buildSections(params: {
     // 4 행동 정산
     for (const lane of ["4_1", "4_2", "4_3"] as FlowLane[]) {
       const its = itemSecs(lane);
-      if (!ids(lane).length && !its.length) continue;
+      if (!ids(lane).length && !its.length) {
+        empty(lane, "4", `행동 정산 ${LANE_SHORT[lane].slice(1)}`);
+        continue;
+      }
       out.push({
         key: `s${lane}`,
         tone: "stage",
@@ -243,11 +262,18 @@ export function buildSections(params: {
       });
       out.push(...its);
     }
+    // 5 IRQ 실행 (스킬 고유 칸 아님)
+    empty("5", "5", "IRQ 실행", "4 에서 올린 반응을 맨 위부터 꺼내 실행 (꺼낸 것도 각자 1~4 다시)");
     // 6 EQ
     if (ids("6").length || itemSecs("6").length) {
       out.push({ key: "s6", tone: "stage", head: <Stage no="6" name="EQ (차례 끝 적재)" />, opIds: ids("6") });
       out.push(...itemSecs("6"));
-    }
+    } else empty("6", "6", "EQ (차례 끝 적재)");
+    // 7 턴 종료
+    if (ids("7").length || itemSecs("7").length) {
+      out.push({ key: "s7", tone: "stage", head: <Stage no="7" name="턴 종료" />, opIds: ids("7") });
+      out.push(...itemSecs("7"));
+    } else empty("7", "7", "턴 종료", slot === "basic" ? "턴제 효과 1턴 감소 (이 스킬 op 없음)" : "이 스킬에 없음");
     if (ids("none").length) out.push({ key: "none", tone: "stage", head: <Stage no="?" name="엔진이 실행하지 않는 op (발동 칸을 골라 주세요)" />, opIds: ids("none") });
     return out;
   };
