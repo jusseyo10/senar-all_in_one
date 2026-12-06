@@ -545,9 +545,6 @@ export default function SkillOpsStudio() {
                       }}
                       onToast={setToast}
                     />
-                    <p className="mt-2 text-[12.5px]">
-                      op 단계는 칸 묶음(1 선언, 2 macro 실행 · M1 …)으로 보여요. 발동 칸 옆 파란 표시는 시점을 직접 고른 op 에만 붙어요 (예: 4③* = 행동 정산 ③ 으로 옮김). 고를 수 있는 묶음은 칸 머리에서 시점을 바꿔요.
-                    </p>
                   </div>
                   {sub === "flow" && flow && (
                     <ActionFlowView

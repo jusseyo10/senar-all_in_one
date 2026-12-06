@@ -162,12 +162,12 @@ export function buildSections(params: {
               </span>
             </div>
           ),
-          tail: fi.item.group === "survival" && !(fi.item.opIds ?? []).length ? "보호막·영웅 후속 효과 (엔진 생존 처리)" : undefined,
+          tail: undefined,
         }));
     const passive = /^passive/.test(slot);
     // 이 스킬에 없는 단계도 번호 순서가 보이게 흐린 줄로 남김
-    const empty = (key: string, no: string, name: string, note = "이 스킬에 없음") =>
-      out.push({ key: `e${key}`, tone: "empty", opIds: [], head: <Stage no={no} name={name}><span>{note}</span></Stage> });
+    const empty = (key: string, no: string, name: string, _note?: string) =>
+      out.push({ key: `e${key}`, tone: "empty", opIds: [], head: <Stage no={no} name={name} /> });
 
     // 개전·상시
     if (ids("start").length) out.push({ key: "start", head: <Stage no="·" name="개전·상시 (행동 흐름 밖, 전투 시작 때)" />, opIds: ids("start") });
@@ -185,9 +185,7 @@ export function buildSections(params: {
         key: "s1",
         tone: "stage",
         head: (
-          <Stage no="1" name="선언">
-            <span>{passive ? "이 영웅이 기본 공격·스킬을 선언할 때 (자기 공격 '1회 발동 시', 피해 전에 바로)" : slot === "basic" ? "기본 공격 선언 (게이지 +15, 자기 공격 '1회 발동 시' 는 여기서 피해 전에)" : "스킬 선언 (쿨타임 설정, 게이지 +45)"}</span>
-          </Stage>
+          <Stage no="1" name="선언" />
         ),
         opIds: ids("1"),
       });
@@ -224,7 +222,6 @@ export function buildSections(params: {
               );
             })()}
             {killByHit && k === 0 && <span className="px-1.5 rounded border border-[#e7c96a] bg-[#fff3c9] text-[12px] font-semibold">이 macro 로 처치 = &lsquo;해당 피해로 처치 시&rsquo;</span>}
-            {killByHit && k > 0 && <span className="px-1.5 rounded border border-[#d0d7de] text-[12px]">이 macro 처치는 &lsquo;해당 피해로 처치 시&rsquo; 아님</span>}
           </Stage>
         ),
         opIds: mops.map((o) => o.id),
@@ -235,16 +232,12 @@ export function buildSections(params: {
         opIds: [],
         head: (
           <Stage no="3" name={`macro 끝 · M${m}`}>
-            <span>
-              맞은 쪽 권능 보호막·&lsquo;권능 발동 시&rsquo; 후속
-              {k === macros.length - 1 && k > 0 && execExt ? ` · 처형 대상 같은 열 확장 (${execExt}초월부터, 같은 열 피해 뒤)` : ""}
-              {macros.length > k + 1 ? ` → 다음 M${macros[k + 1]}` : " → 행동 끝"}
-            </span>
+            {k === macros.length - 1 && k > 0 && execExt ? <span>처형 대상 같은 열 확장 ({execExt}초월부터)</span> : null}
           </Stage>
         ),
       });
     });
-    if (!macros.length && !passive) out.push({ key: "m0", tone: "macro", head: <Stage no="2" name="macro 실행" />, opIds: [], tail: "피해·효과 op 없음" });
+    if (!macros.length && !passive) out.push({ key: "m0", tone: "macro", head: <Stage no="2" name="macro 실행" />, opIds: [] });
     const hasS2 = ids("2").length || itemSecs("2").length;
     const hasS3 = ids("3").length || itemSecs("3").length;
     if (!macros.length && passive) {
@@ -271,9 +264,7 @@ export function buildSections(params: {
         key: `s${lane}`,
         tone: "stage",
         head: (
-          <Stage no="4" name={`행동 정산 ${LANE_SHORT[lane].slice(1)}`}>
-            {lane === "4_2" && killByHit && <span>처치 시 쿨 초기화·감소 = M1 처치만, 연속 발동 = 스킬 전체 처치</span>}
-          </Stage>
+          <Stage no="4" name={`행동 정산 ${LANE_SHORT[lane].slice(1)}`} />
         ),
         opIds: ids(lane),
       });

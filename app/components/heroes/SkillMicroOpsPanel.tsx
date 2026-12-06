@@ -829,7 +829,6 @@ export default function SkillMicroOpsPanel({
                     {/* 위 = 호출 방식·속성 표, 여기부터 = 실제 실행 순서 */}
                     <div className="mt-5 mb-1 flex items-center gap-2">
                       <span className="text-[14px] font-extrabold whitespace-nowrap">실행 순서</span>
-                      <span className="text-[12px] whitespace-nowrap">이 스킬이 실제로 동작하는 단계 (0 턴 시작 → 7 턴 종료)</span>
                       <span className="flex-1 border-t-2 border-[#2f6fed]/40" />
                     </div>
                     {secs.map((sec) => {
