@@ -37,6 +37,8 @@ import {
 } from "./opModel";
 
 export const INPUT = "h-7 px-2 rounded-md border border-[#d0d7de] bg-white text-[12.5px] text-[#1f2328] focus:outline-none focus:border-[#4f7ee8]";
+/** 삭제 버튼 = 빨간 글씨·아이콘 (사용자 2026-12-06) */
+export const BTN_DEL = "inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-[#f3c4c0] bg-white text-[12.5px] font-semibold text-[#d1242f] hover:bg-[#fff1f0] disabled:opacity-40 disabled:hover:bg-white";
 export const BTN = "inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-[#d0d7de] bg-white text-[12.5px] font-semibold text-[#1f2328] hover:bg-[#f3f4f6] disabled:opacity-40 disabled:hover:bg-white";
 
 const EFFECT_KINDS = new Set<MicroOpKind>(["stat_mod", "status_cc", "status_dot", "survival", "resource_stack"]);
@@ -479,7 +481,7 @@ function DamageFields({ p, setPay }: { p: MicroOpPayload; setPay: (x: Partial<Mi
                   />
                 </F>
               )}
-              <button type="button" className={BTN} onClick={() => setPay({ scalings: sc.filter((_, j) => j !== i) })} title="계수 삭제">
+              <button type="button" className={BTN_DEL} onClick={() => setPay({ scalings: sc.filter((_, j) => j !== i) })} title="계수 삭제">
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -635,7 +637,7 @@ function SubList({
               <button type="button" className={BTN} onClick={() => setOpen(open === i ? null : i)}>
                 {open === i ? "닫기" : "편집"}
               </button>
-              <button type="button" className={BTN} title="삭제" onClick={() => onSubs(subs.filter((_, j) => j !== i))}>
+              <button type="button" className={BTN_DEL} title="삭제" onClick={() => onSubs(subs.filter((_, j) => j !== i))}>
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>

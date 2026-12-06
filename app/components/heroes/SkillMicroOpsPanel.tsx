@@ -15,7 +15,7 @@ import { decodeComponentsToMicroOps, type DecodeEffectDef, type DecodeLine } fro
 import { ALLY_ROLE_OPTIONS, fillMissingMacroGroups, hydrateMicroOpV2 } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, HeroSkillMicroOpsOverride, MacroStartCondition, MicroOpTranscendenceTag, MicroOpVariant } from "@/lib/simulator/simTypes";
 import { KIND_COLOR, SkillText, TargetIcon } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
-import OpForm, { BTN, F, INPUT, Row } from "@/components/heroes/microOpsEditor/OpForm";
+import OpForm, { BTN, BTN_DEL, F, INPUT, Row } from "@/components/heroes/microOpsEditor/OpForm";
 import { placeOps, srcOf, type Dec } from "@/components/heroes/microOpsEditor/placeOps";
 import {
   VARIANT_KEYS,
@@ -584,7 +584,7 @@ export default function SkillMicroOpsPanel({
             </button>
           )}
           <span className="flex-1" />
-          <button type="button" className={BTN} onClick={() => removeOp(op.id)} title="op 삭제">
+          <button type="button" className={BTN_DEL} onClick={() => removeOp(op.id)} title="op 삭제">
             <Trash2 className="w-3.5 h-3.5" /> 삭제
           </button>
           <button type="button" className={BTN} onClick={() => setOpenId(null)} title="닫기">
@@ -1023,7 +1023,7 @@ function VariantRow({
         <button type="button" className={BTN} onClick={() => setOpen((v) => !v)}>
           {open ? "닫기" : "편집"}
         </button>
-        <button type="button" className={BTN} onClick={onRemove} title="분기 삭제">
+        <button type="button" className={BTN_DEL} onClick={onRemove} title="분기 삭제">
           <Trash2 className="w-3.5 h-3.5" />
         </button>
       </div>

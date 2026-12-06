@@ -9,28 +9,51 @@
 import React from "react";
 import type { EditableMicroOp } from "@/lib/simulator/simTypes";
 import { OP_TIMINGS, OP_TIMING_LABEL, type OpTiming } from "@/lib/simulator/opTiming";
+import { parseWatchTrigger } from "@/lib/simulator/opWatch";
 import { targetText } from "@/components/heroes/microOpsEditor/opModel";
 import { TargetIcon } from "./DevSkillOpsWorkspace";
 import { LANE_SHORT, type FlowItem, type FlowLane, type SkillFlow } from "./actionFlow";
 
 /* ---------- 호출 방식별 공격 속성 ---------- */
-type Mode = { key: string; name: string; turn: string; cast: string; hit: string; gauge: string; cd: string; counter: string; cc: string };
+type Mode = { key: string; name: string; desc?: string; turn: string; cast: string; hit: string; gauge: string; cd: string; counter: string; cc: string };
+/**
+ * 엔진에 있는 호출 방식 전부 (docs/SIMULATOR_ENGINE.md '호출 방식별 공격 속성' 표, battleEngine executeSkill reasonTag
+ * 없음=자기 차례 / chain / passive / counter(반격·엄호·협공) / reaction, 그 밖에 합성 스킬 추가타·지속 피해/회복 틱).
+ * 탭 맨 위 '호출 방식 전체' 표가 이 순서대로 전부 보여 줌. 스킬 편집 머리 표는 그 스킬에 해당하는 줄만
+ */
 export const CALL_MODES: Record<string, Mode> = {
-  basic: { key: "basic", name: "자기 기본 공격 차례", turn: "O", cast: "O", hit: "O", gauge: "+15", cd: "-", counter: "O", cc: "행동 건너뜀" },
-  skill: { key: "skill", name: "스킬 차례", turn: "X", cast: "O", hit: "O", gauge: "+45", cd: "시전 시작에 설정", counter: "O", cc: "행동 건너뜀" },
-  chain: { key: "chain", name: "연속 발동", turn: "X", cast: "X", hit: "O", gauge: "X", cd: "시전 뒤부터 다시", counter: "X", cc: "취소" },
-  called: { key: "called", name: "조건 발동·스킬 호출", turn: "X", cast: "X", hit: "X", gauge: "X", cd: "영향 없음", counter: "X", cc: "대기 → 다음 같은 사건" },
-  passive: { key: "passive", name: "조건 발동 (패시브 사건)", turn: "X", cast: "X", hit: "X", gauge: "X", cd: "-", counter: "X", cc: "취소 (스킬 호출은 대기)" },
-  counter: { key: "counter", name: "엄호·반격·협공", turn: "X", cast: "O (평타)", hit: "O", gauge: "+15", cd: "-", counter: "X", cc: "취소" },
+  basic: { key: "basic", name: "자기 기본 공격 차례", desc: "속도 순으로 돌아오는 자기 차례의 기본 공격 (턴 시작·종료 있음)", turn: "O", cast: "O", hit: "O", gauge: "+15", cd: "-", counter: "O", cc: "행동 건너뜀" },
+  skill: { key: "skill", name: "스킬 차례", desc: "진영 교대로 쓰는 스킬·각성기 (턴 시작·종료 없음)", turn: "X", cast: "O", hit: "O", gauge: "+45", cd: "시전 시작에 설정", counter: "O", cc: "행동 건너뜀" },
+  chain: { key: "chain", name: "연속 발동", desc: "'해당 스킬로 처치 시 연속 발동' 으로 같은 스킬이 한 번 더 나감 (원래 스킬 1회당 최대 N회)", turn: "X", cast: "X", hit: "O", gauge: "X", cd: "시전 뒤부터 다시", counter: "X", cc: "취소" },
+  called: { key: "called", name: "조건 발동·스킬 호출", desc: "'별개 취급' 조건 발동 스킬, '~시 [스킬] 발동' 으로 다른 스킬을 부름", turn: "X", cast: "X", hit: "X", gauge: "X", cd: "영향 없음", counter: "X", cc: "대기 → 다음 같은 사건" },
+  followup: { key: "followup", name: "추가타", desc: "패시브 조건이 맞을 때 나가는 피해 (합성 스킬, 시간 0)", turn: "X", cast: "X", hit: "X", gauge: "X", cd: "영향 없음", counter: "X", cc: "피해 있으면 취소" },
+  passive: { key: "passive", name: "패시브 효과", desc: "피해 없는 조건 발동 (표식·버프·디버프 부여 등). 행동 아님", turn: "X", cast: "X", hit: "X", gauge: "X", cd: "-", counter: "X", cc: "취소" },
+  counterBack: { key: "counterBack", name: "반격", desc: "적의 공격을 받은 뒤 기본 공격으로 되받아침 (보유 영웅만)", turn: "X", cast: "O (평타)", hit: "O", gauge: "+15", cd: "-", counter: "X", cc: "취소" },
+  guard: { key: "guard", name: "엄호", desc: "아군이 공격받을 때 대신 기본 공격으로 나섬 (보유 영웅만)", turn: "X", cast: "O (평타)", hit: "O", gauge: "+15", cd: "-", counter: "X", cc: "취소" },
+  combo: { key: "combo", name: "협공", desc: "아군 공격에 맞춰 기본 공격을 더함 (보유 영웅만)", turn: "X", cast: "O (평타)", hit: "O", gauge: "+15", cd: "-", counter: "X", cc: "취소" },
+  reaction: { key: "reaction", name: "막기 반응", desc: "막기 N회 시 나가는 공격. 막기 반응·적중 없는 조건 발동을 막아서는 다시 안 나감", turn: "X", cast: "O", hit: "O", gauge: "X", cd: "-", counter: "X", cc: "취소" },
+  dot: { key: "dot", name: "지속 피해 틱", desc: "화상·출혈·중독 등 (고통 감내 분할 포함). 타격 1번짜리 작은 행동, 방호·링크 X, 무효화·불굴 1회 차감", turn: "턴 시작에 처리", cast: "X", hit: "X", gauge: "X", cd: "-", counter: "X", cc: "해당 없음" },
+  hot: { key: "hot", name: "지속 회복 틱", desc: "지속 회복 효과. 턴 시작에 지속 피해보다 먼저 처리", turn: "턴 시작에 처리", cast: "X", hit: "X", gauge: "X", cd: "-", counter: "X", cc: "해당 없음" },
 };
+
+const COUNTER_KEYS: Array<[RegExp, string]> = [
+  [/반격/, "counterBack"],
+  [/엄호/, "guard"],
+  [/협공/, "combo"],
+];
 
 export function callModesOf(slot: string, ops: EditableMicroOp[], raw: string, heroSkills: Array<{ name: string; ops: EditableMicroOp[]; raw: string; slot: string }>, selfName: string): Mode[] {
   const out: Mode[] = [];
   if (slot === "basic") {
     out.push(CALL_MODES.basic);
-    if (heroSkills.some((s) => /^passive/.test(s.slot) && /(반격|엄호|협공)/.test(s.raw))) out.push(CALL_MODES.counter);
-  } else if (/^passive/.test(slot)) out.push(CALL_MODES.passive);
-  else {
+    const pas = heroSkills.filter((s) => /^passive/.test(s.slot)).map((s) => s.raw).join("\n");
+    for (const [re, k] of COUNTER_KEYS) if (re.test(pas)) out.push(CALL_MODES[k]);
+  } else if (/^passive/.test(slot)) {
+    const isBlock = (o: EditableMicroOp) => parseWatchTrigger(o)?.code === "on_block_count";
+    if (ops.some(isBlock)) out.push(CALL_MODES.reaction);
+    if (ops.some((o) => o.opKind === "damage" && !isBlock(o))) out.push(CALL_MODES.followup);
+    if (!out.length || ops.some((o) => o.opKind !== "damage" && !/callSkill:/.test(o.triggerParam || ""))) out.push(CALL_MODES.passive);
+  } else {
     out.push(CALL_MODES.skill);
     if (/연속\s*발동/.test(raw) || ops.some((o) => o.opKind === "passive_trigger" && !/callSkill:/.test(o.triggerParam || ""))) {
       const pw = raw.match(/연속\s*발동[^\n]*?위력[^\d\n]*(\d+)\s*%/) ?? raw.match(/위력[^\d\n]*(\d+)\s*%[^\n]*연속\s*발동/);
@@ -42,8 +65,18 @@ export function callModesOf(slot: string, ops: EditableMicroOp[], raw: string, h
   return out;
 }
 
-/** 표 칸 범례 (사용자 2026-12-06: 서술문 대신 칸마다 한 줄) */
-const HEAD_LEGEND: Array<[string, string]> = [
+const MODE_COLS: Array<[keyof Mode, string]> = [
+  ["turn", "자기 차례 소모"],
+  ["cast", "발동"],
+  ["hit", "적중"],
+  ["gauge", "각성 게이지"],
+  ["cd", "쿨타임"],
+  ["counter", "반격 부름"],
+  ["cc", "CC 상태면"],
+];
+
+/** 표 칸 범례 (사용자 2026-12-06: 서술문 대신 칸마다 한 줄, 탭 맨 위 표에 한 번만) */
+export const HEAD_LEGEND: Array<[string, string]> = [
   ["자기 차례 소모", "O = 자신의 차례(턴)를 소모함 · X = 차례와 상관없이 끼어듦"],
   ["발동", "O = '~발동 시' 카운터·효과를 변화시킴 · X = 발동 카운터·효과에 영향 없음"],
   ["적중", "O = 맞은 상대의 '적중 당할 시'·내 '적중 시' 반응이 나감 · X = 적중 반응 없음"],
@@ -51,54 +84,78 @@ const HEAD_LEGEND: Array<[string, string]> = [
   ["쿨타임", "이 스킬 쿨타임이 어떻게 되는지"],
   ["반격 부름", "O = 상대 반격을 부를 수 있음 · X = 반격을 부르지 않음"],
   ["CC 상태면", "시전자가 행동 제어에 걸려 있을 때 처리"],
-  ["아래 macro 묶음", "대상·처치 판정·macro 끝은 macro 단위로 따로 셈"],
+  ["macro 단위", "대상·처치 판정·macro 끝은 스킬 안 macro 묶음(M1, M2 …)마다 따로 셈"],
 ];
 
-export function SkillHead({ modes }: { modes: Mode[] }) {
-  const cols: Array<[keyof Mode, string]> = [
-    ["turn", "자기 차례 소모"],
-    ["cast", "발동"],
-    ["hit", "적중"],
-    ["gauge", "각성 게이지"],
-    ["cd", "쿨타임"],
-    ["counter", "반격 부름"],
-    ["cc", "CC 상태면"],
-  ];
+function ModeTable({ modes, withDesc }: { modes: Mode[]; withDesc?: boolean }) {
   return (
-    <div className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
-      <div className="px-3 py-1.5 text-[13px] font-bold bg-[#17263d] text-white">호출 방식 · 공격 속성 (행동 단위: 한 번 불릴 때마다 한 번)</div>
-      <table className="w-full text-[12.5px]">
-        <thead>
-          <tr className="bg-[#f6f8fa]">
-            <th className="text-left px-3 py-1 font-semibold">호출 방식</th>
-            {cols.map(([, l]) => (
-              <th key={l} className="text-left px-2 py-1 font-semibold whitespace-nowrap">
-                {l}
-              </th>
+    <table className="w-full text-[12.5px]">
+      <thead>
+        <tr className="bg-[#f6f8fa]">
+          <th className="text-left px-3 py-1 font-semibold">호출 방식</th>
+          {withDesc && <th className="text-left px-2 py-1 font-semibold">무엇</th>}
+          {MODE_COLS.map(([, l]) => (
+            <th key={l} className="text-left px-2 py-1 font-semibold whitespace-nowrap">
+              {l}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {modes.map((m) => (
+          <tr key={m.name} className="border-t border-[#eaeef2] align-top">
+            <td className="px-3 py-1 font-semibold whitespace-nowrap">{m.name}</td>
+            {withDesc && <td className="px-2 py-1">{m.desc}</td>}
+            {MODE_COLS.map(([k]) => (
+              <td key={k} className={`px-2 py-1 ${withDesc ? "whitespace-nowrap" : ""} ${m[k] === "X" ? "text-[#b42318]" : ""}`}>
+                {m[k]}
+              </td>
             ))}
           </tr>
-        </thead>
-        <tbody>
-          {modes.map((m) => (
-            <tr key={m.name} className="border-t border-[#eaeef2]">
-              <td className="px-3 py-1 font-semibold">{m.name}</td>
-              {cols.map(([k]) => (
-                <td key={k} className={`px-2 py-1 ${m[k] === "X" ? "text-[#b42318]" : ""}`}>
-                  {m[k]}
-                </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <dl className="px-3 py-1.5 border-t border-[#eaeef2] text-[12px] grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-        {HEAD_LEGEND.map(([k, v]) => (
-          <React.Fragment key={k}>
-            <dt className="font-semibold whitespace-nowrap">{k}</dt>
-            <dd className="m-0">{v}</dd>
-          </React.Fragment>
         ))}
-      </dl>
+      </tbody>
+    </table>
+  );
+}
+
+/** 탭 맨 위: 엔진에 있는 호출 방식 전부 + 칸 범례 (한 번만) */
+export function CallModesTable() {
+  const [open, setOpen] = React.useState(true);
+  return (
+    <section className="bg-white border border-[#e3e8ef] rounded-xl overflow-hidden">
+      <button onClick={() => setOpen(!open)} className="w-full px-4 py-2 flex items-center gap-2 text-left text-[13.5px] font-extrabold bg-[#f6f8fa]">
+        <span>호출 방식 전체 · 공격 속성 (행동 단위: 한 번 불릴 때마다 한 번)</span>
+        <span className="ml-auto text-[12px] font-semibold">{open ? "접기 ▲" : "펼치기 ▼"}</span>
+      </button>
+      {open && (
+        <div className="border-t border-[#e3e8ef]">
+          <ModeTable modes={Object.values(CALL_MODES)} withDesc />
+          <dl className="px-3 py-1.5 border-t border-[#eaeef2] text-[12px] grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+            {HEAD_LEGEND.map(([k, v]) => (
+              <React.Fragment key={k}>
+                <dt className="font-semibold whitespace-nowrap">{k}</dt>
+                <dd className="m-0">{v}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** 스킬 편집 머리: 이 스킬에 해당하는 호출 방식 줄만 (범례는 탭 맨 위 표) */
+export function SkillHead({ modes }: { modes: Mode[] }) {
+  return (
+    <div>
+      {/* 제목 = 아래 '실행 순서' 와 같은 양식 (사용자 2026-12-06) */}
+      <div className="mt-1 mb-1 flex items-center gap-2">
+        <span className="text-[14px] font-extrabold whitespace-nowrap">호출 방식 · 공격 속성</span>
+        <span className="flex-1 border-t-2 border-[#2f6fed]/40" />
+      </div>
+      <div className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+        <ModeTable modes={modes} />
+      </div>
     </div>
   );
 }

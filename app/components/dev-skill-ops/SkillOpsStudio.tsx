@@ -29,7 +29,7 @@ import {
 } from "./DevSkillOpsWorkspace";
 import { ActionFlowView } from "./ActionFlowView";
 import { buildSkillFlow } from "./actionFlow";
-import { SkillHead, buildSections, callModesOf } from "./SkillUnitView";
+import { CallModesTable, SkillHead, buildSections, callModesOf } from "./SkillUnitView";
 import { ActionStagesTable } from "./ActionStagesTable";
 import { namuStateOf } from "./namuCheck";
 import { ActiveFilterChips, EMPTY_FILTER, FilterPanel, type EffOpt, type FilterKey, type FilterState } from "./FilterPanel";
@@ -308,6 +308,7 @@ export default function SkillOpsStudio() {
     <div className="-mx-7 -mt-6 -mb-12 bg-[#f3f5f8] text-[#17263d]">
       <div className="p-3 pb-0">
         <ActionStagesTable />
+        <CallModesTable />
       </div>
     <div className="flex min-h-screen">
       {/* ── 왼쪽: 검색 ── */}
