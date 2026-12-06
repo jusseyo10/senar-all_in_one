@@ -33,6 +33,7 @@ import { CallModesTable, SkillHead, buildSections, callModesOf, gaugeInfoOf } fr
 import { ActionStagesTable } from "./ActionStagesTable";
 import { namuStateOf } from "./namuCheck";
 import { ReviewIcon, heroReviewState, opsReviewKey, useSkillReview } from "./review";
+import { hasUpgradeLines } from "./skillEnhance";
 import { ActiveFilterChips, EMPTY_FILTER, FilterPanel, type EffOpt, type FilterKey, type FilterState } from "./FilterPanel";
 
 type SubTab = "edit" | "flow" | "check" | "v3";
@@ -99,6 +100,8 @@ export default function SkillOpsStudio() {
   const [formIdx, setFormIdx] = useState(0);
   const [skillId, setSkillId] = useState("");
   const [sub, setSub] = useState<SubTab>("edit");
+  /** 스킬 강화 끔 (스킬 id → true = 끔). 기본은 모두 강화 (원문 칸 표시용) */
+  const [enhOff, setEnhOff] = useState<Record<string, boolean>>({});
   /** 초월 = 영웅·형태마다 따로 (기본 6) */
   const [trMap, setTrMap] = useState<Record<string, number>>({});
   const [overrides, setOverrides] = useState<Record<string, HeroSkillMicroOpsOverride>>({});
@@ -561,6 +564,33 @@ export default function SkillOpsStudio() {
 
                 </div>
                 <div className="p-3">
+                  {/* 스킬 강화 on/off: 각성 형태는 각성기만 (나머지는 항상 강화), 6성은 강화 줄 있는 스킬 전부 (사용자 2026-12-06) */}
+                  {sub === "edit" &&
+                    (() => {
+                      const togg = form.skills.filter((x) => hasUpgradeLines(String(x.row.components_json)) && (form.form !== "각성" || x.row.slot === "awakening"));
+                      if (!togg.length) return null;
+                      return (
+                        <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                          <b className="mr-1 text-[13px]">스킬 강화</b>
+                          {togg.map((x) => {
+                            const id = String(x.row.id);
+                            const on = !enhOff[id];
+                            const cur = id === String(skill.row.id);
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                onClick={() => setEnhOff((m) => ({ ...m, [id]: on }))}
+                                className={`inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-full border text-[12.5px] font-semibold ${cur ? "ring-2 ring-[#2f6fed]/35" : ""} ${on ? "border-[#86d3a0] bg-[#ecfdf3] text-[#047857]" : "border-[#d0d7de] bg-white text-[#57606a]"}`}
+                              >
+                                {SLOT_LABEL[x.row.slot] || x.row.slot}
+                                <span className={`px-1.5 rounded-full text-[11px] font-bold ${on ? "bg-[#10b981] text-white" : "bg-[#e5e7eb] text-[#57606a]"}`}>{on ? "ON" : "OFF"}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   {/* 편집기는 다른 탭으로 가도 그대로 둠 (저장 전 편집 유지, 발동 순서에 바로 반영) */}
                   <div className={sub === "edit" ? "" : "hidden"}>
                     <SkillMicroOpsPanel
@@ -578,6 +608,7 @@ export default function SkillOpsStudio() {
                       stageOf={(op) => flow?.stageText.get(op.id)}
                       onDraftChange={(ops) => setDrafts((d) => ({ ...d, [String(skill.row.id)]: ops }))}
                       focusOpId={focusOp?.id ?? null}
+                      skillEnhanced={!enhOff[String(skill.row.id)]}
                       siblings={form.skills.map((x) => ({ name: String(x.row.name), slot: String(x.row.slot), kind: (x.row as { kind?: string | null }).kind ?? null }))}
                       skillHead={
                         <SkillHead
