@@ -923,6 +923,16 @@ function parseDamageAndEffectsFromText(
       });
     }
 
+    // 악성 채무 (오르카): 수정 결정과 같은 구조 — 피격 N회 디버프(해제 가능), 채우면 사라지고 하위 부여 (2026-12-06)
+    if (/악성\s*채무/.test(ln) && !/면역/.test(ln)) {
+      const hitM = ln.match(/\[피격\s*(\d+)회\]/);
+      if (hitM)
+        appliedModifiers.push({
+          side: curTargetSide,
+          ...modTargetOverride,
+          mod: { key: "debt", label: "악성 채무", kind: "debuff", stat: "debt", value: Number(hitM[1]), turns: 99, baseChance: chance, timing: modTiming, lineIndex: li, requireAllyRole },
+        });
+    }
     // 수정 결정 / 수정 공명 (밀리아)
     if (/수정\s*결정/.test(ln) && !/면역/.test(ln)) {
       const upgHitM = ln.match(/수정\s*결정의\s*피격\s*횟수\s*(\d+)회로\s*감소/);
@@ -1638,7 +1648,7 @@ function parseDamageAndEffectsFromText(
               matchedMod.mod.baseChance = activeOp.chancePct;
               // 링크 감소율은 원문 파싱(스킬 강화 '링크 시 피해 감소율' 반영)을 그대로 둔다
               // op 수치는 크기만(부호 없음). 원문 파싱이 감소(음수)로 본 효과는 부호를 유지
-              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link") {
+              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link" && matchedMod.mod.stat !== "debt") {
                 const ov = activeOp.payload.value;
                 matchedMod.mod.value = matchedMod.mod.value < 0 && ov > 0 ? -ov : ov;
               }

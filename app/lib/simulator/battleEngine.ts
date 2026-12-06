@@ -437,7 +437,8 @@ export function runNvsNBattle(params: {
       if (!holder.alive) break;
       const ov = opts.override?.[g.key] ?? {};
       const value = ov.value ?? g.value ?? 0;
-      const turns = ov.turns ?? g.turns ?? 2;
+      // 턴 없는 중첩 부여(악성 채무 '방어력 감소 20% 1중첩 [최대 2중첩]')는 지속
+      const turns = ov.turns ?? g.turns ?? (g.maxStacks && g.maxStacks > 1 ? 99 : 2);
       const chance = g.chance ?? 100;
       if (g.key === "쿨타임 증가" && (value <= 0 || holder.fifoMods.some((x) => x.stat === "cd_inc_immunity"))) continue;
       if (opts.roll === "status") {
@@ -469,8 +470,10 @@ export function runNvsNBattle(params: {
         const kind = value < 0 || /취약/.test(g.key) ? "debuff" : "buff";
         const tpl: CompiledModifierTemplate = { key: keyOf(g.key, g.stat), label: labelOf(g.label), kind, stat: g.stat, value, turns, baseChance: 100 };
         if (g.maxStacks && g.maxStacks > 1) tpl.maxStacks = g.maxStacks;
+        if (opts.undispellable) tpl.undispellable = true;
         addFifoMod(holder, opts.sourceUnitId, tpl);
-        notes.push(`${g.label} ${value}% (${turns}턴)`);
+        const cur = holder.fifoMods.find((x) => x.key === tpl.key);
+        notes.push(g.maxStacks && g.maxStacks > 1 ? `${g.label} ${value}% (${cur?.stacks ?? 1}/${g.maxStacks}중첩)` : `${g.label} ${value}% (${turns}턴)`);
       }
     }
     return notes;
@@ -1663,6 +1666,36 @@ export function runNvsNBattle(params: {
     }
   };
 
+  /**
+   * 악성 채무 (오르카, 사용자 2026-12-06 = 수정 결정과 같은 구조): 해제 가능한 디버프, 아이콘에 남은 피격 횟수.
+   * 피격(직접 대상·지속 피해 틱)마다 1 감소, 0 이 되면 사라지고 효과 사전 하위 부여(방어력 감소·물리 취약 1중첩, 최대 2중첩, 해제 불가).
+   * 최대 중첩이어도 악성 채무는 걸리지만 채워도 더 늘지 않음
+   */
+  const decrementDebtCounters = (target: UnitState) => {
+    if (!target.alive) return;
+    const popped: FifoModifier[] = [];
+    for (const m of target.fifoMods) {
+      if (m.stat !== "debt") continue;
+      m.value -= 1;
+      if (m.value <= 0) popped.push(m);
+    }
+    if (!popped.length) return;
+    target.fifoMods = target.fifoMods.filter((m) => !popped.includes(m));
+    for (const dm of popped) {
+      if (!target.alive) break;
+      const src = units.find((u) => u.spec.unitId === dm.sourceUnitId) ?? null;
+      const done = applyEffectGrants("악성 채무", target, {
+        sourceUnitId: dm.sourceUnitId,
+        skillRaw: sourceRawFor(src, "악성 채무"),
+        roll: "raw",
+        undispellable: true,
+        keyOf: (_k, stat) => `debt_${stat}`,
+        labelOf: (l) => `${l}(악성 채무)`,
+      });
+      pushLog("passive_proc", `${target.spec.name} 악성 채무 발동`, done?.length ? done.join(" + ") : "부여 없음", target);
+    }
+  };
+
   const triggerOnDirectDamageReceived = (
     attacker: UnitState | null,
     receiver: UnitState,
@@ -1676,6 +1709,7 @@ export function runNvsNBattle(params: {
       decrementCrystalCounters(receiver, 1);
       if (!receiver.alive) return;
     }
+    if (isDirectTarget && receiver.fifoMods.some((m) => m.stat === "debt")) decrementDebtCounters(receiver);
 
     // 2. 오라 (피격당할 시 시전자 공격력 15% 고정 피해 — 직접·방호·링크 모두 발동)
     const auraMods = receiver.fifoMods.filter((m) => m.stat === "aura");
@@ -5626,6 +5660,7 @@ export function runNvsNBattle(params: {
             if (actor.alive && actor.fifoMods.some((m) => m.stat === "crystal")) {
               decrementCrystalCounters(actor, 1);
             }
+            if (actor.alive && actor.fifoMods.some((m) => m.stat === "debt")) decrementDebtCounters(actor);
           },
         });
       }

@@ -26,6 +26,8 @@ export interface EffectGrantOpts {
   /** 붙일 버프·디버프 key·이름 (같은 효과 갱신 규칙이 key 로 묶임) */
   keyOf?: (grantKey: string, stat: string) => string;
   labelOf?: (grantLabel: string) => string;
+  /** 부여한 버프·디버프를 해제 불가로 (악성 채무 변환 중첩) */
+  undispellable?: boolean;
 }
 
 export interface HookRuntime {
