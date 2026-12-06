@@ -756,7 +756,7 @@ export function applyGearPresetToSlot(
     armorMain1: p.gear?.[2]?.main || prev.armorMain1,
     armorMain2: p.gear?.[3]?.main || prev.armorMain2,
     compactSubOptions,
-    exclusiveEquipped: !!p.excl,
+    exclusiveEquipped: !!p.exclusiveEquipped,
     ...(Array.isArray(p.exclusiveOptions) && p.exclusiveOptions.length === 4
       ? {
           exclusiveOptions: p.exclusiveOptions as [
