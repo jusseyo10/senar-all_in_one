@@ -1231,6 +1231,9 @@ export function runNvsNBattle(params: {
     syncUnitImmortalityAndImmunity(target);
   };
 
+  /** 불사 상태(생명력 1 고정)에선 피해 무효화·피해 면역이 의미가 없어 적용 안 됨 (사용자 2026-12-06): 무효화 차감도 없음 */
+  const isImmortalNow = (u: UnitState) => u.immortalityTurnsRemaining > 0;
+
   const IMMUNITY_STATS = new Set(["all_immunity", "phys_immunity", "magic_immunity"]);
 
   const hasDamageImmunity = (defender: UnitState, attackType?: SimAttackType): boolean => {
@@ -1964,11 +1967,11 @@ export function runNvsNBattle(params: {
   ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
     if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0 };
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
-    if (target.nullifyHitsRemaining > 0) {
+    if (target.nullifyHitsRemaining > 0 && !isImmortalNow(target)) {
       target.nullifyHitsRemaining -= 1;
       return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
     }
-    if (!isPenetrate && hasDamageImmunity(target, attacker?.spec.attackType)) {
+    if (!isPenetrate && !isImmortalNow(target) && hasDamageImmunity(target, attacker?.spec.attackType)) {
       return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
     }
     if (
@@ -2046,7 +2049,7 @@ export function runNvsNBattle(params: {
 
     // 1. Primary target nullify / immunity BEFORE Guard / Link (방호·링크 대상이 무효화/면역으로 씹으면 전이 X)
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
-    if (defender.nullifyHitsRemaining > 0) {
+    if (defender.nullifyHitsRemaining > 0 && !isImmortalNow(defender)) {
       defender.nullifyHitsRemaining -= 1;
       if (!baseBreakdown) return null;
       return {
@@ -2056,7 +2059,7 @@ export function runNvsNBattle(params: {
         survivalTriggered: "피해 무효화",
       };
     }
-    if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
+    if (!isPenetrate && !isImmortalNow(defender) && hasDamageImmunity(defender, attacker?.spec.attackType)) {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
@@ -2179,13 +2182,13 @@ export function runNvsNBattle(params: {
     }
 
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
-    if (defender.nullifyHitsRemaining > 0) {
+    if (defender.nullifyHitsRemaining > 0 && !isImmortalNow(defender)) {
       defender.nullifyHitsRemaining -= 1;
       return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
     }
 
     // Damage immunity (turn-based all/physical/magic, ignored by penetrate!)
-    if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
+    if (!isPenetrate && !isImmortalNow(defender) && hasDamageImmunity(defender, attacker?.spec.attackType)) {
       return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
     }
 
@@ -4325,8 +4328,8 @@ export function runNvsNBattle(params: {
    * 면역이어도 관통 피해를 막으면 막기 O (아리스, 사용자 2026-12-06). 판정 순서는 피해 적용과 같게 무효화 → 면역
    */
   const emitBlock = (target: UnitState, caster: UnitState, reasonTag: string | undefined, penetrate: boolean) => {
-    if (target.nullifyHitsRemaining > 0) return;
-    if (!penetrate && hasDamageImmunity(target, caster.spec.attackType)) return;
+    if (target.nullifyHitsRemaining > 0 && !isImmortalNow(target)) return;
+    if (!penetrate && !isImmortalNow(target) && hasDamageImmunity(target, caster.spec.attackType)) return;
     watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
   };
   const declareAttack = (u: UnitState, basic: boolean, active: boolean) => {
