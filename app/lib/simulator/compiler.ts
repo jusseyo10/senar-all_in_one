@@ -4463,6 +4463,54 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       passiveOps: compiledSkills.filter((s) => /^passive/.test(s.slot)).flatMap((s) => s.microOps ?? []),
     });
 
+    // 스탯 비례 [상시] (C 4단계, 사용자 2026-12-06 '실제 스탯으로 계산'): '자신의 X 수치 N마다 Y 가 M 만큼 증가, 최대 C'.
+    // X 는 덱 편성 스탯(1단계: 장비·세트·반지 포함). 단위 N 은 효과 사전(영웅 상세 값 우선), M·C 는 op 값(강화·초월 반영) > 사전.
+    // 원문 해석의 기본값 표가 같은 줄에서 만들던 고정 효과(겔리두스 '막기 확률 증가 20' 등)는 지움
+    let s1AtkF = s1Atk;
+    let s1DefF = s1Def;
+    {
+      const pOps = compiledSkills.filter((s) => /^passive/.test(s.slot)).flatMap((s) => s.microOps ?? []);
+      const SRC: Record<string, number> = { 공격력: s1Atk, 방어력: s1Def, "최대 생명력": s1Hp, 속공: Number(sec.speed ?? 0) };
+      const DST: Record<string, string> = { "막기 확률": "block_rate_pct", "효과 적중": "effect_hit_pct", "약점 공격 확률": "weak_rate_pct", "받는 피해량 감소": "dr_pct" };
+      const sq = (x: string) => x.replace(/\s+/g, "");
+      for (const o of pOps) {
+        if (o.opKind !== "stat_mod" || (o.targetSide && o.targetSide !== "self")) continue;
+        const nm = String(o.payload?.effectName ?? o.name ?? "").replace(/^-/, "").trim();
+        const m = nm.match(/^(공격력|방어력|최대\s*생명력|속공)\s*비례\s*(.+?)\s*증가$/);
+        if (!m) continue;
+        const srcKey = m[1].replace(/\s+/g, " ");
+        const dst = m[2].trim();
+        const prm = dictMechanicParams(nm, passiveRawText);
+        const per = prm.value_1;
+        const flatDst = dst === "공격력" || dst === "방어력";
+        const step = flatDst ? prm.value_2 : Number(o.payload?.value) || prm.percentage_1;
+        const cap = Number(o.payload?.amount) || (flatDst ? prm.value_3 : prm.percentage_2);
+        const src = SRC[srcKey];
+        if (!per || !step || !src) continue;
+        let v = Math.floor(src / per) * step;
+        if (cap) v = Math.min(v, cap);
+        // 같은 줄에서 원문 기본값 표가 만든 고정 효과 지우기 (이름이 정확히 같은 다른 op 가 없을 때만)
+        const bare = `${dst} 증가`;
+        const realOp = pOps.some((x) => sq(String(x.payload?.effectName ?? x.name ?? "").replace(/^-/, "")) === sq(bare));
+        if (!realOp) {
+          for (let i = passiveInfo.permanentMods.length - 1; i >= 0; i--) {
+            if (sq(passiveInfo.permanentMods[i].label) === sq(bare)) passiveInfo.permanentMods.splice(i, 1);
+          }
+        }
+        if (dst === "공격력") s1AtkF += v;
+        else if (dst === "방어력") s1DefF += v;
+        else if (DST[dst]) {
+          passiveInfo.permanentMods.push({
+            key: `${hero.id}_scale_${DST[dst]}`,
+            label: `${nm} (${Math.round(v * 10) / 10}%)`,
+            kind: "buff",
+            stat: DST[dst],
+            value: v,
+          } as CompiledModifierTemplate);
+        }
+      }
+    }
+
     // 패시브 '즉사 효과 적용 확률 증가 [상시]' (아킬라·녹스): 자기 스킬의 즉사 확률에 더한다 (35% + 25% = 60%)
     const idUpM = passiveRawText.match(/즉사\s*효과\s*적용\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/);
     if (idUpM) {
@@ -4487,8 +4535,8 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       slot: Math.min(5, Math.max(1, sl.slot)) as 1 | 2 | 3 | 4 | 5,
       row,
       attackType,
-      s1Atk,
-      s1Def,
+      s1Atk: s1AtkF,
+      s1Def: s1DefF,
       s1Hp,
       baseSpeed: sec.speed,
       critRate: sec.crit_rate,
