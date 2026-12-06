@@ -182,7 +182,11 @@ export function statOfEffect(name: string): { stat: string; fallback: number } |
 export type WatchEvent =
   | { type: "authority" | "revive" | "immortal" | "indomitable" | "self_cc"; unit: UnitState }
   | { type: "dispel"; unit: UnitState; count: number }
-  | { type: "death"; unit: UnitState }
+  /**
+   * 사망. scope self = '자신 사망 시' 만(바로), others = 다른 영웅의 '사망 시' 반응(스킬 끝 강제 정산 때).
+   * 사용자 규칙 2026-12-06: 사망 시 반응은 스킬 끝 처리(별개 스킬 조건 발동 포함, 추가타 제외)에서 정산
+   */
+  | { type: "death"; unit: UnitState; scope?: "self" | "others" }
   | { type: "skill_cast"; unit: UnitState }
   | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[] }
   /** 자기 행동 1회 (반격·연쇄 포함, 패시브 추격 제외). active = 스킬1·2·각성기 */
@@ -373,7 +377,8 @@ export function createWatchTable(rt: WatchRuntime) {
       case "dispel":
         return t === "on_dispel" && ev.unit === o && ev.count > 0;
       case "death":
-        if (t === "self_death") return ev.unit === o;
+        if (t === "self_death") return ev.scope !== "others" && ev.unit === o;
+        if (ev.scope === "self") return false;
         if (ev.unit === o) return false;
         if (t === "on_any_death") return true;
         if (t === "on_enemy_death") return ev.unit.spec.side !== o.spec.side;
@@ -478,6 +483,8 @@ export function createWatchTable(rt: WatchRuntime) {
       };
       // 포털 '발동 시점 검토' 에서 고른 시점이 있으면 그대로, 없으면 DB queueType
       if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, run, st.owner, g.label);
+      // '자신 부활 시' 자기에게 거는 효과(공격·스킬 호출 없음)는 부활과 한 번에 (시노부 위장·독 축적, 사용자 2026-12-06)
+      else if (ev.type === "revive" && g.trigger === "on_revive" && !g.skill && !g.callSkill && g.directOps.every((o) => (o.targetSide ?? "self") === "self")) run();
       // 평타·스킬 선언 (사용자 규칙 2026-12-05): 자기 공격 '1회 발동 시' 는 선언 순간 피해 전에 바로.
       // 단 'N중첩' 효과(돼오·기유·프레이야)와 N회 발동은 카운터만 세고 끝난 뒤 enqueue
       else if (ev.type === "self_action" && g.need === 1 && !g.stackType && /^self_(attack|basic|skill)_count$/.test(g.trigger)) run();

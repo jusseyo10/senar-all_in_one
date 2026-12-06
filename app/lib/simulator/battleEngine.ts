@@ -377,6 +377,13 @@ export function runNvsNBattle(params: {
   /** 로그 표시용: 추가 행동(엄호·반격·연속 발동 등) 안쪽 깊이, 차례 단계 머리말 */
   let logExtraDepth = 0;
   let logPhasePrefix = "";
+  /**
+   * 사망 정산 대기열 (사용자 규칙 2026-12-06): 다른 영웅의 '사망 시' 반응(동영 불굴 +1, 아군·적군 사망 시 효과,
+   * N명 사망 시 스킬 호출)은 바로 하지 않고 모아 두었다가 스킬 끝 처리 때 한꺼번에 정산한다.
+   * 스킬 끝 = 자기 차례 스킬(연속 발동까지 끝난 뒤)·연속 발동·별개 스킬로 치는 조건 발동. 추가타(패시브 합성 피해)는 정산 안 함.
+   * 기본 공격·반격·엄호·협공은 아직 모름 → 그 행동 전체(큐)가 끝날 때 정산 (추정)
+   */
+  const pendingDeathSettle: UnitState[] = [];
   let reactionDepth = 0;
 
   let activeEffectNotes: BattleEffectNote[] | null = null;
@@ -475,6 +482,24 @@ export function runNvsNBattle(params: {
   let activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null = null;
   let activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null = null;
 
+  const queueDeathSettle = (dead: UnitState) => {
+    pendingDeathSettle.push(dead);
+  };
+  const flushDeathSettle = (where: string) => {
+    if (pendingDeathSettle.length === 0) return;
+    if (!units.some((u) => u.alive && u.spec.side === "ally") || !units.some((u) => u.alive && u.spec.side === "enemy")) {
+      pendingDeathSettle.length = 0; // 전투 끝
+      return;
+    }
+    const names = pendingDeathSettle.map((u) => u.spec.name).join(", ");
+    pushLog("passive_proc", `[사망 정산] ${names}`, `${where} → 다른 영웅의 '사망 시' 반응 정산`);
+    while (pendingDeathSettle.length > 0) {
+      const dead = pendingDeathSettle.shift()!;
+      onAnyUnitDiedHeroHook(hookRt, dead);
+      watch?.emit({ type: "death", unit: dead, scope: "others" });
+    }
+  };
+
   const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
     const prevCounterSides = activeTurnCounteredSides;
     activeTurnCounteredSides = new Set<SimSide>();
@@ -483,9 +508,13 @@ export function runNvsNBattle(params: {
     const queue: BattleQueueOp[] = [...initialOps];
     let guard = 0;
 
-    while (queue.length > 0 && guard < 60) {
+    while ((queue.length > 0 || pendingDeathSettle.length > 0) && guard < 60) {
       guard++;
-      const op = queue.shift()!;
+      // 줄 선 일이 다 끝났는데 정산 못 한 사망이 남음 = 기본 공격·반격 등 스킬 끝 처리가 없는 행동 → 행동 끝에 정산
+      const op: BattleQueueOp =
+        queue.length > 0
+          ? queue.shift()!
+          : { source: "interrupt", label: "사망 정산", run: () => flushDeathSettle("행동 끝") };
       // 사망한 영웅의 미실행 stage0 / enqueue 오퍼레이션은 자동 클리어
       if (op.ownerUnitId && op.source !== "interrupt") {
         const owner = units.find((u) => u.spec.unitId === op.ownerUnitId);
@@ -983,9 +1012,9 @@ export function runNvsNBattle(params: {
     const emit = () => {
       pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
       checkSurvivorCamouflageStrip(target.spec.side);
-      onAnyUnitDiedHeroHook(hookRt, target);
       if (target.transformBuff) setTransform(target, null); // 사망 시 교체 해제
-      watch?.emit({ type: "death", unit: target });
+      watch?.emit({ type: "death", unit: target, scope: "self" });
+      queueDeathSettle(target);
     };
     if (activeStackQueue) activeStackQueue.push({ unit: target, run: emit });
     else emit();
@@ -1902,13 +1931,13 @@ export function runNvsNBattle(params: {
             });
           }
           onSurvivalTriggeredHeroHook(hookRt, defender, "revive");
-          watch?.emit({ type: "revive", unit: defender });
           pushLog(
             "survival",
             `${defender.spec.name} 부활 발동!`,
             `생명력 ${Math.round(rev.hpRatio * 100)}%로 즉시 부활`,
             defender
           );
+          watch?.emit({ type: "revive", unit: defender });
         };
         scheduleSurvival(defender, "revive", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
@@ -2015,9 +2044,9 @@ export function runNvsNBattle(params: {
       const emit = () => {
         pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         checkSurvivorCamouflageStrip(defender.spec.side);
-        onAnyUnitDiedHeroHook(hookRt, defender);
         if (defender.transformBuff) setTransform(defender, null); // 사망 시 교체 해제
-        watch?.emit({ type: "death", unit: defender });
+        watch?.emit({ type: "death", unit: defender, scope: "self" });
+        queueDeathSettle(defender);
       };
       if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
       else emit();
@@ -4615,6 +4644,11 @@ export function runNvsNBattle(params: {
     } finally {
       logExtraDepth -= 1;
     }
+    // 스킬 끝 강제 정산: 연속 발동, 별개 스킬로 치는 조건 발동(스킬 호출). 추가타(패시브 합성 피해)·반격 등은 X
+    const isSkillExecution =
+      reasonTag === "chain" ||
+      (reasonTag === "passive" && (skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening"));
+    if (isSkillExecution) flushDeathSettle(`${caster.spec.name} [${skill.name}] 스킬 끝`);
   };
 
   const triggerFreeSkill = (
