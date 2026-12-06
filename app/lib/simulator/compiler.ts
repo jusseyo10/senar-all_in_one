@@ -632,7 +632,7 @@ function parseDamageAndEffectsFromText(
   // Also parse 생명력 전환 (HP conversion) along with section target overrides
   const appliedModifiers: CompiledSkillSpec["appliedModifiers"] = [];
   let hpConversion: CompiledSkillSpec["hpConversion"];
-  let curSectionHeader: { kind: TargetSelectorKind; count: number } | undefined =
+  let curSectionHeader: { kind: TargetSelectorKind; count: number; rowOfMain?: boolean } | undefined =
     firstHeader ?? undefined;
   let curTargetSide: "self" | "ally" | "enemy" =
     targetKind === "all_allies" || targetKind === "ally_lowest_hp" || targetKind === "dead_allies"
@@ -663,7 +663,7 @@ function parseDamageAndEffectsFromText(
     const hdr = parseTargetHeaderLine(ln);
     if (hdr) {
       curTargetSide = hdr.side;
-      curSectionHeader = { kind: hdr.kind, count: hdr.count };
+      curSectionHeader = { kind: hdr.kind, count: hdr.count, rowOfMain: /주\s*(?:스킬\s*)?대상과\s*(?:동일|같은)\s*열/.test(ln) || undefined };
       continue;
     }
     const targetOverrideLine = ln.match(/대상\s*수\s*변경\s*:\s*(.+)/);
@@ -795,8 +795,8 @@ function parseDamageAndEffectsFromText(
       : undefined;
     const modTargetOverride =
       curSectionHeader &&
-      (curSectionHeader.kind !== targetKind || curSectionHeader.count !== targetCount)
-        ? { targetOverride: curSectionHeader.kind, targetCount: curSectionHeader.count }
+      (curSectionHeader.kind !== targetKind || curSectionHeader.count !== targetCount || curSectionHeader.rowOfMain)
+        ? { targetOverride: curSectionHeader.kind, targetCount: curSectionHeader.count, ...(curSectionHeader.rowOfMain ? { rowOfMain: true } : {}) }
         : {};
 
     // 깊은 수면 업그레이드 ("수면이 최대 생명력의 30% 이상 피해를 받을 시 해제되는 [깊은 수면] 으로 변경")
@@ -1482,7 +1482,24 @@ function parseDamageAndEffectsFromText(
               const sameTarget =
                 mainDamageOp.targetSelector === activeOp.targetSelector &&
                 mainDamageOp.targetCount === activeOp.targetCount;
-              if (!sameTarget) continue; // 주 대상이 아닌 피해(동일열 등)는 주 피해 칸을 덮지 않는다
+              if (!sameTarget) {
+                // 주 대상이 아닌 피해(동일열 등)는 주 피해 칸을 덮지 않는다. 주 대상과 같은 열 피해는 rowSplash 로 따로 실행
+                const isRow = /같은\s*열|동일\s*열/.test(`${activeOp.targetFilter || ""} ${activeOp.target || ""}`);
+                if (isRow && !compiledSpec.rowSplash) {
+                  const sp = { macroGroupId: activeOp.macroGroupId || "macro_2", hits: activeOp.payload?.hits || 1, atkCoeff: 0, casterMaxHpCoeff: 0, targetMaxHpCoeff: 0, targetMaxHpAtkCap: 1, piercing: Boolean(activeOp.payload?.piercing) };
+                  for (const sc of activeOp.payload?.scalings ?? []) {
+                    if (sc.basis === "atk" || sc.basis === "phys_atk" || sc.basis === "magic_atk") sp.atkCoeff = sc.coeffPct / 100;
+                    else if (sc.basis === "caster_max_hp") sp.casterMaxHpCoeff = sc.coeffPct / 100;
+                    else if (sc.basis === "target_max_hp") {
+                      sp.targetMaxHpCoeff = sc.coeffPct / 100;
+                      if (sc.atkCapPct) sp.targetMaxHpAtkCap = sc.atkCapPct / 100;
+                    }
+                  }
+                  compiledSpec.rowSplash = sp;
+                  compiledSpec.mainMacroId = mainDamageOp.macroGroupId || "macro_1";
+                }
+                continue;
+              }
             } else {
               mainDamageOp = activeOp;
               compiledSpec.targetKind = mappedTarget.kind;
@@ -1504,6 +1521,8 @@ function parseDamageAndEffectsFromText(
                   compiledSpec.casterMaxHpCoeffPerHit = sc.coeffPct / 100;
                 } else if (sc.basis === "target_max_hp") {
                   compiledSpec.targetMaxHpCoeffPerHit = sc.coeffPct / 100;
+                  // '생명력 비례 피해는 시전자 공격력의 N% 제한' (전엔 항상 100% 로 잘림)
+                  if (sc.atkCapPct) compiledSpec.targetMaxHpAtkCap = sc.atkCapPct / 100;
                 } else if (sc.basis === "fixed") {
                   compiledSpec.fixedDamagePerHit = sc.coeffPct;
                 }
@@ -1594,6 +1613,10 @@ function parseDamageAndEffectsFromText(
               if (typeof activeOp.payload?.unremovable === "boolean") matchedMod.mod.undispellable = activeOp.payload.unremovable;
               matchedMod.targetOverride = mappedTarget.kind;
               matchedMod.targetCount = mappedTarget.count;
+              // '주 스킬 대상과 동일 열 적군' op = 주 대상과 같은 열 (op 대상 칸은 '모든 적군 + 같은 열 거르기')
+              if (activeOp.targetSide === "enemy" && /같은\s*열|동일\s*열/.test(`${activeOp.targetFilter || ""} ${activeOp.target || ""}`) && /주\s*(?:스킬\s*)?대상/.test(`${activeOp.targetFilter || ""} ${activeOp.target || ""}`)) {
+                matchedMod.rowOfMain = true;
+              }
               if (matchedMod.mod.timing !== "per_hit") {
                 matchedMod.mod.timing = seenDamage ? "after_damage" : "before_damage";
               }

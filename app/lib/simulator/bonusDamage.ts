@@ -117,7 +117,9 @@ function evalBonusOps(
     passive && passive !== skill
       ? (passive.microOps ?? []).filter((o) => o.opKind === "conditional_bonus_damage" && o.targetSide !== "ally" && o.targetSide !== "self")
       : [];
-  const ops = [...(skill.microOps ?? []), ...passiveOps];
+  // 같은 열 피해(Mac2)가 따로 있는 스킬: 그 macro 의 추가 피해 op 만 (파이 '[화상] 상태일 경우 70%' 가 Mac1·Mac2 에 하나씩)
+  const own = (skill.microOps ?? []).filter((o) => !skill.mainMacroId || (o.macroGroupId || "macro_1") === skill.mainMacroId);
+  const ops = [...own, ...passiveOps];
   if (ops.length === 0) return ZERO;
   let out: BonusDamageResult | null = null;
   for (const op of ops) {

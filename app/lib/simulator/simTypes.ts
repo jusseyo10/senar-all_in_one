@@ -226,6 +226,21 @@ export interface CompiledSkillSpec {
     maxChains: number;
   };
   resetCdOnKill?: boolean;
+  /**
+   * 주 대상과 같은 열 적군 피해(Mac2, 파이 염룡의 연주·스파이크 혹한의 일격). 주 피해 macro 가 끝난 뒤 따로 실행.
+   * '해당 피해로 처치 시'(쿨 초기화)는 주 피해만 셈 (사용자 2026-12-06)
+   */
+  /** 조건부 추가 피해 op 를 이 macro 것만 쓰기 (주 피해 = 첫 피해 op 의 macro, 같은 열 피해 = 그 macro) */
+  mainMacroId?: string;
+  rowSplash?: {
+    macroGroupId: string;
+    hits: number;
+    atkCoeff: number;
+    casterMaxHpCoeff: number;
+    targetMaxHpCoeff: number;
+    targetMaxHpAtkCap: number;
+    piercing: boolean;
+  };
   fixedDamagePerHit?: number;
   hpRatioDmgUpMaxPct?: number;
   /** '대상이 보유하고 있는 디버프(버프) 1개당 N%만큼 피해량 증가 [최대 K개]' — 피해 배율 (세인). 패시브에 있으면 모든 공격 */
@@ -304,6 +319,8 @@ export interface CompiledSkillSpec {
     side: "self" | "ally" | "enemy";
     targetOverride?: TargetSelectorKind;
     targetCount?: number;
+    /** '주 스킬 대상과 동일 열 적군' 머리줄 아래 효과: 주 대상과 같은 열(주 대상 제외) */
+    rowOfMain?: boolean;
     mod: CompiledModifierTemplate;
   }>;
   rawExcerpt: string;

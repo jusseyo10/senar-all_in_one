@@ -2489,6 +2489,8 @@ export function runNvsNBattle(params: {
     let orderedEnemyTargets: UnitState[] = [];
     const hitTargets: UnitState[] = [];
     const killedTargets: UnitState[] = [];
+    /** 같은 열 피해(Mac2)·그 처형으로 죽은 적: 연속 발동은 세지만 '해당 피해로 처치 시 쿨 초기화'는 안 셈 */
+    const splashKilled = new Set<string>();
     interface TargetHitDecision {
       unitId: string;
       hit: boolean;
@@ -2620,7 +2622,7 @@ export function runNvsNBattle(params: {
           }, caster.spec.unitId, `${caster.spec.name} 처치 시 부활`);
         }
       }
-      onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
+      onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled, killedTargets.filter((k) => !splashKilled.has(k.spec.unitId)));
       const isActiveSkillCast =
         skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
       // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
@@ -2939,6 +2941,13 @@ export function runNvsNBattle(params: {
           modTargets = restrictedTargets;
         } else if (app.side === "self") {
           modTargets = caster.alive ? [caster] : [];
+        } else if (app.rowOfMain && app.side === "enemy") {
+          // '주 스킬 대상과 동일 열 적군' 효과 = 주 대상과 같은 열(주 대상 제외) (전엔 적 전체에 걸렸음)
+          const main = targets.find((t) => t.spec.side !== caster.spec.side);
+          modTargets = main ? getAliveSide(main.spec.side).filter((u) => u.spec.unitId !== main.spec.unitId && u.spec.row === main.spec.row) : [];
+        } else if (app.targetOverride && app.targetOverride === skill.targetKind && (app.targetCount ?? 5) === skill.targetCount && app.side === "enemy") {
+          // 스킬 대상과 같은 대상 칸이면 고른 주 대상 그대로 (전엔 다시 골라 다른 적에게 걸릴 수 있었음)
+          modTargets = targets.filter((t) => t.spec.side !== caster.spec.side);
         } else if (app.targetOverride) {
           modTargets = selectTargets(caster, app.targetOverride, app.targetCount ?? 5);
         } else if (app.side === "ally") {
@@ -3391,7 +3400,8 @@ export function runNvsNBattle(params: {
             if (skill.executionSpec && target.alive && checkHitTableForOp(target).hit) {
               const ex = skill.executionSpec;
               const execTargets: UnitState[] = [target];
-              if (ex.expandToTargetRow) {
+              // 같은 열 피해(Mac2)가 있으면 같은 열 처형은 그 피해 뒤(Mac2 끝)에서 (파이 2초월 '처형 대상 동일 열 확장', 사용자 2026-12-06)
+              if (ex.expandToTargetRow && !skill.rowSplash) {
                 for (const rowMate of getAliveSide(target.spec.side)) {
                   if (rowMate.spec.unitId !== target.spec.unitId && rowMate.spec.row === target.spec.row) {
                     execTargets.push(rowMate);
@@ -3459,6 +3469,102 @@ export function runNvsNBattle(params: {
 
     if (skill.dispelBeforeDamage === false) {
       pushEnemyDispelOp();
+    }
+
+    // 주 대상과 같은 열 적군 피해 (Mac2): DB 의 두 번째 피해 op 가 이 '-데미지' 를 가져가 macro_2 안 원문 순서(홍염 → 피해)로 실행
+    const splash = skill.rowSplash;
+    if (hasAttackPortion && splash && isSingleTargetSkill) {
+      microSpecs.push({
+        suffix: "-데미지",
+        runPart: (notes) => {
+          const main = orderedEnemyTargets[0];
+          if (!main) return;
+          const rowTargets = getAliveSide(main.spec.side).filter((u) => u.spec.unitId !== main.spec.unitId && u.spec.row === main.spec.row);
+          if (rowTargets.length === 0) return;
+          const breakdowns: DamageBreakdown[] = [];
+          const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
+          const prevNotes = activeEffectNotes;
+          const prevStack = activeStackQueue;
+          activeEffectNotes = notes;
+          activeStackQueue = stackQueue;
+          const casterSnap = computeUnitCombatSnapshot(caster);
+          const splashSkill: CompiledSkillSpec = { ...skill, mainMacroId: splash.macroGroupId };
+          const wasAlive = new Map(rowTargets.map((t) => [t.spec.unitId, t.alive] as const));
+          const prevDc = new Map(rowTargets.map((t) => [t.spec.unitId, t.deathCount] as const));
+          for (let h = 0; h < splash.hits; h++) {
+            for (const target of rowTargets) {
+              if (!target.alive) continue;
+              const miss = target.fifoMods.some((m) => m.stat === "camouflage");
+              const defSnap = computeUnitCombatSnapshot(target);
+              const bonus = evalBonusDamage(caster, target, splashSkill, h, units);
+              const single = computeSingleHitDamage({
+                attacker: caster,
+                defender: target,
+                atkSnap: casterSnap,
+                defSnap,
+                rng,
+                atkCoeff: (splash.atkCoeff + bonus.extraAtkCoeff) * powerScale,
+                onCritAtkCoeff: bonus.onCritAtkCoeff * powerScale,
+                onWeakAtkCoeff: bonus.onWeakAtkCoeff * powerScale,
+                defCoeff: bonus.extraDefCoeff * powerScale,
+                casterMaxHpCoeff: splash.casterMaxHpCoeff * powerScale,
+                targetMaxHpCoeff: (splash.targetMaxHpCoeff + bonus.extraTargetMaxHpCoeff) * powerScale,
+                targetMaxHpAtkCap: splash.targetMaxHpAtkCap,
+                skillDefIgnorePct: skill.ignoreDefensePct,
+                isPenetrate: splash.piercing,
+                isMiss: miss,
+                precomputedMiss: miss,
+                aoeTargetCount: rowTargets.length,
+              });
+              if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
+              const bd = applyDamageToTargetWithSurvival(caster, target, single.damage, splash.piercing, false, single.breakdown, false);
+              if (bd) {
+                breakdowns.push(bd);
+                if (!hitTargets.includes(target)) hitTargets.push(target);
+                if (bd.survivalTriggered && bd.survivalTriggered !== "사망") notes.push({ kind: "survival", text: `${target.spec.name}: ${bd.survivalTriggered} 발동` });
+              }
+            }
+          }
+          // 같은 열 처형 (파이 2초월 '처형 대상 동일 열 전체로 확장' = Mac2 끝 처형)
+          const ex = skill.executionSpec;
+          if (ex?.expandToTargetRow) {
+            const atkLim = Math.floor(casterSnap.atk * (ex.atkCapPct / 100));
+            for (const et of rowTargets) {
+              if (!et.alive) continue;
+              const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
+              if (et.hp <= hpLim && et.hp <= atkLim) {
+                const exRes = applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
+                notes.push({ kind: "survival", text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}` });
+              }
+            }
+          }
+          for (const t of rowTargets) {
+            if ((wasAlive.get(t.spec.unitId) && !t.alive) || t.deathCount > (prevDc.get(t.spec.unitId) ?? 0)) {
+              if (!killedTargets.some((k) => k.spec.unitId === t.spec.unitId)) killedTargets.push(t);
+              splashKilled.add(t.spec.unitId);
+            }
+          }
+          const totalDmg = breakdowns.reduce((sum, b) => sum + b.finalHpLoss + b.shieldAbsorbed, 0);
+          pushLog(
+            "skill",
+            `${baseTitle} -데미지 (같은 열)`,
+            `${rowTargets.map((t) => t.spec.name).join(", ")}에게 총 ${totalDmg.toLocaleString()} 피해`,
+            caster,
+            breakdowns,
+            notes
+          );
+          activeEffectNotes = prevNotes;
+          activeStackQueue = prevStack;
+          stackQueue.sort((a, b) => {
+            const sa = computeUnitCombatSnapshot(a.unit).speed;
+            const sb = computeUnitCombatSnapshot(b.unit).speed;
+            if (sb !== sa) return sb - sa;
+            if (a.unit.spec.slot !== b.unit.spec.slot) return a.unit.spec.slot - b.unit.spec.slot;
+            return sideOrder.indexOf(a.unit.spec.side) - sideOrder.indexOf(b.unit.spec.side);
+          });
+          for (const item of stackQueue) item.run();
+        },
+      });
     }
 
     const hasEnemyStatusUtil =
@@ -4077,6 +4183,13 @@ export function runNvsNBattle(params: {
           modTargets = restrictedTargets;
         } else if (app.side === "self") {
           modTargets = caster.alive ? [caster] : [];
+        } else if (app.rowOfMain && app.side === "enemy") {
+          // '주 스킬 대상과 동일 열 적군' 효과 = 주 대상과 같은 열(주 대상 제외) (전엔 적 전체에 걸렸음)
+          const main = targets.find((t) => t.spec.side !== caster.spec.side);
+          modTargets = main ? getAliveSide(main.spec.side).filter((u) => u.spec.unitId !== main.spec.unitId && u.spec.row === main.spec.row) : [];
+        } else if (app.targetOverride && app.targetOverride === skill.targetKind && (app.targetCount ?? 5) === skill.targetCount && app.side === "enemy") {
+          // 스킬 대상과 같은 대상 칸이면 고른 주 대상 그대로 (전엔 다시 골라 다른 적에게 걸릴 수 있었음)
+          modTargets = targets.filter((t) => t.spec.side !== caster.spec.side);
         } else if (app.targetOverride) {
           modTargets = selectTargets(caster, app.targetOverride, app.targetCount ?? 5);
         } else if (app.side === "ally") {

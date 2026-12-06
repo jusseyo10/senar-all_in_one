@@ -213,18 +213,21 @@ export function onSkillResolvedHeroHook(
   skill: CompiledSkillSpec,
   hitTargets: UnitState[],
   killedTargets: UnitState[],
-  dispelledCount: number
+  dispelledCount: number,
+  /** '해당 피해로 처치 시'용: 같은 열 피해(Mac2)로 죽인 적 뺀 목록 (없으면 killedTargets) */
+  mainKilledTargets?: UnitState[]
 ): void {
   const name = caster.spec.name;
+  const mainKilled = mainKilledTargets ?? killedTargets;
 
   // 1. 직접 공격 대상 처치 시 스킬 쿨타임 초기화 (탄지로 원무일섬, 파이 염룡의 연주, 란드그리드, 린, 차해인 등)
-  if (killedTargets.length > 0 && (skill.resetCdOnKill || skill.rawExcerpt.includes("적군 사망 시 스킬 쿨타임 초기화"))) {
+  if (mainKilled.length > 0 && (skill.resetCdOnKill || skill.rawExcerpt.includes("적군 사망 시 스킬 쿨타임 초기화"))) {
     caster.cooldowns[skill.skillId] = 0;
     rt.pushLog("skill", `${name} 처치 쿨초`, `[${skill.name}] 직접 대상 처치로 쿨타임 초기화`, caster);
   }
 
   // 1-A. 직접 피해로 처치 시 이 스킬 쿨타임 N초 감소 (차해인 검무 60초). 초기화가 있으면 그쪽이 먼저
-  if (killedTargets.length > 0 && skill.killCdReduceSec && (caster.cooldowns[skill.skillId] ?? 0) > 0) {
+  if (mainKilled.length > 0 && skill.killCdReduceSec && (caster.cooldowns[skill.skillId] ?? 0) > 0) {
     caster.cooldowns[skill.skillId] = Math.max(0, (caster.cooldowns[skill.skillId] ?? 0) - skill.killCdReduceSec);
     rt.pushLog("skill", `${name} 처치 쿨감`, `[${skill.name}] 직접 대상 처치로 쿨타임 ${skill.killCdReduceSec}초 감소`, caster);
   }
