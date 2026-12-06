@@ -1264,8 +1264,12 @@ export function runNvsNBattle(params: {
         defender.initialIndomitableHits = defender.indomitableHitsRemaining;
         // 불굴 = 생명력 1 고정으로 부활. '불굴 발동 시 시전자 공격력 N% 회복'(동영·카구라)은 아군 전체 회복,
         // 본인은 불굴 중이라 회복 X(생명력 1 유지) (사용자 2026-12-06)
-        defender.hp = 1;
+        // 부활·불사처럼 정산 ① 까지 사망 상태: 같은 스킬의 남은 타격을 맞지 않아 불굴 횟수가 깎이지 않음 (사용자 2026-12-06)
+        defender.alive = false;
+        defender.hp = 0;
         const emit = () => {
+          defender.alive = true;
+          defender.hp = 1;
           if (defender.transformBuff) setTransform(defender, null); // 불굴도 사망 후 부활 → 변신 초기화
           resetOnRevival(defender);
           applyReviveExtras(defender);
@@ -2454,7 +2458,7 @@ export function runNvsNBattle(params: {
 
       // 4. 불굴 (indomitable, pierced by execution & blocked by eternal_death)
       if (!hasEternalDeath && defender.spec.survival.indomitable && !(defender as UnitState & { _indomUsed?: boolean })._indomUsed) {
-        const hpLoss = Math.max(0, prevHp - 1);
+        const hpLoss = Math.max(0, prevHp);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
         wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
