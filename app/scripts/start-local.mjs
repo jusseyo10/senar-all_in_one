@@ -317,6 +317,7 @@ const extraMigrations = [
   { marker: ".seeded-v78", file: "0056_micro_ops_upgrade_base.sql", msg: "Micro-Op 에 스킬 강화 전 값(v78)을 붙입니다 (스킬 강화 OFF 계산용)..." },
   { marker: ".seeded-v79", file: "0057_micro_ops_upgrade_base_fix.sql", msg: "강화 전 값이 빠진 Micro-Op 2개(레이·라니아, v79)를 채웁니다..." },
   { marker: ".seeded-v80", file: "0058_fix_lee_counter_ops.sql", msg: "리 각성 반격 시 물리 공격력 감소·혼란 op(v80)를 바로잡습니다..." },
+  { marker: ".seeded-v81", file: "0059_fill_empty_ops.sql", msg: "빈 Micro-Op 칸(리나·돼오·쥬다스 6성, v81)을 채웁니다..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
