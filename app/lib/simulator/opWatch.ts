@@ -594,8 +594,9 @@ export function createWatchTable(rt: WatchRuntime) {
     const lvM = (op.coeffOrValue || "").match(/(\d+)\s*레벨\s*증가(?:.*?최대\s*(\d+)\s*레벨)?/);
     if (lvM && (op.opKind === "custom" || op.opKind === "resource_stack")) {
       const raw = g.raw || "";
-      const capUp = owner.spec.transcendence >= 6 ? Number((raw.match(/\[레벨업\]\s*최대\s*(\d+)\s*레벨/) || [])[1] ?? 0) : 0;
-      const cap = Math.max(capUp, Number(lvM[2] ?? 30));
+      // 최대 레벨 = op 칸(초월 variant 반영) > 원문. '[레벨업] 최대 40레벨'은 2초월 줄 (전엔 6초월부터로 읽었음)
+      const capUp = owner.spec.transcendence >= 2 ? Number((raw.match(/\[레벨업\]\s*최대\s*(\d+)\s*레벨/) || [])[1] ?? 0) : 0;
+      const cap = (p as { maxStacks?: number }).maxStacks ?? Math.max(capUp, Number(lvM[2] ?? 30));
       const prev = owner.customCounters["level_up"] ?? 0;
       const next = Math.min(cap, prev + Number(lvM[1]));
       if (next === prev) return;

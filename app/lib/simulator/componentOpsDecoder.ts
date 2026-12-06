@@ -742,7 +742,20 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     if (!ds && effs.length === 0) {
       issues.push({ kind: "no_effect", text });
       const nm0 = effText.split(/\[/)[0].trim().slice(0, 24);
-      out.push(buildOp(c, { kind: UNIQUE_NAME_RE.test(nm0) ? "resource_stack" : "custom", name: `-${nm0}`, text, chance, payload: {} }));
+      // 효과 사전에 없는 고유 효과도 이름·지속·중첩 칸을 채워 초월 줄이 붙을 수 있게 (쥬피 저격 자세 12턴, 성진우 레벨 최대 40, 사용자 2026-12-06)
+      const p0: MicroOpPayload = {};
+      const lv = effText.match(/(\d+)\s*레벨\s*증가(?:\s*\[?\s*최대\s*(\d+)\s*레벨)?/);
+      if (lv) {
+        p0.effectName = detail.has("레벨업") ? "레벨업" : "레벨";
+        p0.amount = Number(lv[1]);
+        if (lv[2]) p0.maxStacks = Number(lv[2]);
+      } else if (nm0 && UNIQUE_NAME_RE.test(nm0)) p0.effectName = nm0;
+      const tt = effText.match(/\[(\d+)턴\s*지속\]/);
+      if (tt) {
+        p0.durationType = "turn";
+        p0.durationValue = Number(tt[1]);
+      } else if (/\[상시\]/.test(effText)) p0.durationType = "always";
+      out.push(buildOp(c, { kind: UNIQUE_NAME_RE.test(nm0) || lv ? "resource_stack" : "custom", name: `-${lv ? p0.effectName : nm0}`, text, chance, payload: p0 }));
       return out;
     }
     const seen = new Set<string>();
@@ -1006,6 +1019,38 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       lines.push(lineOf(c, "change", [o.id]));
       return;
     }
+    // '효과 상승: [레벨업] 최대 40레벨 증가' (성진우 2초월): 레벨 증가 op 들의 최대 레벨 variant
+    const lvCap = body.match(/^\[?([^\]\d]+?)\]?\s*최대\s*(\d+)\s*레벨\s*증가$/);
+    const lvHosts = lvCap ? ops.filter((o) => o.opKind === "resource_stack" && o.payload?.effectName === lvCap[1].trim() && o.payload?.maxStacks !== undefined) : [];
+    if (lvCap && lvHosts.length) {
+      for (const o of lvHosts) {
+        const np: MicroOpPayload = { maxStacks: Number(lvCap[2]) };
+        if (level === 0) {
+          o.payload = { ...(o.payload || {}), ...np };
+          continue;
+        }
+        const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+        o.variants = pushVariant(o.variants, {
+          minTranscendence: level,
+          name: o.name,
+          target: prev?.target ?? o.target,
+          chancePct: prev?.chancePct ?? o.chancePct,
+          condition: o.condition,
+          coeffOrValue: text,
+          targetSide: prev?.targetSide ?? o.targetSide,
+          targetSelector: prev?.targetSelector ?? o.targetSelector,
+          targetCount: prev?.targetCount ?? o.targetCount,
+          triggerType: o.triggerType,
+          triggerCount: o.triggerCount,
+          triggerParam: o.triggerParam,
+          maxPerBattle: o.maxPerBattle,
+          payload: { ...((prev?.payload ?? o.payload) || {}), ...np },
+        });
+        if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+      }
+      lines.push(lineOf(c, "change", lvHosts.map((o) => o.id)));
+      return;
+    }
     // '효과 상승 : 적군 사망 시, 불굴 효과의 피격 횟수 2회 증가' (탄지로 2초월): 불굴 op 의 gainOnEnemyDeath (기본 = 상세 '1회만큼 증가')
     const indoUp = body.match(/^적군\s*사망\s*시\s*,?\s*불굴\s*효과의\s*피격\s*횟수\s*(\d+)\s*회\s*증가/);
     const indoHost = indoUp ? ops.find((o) => o.opKind === "survival" && o.payload?.effectName === "불굴") : undefined;
@@ -1126,7 +1171,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     }
     const addLike = /추가$/.test(head) || !m || /^(자신|모든\s*아군|모든\s*적군|아군|적군)$/.test(head);
     // "효과 추가 : 방어 무시" (수치 없으면 상세내용 %) = 피해 op 의 ignoreDefensePct (초월이면 variant)
-    const ignM = body.match(/^방어\s*무시(?:\s*(\d+)%)?$|^관통$/);
+    const ignM = body.match(/^방어\s*무시(?:\s*효율\s*증가)?(?:\s*(\d+)%)?$|^관통$/); // 백룡 6초월 '방어 무시 효율 증가 65%' = 방어 무시 40→65 (사용자 확인 2026-12-06)
     if (ignM) {
       const pierce = /^관통$/.test(body);
       const pct = pierce ? 1 : Number(ignM[1] ?? detail.get("방어 무시")?.pct ?? 0);
@@ -1311,6 +1356,9 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       // 같은 효과 op 가 여러 대상이면 강화 줄 머리줄과 같은 대상 op (초선 패시브 '자신' 보호막 45% / '아군 2명' 보호막 22%)
       const hdrT = (c.target_selector_text || "").trim();
       target = pick((o) => o.payload?.effectName === nm && o.target === hdrT) ?? pick((o) => o.payload?.effectName === nm);
+    } else if (pick((o) => !!o.payload?.effectName && body.replace(/[\[\]]/g, "").startsWith(String(o.payload.effectName)))) {
+      // 효과 사전에 없는 고유 효과 op ('턴 상승 : 저격 자세 지속 12턴', 쥬피 6초월)
+      target = pick((o) => !!o.payload?.effectName && body.replace(/[\[\]]/g, "").startsWith(String(o.payload.effectName)));
     } else if (/대상\s*수/.test(head)) {
       target = pick((o) => o.targetSide === "enemy" || o.targetSide === "ally");
     } else if (/쿨타임\s*감소/.test(head)) {
