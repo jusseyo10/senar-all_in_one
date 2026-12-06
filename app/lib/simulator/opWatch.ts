@@ -193,7 +193,7 @@ export type WatchEvent =
   /** 고유 효과 중첩이 바뀜 (on_stack_reached) */
   | { type: "stack"; unit: UnitState; effect: string; stacks: number }
   /** 막기 성공 (타 단위). attacker = 막힌 공격을 한 적 */
-  | { type: "block"; unit: UnitState; attacker: UnitState };
+  | { type: "block"; unit: UnitState; attacker: UnitState; attackerTag?: string };
 
 export interface WatchRuntime extends HookRuntime {
   /** 포털에서 고른 발동 시점에 실행 (battleEngine.runAtTiming) */
@@ -210,6 +210,8 @@ interface WatchState {
   roundIdx: number;
   firedRound: number;
   altCount?: number;
+  /** 스킬 호출이 행동 제어로 취소되어 대기 중: 다음 같은 사건 때 발동 (바엘·태오 확인, 선란은 추정, 사용자 2026-12-06) */
+  pending?: boolean;
 }
 
 
@@ -390,7 +392,9 @@ export function createWatchTable(rt: WatchRuntime) {
       case "battle_start":
         return t === "self_battle_start";
       case "block":
-        return t === "on_block_count" && ev.unit === o;
+        // '상대 공격에 적중당해 막기 성공' (사용자 2026-12-06): 적중이 없는 조건 발동 공격(passive)은 X,
+        // 막기 반응으로 나간 공격을 막아도 다시 반응 X (되받기 방지, 막기 판정 자체는 됨)
+        return t === "on_block_count" && ev.unit === o && ev.attackerTag !== "passive" && ev.attackerTag !== "reaction";
       case "stack":
         return false; // emit 에서 따로 처리
       case "hit_action":
@@ -409,6 +413,16 @@ export function createWatchTable(rt: WatchRuntime) {
     for (const st of states) {
       let force = false;
       if (st.group.trigger !== "self_death" && !st.owner.alive) continue;
+      // 대기 중인 스킬 호출: 다음 같은 사건(선란 '[귀면] 중첩' 은 다음 적중당함 = 추정) 때 행동 제어가 풀려 있으면 발동
+      if (
+        st.pending &&
+        !st.owner.fifoMods.some((m) => m.kind === "cc") &&
+        ((ev.type !== "stack" && ev.type !== "hp_check" && matches(st, ev)) ||
+          (st.group.trigger === "on_stack_reached" && ev.type === "hit_action" && ev.hitUnits.includes(st.owner)))
+      ) {
+        st.pending = false;
+        schedule(st, ev);
+      }
       if (ev.type === "hp_check") {
         if (st.group.trigger !== "self_hp_below") continue;
         // 생명력이 N% 위에서 N% 이하로 내려가는 순간 (다시 회복했다가 내려가면 또)
@@ -447,8 +461,21 @@ export function createWatchTable(rt: WatchRuntime) {
       }
       st.firedBattle += 1;
       st.firedRound += 1;
+      schedule(st, ev);
+    }
+  };
+
+  /** 감시 묶음 실행을 시점에 맞춰 건다 */
+  const schedule = (st: WatchState, ev: WatchEvent) => {
+      const g = st.group;
       const blockedAttacker = ev.type === "block" ? ev.attacker : undefined;
-      const run = () => runGroup(st.owner, g, blockedAttacker);
+      const run = () => {
+        if (runGroup(st.owner, g, blockedAttacker) === "cc_cancel") {
+          // 행동 제어로 스킬 호출 취소 → 횟수는 쓴 채로 대기, 다음 같은 사건 때 발동
+          st.pending = true;
+          rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "행동 제어 상태라 취소 → 다음 사건 때 발동 대기", st.owner);
+        }
+      };
       // 포털 '발동 시점 검토' 에서 고른 시점이 있으면 그대로, 없으면 DB queueType
       if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, run, st.owner, g.label);
       // 평타·스킬 선언 (사용자 규칙 2026-12-05): 자기 공격 '1회 발동 시' 는 선언 순간 피해 전에 바로.
@@ -457,7 +484,6 @@ export function createWatchTable(rt: WatchRuntime) {
       // '자신이 N회 적중당할 시' 도 별개 enqueue (스킬 전체 끝난 뒤 → enqueue 로 합침, 사용자 2026-12-05)
       else if (g.queueType === "Interrupt") rt.enqueueInterrupt(run, st.owner.spec.unitId, g.label);
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
-    }
   };
 
   const pickTargets = (owner: UnitState, op: EditableMicroOp): UnitState[] => {
@@ -770,7 +796,7 @@ export function createWatchTable(rt: WatchRuntime) {
     }
   };
 
-  const runGroup = (owner: UnitState, g: CompiledWatchGroup, forcedEnemy?: UnitState) => {
+  const runGroup = (owner: UnitState, g: CompiledWatchGroup, forcedEnemy?: UnitState): "cc_cancel" | void => {
     if (!owner.alive && g.trigger !== "self_death") return;
     rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "조건 충족 → 발동", owner);
     // 생명력 교환이 있는 묶음은 교환 대상에게 나머지 효과(회복 불가·버프 차단)를 같이 건다
@@ -801,14 +827,17 @@ export function createWatchTable(rt: WatchRuntime) {
     }
     if (g.callSkill) {
       // 스킬 호출: 그 스킬 전체를 별개 행동으로 (쿨타임·각성 게이지·스킬 횟수 영향 없음)
-      if (!owner.alive || owner.fifoMods.some((m) => m.kind === "cc")) return;
+      if (!owner.alive) return;
+      if (owner.fifoMods.some((m) => m.kind === "cc")) return "cc_cancel" as const;
       rt.triggerFreeSkill(owner, g.callSkill, "passive", `${g.heroName} [${g.callSkill.name}] (${g.label})`);
     }
     if (g.skill) {
       const sk = g.skill as CompiledSkillSpec;
       const attacks = sk.hits > 0 && (sk.atkCoeffPerHit > 0 || sk.defCoeffPerHit > 0 || (sk.fixedDamagePerHit ?? 0) > 0 || sk.targetMaxHpCoeffPerHit > 0);
       if (attacks && owner.fifoMods.some((m) => m.kind === "cc")) return;
-      rt.triggerFreeSkill(owner, sk, "passive", `${g.heroName} [${g.skillName}] ${g.label}`, 1, forcedEnemy?.alive ? forcedEnemy : undefined);
+      // 막기 성공 시 반응 공격 = 완전한 공격 (아리스, 사용자 2026-12-06). 그 밖의 조건 발동은 불완전
+      const tag = g.trigger === "on_block_count" ? ("reaction" as const) : ("passive" as const);
+      rt.triggerFreeSkill(owner, sk, tag, `${g.heroName} [${g.skillName}] ${g.label}`, 1, forcedEnemy?.alive ? forcedEnemy : undefined);
     }
   };
 

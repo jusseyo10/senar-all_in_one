@@ -2290,7 +2290,7 @@ export function runNvsNBattle(params: {
     caster: UnitState,
     skill: CompiledSkillSpec,
     opts?: {
-      reasonTag?: "chain" | "counter" | "passive";
+      reasonTag?: "chain" | "counter" | "passive" | "reaction";
       overrideLabel?: string;
       powerScale?: number;
       forcedSingleTarget?: UnitState;
@@ -2429,7 +2429,7 @@ export function runNvsNBattle(params: {
           : skill.targetKind;
       isSingleTargetSkill = effectiveTargetKind.startsWith("single_enemy");
       targets =
-        ((reasonTag === "counter" && isSingleTargetSkill) || reasonTag === "passive") && forcedSingleTarget
+        ((reasonTag === "counter" && isSingleTargetSkill) || reasonTag === "passive" || reasonTag === "reaction") && forcedSingleTarget
           ? forcedSingleTarget.alive
             ? [forcedSingleTarget]
             : []
@@ -2565,7 +2565,7 @@ export function runNvsNBattle(params: {
       }
       const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
       if (
-        reasonTag !== "counter" &&
+        !reasonTag && // 반격은 일반 행동만 부름 (연속 발동·조건 발동·반응 공격은 X, 사용자 2026-12-06)
         hasAttackPortion &&
         !activeTurnCounteredSides?.has(defenderSide) &&
         (hitTargets.length > 0 || counterEligibleExtras.size > 0)
@@ -3164,7 +3164,7 @@ export function runNvsNBattle(params: {
                 });
                 rawHitDmg = single.damage;
                 singleMiss = single.isMiss;
-                if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster });
+                if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
                 baseBd = single.breakdown;
               }
 
@@ -3657,7 +3657,7 @@ export function runNvsNBattle(params: {
     }
 
     const sourceType: BattleQueueOp["source"] =
-      reasonTag === "chain" || reasonTag === "counter" || reasonTag === "passive"
+      reasonTag === "chain" || reasonTag === "counter" || reasonTag === "passive" || reasonTag === "reaction"
         ? "enqueue"
         : "stage0";
 
@@ -3727,7 +3727,7 @@ export function runNvsNBattle(params: {
   const executeSkill = (
     caster: UnitState,
     skill: CompiledSkillSpec,
-    reasonTag?: "chain" | "counter" | "passive",
+    reasonTag?: "chain" | "counter" | "passive" | "reaction",
     overrideLabel?: string,
     powerScale = 1.0,
     forcedSingleTarget?: UnitState
@@ -3739,6 +3739,11 @@ export function runNvsNBattle(params: {
     // 패시브가 거는 피해·효과(합성 스킬, 칸 = passive)는 행동이 아니라 시간 없음
     if (reasonTag) {
       const isRealSkill = skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
+      if (reasonTag === "reaction") {
+        // 타격 반응 공격(아리스 각성 '막기 성공 시' 피해): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
+        elapseHook?.(tuning.dtBasicSec);
+        declareAttack(caster, false, false);
+      }
       if (reasonTag === "counter") {
         elapseHook?.(tuning.dtBasicSec);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언 (윤건 무효화 포함)
@@ -3789,7 +3794,7 @@ export function runNvsNBattle(params: {
 
     const isSingleTargetSkill = effectiveTargetKind.startsWith("single_enemy");
     const targets =
-      ((reasonTag === "counter" && isSingleTargetSkill) || reasonTag === "passive") && forcedSingleTarget
+      ((reasonTag === "counter" && isSingleTargetSkill) || reasonTag === "passive" || reasonTag === "reaction") && forcedSingleTarget
         ? forcedSingleTarget.alive
           ? [forcedSingleTarget]
           : []
@@ -4233,7 +4238,7 @@ export function runNvsNBattle(params: {
             });
             rawHitDmg = single.damage;
             singleMiss = single.isMiss;
-            if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster });
+            if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
             baseBd = single.breakdown;
           }
 
@@ -4539,7 +4544,7 @@ export function runNvsNBattle(params: {
 
     const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
     if (
-      reasonTag !== "counter" &&
+      !reasonTag && // 반격은 일반 행동만 부름 (연속 발동·조건 발동·반응 공격은 X, 사용자 2026-12-06)
       hasAttackPortion &&
       !activeTurnCounteredSides?.has(defenderSide) &&
       (hitTargets.length > 0 || counterEligibleExtras.size > 0)
@@ -4565,7 +4570,7 @@ export function runNvsNBattle(params: {
   const triggerFreeSkill = (
     caster: UnitState,
     skill: CompiledSkillSpec,
-    reason: "chain" | "counter" | "passive",
+    reason: "chain" | "counter" | "passive" | "reaction",
     label: string,
     powerScale = 1.0,
     forcedTarget?: UnitState

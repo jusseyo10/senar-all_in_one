@@ -45,7 +45,7 @@ export interface HookRuntime {
   triggerFreeSkill: (
     caster: UnitState,
     skill: CompiledSkillSpec,
-    reason: "chain" | "counter" | "passive",
+    reason: "chain" | "counter" | "passive" | "reaction",
     label: string,
     powerScale?: number,
     /** 이 적 한 명에게만 (막기 성공 시 공격자 등) */
@@ -248,6 +248,12 @@ export function onSkillResolvedHeroHook(
         `${name} 연쇄 [${targetSkill.name}] (${pctLabel}% 위력)`,
         ch.powerScale
       );
+      // 연속 발동이 나가면 원래 스킬 쿨타임은 연속 발동 시전이 끝난 뒤부터 돈다 (사용자 2026-12-06, 윤건 2스 112초).
+      // 그 뒤 끼어든 행동(연쇄로 죽은 아일린 부활 등)의 시간은 다시 쿨에서 빠짐
+      if (skill.cooldownSec > 0 && skill.slot !== "basic" && (caster.cooldowns[skill.skillId] ?? 0) > 0) {
+        const hastePct = computeUnitCombatSnapshot(caster).hastePct;
+        caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
+      }
     }, caster.spec.unitId, `${name} 연쇄 [${targetSkill.name}]`);
   }
 

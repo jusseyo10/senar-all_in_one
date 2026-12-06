@@ -245,7 +245,7 @@ export function listOpTimingItems(
         .map((o) => (o.condition && o.condition !== "즉시" ? conditionTail(o.condition) : ""))
         .filter(Boolean)
         .sort((a, b) => b.length - a.length)[0];
-      const isInt = g.ops.some((o) => o.queueType === "Interrupt");
+      const isInt = g.ops.some((o) => o.queueType === "Interrupt") || t0code(g.ops) === "on_self_cc";
       const below = isBelowEffectGroup(sk.raw_excerpt, g.ops);
       out.push({
         ...base,

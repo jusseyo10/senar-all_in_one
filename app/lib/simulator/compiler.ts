@@ -2016,11 +2016,13 @@ function buildWatchGroups(
         reviveSlot = target.slot;
       }
     }
+    let reviveCallAdded = false;
     if (reviveCall && ![...groups.values()].some((g) => g.callSkill)) {
       const nm = reviveCall[1].replace(/\s+/g, "");
       const ci = reviveSlot
         ? formSkills.findIndex((f) => f.slot === reviveSlot)
         : formSkills.findIndex((f) => f.name.replace(/\s+/g, "") === nm);
+      if (ci >= 0) reviveCallAdded = true;
       if (ci >= 0)
         out.push({
           id: `${sk.id}_wrevive`,
@@ -2040,6 +2042,9 @@ function buildWatchGroups(
     let n = 0;
     for (const g of groups.values()) {
       n++;
+      // 스킬 호출 뒤에 나열된 그 스킬의 설명 줄(적에게 거는 피해·감전·방깎 등)은 따로 실행하지 않음:
+      // 호출된 스킬이 이미 그대로 쏨 (14절 규칙, 아일린 각성 청천벽력·진 두 번 나가던 것 2026-12-06)
+      if (reviveCallAdded && g.code === "on_revive" && g.ops.every((o) => o.targetSide === "enemy")) continue;
       const hasSwap = g.ops.some((o) => o.opKind === "hp_swap");
       // 적에게 거는 피해·상태이상·디버프·[표식] 은 합성 스킬(스킬 파이프라인)로
       const pipeOps = hasSwap
@@ -2110,7 +2115,8 @@ function buildWatchGroups(
         maxPerBattle: g.ops.find((o) => o.maxPerBattle)?.maxPerBattle,
         maxPerRound:
           t6Round && transcendence >= Number(t6Round[1]) ? Number(t6Round[2]) : g.ops.find((o) => o.maxPerRound)?.maxPerRound,
-        queueType: g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
+        // '자신이 행동 제어에 걸릴 시' 는 무조건 끼어들기: 줄 선 연속 발동보다 먼저 해제 (사용자 2026-12-05)
+        queueType: g.code === "on_self_cc" || g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         hpPct: g.hpPct,
         requireAwakeningPassive: sk.slot === "awakening" && Boolean(spec.isAwakeningPassive),
         raw: sk.raw_excerpt ?? undefined,
