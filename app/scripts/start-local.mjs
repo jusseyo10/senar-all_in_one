@@ -304,6 +304,7 @@ const extraMigrations = [
   { marker: ".seeded-v54", file: "0045_fix_trude_raw_glossary.sql", msg: "트루드 1스 원문의 빠진 부가효과 머리줄을 넣습니다(v54)..." },
   { marker: ".seeded-v61", file: "0048_fix_bidam_passive_raw.sql", msg: "비담 패시브 원문(모든 공격 3회 발동 시)을 고칩니다(v61)..." },
   { marker: ".seeded-v63", file: "0049_awakened_transcend_split_drop_handmade.sql", msg: "각성 형태 초월 값을 N초월 줄로 나누고(실베스타·델론즈·클레미스·스쿨드), 직접 작성 op 를 없앱니다(v63)..." },
+  { marker: ".seeded-v69a", file: "0051_aris_awakening_gauge_decay.sql", msg: "아리스 각성 패시브 각성 게이지 감소 25 를 원문에 넣습니다(v69a)..." },
   { marker: ".seeded-v68b", file: "0050_op_kind_unique_gauge.sql", msg: "직접 작성 op 종류를 바로잡습니다(쥬다스 칠흑의 낙인 → 고유 중첩/표식, v68b)..." },
   { marker: ".seeded-v69", file: "0040_seed_component_micro_ops.sql", msg: "새 분해기(구성요소 기반)로 만든 Micro-Op(v69 운명의 실·마력 고치 터질 때 수치·탄지로 불굴/내비치는 세계 초월·차해인 처치 쿨 op, v68 각성 6영웅 직접 작성 op 대체·초월 분리·아리스 대상 방어력·피해 없는 적 대상 묶음 macro 합침·고유 효과/각성 게이지 종류 분리, 분해기 갱신 시 표시 번호 올려 다시 적용)를 넣습니다. 포털에서 고친 op 는 그대로 둡니다..." },
   { marker: ".seeded-v50", file: "0044_fix_t4_options_eve_bael_shinobu_judas.sql", msg: "4초월 옵션(이브 치피 24·바엘/시노부 약공 20·쥬다스 치확 18)을 바로잡습니다(v50)..." },

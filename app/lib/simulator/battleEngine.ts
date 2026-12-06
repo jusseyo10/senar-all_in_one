@@ -5568,7 +5568,9 @@ export function runNvsNBattle(params: {
       if (!actor.alive) return;
 
       if (actor.awakeningPassiveActive && actor.spec.awakeningSkill) {
-        const decay = Math.floor(actor.spec.awakeningSkill.awakeningCost * 0.33);
+        // 원문 '[각성 게이지 감소] : N' (아리스 25, 인게임 정보 화면 2026-12-06), 없으면 각성 게이지의 33%
+        const decM = String(actor.spec.awakeningSkill.rawExcerpt || "").match(/\[각성\s*게이지\s*감소\]\s*:\s*(\d+)/);
+        const decay = decM ? Number(decM[1]) : Math.floor(actor.spec.awakeningSkill.awakeningCost * 0.33);
         actor.awakeningGauge = Math.max(0, actor.awakeningGauge - decay);
         if (actor.awakeningGauge <= 0) {
           actor.awakeningPassiveActive = false;
