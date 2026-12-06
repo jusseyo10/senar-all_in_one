@@ -1607,9 +1607,18 @@ function parseDamageAndEffectsFromText(
           } else if (activeOp.opKind === "heal") {
             // '지속 회복' op 는 즉시 회복이 아니다 (원문 줄의 지속 회복 효과가 처리)
             const isHot = /지속\s*회복/.test(`${activeOp.name} ${activeOp.coeffOrValue}`);
-            if (activeOp.payload?.value && !isHot) compiledSpec.healCoeff = activeOp.payload.value / 100;
+            if (activeOp.payload?.value && !isHot) {
+              compiledSpec.healCoeff = activeOp.payload.value / 100;
+              // 회복 기준 칸도 op 가 기준 (C 2단계): 원문 해석 대신 op payload.basis
+              const hb = opBasisToSpec(activeOp.payload.basis, true);
+              if (hb) compiledSpec.healBasis = hb as CompiledSkillSpec["healBasis"];
+            }
           } else if (activeOp.opKind === "shield") {
-            if (activeOp.payload?.value) compiledSpec.shieldCoeff = activeOp.payload.value / 100;
+            if (activeOp.payload?.value) {
+              compiledSpec.shieldCoeff = activeOp.payload.value / 100;
+              const sb = opBasisToSpec(activeOp.payload.basis, false);
+              if (sb) compiledSpec.shieldBasis = sb as CompiledSkillSpec["shieldBasis"];
+            }
             if (activeOp.payload?.durationValue) compiledSpec.shieldTurns = activeOp.payload.durationValue;
           } else if (activeOp.opKind === "buff_dispel") {
             if (activeOp.payload?.amount !== undefined) compiledSpec.dispelEnemyBuffCount = activeOp.payload.amount;
@@ -1808,6 +1817,24 @@ function parseDamageAndEffectsFromText(
   }
 
   return compiledSpec;
+}
+
+/** op payload.basis → 엔진 회복·보호막 기준 칸 (C 2단계, 2026-12-06). 모르는 값이면 undefined (원문 해석 값 유지) */
+function opBasisToSpec(basis: unknown, heal: boolean): string | undefined {
+  switch (basis) {
+    case "atk":
+    case "phys_atk":
+    case "magic_atk":
+      return "caster_atk";
+    case "def":
+      return "caster_def";
+    case "caster_max_hp":
+      return "caster_max_hp";
+    case "target_max_hp":
+      return heal ? "target_max_hp" : undefined;
+    default:
+      return undefined;
+  }
 }
 
 /**
