@@ -237,6 +237,8 @@ export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload ||
     v = `${head} ${v.replace(/\s*×\s*\d+타$/, "")}${mult}${!every && hits === 0 ? " (스킬당 1번)" : ""}`;
   }
   // 대상 현재 생명력 비례 피해량 증가 (피해 op 칸)
+  if (p.burstNullify || p.burstDispel) v += ` · 모이면 소모 → ${[p.burstNullify ? `무효화 ${p.burstNullify}회` : "", p.burstDispel ? `디버프 해제 ${p.burstDispel}개` : ""].filter(Boolean).join(" · ")}`;
+  if (p.gainOnEnemyDeath) v += ` · 적군 사망 시 피격 횟수 +${p.gainOnEnemyDeath}`;
   if (op.opKind === "damage" && p.hpRatioUpMaxPct) v += ` · 대상 현재 HP 비례 최대 +${p.hpRatioUpMaxPct}%${p.hpRatioUpReq ? ` ([${p.hpRatioUpReq}] 보유 시)` : ""}`;
   // 횟수 단위(피해 무효화 [피격 N회] 증가 등)는 % 가 아니라 회 (윤건: 1%/2% 로 보이던 것)
   if (p.valueUnit === "count" && p.value != null && !p.requireTargetStatus) {
@@ -315,6 +317,9 @@ export const KNOWN_PAYLOAD_KEYS = new Set([
   "critRateBonusPct",
   "critDmgBonusPct",
   "hpRatioUpMaxPct",
+  "burstNullify",
+  "burstDispel",
+  "gainOnEnemyDeath",
   "hpRatioUpReq",
   "weakRateBonusPct",
   "ignoreMiss",

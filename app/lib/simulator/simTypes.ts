@@ -856,6 +856,12 @@ export interface MicroOpPayload {
   hpRatioUpMaxPct?: number;
   /** 위 증가의 대상 상태 조건 ('대상이 [물리 취약] 보유 시', 이브 각성기) */
   hpRatioUpReq?: string;
+  /** 모아서 터지는 고유 중첩(운명의 실·마력 고치) 터질 때 무효화 횟수 (없으면 원문 부가효과 상세) */
+  burstNullify?: number;
+  /** 터질 때 자신 디버프 해제 개수 (스쿨드 6초월) */
+  burstDispel?: number;
+  /** 불굴: 적군 사망 시 피격 횟수 증가 (상세 1회, 탄지로 2초월 2회) */
+  gainOnEnemyDeath?: number;
   weakRateBonusPct?: number;
   ignoreMiss?: boolean;
   execute?: boolean;

@@ -944,6 +944,135 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
     const m = text1.match(/^([^:：]+?)\s*[:：]\s*(.*)$/);
     const head = m ? m[1].trim() : "";
     let body = m ? m[2].trim() : text;
+    // 'X 소모 시, …' (스쿨드 6초월 '운명의 실 소모 시, 디버프 해제 3개'): 모아서 터지는 고유 중첩 op 의 터질 때 효과 수치 (사용자 2026-12-06)
+    // 전엔 새 op(전투 시작 시)로 만들어져 개전에 실행됐음
+    const burstM = body.match(/^([^,\[\]:：]+?)\s*소모\s*시\s*,\s*(.+)$/);
+    const burstHost = burstM ? [...ops].reverse().find((o) => o.opKind === "resource_stack" && String(o.payload?.effectName || "").replace(/\s+/g, "") === burstM[1].replace(/\s+/g, "")) : undefined;
+    if (burstM && burstHost) {
+      const np: MicroOpPayload = {};
+      const nm = burstM[2].match(/무효화\s*\[?\s*피격\s*(\d+)\s*회/);
+      const dm = burstM[2].match(/디버프\s*해제\s*(\d+)\s*개/);
+      if (nm) np.burstNullify = Number(nm[1]);
+      if (dm) np.burstDispel = Number(dm[1]);
+      if (level === 0) burstHost.payload = { ...(burstHost.payload || {}), ...np };
+      else {
+        const o = burstHost;
+        const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+        o.variants = pushVariant(o.variants, {
+          minTranscendence: level,
+          name: o.name,
+          target: prev?.target ?? o.target,
+          chancePct: prev?.chancePct ?? o.chancePct,
+          condition: o.condition,
+          coeffOrValue: text,
+          targetSide: prev?.targetSide ?? o.targetSide,
+          targetSelector: prev?.targetSelector ?? o.targetSelector,
+          targetCount: prev?.targetCount ?? o.targetCount,
+          triggerType: o.triggerType,
+          triggerCount: o.triggerCount,
+          triggerParam: o.triggerParam,
+          maxPerBattle: o.maxPerBattle,
+          payload: { ...((prev?.payload ?? o.payload) || {}), ...np },
+        });
+        if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+      }
+      lines.push(lineOf(c, "change", [burstHost.id]));
+      return;
+    }
+    // '효과 상승: 해당 스킬의 직접 피해로 적군 처치 시 [검무] 쿨타임 초기화' (차해인 6초월): 처치 시 쿨 감소 op 의 초월 variant (사용자 2026-12-06, 탄지로 2스와 같은 op)
+    const killCdUp = level > 0 ? body.match(/처치\s*시.*?쿨타임\s*(초기화|감소\s*(\d+)\s*초)/) : null;
+    const killCdHost = killCdUp ? ops.find((o) => o.opKind === "cd_shift" && o.triggerType === "on_kill") : undefined;
+    if (killCdUp && killCdHost) {
+      const o = killCdHost;
+      const reset = killCdUp[1] === "초기화";
+      const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+      o.variants = pushVariant(o.variants, {
+        minTranscendence: level,
+        name: reset ? "-쿨타임 초기화" : o.name,
+        target: prev?.target ?? o.target,
+        chancePct: prev?.chancePct ?? o.chancePct,
+        condition: o.condition,
+        coeffOrValue: text,
+        targetSide: prev?.targetSide ?? o.targetSide,
+        targetSelector: prev?.targetSelector ?? o.targetSelector,
+        targetCount: prev?.targetCount ?? o.targetCount,
+        triggerType: o.triggerType,
+        triggerCount: o.triggerCount,
+        triggerParam: o.triggerParam,
+        maxPerBattle: o.maxPerBattle,
+        payload: { ...((prev?.payload ?? o.payload) || {}), effectName: reset ? "쿨타임 초기화" : "쿨타임 감소", amount: reset ? -999 : -Number(killCdUp[2]) },
+      });
+      if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+      lines.push(lineOf(c, "change", [o.id]));
+      return;
+    }
+    // '효과 상승 : 적군 사망 시, 불굴 효과의 피격 횟수 2회 증가' (탄지로 2초월): 불굴 op 의 gainOnEnemyDeath (기본 = 상세 '1회만큼 증가')
+    const indoUp = body.match(/^적군\s*사망\s*시\s*,?\s*불굴\s*효과의\s*피격\s*횟수\s*(\d+)\s*회\s*증가/);
+    const indoHost = indoUp ? ops.find((o) => o.opKind === "survival" && o.payload?.effectName === "불굴") : undefined;
+    if (indoUp && indoHost) {
+      const np: MicroOpPayload = { gainOnEnemyDeath: Number(indoUp[1]) };
+      if (level === 0) indoHost.payload = { ...(indoHost.payload || {}), ...np };
+      else {
+        const o = indoHost;
+        const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+        o.variants = pushVariant(o.variants, {
+          minTranscendence: level,
+          name: o.name,
+          target: prev?.target ?? o.target,
+          chancePct: prev?.chancePct ?? o.chancePct,
+          condition: o.condition,
+          coeffOrValue: text,
+          targetSide: prev?.targetSide ?? o.targetSide,
+          targetSelector: prev?.targetSelector ?? o.targetSelector,
+          targetCount: prev?.targetCount ?? o.targetCount,
+          triggerType: o.triggerType,
+          triggerCount: o.triggerCount,
+          triggerParam: o.triggerParam,
+          maxPerBattle: o.maxPerBattle,
+          payload: { ...((prev?.payload ?? o.payload) || {}), ...np },
+        });
+        if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+      }
+      lines.push(lineOf(c, "change", [indoHost.id]));
+      return;
+    }
+    // '효과 변경 : 전투 시작 시 내비치는 세계 [상시]' (탄지로 6초월): 같은 효과 op 의 발동 조건만 바뀜 → 그 op 의 초월 variant (사용자 2026-12-06)
+    if (m && /효과\s*변경/.test(head) && level > 0) {
+      const host = [...ops].reverse().find((o) => {
+        const nm = String(o.payload?.effectName || "");
+        const at = nm ? body.indexOf(nm) : -1;
+        return at > 0 && /시\s*,?\s*\[?$/.test(body.slice(0, at).trim());
+      });
+      if (host) {
+        const nm = String(host.payload!.effectName);
+        const prefix = body.slice(0, body.indexOf(nm)).replace(/[\s,\[]+$/, "").trim();
+        const tr = readTrigger({ ...c, conditions: [] }, `${prefix}, ${body.slice(body.indexOf(nm))}`);
+        if (tr.triggerType && tr.triggerType !== host.triggerType) {
+          const o = host;
+          const prev = o.variants?.length ? o.variants[o.variants.length - 1] : undefined;
+          o.variants = pushVariant(o.variants, {
+            minTranscendence: level,
+            name: o.name,
+            target: prev?.target ?? o.target,
+            chancePct: prev?.chancePct ?? o.chancePct,
+            condition: prefix,
+            coeffOrValue: text,
+            targetSide: prev?.targetSide ?? o.targetSide,
+            targetSelector: prev?.targetSelector ?? o.targetSelector,
+            targetCount: prev?.targetCount ?? o.targetCount,
+            triggerType: tr.triggerType,
+            triggerCount: tr.triggerCount,
+            // 빈 글자로 덮어야 저장(JSON) 뒤에도 원래 발동 칸(on_indomitable)이 남지 않음
+            triggerParam: tr.triggerParam ?? "",
+            maxPerBattle: tr.maxPerBattle,
+            payload: { ...((prev?.payload ?? o.payload) || {}) },
+          });
+          if (o.transcendenceTag === "base") o.transcendenceTag = "t_variant";
+          lines.push(lineOf(c, "change", [o.id]));
+          return;
+        }
+      }
+    }
     // 머리 없는 줄: 대상 머리줄만 있으면(유이 '자신') 효과 없음. 같은 대상·같은 효과 op 가 이미 있으면 새 op 가 아니라 그 op 의 수치 변경
     // (비스킷 '보스 대상 피해량 증가 40%', 라니아 '마법 공격력의 120%만큼 1회 피해', 제인 '위장 [3턴 지속]')
     if (!m) {
@@ -1338,6 +1467,27 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   {
     const below = belowEffectLines(raw);
     if (below.length) for (const op of ops) if (op.queueType === "Interrupt" && isBelowEffectOp(below, op)) op.queueType = "Enqueue";
+  }
+  // 액티브 스킬 '적군 사망 시 스킬 쿨타임 초기화' (탄지로 2스) = 이 스킬로 처치 시 (엔진 규칙: 직접 대상 처치, 차해인 검무와 같은 op 형태, 사용자 2026-12-06)
+  if (!isPassive)
+    for (const op of ops)
+      if (op.opKind === "cd_shift" && op.triggerType === "condition" && /^on_enemy_death(?::1)?$/.test(op.triggerParam || "") && (op.targetSide === "self" || op.targetSelector === "self")) {
+        op.triggerType = "on_kill";
+        op.triggerParam = undefined;
+        op.triggerCount = undefined;
+        for (let i = issues.length - 1; i >= 0; i--) if (issues[i].kind === "engine_missing_trigger" && /^on_enemy_death/.test(issues[i].text) && /쿨타임\s*초기화/.test(issues[i].note || "")) issues.splice(i, 1);
+      }
+  // 상세에만 있는 수치를 op 칸으로 (엔진은 원문 상세도 읽음, 표시·편집용, 사용자 2026-12-06)
+  for (const op of ops) {
+    const nm = String(op.payload?.effectName || "");
+    const d = nm ? detail.get(nm)?.text || "" : "";
+    if (!d || !op.payload) continue;
+    // 불굴 상세 '적군 사망 시, 불굴 효과의 피격 횟수가 1회만큼 증가'
+    const g = op.opKind === "survival" && nm === "불굴" ? d.match(/적군\s*사망\s*시\s*,?\s*불굴\s*효과의\s*피격\s*횟수가?\s*(\d+)\s*회/) : null;
+    if (g && op.payload.gainOnEnemyDeath === undefined) op.payload.gainOnEnemyDeath = Number(g[1]);
+    // 모아서 터지는 고유 중첩 상세 'N개 보유할 시, … 모든 피해 무효화 [피격 M회]'
+    const b = op.opKind === "resource_stack" && /\d+\s*개\s*보유할\s*시/.test(d) ? d.match(/무효화\s*\[?\s*피격\s*(\d+)\s*회/) : null;
+    if (b && op.payload.burstNullify === undefined) op.payload.burstNullify = Number(b[1]);
   }
   // 피해 op 글의 '대상의 현재 생명력에 비례해 최대 N%만큼 피해량 증가' → HP 비례 칸 (엔진이 읽음, 사용자 2026-12-06)
   for (const op of ops) {

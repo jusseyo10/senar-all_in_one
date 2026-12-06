@@ -2659,7 +2659,7 @@ export function runNvsNBattle(params: {
       const isActiveSkillCast =
         skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
       // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
-      if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
+      if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets, tag: reasonTag });
       if (reasonTag !== "passive") {
         onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
       }
@@ -4841,7 +4841,7 @@ export function runNvsNBattle(params: {
     const isActiveSkillCast =
       skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
     // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
-      if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets });
+      if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets, tag: reasonTag });
     // 발동 카운터(self_action)는 선언 순간에 보냄 (declareAttack)
     watch?.emit({ type: "hp_check" });
     if (reasonTag !== "passive") {

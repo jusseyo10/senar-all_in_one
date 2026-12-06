@@ -189,7 +189,7 @@ export type WatchEvent =
    */
   | { type: "death"; unit: UnitState; scope?: "self" | "others" }
   | { type: "skill_cast"; unit: UnitState }
-  | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[] }
+  | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[]; tag?: string }
   /** 자기 행동 1회 (반격·연속 발동 포함, 패시브 추격 제외). active = 스킬1·2·각성기 */
   | { type: "self_action"; unit: UnitState; basic: boolean; active: boolean }
   /** 행동이 끝난 뒤 생명력 N% 이하 진입 확인 */
@@ -414,7 +414,12 @@ export function createWatchTable(rt: WatchRuntime) {
       case "stack":
         return false; // emit 에서 따로 처리
       case "hit_action":
-        if (t === "self_hit_received_count") return ev.attacker.spec.side !== o.spec.side && ev.hitUnits.includes(o);
+        if (t === "self_hit_received_count") {
+          // '한번의 스킬에 한개만 획득 (적의 한번의 공격 이후 발생한 연쇄적 효과로 인한 피격 시 추가로 획득하지 않습니다)' (운명의 실):
+          // 적의 연속 발동 공격에 맞아도 얻지 않음
+          if (ev.tag === "chain" && /한\s*번의\s*스킬에\s*한\s*개만/.test(st.group.raw || "")) return false;
+          return ev.attacker.spec.side !== o.spec.side && ev.hitUnits.includes(o);
+        }
         // 아군이 적의 공격에 N회 적중: 자신 제외, 한 행동이 아군 여러 명을 맞혀도 1회 (사용자 규칙 2026-12-05)
         return (
           t === "ally_hit_received_count" &&
@@ -785,18 +790,33 @@ export function createWatchTable(rt: WatchRuntime) {
         }
         const collect = customCollectRule(g.raw, effName2);
         if (collect) {
-          // 모아서 터지는 효과 (운명의 실·마력 고치): N개 모이면 모두 소모하고 무효화·행동 제어 해제
+          // 모아서 터지는 효과 (운명의 실·마력 고치, 사용자 2026-12-06): 획득 = 적중당할 시 감시(1회 카운터),
+          // 보유 = 해제 가능한 턴제 버프(중첩, 새로 얻으면 턴 갱신). 만료·버프 해제·사망으로 사라지면 그만큼 다시 모아야 함.
+          // N개가 되는 순간 모두 소모하고 무효화(초월 burstNullify 우선)·행동 제어 해제·디버프 해제(burstDispel)
+          const pp = p as { burstNullify?: number; burstDispel?: number };
+          const nullify = pp.burstNullify ?? collect.nullify;
           for (const t of targets) {
             const k = `collect_${effName2}`;
-            const cur = (t.customCounters[k] ?? 0) + 1;
+            const ok = rt.addFifoMod(t, owner.spec.unitId, { key: k, label: effName2, kind: "buff", stat: "collect_stack", value: 1, turns: turns || 3, baseChance: 100, maxStacks: collect.need });
+            if (!ok) {
+              rt.pushLog("passive_proc", label, `${effName2} 획득 실패 (버프 차단 등)`, owner);
+              continue;
+            }
+            const mod = t.fifoMods.find((m) => m.key === k);
+            const cur = mod?.stacks ?? 1;
             if (cur >= collect.need) {
-              t.customCounters[k] = 0;
-              if (collect.nullify) t.nullifyHitsRemaining += collect.nullify;
+              t.fifoMods = t.fifoMods.filter((m) => m.key !== k);
+              if (nullify) t.nullifyHitsRemaining += nullify;
               if (collect.cleanseCc) rt.cleanseCC(t, 99);
-              rt.pushLog("survival", label, `${effName2} ${collect.need}개 소모 → 무효화 ${collect.nullify}회${collect.cleanseCc ? " · 행동 제어 해제" : ""}`, owner);
+              const dispelled = pp.burstDispel ? rt.dispelAllyDebuffs(t, pp.burstDispel) : 0;
+              rt.pushLog(
+                "survival",
+                label,
+                `${effName2} ${collect.need}개 소모 → 무효화 ${nullify}회${collect.cleanseCc ? " · 행동 제어 해제" : ""}${pp.burstDispel ? ` · 디버프 해제 ${dispelled}개` : ""}`,
+                owner
+              );
             } else {
-              t.customCounters[k] = cur;
-              rt.pushLog("passive_proc", label, `${effName2} ${cur}/${collect.need}`, owner);
+              rt.pushLog("passive_proc", label, `${effName2} ${cur}/${collect.need} (${mod?.turnsRemaining ?? turns}턴)`, owner);
             }
           }
           return;

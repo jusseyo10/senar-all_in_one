@@ -1580,7 +1580,9 @@ function parseDamageAndEffectsFromText(
                 activeOp.name.includes("감소");
               if (isAllyOrSelf || isResetOrReduce) {
                 if (activeOp.triggerType === "on_kill") {
-                  compiledSpec.resetCdOnKill = true;
+                  // 처치 시 쿨 초기화(탄지로 2스·차해인 6초월) vs 처치 시 N초 감소(차해인 검무 60초). 전엔 감소도 초기화로 처리했음
+                  if (activeOp.payload.amount <= -999 || activeOp.name.includes("초기화")) compiledSpec.resetCdOnKill = true;
+                  else compiledSpec.killCdReduceSec = Math.abs(activeOp.payload.amount);
                 } else {
                   compiledSpec.reduceAllyCdSec = Math.abs(activeOp.payload.amount);
                   compiledSpec.reduceCdSelfOnly = activeOp.targetSide === "self" || activeOp.targetSelector === "self";
