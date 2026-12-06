@@ -823,10 +823,20 @@ export default function SkillMicroOpsPanel({
     <div className="mt-1.5 rounded-xl border border-[#d0d7de] bg-white overflow-hidden">
       <button type="button" onClick={() => setOpen((v) => !v)} className="w-full px-3 py-2 flex items-center justify-between text-[13px] font-semibold text-[#1f2328] hover:bg-[#f6f8fa]">
         <span className="flex flex-wrap items-center gap-2">
-          <span>Sub-Ops:</span>
-          <span className="font-normal">
-            Sub Macro-op x {gidNo.size} | micro-op x {ops.length} | {transcendence}초월
-          </span>
+          <span>Sub-Ops</span>
+          {/* 항목마다 옅은 테두리 칩: 이름(보통) + 개수(굵게) (사용자 2026-12-06: 뭐가 몇 개인지 구분) */}
+          {(
+            [
+              ["Sub Macro-op", `${gidNo.size}개`],
+              ["micro-op", `${ops.length}개`],
+              ["초월", `${transcendence}`],
+            ] as Array<[string, string]>
+          ).map(([k, v]) => (
+            <span key={k} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[#d0d7de] bg-[#f6f8fa] text-[12.5px]">
+              <span className="font-normal">{k}</span>
+              <b className="font-extrabold">{v}</b>
+            </span>
+          ))}
           {isDirty && (
             <span className="px-1.5 rounded text-[11.5px] font-bold" style={{ background: MOD_BG, border: `1px solid ${MOD_BD}` }}>
               수정됨 (검토 필요)
