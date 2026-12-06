@@ -712,14 +712,7 @@ export function getContentSpec(contentId: string): GuideContentSpec {
  */
 export function applyGearPresetToSlot(
   prev: GuideHeroSlot,
-  p: {
-    slotSets: string[];
-    excl: boolean;
-    exclusiveOptions?: Array<{ tier: string; key: string }>;
-    gear: Array<{ main: string; subs: Array<{ key: string; rolls: number }> }>;
-    compactSubOptions?: Array<{ key: string; count: number }>;
-    acc: { main: string; mainG: number; ref: string; refG: number };
-  },
+  p: import("@/app/api/heroes/gear-presets/route").HeroGearPresetSlot,
   gearSets?: Array<{ id: string; name: string }>
 ): GuideHeroSlot {
   const s1 = p.slotSets?.[0] || p.slotSets?.[1] || "none";
