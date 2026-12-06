@@ -9,7 +9,7 @@
  *  2) 조건 발동 묶음(감시표): 권능 발동 시 아래 효과 부여, 아군 사망 시 등                     키 = 스킬id|triggerParam[|macroCondition]
  *  3) 횟수 발동: 자신이 적의 공격 N회 적중당할 시 등 (패시브 Enqueue 카운터 op)               키 = 스킬id|triggerType:N
  */
-import type { EditableMicroOp } from "./simTypes";
+import type { EditableMicroOp, OpTiming, SurvivalKind } from "./simTypes";
 import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 
@@ -23,7 +23,7 @@ import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watc
  *  - enqueue     6 EQ (차례 전체 IRQ 가 빈 뒤, 덱 맨 뒤)
  * 예전 값(interrupt·after_damage·after_skill)은 normalizeOpTiming 으로 새 값으로 읽는다.
  */
-export type OpTiming = "instant" | "after_macro" | "settle_1" | "settle_2" | "settle_3" | "enqueue";
+export type { OpTiming };
 type LegacyOpTiming = "interrupt" | "after_damage" | "after_skill";
 
 export const OP_TIMINGS: OpTiming[] = ["instant", "after_macro", "settle_1", "settle_2", "settle_3", "enqueue"];
@@ -73,8 +73,8 @@ export function stageOfTiming(t: OpTiming, declareEvent = false): number {
   return 4;
 }
 
-export const SURVIVAL_KINDS = ["authority", "revive", "immortality", "indomitable"] as const;
-export type SurvivalKind = (typeof SURVIVAL_KINDS)[number];
+export const SURVIVAL_KINDS = ["authority", "revive", "immortality", "indomitable"] as const satisfies readonly SurvivalKind[];
+export type { SurvivalKind };
 export const SURVIVAL_LABEL: Record<SurvivalKind, string> = {
   authority: "권능 발동 후속 (보호막·영웅 후속)",
   revive: "부활 후속",
