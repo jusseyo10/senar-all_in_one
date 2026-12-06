@@ -312,7 +312,9 @@ export function delayedFollowUp(
   const lines = txt.slice(at).split(/\r?\n/);
   const i = lines.findIndex((l) => l.replace(/^-\s*/, "").trim() === effect);
   if (i < 0) return null;
-  const body = lines.slice(i + 1).join(" ");
+  // 그 효과의 설명만 (다음 '- 효과 이름' 줄 전까지). 전엔 뒤 효과(지연 버프) 설명까지 읽어 내비치는 세계가 지연 버프로 잘못 걸렸음
+  const nextHead = lines.findIndex((l, k) => k > i && /^-\s*\S/.test(l.trim()));
+  const body = lines.slice(i + 1, nextHead > i ? nextHead : undefined).join(" ");
   const m = body.match(/\d+턴이\s*지나\s*버프가\s*만료되면\s*,?\s*(.+?)을?를?\s*획득/);
   if (!m) return null;
   const nul = m[1].match(/무효화\s*\[?피격\s*(\d+)회/);
@@ -748,6 +750,11 @@ export function createWatchTable(rt: WatchRuntime) {
           }
           return;
         }
+        // 초월 '효과 변경 : 전투 시작 시 X [상시]' 로 이미 패시브 [상시]가 된 효과는 '~발동 시 X' 로 다시 걸지 않음 (탄지로 6초월 내비치는 세계)
+        if (targets.length > 0 && targets.every((t) => t.spec.passivePermanentMods.some((m) => m.key.startsWith(`custom_${effName2}_`)))) {
+          rt.pushLog("passive_proc", label, `${effName2}: 이미 [상시] 보유 (초월 효과 변경)`, owner);
+          return;
+        }
         const collect = customCollectRule(g.raw, effName2);
         if (collect) {
           // 모아서 터지는 효과 (운명의 실·마력 고치): N개 모이면 모두 소모하고 무효화·행동 제어 해제
@@ -856,5 +863,15 @@ export function createWatchTable(rt: WatchRuntime) {
     }
   };
 
-  return { emit, size: states.length };
+  /** 사망 후 부활(부활·불사·불굴) 때 그 영웅의 감시 횟수를 0으로 (전투당·라운드당 사용 기록은 유지, 사용자 2026-12-06) */
+  const resetCounters = (u: UnitState) => {
+    for (const st of states) {
+      if (st.owner !== u) continue;
+      st.count = 0;
+      st.altCount = 0;
+      hpBelow.set(st, false);
+    }
+  };
+
+  return { emit, resetCounters, size: states.length };
 }

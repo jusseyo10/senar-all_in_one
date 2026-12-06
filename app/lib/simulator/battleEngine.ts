@@ -482,6 +482,22 @@ export function runNvsNBattle(params: {
   let activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null = null;
   let activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null = null;
 
+  /**
+   * 사망 후 부활(부활·불사·불굴, 아군 부활 스킬) 때 초기화 (사용자 2026-12-06: 부활 = 패시브 다시 훑기).
+   * - 고유 효과 중첩(귀면·사냥술·독 축적 등)은 0. 패시브에 적힌 [상시] 고유 효과(탄지로 6초월 내비치는 세계)는 유지
+   * - 누적 카운터(N회 발동·N회 적중당할 시 등 감시표 횟수 포함)는 0. 편성 판정·방호 배정·성진우 레벨은 유지
+   * - '(전투당 1회)' 사용 기록은 유지
+   */
+  const resetOnRevival = (u: UnitState) => {
+    const passiveKeys = new Set(u.spec.passivePermanentMods.map((m) => m.key));
+    u.permanentMods = u.permanentMods.filter((m) => !m.groupKey.startsWith("custom_") || passiveKeys.has(m.key));
+    const kept: Record<string, number> = {};
+    for (const [ck, cv] of Object.entries(u.customCounters)) {
+      if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") kept[ck] = cv;
+    }
+    u.customCounters = kept;
+    watch?.resetCounters(u);
+  };
   const queueDeathSettle = (dead: UnitState) => {
     pendingDeathSettle.push(dead);
   };
@@ -1022,6 +1038,7 @@ export function runNvsNBattle(params: {
         }
         const emit = () => {
           if (defender.transformBuff) setTransform(defender, null); // 불굴도 사망 후 부활 → 변신 초기화
+          resetOnRevival(defender);
           onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
           pushLog(
             "survival",
@@ -1960,16 +1977,7 @@ export function runNvsNBattle(params: {
             (m) => m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
           );
           // 부활 시 [상시] 패시브는 유지되나 비-[상시] 시작 스택 및 누적 카운터(피격/행동/중첩 등)는 모두 초기화됨
-          defender.permanentMods = defender.permanentMods.filter(
-            (m) => !m.groupKey.startsWith("custom_") // 고유 효과 중첩(귀면·사냥술 등)은 부활 시 초기화
-          );
-          const preservedCounters: Record<string, number> = {};
-          for (const [ck, cv] of Object.entries(defender.customCounters)) {
-            if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") {
-              preservedCounters[ck] = cv;
-            }
-          }
-          defender.customCounters = preservedCounters;
+          resetOnRevival(defender);
           defender.customCounters["revived_this_action"] = 1;
           defender.hp = Math.max(1, Math.floor(defender.maxHp * rev.hpRatio));
           if (rev.nullifyHits) {
@@ -2019,6 +2027,7 @@ export function runNvsNBattle(params: {
           checkSleepWakeup(hpLoss);
           const emit = () => {
             if (defender.transformBuff) setTransform(defender, null); // 불사도 사망 후 부활 → 변신 초기화
+            resetOnRevival(defender);
             onSurvivalTriggeredHeroHook(hookRt, defender, "immortality");
             pushLog(
               "survival",
@@ -2545,18 +2554,9 @@ export function runNvsNBattle(params: {
             const deadAllies = units.filter((u) => !u.alive && u.spec.side === caster.spec.side);
             for (const dead of deadAllies.slice(0, rok.count)) {
               dead.alive = true;
-              watch?.emit({ type: "revive", unit: dead });
               dead.fifoMods = [];
-              dead.permanentMods = dead.permanentMods.filter(
-                (m) => !m.groupKey.startsWith("custom_") // 고유 효과 중첩(귀면·사냥술 등)은 부활 시 초기화
-              );
-              const preservedDeadCounters: Record<string, number> = {};
-              for (const [ck, cv] of Object.entries(dead.customCounters)) {
-                if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") {
-                  preservedDeadCounters[ck] = cv;
-                }
-              }
-              dead.customCounters = preservedDeadCounters;
+              resetOnRevival(dead);
+              watch?.emit({ type: "revive", unit: dead });
               syncUnitMaxHp(dead);
               dead.hp = rok.immortalityTurns
                 ? 1
@@ -2706,18 +2706,9 @@ export function runNvsNBattle(params: {
           const revivedNames: string[] = [];
           for (const dead of deadPool.slice(0, count)) {
             dead.alive = true;
-            watch?.emit({ type: "revive", unit: dead });
             dead.fifoMods = [];
-            dead.permanentMods = dead.permanentMods.filter(
-              (m) => !m.groupKey.startsWith("custom_") // 고유 효과 중첩(귀면·사냥술 등)은 부활 시 초기화
-            );
-            const preservedDeadCounters: Record<string, number> = {};
-            for (const [ck, cv] of Object.entries(dead.customCounters)) {
-              if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") {
-                preservedDeadCounters[ck] = cv;
-              }
-            }
-            dead.customCounters = preservedDeadCounters;
+            resetOnRevival(dead);
+            watch?.emit({ type: "revive", unit: dead });
             syncUnitMaxHp(dead);
             dead.hp = Math.max(1, Math.floor(dead.maxHp * reviveRatio));
             if (skill.reviveWithAuthority) dead.authorityAvailable = true;
@@ -3897,18 +3888,9 @@ export function runNvsNBattle(params: {
       const count = skill.reviveMaxCount ?? 1;
       for (const dead of deadPool.slice(0, count)) {
         dead.alive = true;
-        watch?.emit({ type: "revive", unit: dead });
         dead.fifoMods = [];
-        dead.permanentMods = dead.permanentMods.filter(
-          (m) => !m.groupKey.startsWith("custom_") // 고유 효과 중첩(귀면·사냥술 등)은 부활 시 초기화
-        );
-        const preservedDeadCounters: Record<string, number> = {};
-        for (const [ck, cv] of Object.entries(dead.customCounters)) {
-          if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") {
-            preservedDeadCounters[ck] = cv;
-          }
-        }
-        dead.customCounters = preservedDeadCounters;
+        resetOnRevival(dead);
+        watch?.emit({ type: "revive", unit: dead });
         syncUnitMaxHp(dead);
         dead.hp = Math.max(1, Math.floor(dead.maxHp * skill.reviveHpRatio));
         if (skill.reviveWithAuthority) dead.authorityAvailable = true;
