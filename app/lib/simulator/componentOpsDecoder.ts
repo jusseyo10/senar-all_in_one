@@ -56,6 +56,8 @@ export interface DecodeInput {
   };
   attackType?: "physical" | "magic";
   effects: DecodeEffectDef[];
+  /** 같은 형태의 다른 스킬 (스킬 변환 op 가 바뀌어 들어오는 스킬 이름을 찾음, 없으면 이름 칸 비움) */
+  siblings?: Array<{ name: string; slot: string; kind?: string | null }>;
 }
 
 /** 원문 구성요소 한 줄과 그 줄이 만든(또는 바꾼) op (화면 표시용) */
@@ -1525,6 +1527,32 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         op.triggerCount = undefined;
         for (let i = issues.length - 1; i >= 0; i--) if (issues[i].kind === "engine_missing_trigger" && /^on_enemy_death/.test(issues[i].text) && /쿨타임\s*초기화/.test(issues[i].note || "")) issues.splice(i, 1);
       }
+  // 스킬 변환 (사용자 2026-12-06 'DB화'): 효과 상세가 '스킬이 변환/변경' 인 효과 = skill_transform op
+  //  변신(델론즈 각성기) = '변신 중' 스킬들, 분신(손오공) = '기본 공격(분신)'·'환.X', 변환(쥬피) = '[X]에서 [Y]로'
+  for (const op of ops) {
+    const nm = String(op.payload?.effectName || op.name.replace(/^-/, "")).trim();
+    const d = nm ? detail.get(nm)?.text || "" : "";
+    if (!/스킬이\s*(?:변환|변경)/.test(d)) continue;
+    const toM = d.match(/\[([^\]]+)\]에서\s*\[([^\]]+)\]로\s*스킬이\s*변환/);
+    const mode: "변신" | "분신" | "변환" = toM ? "변환" : nm === "변신" || /변신합니다/.test(d) ? "변신" : "분신";
+    const sib = input.siblings || [];
+    const sq = (x: string) => x.replace(/\s+/g, "");
+    const to =
+      mode === "변환"
+        ? [toM![2].trim()]
+        : mode === "변신"
+        ? sib.filter((x) => /^변신\s*중/.test(x.kind || "")).map((x) => x.name)
+        : sib.filter((x) => sq(x.name) === sq(`기본 공격(${nm})`) || /^환\./.test(sq(x.name))).map((x) => x.name);
+    op.opKind = "skill_transform";
+    op.payload = {
+      ...(op.payload || {}),
+      effectName: nm,
+      transformMode: mode,
+      ...(to.length ? { transformTo: to } : {}),
+      ...(/행동\s*제어에\s*대해\s*면역/.test(d) ? { ccImmune: true } : {}),
+    };
+    for (const v of op.variants || []) if (v.payload) v.payload = { ...v.payload, effectName: nm, transformMode: mode, ...(to.length ? { transformTo: to } : {}) };
+  }
   // 상세에만 있는 수치를 op 칸으로 (엔진은 원문 상세도 읽음, 표시·편집용, 사용자 2026-12-06)
   for (const op of ops) {
     const nm = String(op.payload?.effectName || "");

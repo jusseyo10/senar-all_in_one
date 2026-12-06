@@ -778,6 +778,7 @@ export type MicroOpKind =
   | "survival"
   | "resource_stack"
   | "awakening_gauge"
+  | "skill_transform"
   | "passive_trigger"
   | "custom";
 
@@ -862,6 +863,12 @@ export interface MicroOpPayload {
   burstDispel?: number;
   /** 불굴: 적군 사망 시 피격 횟수 증가 (상세 1회, 탄지로 2초월 2회) */
   gainOnEnemyDeath?: number;
+  /** 스킬 변환(skill_transform): 변신(델론즈 각성기 '변신 중' 스킬) / 분신(손오공 '기본 공격(분신)'·'환.X') / 변환(쥬피 '[저격 자세]에서 [연사]로') */
+  transformMode?: "변신" | "분신" | "변환";
+  /** 바뀌어 들어오는 기본 공격·스킬 이름 (분해 때 같은 형태 스킬에서 찾음) */
+  transformTo?: string[];
+  /** 변환 동안 행동 제어 면역 (델론즈 변신) */
+  ccImmune?: boolean;
   weakRateBonusPct?: number;
   ignoreMiss?: boolean;
   execute?: boolean;

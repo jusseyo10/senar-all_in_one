@@ -61,7 +61,7 @@ const effects = db
 const heroes = new Map(db.prepare("SELECT id, name, attack_type FROM heroes").all().map((h) => [String(h.id), h]));
 const skills = db
   .prepare(
-    "SELECT id, hero_id, form_id, slot, name, raw_excerpt, components_json, micro_ops_json, micro_ops_dirty FROM hero_skills ORDER BY hero_id, form_id, sort_order"
+    "SELECT id, hero_id, form_id, slot, name, kind, raw_excerpt, components_json, micro_ops_json, micro_ops_dirty FROM hero_skills ORDER BY hero_id, form_id, sort_order"
   )
   .all();
 
@@ -81,6 +81,7 @@ for (const s of skills) {
   const h = heroes.get(String(s.hero_id));
   const r = dec.decodeComponentsToMicroOps({
     skill: s,
+    siblings: skills.filter((x) => x.hero_id === s.hero_id && x.form_id === s.form_id && x.id !== s.id).map((x) => ({ name: x.name, slot: x.slot, kind: x.kind })),
     effects,
     attackType: /마법|magic/.test(String(h?.attack_type || "")) ? "magic" : "physical",
   });

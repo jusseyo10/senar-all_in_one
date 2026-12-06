@@ -78,6 +78,7 @@ export const KIND_COLOR: Record<string, string> = {
   hp_swap: "#a61e4d",
   resource_stack: "#9c36b5",
   awakening_gauge: "#0b7285",
+  skill_transform: "#c2255c",
   passive_trigger: "#364fc7",
   custom: "#868e96",
 };

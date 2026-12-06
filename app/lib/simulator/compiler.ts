@@ -1830,6 +1830,12 @@ function isCastTimeOp(op: import("./simTypes").EditableMicroOp): boolean {
  * 2) 상세 '[X]에서 [Y]로 스킬이 변환' (쥬피 저격 자세 → 연사): X 버프를 거는 스킬 자리가 Y 로 바뀜.
  *    X 스킬의 '스킬 강화 효과 - 피해량 상승' 은 Y 의 계수(쥬피 연사 370% → 440%)
  */
+/** 스킬 변환 op(skill_transform)의 지속 턴 (상시·없으면 undefined) */
+function transformOpTurns(spec: CompiledSkillSpec): number | undefined {
+  const op = (spec.microOps ?? []).find((o) => o.opKind === "skill_transform");
+  return op?.payload?.durationType === "turn" && op.payload.durationValue ? Number(op.payload.durationValue) : undefined;
+}
+
 function buildSkillTransforms(
   formSkills: SimHeroSkillData[],
   compiled: CompiledSkillSpec[],
@@ -1889,7 +1895,9 @@ function buildSkillTransforms(
       src.atkCoeffPerHit = 0;
     }
     y.slot = src.slot;
-    out.push({ buffName, sourceSkillId: src.skillId, turns: turns ?? 2, replace: { [src.slot]: y }, ccImmune: false });
+    // 지속 턴: 스킬 변환 op 칸(초월 variant 반영, 포털 수정값) > 원문
+    const opTurns = transformOpTurns(src);
+    out.push({ buffName, sourceSkillId: src.skillId, turns: opTurns ?? turns ?? 2, replace: { [src.slot]: y }, ccImmune: false });
   });
   // 3) 분신 (손오공): 상세 '[X] 버프 유지시간 동안 … 일반공격, 스킬이 변경되어 유지' → '기본 공격(X)' 가 기본 공격을, '환.Y' 가 Y 를 대신
   formSkills.forEach((sk, i) => {
@@ -1912,7 +1920,7 @@ function buildSkillTransforms(
       }
     });
     if (basic) basic.slot = "basic";
-    out.push({ buffName, sourceSkillId: compiled[i].skillId, turns: tm ? Number(tm[1]) : 5, basic, replace, ccImmune: false });
+    out.push({ buffName, sourceSkillId: compiled[i].skillId, turns: transformOpTurns(compiled[i]) ?? (tm ? Number(tm[1]) : 5), basic, replace, ccImmune: false });
   });
   return out;
 }
@@ -2223,6 +2231,8 @@ function compileHeroSurvivalAndPassives(params: {
   refAccName: string;
   refAccGrade: number;
   refAccText: string;
+  /** 패시브 op(초월 variant 반영된 것): 축복 상한 등 op 칸이 원문보다 우선 */
+  passiveOps?: import("./simTypes").EditableMicroOp[];
 }): {
   survival: CompiledSurvivalSpec;
   permanentMods: CompiledModifierTemplate[];
@@ -2341,11 +2351,14 @@ function compileHeroSurvivalAndPassives(params: {
   {
     const blLine = lines.find((l) => /^-\s*(?:.*,\s*)?축복\s*\[상시\]/.test(l) && !/효과\s*상승/.test(l));
     if (blLine) {
-      let pct = 0;
-      for (const l of lines) {
-        const m = l.match(/축복의\s*피격\s*제한\s*수치가\s*최대\s*생명력의\s*(\d+)%/);
-        if (m) pct = Number(m[1]);
-      }
+      // 수치 우선순위 = op 칸(스킬 강화·초월 variant 반영, 포털에서 고친 값) > 원문 강화 줄 > 상세 > 효과 사전 (사용자 2026-12-06)
+      const blOp = params.passiveOps?.find((o) => o.payload?.effectName === "축복" && typeof o.payload?.value === "number");
+      let pct = blOp ? Number(blOp.payload!.value) : 0;
+      if (!pct)
+        for (const l of lines) {
+          const m = l.match(/축복의\s*피격\s*제한\s*수치가\s*최대\s*생명력의\s*(\d+)%/);
+          if (m) pct = Number(m[1]);
+        }
       if (!pct) {
         const det = passiveText.split(/부가\s*효과\s*상세내용/)[1] || "";
         const m = det.match(/-\s*축복\s*\r?\n[^\n]*?최대\s*생명력의\s*(\d+)%를?\s*넘을\s*수\s*없/);
@@ -4116,6 +4129,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       refAccName: refAcc?.base_name || sl.refAccId || "",
       refAccGrade: sl.refAccGrade || 6,
       refAccText: refAcc?.effect_text_6star || "",
+      passiveOps: compiledSkills.filter((s) => /^passive/.test(s.slot)).flatMap((s) => s.microOps ?? []),
     });
 
     // 패시브 '즉사 효과 적용 확률 증가 [상시]' (아킬라·녹스): 자기 스킬의 즉사 확률에 더한다 (35% + 25% = 60%)

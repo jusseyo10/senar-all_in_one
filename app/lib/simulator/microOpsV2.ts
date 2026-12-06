@@ -34,6 +34,7 @@ export const OP_KIND_META: Record<
   hp_swap: { label: "생명력 교환", desc: "대상과 시전자 현재 HP 비율 교환" },
   resource_stack: { label: "고유 중첩/표식", desc: "영웅 고유 효과(귀면·표식·낙인·악성 채무 등) 부여·중첩" },
   awakening_gauge: { label: "각성 게이지", desc: "각성 게이지 증가·감소·강탈" },
+  skill_transform: { label: "스킬 변환", desc: "버프가 있는 동안 기본 공격·스킬 칸 교체 (변신·분신·저격 자세)" },
   passive_trigger: { label: "패시브/연속 발동", desc: "조건 충족 시 연속 발동/반격/추가 스킬 발동" },
   custom: { label: "기타", desc: "특수 기믹" },
 };
@@ -219,6 +220,7 @@ export const OP_NAME_PRESETS: Record<MicroOpKind, string[]> = {
     "독 축적",
   ],
   awakening_gauge: ["각성 게이지 증가", "각성 게이지 감소", "각성 게이지 강탈"],
+  skill_transform: ["변신", "분신", "저격 자세"],
   heal: ["생명력 회복", "지속 회복"],
   shield: ["보호막"],
   revive: ["부활", "패시브 부활"],

@@ -237,6 +237,11 @@ export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload ||
     v = `${head} ${v.replace(/\s*×\s*\d+타$/, "")}${mult}${!every && hits === 0 ? " (스킬당 1번)" : ""}`;
   }
   // 대상 현재 생명력 비례 피해량 증가 (피해 op 칸)
+  if (op.opKind === "skill_transform") {
+    const dur = p.durationType === "turn" && p.durationValue ? `${p.durationValue}턴` : "[상시]";
+    const to = p.transformTo?.length ? p.transformTo.join(" · ") : p.transformMode === "변신" ? "'변신 중' 기본 공격·스킬" : p.transformMode === "분신" ? "기본 공격(분신)·환.스킬" : "";
+    v = `${p.effectName || "버프"} ${dur} 동안 → ${to}${p.ccImmune ? " · 행동 제어 면역" : ""}`;
+  }
   if (p.burstNullify || p.burstDispel) v += ` · 모이면 소모 → ${[p.burstNullify ? `무효화 ${p.burstNullify}회` : "", p.burstDispel ? `디버프 해제 ${p.burstDispel}개` : ""].filter(Boolean).join(" · ")}`;
   if (p.gainOnEnemyDeath) v += ` · 적군 사망 시 피격 횟수 +${p.gainOnEnemyDeath}`;
   if (op.opKind === "damage" && p.hpRatioUpMaxPct) v += ` · 대상 현재 HP 비례 최대 +${p.hpRatioUpMaxPct}%${p.hpRatioUpReq ? ` ([${p.hpRatioUpReq}] 보유 시)` : ""}`;
@@ -318,6 +323,9 @@ export const KNOWN_PAYLOAD_KEYS = new Set([
   "critDmgBonusPct",
   "hpRatioUpMaxPct",
   "burstNullify",
+  "transformMode",
+  "transformTo",
+  "ccImmune",
   "burstDispel",
   "gainOnEnemyDeath",
   "hpRatioUpReq",
