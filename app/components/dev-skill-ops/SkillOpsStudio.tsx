@@ -421,24 +421,22 @@ export default function SkillOpsStudio() {
                   ))}
                 </div>
               )}
-              {/* 초월 = 가로 게이지 (칸을 눌러 고름) */}
-              <div className="flex items-center gap-2">
-                <span className="text-[12.5px] font-bold">초월</span>
-                <div className="flex items-center gap-[3px]" role="radiogroup" aria-label="초월">
-                  {Array.from({ length: 13 }, (_, t) => (
-                    <button
-                      key={t}
-                      onClick={() => setTr(t)}
-                      title={`${t}초월`}
-                      className={`h-6 ${t === 0 ? "w-6 rounded-l-md" : "w-[22px]"} ${t === 12 ? "rounded-r-md" : ""} text-[10.5px] font-bold border ${
-                        t <= tr && t > 0 ? (t <= 6 ? "bg-[#2f6fed] border-[#2f6fed] text-white" : "bg-[#7c3aed] border-[#7c3aed] text-white") : t === 0 && tr === 0 ? "bg-[#17263d] border-[#17263d] text-white" : "bg-white border-[#d5dde8] text-[#57606a] hover:bg-[#eef3ff]"
-                      } ${t === tr ? "ring-2 ring-offset-1 ring-[#2f6fed]" : ""}`}
-                    >
-                      {t}
-                    </button>
-                  ))}
+              {/* 초월 = 도감과 같은 슬라이더 (영웅·형태마다 따로 기억) */}
+              <div className="w-[230px] px-2 pt-1.5 pb-1 bg-[#f6f8fa] border border-[#e3e8ef] rounded-[9px]">
+                <div className="flex justify-between items-center text-[12px]">
+                  <span>초월</span>
+                  <b className="text-[13px]">{tr}초월</b>
                 </div>
-                <b className="text-[13px] min-w-[44px]">{tr}초월</b>
+                <input
+                  type="range"
+                  min={0}
+                  max={12}
+                  step={1}
+                  value={tr}
+                  onChange={(e) => setTr(Number(e.target.value))}
+                  className="dso-range"
+                  style={{ ["--p" as string]: `${(tr / 12) * 100}%` }}
+                />
               </div>
             </section>
 
@@ -534,7 +532,7 @@ export default function SkillOpsStudio() {
                       onToast={setToast}
                     />
                     <p className="mt-2 text-[12.5px]">
-                      발동 칸 옆 파란 표시 = 이 op 가 한 행동 안에서 실행되는 단계 (2 M1 = 타격 중 첫 macro, 4③ = 행동 정산 ③, * = 시점을 직접 고름). 고를 수 있는 묶음은 칸 머리에서 시점을 바꿔요.
+                      op 단계는 칸 묶음(1 선언, 2 타격 중 · M1 …)으로 보여요. 발동 칸 옆 파란 표시는 시점을 직접 고른 op 에만 붙어요 (예: 4③* = 행동 정산 ③ 으로 옮김). 고를 수 있는 묶음은 칸 머리에서 시점을 바꿔요.
                     </p>
                   </div>
                   {sub === "flow" && flow && (

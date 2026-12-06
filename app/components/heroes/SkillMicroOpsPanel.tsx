@@ -392,6 +392,11 @@ export default function SkillMicroOpsPanel({
   const renderOpRows = (idxs: number[], noGroup = false) =>
     idxs.map((i) => {
       const op = ops[i];
+      const actV = (op.variants || []).filter((v) => v.minTranscendence > 0 && transcendence >= v.minTranscendence).sort((a, b) => b.minTranscendence - a.minTranscendence)[0];
+      const actM = actV ? ({ ...op, ...actV, opKind: op.opKind, variants: undefined } as EditableMicroOp) : null;
+      const strike = (now: string, base: string) => (actM && now !== base ? "line-through decoration-[#7c3aed] opacity-60" : "");
+      const addTag =
+        op.transcendenceTag === "t2_add" ? 2 : op.transcendenceTag === "t6_add" ? 6 : op.transcendenceTag === "t12_add" ? 12 : 0;
       const multi = (groupSize.get(groupNo[i]) ?? 1) > 1;
       const sel = openId === op.id;
       return (
@@ -415,31 +420,66 @@ export default function SkillMicroOpsPanel({
               <span className="px-1 rounded text-[10.5px] font-bold text-white whitespace-nowrap" style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}>
                 {kindLabel(op.opKind)}
               </span>
+              {addTag > 0 && (
+                <span
+                  className={`ml-1 px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${transcendence >= addTag ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}
+                  title={transcendence >= addTag ? `${addTag}초월 달성: 추가된 효과` : `${addTag}초월 미달성: 달성하면 추가`}
+                >
+                  {addTag}초월 추가{transcendence >= addTag ? "" : " · 미달"}
+                </span>
+              )}
+              {op.transcendenceTag === "upgrade" && <span className="ml-1 px-1 rounded text-[10.5px] font-bold whitespace-nowrap bg-[#7c3aed] text-white" title="스킬 강화로 추가된 효과">강화</span>}
             </span>
-            <b className="text-[#0f172a] break-keep">{cleanName(op.name)}</b>
-            <span className="text-[#1d4ed8] break-keep">{valueText(op)}</span>
-            <span className={`font-semibold break-keep ${op.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{targetText(op)}</span>
+            <b className={`break-keep ${addTag || op.transcendenceTag === "upgrade" ? "text-[#6d28d9]" : "text-[#0f172a]"}`}>{cleanName(op.name)}</b>
+            <span className={`text-[#1d4ed8] break-keep ${actM ? strike(valueText(actM, actV?.payload || {}), valueText(op)) : ""}`}>{valueText(op)}</span>
+            <span className={`font-semibold break-keep ${op.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"} ${actM ? strike(targetText(actM), targetText(op)) : ""}`}>{targetText(op)}</span>
             <span className="text-[#1f2328] break-keep">
-              {trigText(op)}
-              {stageOf?.(op) && (
-                <span className="ml-1 inline-block px-1 rounded border border-[#9dbcf2] bg-[#e4efff] text-[11px] font-semibold whitespace-nowrap" title="발동 순서 단계">
+              <span className={actM ? strike(trigText(actM), trigText(op)) : ""}>{trigText(op)}</span>
+              {/* 스킬 단위 보기에선 칸 묶음이 단계를 보여 주니, 시점을 직접 고른 op(*)만 표시 */}
+              {stageOf?.(op) && (lineView || !sections || String(stageOf(op)).includes("*")) && (
+                <span className="ml-1 inline-block px-1 rounded border border-[#9dbcf2] bg-[#e4efff] text-[11px] font-semibold whitespace-nowrap" title="발동 순서 단계 (* = 시점을 직접 고름)">
                   {stageOf(op)}
                 </span>
               )}
             </span>
             <span className="text-right tabular-nums whitespace-nowrap">{chanceText(op)}</span>
           </button>
-          {(op.variants || []).filter((v) => v.minTranscendence > 0).length > 0 && (
-            <div className="pl-[70px] pr-3 pb-1 space-y-0.5 text-[12px] leading-snug">
-              {(op.variants || [])
-                .filter((v) => v.minTranscendence > 0)
-                .map((vr, k) => (
-                  <div key={k}>
-                    <b>{vr.minTranscendence}초월부터</b> {variantText(op, vr)}
-                  </div>
-                ))}
-            </div>
-          )}
+          {(() => {
+            // 초월로 바뀌는 값 = 표 칸 그대로 보라색 줄로 미리 적어 둠. 달성하면 진하게(바뀐 칸만 위 기본 값에 취소선), 미달이면 흐리게
+            const vars = (op.variants || []).filter((v) => v.minTranscendence > 0).sort((a, b) => a.minTranscendence - b.minTranscendence);
+            if (!vars.length) return null;
+            const activeVr = [...vars].reverse().find((v) => transcendence >= v.minTranscendence);
+            return vars.map((vr, k) => {
+              const merged = { ...op, ...vr, opKind: op.opKind, variants: undefined } as EditableMicroOp;
+              const on = vr === activeVr;
+              const reached = transcendence >= vr.minTranscendence;
+              const dv = valueText(merged, vr.payload || {});
+              const dt = targetText(merged);
+              const dg = trigText(merged);
+              const dc = chanceText(merged);
+              const cell = (val: string, base: string, cls = "") => <span className={`break-keep ${val !== base ? `font-semibold ${cls}` : "text-[#8c959f]"}`}>{val !== base ? val : "〃"}</span>;
+              return (
+                <div
+                  key={k}
+                  title={reached ? (on ? `${vr.minTranscendence}초월 달성: 지금 이 값으로 계산` : `${vr.minTranscendence}초월 달성 (더 높은 초월 값이 덮음)`) : `${vr.minTranscendence}초월 미달성: 달성하면 이 값`}
+                  className={`${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1 text-[12.5px] leading-snug text-[#6d28d9] ${on ? "bg-[#f3efff]" : reached ? "bg-[#faf8ff] opacity-70" : "opacity-45"}`}
+                >
+                  <span />
+                  <span className="font-mono text-[11px]">↳</span>
+                  <span>
+                    <span className={`px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${reached ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}>
+                      {vr.minTranscendence}초월{reached ? "" : " 미달"}
+                    </span>
+                  </span>
+                  <span className="font-semibold">{on ? "적용 중" : reached ? "" : "변경 예정"}</span>
+                  {cell(dv, valueText(op))}
+                  {cell(dt, targetText(op))}
+                  {cell(dg, trigText(op))}
+                  <span className="text-right tabular-nums whitespace-nowrap">{dc !== chanceText(op) ? dc : <span className="text-[#8c959f]">〃</span>}</span>
+                </div>
+              );
+            });
+          })()}
           {(["perHitOps", "onExpireOps"] as const).map((key) =>
             (op.payload?.[key] || []).map((s, k) => (
               <button
@@ -775,6 +815,12 @@ export default function SkillMicroOpsPanel({
                 const rest = ops.map((_, i) => i).filter((i) => !used.has(ops[i].id));
                 return (
                   <>
+                    {/* 위 = 호출 방식·속성 표, 여기부터 = 실제 실행 순서 */}
+                    <div className="mt-5 mb-1 flex items-center gap-2">
+                      <span className="text-[14px] font-extrabold whitespace-nowrap">실행 순서</span>
+                      <span className="text-[12px] whitespace-nowrap">이 스킬이 실제로 동작하는 단계 (0 턴 시작 → 7 턴 종료)</span>
+                      <span className="flex-1 border-t-2 border-[#2f6fed]/40" />
+                    </div>
                     {secs.map((sec) => {
                       const idxs = sec.opIds.map((id) => idxOf.get(id)).filter((x): x is number => x !== undefined);
                       if (sec.tone === "empty")

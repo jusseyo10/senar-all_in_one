@@ -167,3 +167,8 @@ button:disabled {
   border-radius: 14px;
   box-shadow: 0 1px 3px rgba(23, 38, 61, 0.04);
 }
+
+/* Dev-스킬 ops 초월 슬라이더 (도감 .sl 과 같은 모양) */
+.dso-range{width:100%;margin:4px 0 2px;-webkit-appearance:none;appearance:none;height:6px;border-radius:3px;background:linear-gradient(90deg,#2f6fed var(--p),#d8dee4 var(--p));outline:none;cursor:pointer}
+.dso-range::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid #2f6fed;box-shadow:0 1px 3px #0003}
+.dso-range::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:2px solid #2f6fed}
