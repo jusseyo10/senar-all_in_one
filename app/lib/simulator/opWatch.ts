@@ -183,8 +183,8 @@ export type WatchEvent =
   | { type: "authority" | "revive" | "immortal" | "indomitable" | "self_cc"; unit: UnitState }
   | { type: "dispel"; unit: UnitState; count: number }
   /**
-   * 사망. scope self = '자신 사망 시' 만(바로), others = 다른 영웅의 '사망 시' 반응(스킬 끝 강제 정산 때).
-   * 사용자 규칙 2026-12-06: 사망 시 반응은 스킬 끝 처리(별개 스킬 조건 발동 포함, 추가타 제외)에서 정산
+   * 사망. scope self = '자신 사망 시' 만(바로), others = 다른 영웅의 '사망 시' 반응(행동 정산 ③).
+   * 사용자 규칙 2026-12-06: 사망을 일으킨 행동이 끝난 직후 ①생존 후속 ②연속 발동 다음에 정산
    */
   | { type: "death"; unit: UnitState; scope?: "self" | "others" }
   | { type: "skill_cast"; unit: UnitState }
@@ -420,7 +420,7 @@ export function createWatchTable(rt: WatchRuntime) {
     for (const st of states) {
       let force = false;
       if (st.group.trigger !== "self_death" && !st.owner.alive) continue;
-      // 대기 중인 스킬 호출: 다음 같은 사건(선란 '[귀면] 중첩' 은 다음 적중당함 = 추정) 때 행동 제어가 풀려 있으면 발동
+      // 대기 중인 스킬 호출: 다음 같은 사건(선란 '[귀면] 중첩' 은 다음 적중당함 = 인게임 툴팁 '발동되지 않은 효과는 다시 조건을 만족할 경우 정상 발동') 때 행동 제어가 풀려 있으면 발동
       if (
         st.pending &&
         !st.owner.fifoMods.some((m) => m.kind === "cc") &&
@@ -499,7 +499,23 @@ export function createWatchTable(rt: WatchRuntime) {
       // 단 'N중첩' 효과(돼오·기유·프레이야)와 N회 발동은 카운터만 세고 끝난 뒤 enqueue
       else if (ev.type === "self_action" && g.need === 1 && !g.stackType && /^self_(attack|basic|skill)_count$/.test(g.trigger)) run();
       // '자신이 N회 적중당할 시' 도 별개 enqueue (스킬 전체 끝난 뒤 → enqueue 로 합침, 사용자 2026-12-05)
-      else if (g.queueType === "Interrupt") rt.enqueueInterrupt(run, st.owner.spec.unitId, g.label);
+      // 끼어들기 = 행동 정산 묶음 (사용자 2026-12-06): ① 생존 후속(부활·불사·불굴 시, CC 걸릴 시) ③ 그 밖의 상태 변화 반응
+      else if (g.queueType === "Interrupt") {
+        const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" ? 1 : 3;
+        // 'HP N% 이하' 는 꺼낼 때 다시 확인: 같은 행동에서 죽었거나 부활로 회복했으면 발동 X
+        const runChecked =
+          g.trigger === "self_hp_below"
+            ? () => {
+                const o = st.owner;
+                if (!o.alive || o.hp > o.maxHp * ((g.hpPct ?? 50) / 100)) {
+                  rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "정산 때 조건 불충족(사망·회복) → 발동 X", o);
+                  return;
+                }
+                run();
+              }
+            : run;
+        rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
+      }
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
   };
 

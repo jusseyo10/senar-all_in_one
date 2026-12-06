@@ -378,12 +378,15 @@ export function runNvsNBattle(params: {
   let logExtraDepth = 0;
   let logPhasePrefix = "";
   /**
-   * 사망 정산 대기열 (사용자 규칙 2026-12-06): 다른 영웅의 '사망 시' 반응(동영 불굴 +1, 아군·적군 사망 시 효과,
-   * N명 사망 시 스킬 호출)은 바로 하지 않고 모아 두었다가 스킬 끝 처리 때 한꺼번에 정산한다.
-   * 스킬 끝 = 자기 차례 스킬(연속 발동까지 끝난 뒤)·연속 발동·별개 스킬로 치는 조건 발동. 추가타(패시브 합성 피해)는 정산 안 함.
-   * 기본 공격·반격·엄호·협공은 아직 모름 → 그 행동 전체(큐)가 끝날 때 정산 (추정)
+   * 행동 정산 (사용자 규칙 2026-12-06): 한 행동(자기 차례 기본 공격·스킬, 연속 발동·조건 발동·추가타·반격 등 끼어든 행동 하나하나)
+   * 중에 생긴 반응은 바로 하지 않고 이 묶음에 모았다가, 그 행동이 끝난 직후 한꺼번에 큐 맨 앞(IRQ)에 올린다.
+   * 묶음 안 순서: ① 생존 후속(부활 실행·부활/불사/불굴 시 발동·CC 걸릴 시) ② 공격 쪽 후속(연속 발동) ③ 상태 변화 반응
+   * (아군·적군 사망 시, HP N% 이하 등). 같은 칸은 속공 높은 순 → 진형 순. 묶음에서 나온 일도 각자 하나의 행동이라
+   * 거기서 생긴 반응(파생 IRQ)은 다시 맨 위로. 'N회 발동/적중당할 시'·반격·엄호·협공·'발동 시 아래 효과'는 EQ(맨 뒤).
    */
-  const pendingDeathSettle: UnitState[] = [];
+  type ActionIrqTier = 1 | 2 | 3;
+  let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string }> = [];
+  let actionSeq = 0;
   let reactionDepth = 0;
 
   let activeEffectNotes: BattleEffectNote[] | null = null;
@@ -402,12 +405,15 @@ export function runNvsNBattle(params: {
       else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
     } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // enqueue (예전 after_skill 도 여기, 사용자 2026-12-05)
   };
-  /** 권능·부활·불사·불굴 후속: 설정이 없으면 권능은 macro op 끝난 뒤, 나머지는 피해 직후(스택 큐) */
+  const SURVIVAL_NAME: Partial<Record<SurvivalKind, string>> = { revive: "부활", immortality: "불사", indomitable: "불굴", authority: "권능" };
+  /** 권능·부활·불사·불굴 후속: 설정이 없으면 권능은 macro op 끝난 뒤, 나머지는 행동 정산 ① */
   const scheduleSurvival = (u: UnitState, kind: SurvivalKind, emit: () => void) => {
     const t = u.spec.survivalTiming?.[kind] ?? SURVIVAL_DEFAULT_TIMING[kind];
     if (t) runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
-    else if (activeStackQueue) activeStackQueue.push({ unit: u, run: emit });
-    else emit();
+    // 부활 실행·불사·불굴 처리 = 행동 정산 ① (그때까지 사망 상태: 젠이츠 2스로 처치 → 부활해도 같은 스킬 방깎 안 걸림)
+    else pushActionIrq(1, emit, u, `${u.spec.name} ${SURVIVAL_NAME[kind] ?? kind}`);
+    // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ③ 에서 (부활 실행 뒤 따로 세지 않음)
+    if (kind !== "authority") queueDeathSettle(u);
   };
   let activeInterruptQueue: Array<() => void> | null = null;
   let activePostQueue: Array<() => void> | null = null;
@@ -476,6 +482,8 @@ export function runNvsNBattle(params: {
     label?: string;
     ownerUnitId?: string;
     run: () => void;
+    /** 같은 행동에 속한 op 끼리 같은 번호 (행동 정산 시점 판정) */
+    actionId?: number;
   }
 
   let activeQueueSource: BattleEventLog["queueSource"] = "stage0";
@@ -498,22 +506,61 @@ export function runNvsNBattle(params: {
     u.customCounters = kept;
     watch?.resetCounters(u);
   };
-  const queueDeathSettle = (dead: UnitState) => {
-    pendingDeathSettle.push(dead);
-  };
-  const flushDeathSettle = (where: string) => {
-    if (pendingDeathSettle.length === 0) return;
-    if (!units.some((u) => u.alive && u.spec.side === "ally") || !units.some((u) => u.alive && u.spec.side === "enemy")) {
-      pendingDeathSettle.length = 0; // 전투 끝
+  /** 지금 행동의 정산 묶음에 넣는다 (큐 밖이면 바로 실행) */
+  const pushActionIrq = (tier: ActionIrqTier, fn: () => void, unit: UnitState | undefined, label: string) => {
+    if (!activeInterruptTagged && !activeInterruptQueue) {
+      fn();
       return;
     }
-    const names = pendingDeathSettle.map((u) => u.spec.name).join(", ");
-    pushLog("passive_proc", `[사망 정산] ${names}`, `${where} → 다른 영웅의 '사망 시' 반응 정산`);
-    while (pendingDeathSettle.length > 0) {
-      const dead = pendingDeathSettle.shift()!;
-      onAnyUnitDiedHeroHook(hookRt, dead);
-      watch?.emit({ type: "death", unit: dead, scope: "others" });
-    }
+    actionBatch.push({ tier, unit, run: fn, label });
+  };
+  /** 사망(부활·불사·불굴로 살아난 것 포함)에 대한 다른 영웅의 '사망 시' 반응 = 행동 정산 ③ */
+  const queueDeathSettle = (dead: UnitState) => {
+    pushActionIrq(
+      3,
+      () => {
+        onAnyUnitDiedHeroHook(hookRt, dead);
+        watch?.emit({ type: "death", unit: dead, scope: "others" });
+      },
+      dead,
+      `${dead.spec.name} 사망 반응`
+    );
+  };
+  /** 행동이 끝났으면 모아 둔 반응을 ①②③ 순서로 큐 맨 앞에 올린다 */
+  const flushActionBatch = (queue: BattleQueueOp[]) => {
+    if (actionBatch.length === 0) return;
+    const batch = actionBatch;
+    actionBatch = [];
+    if (!units.some((u) => u.alive && u.spec.side === "ally") || !units.some((u) => u.alive && u.spec.side === "enemy")) return; // 전투 끝
+    const spd = new Map<UnitState, number>();
+    const speedOf = (u?: UnitState) => {
+      if (!u) return 0;
+      if (!spd.has(u)) spd.set(u, computeUnitCombatSnapshot(u).speed);
+      return spd.get(u)!;
+    };
+    const keyed = batch.map((b, i) => ({ b, i }));
+    keyed.sort((x, y) => {
+      if (x.b.tier !== y.b.tier) return x.b.tier - y.b.tier;
+      const sx = speedOf(x.b.unit);
+      const sy = speedOf(y.b.unit);
+      if (sy !== sx) return sy - sx;
+      const px = x.b.unit?.spec.slot ?? 99;
+      const py = y.b.unit?.spec.slot ?? 99;
+      if (px !== py) return px - py;
+      const dx = x.b.unit ? sideOrder.indexOf(x.b.unit.spec.side) : 9;
+      const dy = y.b.unit ? sideOrder.indexOf(y.b.unit.spec.side) : 9;
+      if (dx !== dy) return dx - dy;
+      return x.i - y.i;
+    });
+    const tierName = ["", "①", "②", "③"];
+    pushLog(
+      "passive_proc",
+      `[행동 정산]`,
+      keyed.map((k) => `${tierName[k.b.tier]} ${k.b.label}`).join(" → ")
+    );
+    queue.unshift(
+      ...keyed.map((k) => ({ source: "interrupt" as const, label: `[행동 정산${tierName[k.b.tier]}] ${k.b.label}`, run: k.b.run }))
+    );
   };
 
   const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
@@ -524,17 +571,21 @@ export function runNvsNBattle(params: {
     const queue: BattleQueueOp[] = [...initialOps];
     let guard = 0;
 
-    while ((queue.length > 0 || pendingDeathSettle.length > 0) && guard < 60) {
+    while (queue.length > 0 && guard < 200) {
       guard++;
-      // 줄 선 일이 다 끝났는데 정산 못 한 사망이 남음 = 기본 공격·반격 등 스킬 끝 처리가 없는 행동 → 행동 끝에 정산
-      const op: BattleQueueOp =
-        queue.length > 0
-          ? queue.shift()!
-          : { source: "interrupt", label: "사망 정산", run: () => flushDeathSettle("행동 끝") };
+      const op: BattleQueueOp = queue.shift()!;
+      // 행동 번호: 같은 행동(자기 차례 선언 + 그 스킬 op 들, 그 안에서 생긴 끼어들기)은 같은 번호. 없으면 이 op 하나가 한 행동
+      if (op.actionId === undefined) op.actionId = ++actionSeq;
+      const endActionIfDone = () => {
+        if (queue[0]?.actionId !== op.actionId) flushActionBatch(queue);
+      };
       // 사망한 영웅의 미실행 stage0 / enqueue 오퍼레이션은 자동 클리어
       if (op.ownerUnitId && op.source !== "interrupt") {
         const owner = units.find((u) => u.spec.unitId === op.ownerUnitId);
-        if (owner && !owner.alive) continue;
+        if (owner && !owner.alive) {
+          endActionIfDone();
+          continue;
+        }
       }
 
       const startLogIdx = logs.length;
@@ -563,8 +614,8 @@ export function runNvsNBattle(params: {
 
       // untagged interrupts/enqueues (pushed via activeInterruptQueue / activePostQueue)
       const intOps: BattleQueueOp[] = [
-        ...taggedInt.map((t) => ({ source: "interrupt" as const, label: t.label ?? "끼어들기 op", ownerUnitId: t.ownerUnitId, run: t.fn })),
-        ...interrupts.map((fn) => ({ source: "interrupt" as const, label: "끼어들기 op", ownerUnitId: op.ownerUnitId, run: fn })),
+        ...taggedInt.map((t) => ({ source: "interrupt" as const, label: t.label ?? "끼어들기 op", ownerUnitId: t.ownerUnitId, run: t.fn, actionId: op.actionId })),
+        ...interrupts.map((fn) => ({ source: "interrupt" as const, label: "끼어들기 op", ownerUnitId: op.ownerUnitId, run: fn, actionId: op.actionId })),
       ];
       const enqOps: BattleQueueOp[] = [
         ...taggedEnq.map((t) => ({ source: "enqueue" as const, label: t.label ?? "후속 enqueue op", ownerUnitId: t.ownerUnitId, run: t.fn })),
@@ -573,6 +624,7 @@ export function runNvsNBattle(params: {
 
       if (intOps.length > 0) queue.unshift(...intOps);
       if (enqOps.length > 0) queue.push(...enqOps);
+      endActionIfDone();
 
       if (captureSnapshots && logs.length > startLogIdx) {
         const trace = {
@@ -1049,7 +1101,6 @@ export function runNvsNBattle(params: {
             defender
           );
           watch?.emit({ type: "indomitable", unit: defender });
-          queueDeathSettle(defender);
         };
         return emit;
   };
@@ -1070,8 +1121,8 @@ export function runNvsNBattle(params: {
       target.fifoMods = target.fifoMods.filter((m) => m.stat !== "immortality");
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       const emitInd = activateIndomitable(target);
-      if (activeStackQueue) activeStackQueue.push({ unit: target, run: emitInd });
-      else emitInd();
+      pushActionIrq(1, emitInd, target, `${target.spec.name} 불굴`);
+      queueDeathSettle(target);
       return;
     }
     target.hp = 0;
@@ -2005,8 +2056,6 @@ export function runNvsNBattle(params: {
             defender
           );
           watch?.emit({ type: "revive", unit: defender });
-          // 부활도 '사망' (사망 후 부활): 다른 영웅의 '사망 시' 반응은 스킬 끝 정산 때 (사용자 확인 2026-12-06, 시노부 실험)
-          queueDeathSettle(defender);
         };
         scheduleSurvival(defender, "revive", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
@@ -2036,8 +2085,6 @@ export function runNvsNBattle(params: {
               defender
             );
             watch?.emit({ type: "immortal", unit: defender });
-            // 불사 부활도 '사망' (사용자 2026-12-06)
-            queueDeathSettle(defender);
           };
           scheduleSurvival(defender, "immortality", emit);
           return { shieldAbsorbed, hpLoss, survivalTriggered: "불사" };
@@ -4658,11 +4705,6 @@ export function runNvsNBattle(params: {
     } finally {
       logExtraDepth -= 1;
     }
-    // 스킬 끝 강제 정산: 연속 발동, 별개 스킬로 치는 조건 발동(스킬 호출). 추가타(패시브 합성 피해)·반격 등은 X
-    const isSkillExecution =
-      reasonTag === "chain" ||
-      (reasonTag === "passive" && (skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening"));
-    if (isSkillExecution) flushDeathSettle(`${caster.spec.name} [${skill.name}] 스킬 끝`);
   };
 
   const triggerFreeSkill = (
@@ -4697,6 +4739,10 @@ export function runNvsNBattle(params: {
     },
     enqueuePostAction: (fn, ownerUnitId, label) => {
       pushEnqueueOp(fn, ownerUnitId, label);
+    },
+    pushActionIrq: (tier, fn, ownerUnitId, label) => {
+      const u = ownerUnitId ? units.find((x) => x.spec.unitId === ownerUnitId) : undefined;
+      pushActionIrq(tier, fn, u, label ?? "반응");
     },
     pushLog: (kind, title, detail, actor) => pushLog(kind, title, detail, actor),
     addEffectNote: (kind, text) => {
@@ -5267,6 +5313,7 @@ export function runNvsNBattle(params: {
     }
 
     // 2. Stage 0: 평타 선언 op (행동불가 시 스킵 + 1턴 감소 atomic / 가능 시 윤건 무효화 등 선언 인터럽트 삽입)
+    const basicActionStart = stage0Ops.length; // 여기부터(선언 + 기본 공격 op) 한 행동. 지속 피해·회복 틱은 각자 한 행동
     stage0Ops.push({
       source: "stage0",
       label: `${actor.spec.name} 평타 선언`,
@@ -5396,6 +5443,8 @@ export function runNvsNBattle(params: {
       }
     }
 
+    const basicActionId = ++actionSeq;
+    for (let i = basicActionStart; i < stage0Ops.length; i++) stage0Ops[i].actionId = basicActionId;
     runSingleTurnQueue(stage0Ops);
   };
 
@@ -5516,6 +5565,8 @@ export function runNvsNBattle(params: {
           };
         }
       }
+      const skillActionId = ++actionSeq; // 스킬 선언 + 스킬 op 전체가 한 행동
+      for (const o of skillStage0Ops) o.actionId = skillActionId;
       runSingleTurnQueue(skillStage0Ops);
       if (skillChoice.skill.slot === "awakening" && !skillChoice.skill.isAwakeningPassive) {
         teamAwakeningLockSkillTurns[nextSkillSide] = 2;

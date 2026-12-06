@@ -53,6 +53,8 @@ export interface HookRuntime {
   ) => void;
   enqueueInterrupt: (fn: () => void, ownerUnitId?: string, label?: string) => void;
   enqueuePostAction: (fn: () => void, ownerUnitId?: string, label?: string) => void;
+  /** 행동 정산 묶음에 넣기 (①생존 후속 ②공격 쪽 후속 ③상태 변화 반응), 지금 행동이 끝난 직후 큐 맨 앞 */
+  pushActionIrq: (tier: 1 | 2 | 3, fn: () => void, ownerUnitId?: string, label?: string) => void;
   pushLog: (
     kind: BattleEventLog["kind"],
     title: string,
@@ -239,7 +241,8 @@ export function onSkillResolvedHeroHook(
       skillId: `${targetSkill.skillId}_chain_${Math.round(ch.powerScale * 100)}`,
     };
     const pctLabel = Math.round(ch.powerScale * 100);
-    rt.enqueuePostAction(() => {
+    // 연속 발동 = 행동 정산 ② (생존 후속 뒤, 사망 반응 앞, 사용자 2026-12-06)
+    rt.pushActionIrq(2, () => {
       if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
       rt.triggerFreeSkill(
         caster,

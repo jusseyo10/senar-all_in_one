@@ -19,7 +19,7 @@ export type OpTiming = "interrupt" | "after_damage" | "after_macro" | "after_ski
 export const OP_TIMINGS: OpTiming[] = ["interrupt", "after_damage", "after_macro", "enqueue"];
 
 export const OP_TIMING_LABEL: Record<OpTiming, string> = {
-  interrupt: "즉시 (끼어들기)",
+  interrupt: "즉시 (타격 중 바로)",
   after_damage: "피해 직후",
   after_macro: "그 macro op 끝난 뒤",
   after_skill: "별개 enqueue (행동 뒤 적재)",
@@ -220,7 +220,7 @@ export function listOpTimingItems(
         if (seenSurvival.has(key)) continue;
         seenSurvival.add(key);
         const lineIdx = base.raw.map((l, k) => (l.startsWith("-") && SURVIVAL_LINE_RE[kind].test(l) && !/시,/.test(l) ? k : -1)).filter((k) => k >= 0);
-        out.push({ ...base, key, lineIdx, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultLabel: OP_TIMING_LABEL[SURVIVAL_DEFAULT_TIMING[kind] ?? "after_damage"] });
+        out.push({ ...base, key, lineIdx, group: "survival", trigger: SURVIVAL_LABEL[kind], effects: [], defaultLabel: SURVIVAL_DEFAULT_TIMING[kind] ? OP_TIMING_LABEL[SURVIVAL_DEFAULT_TIMING[kind]!] : "행동 정산 ① (그 행동 끝난 직후, 그때까지 사망 상태)" });
       }
     }
 
@@ -259,7 +259,9 @@ export function listOpTimingItems(
           : t0code(g.ops) === "on_authority"
             ? `${OP_TIMING_LABEL.after_macro} (권능 후속)`
             : isInt
-            ? "즉시 (끼어들기, DB Interrupt)"
+            ? ["on_revive", "on_immortal", "on_indomitable", "on_self_cc"].includes(t0code(g.ops) ?? "")
+              ? "행동 정산 ① 생존 후속 (그 행동 끝난 직후)"
+              : "행동 정산 ③ 상태 변화 반응 (그 행동 끝난 직후)"
             : "별개 enqueue (DB Enqueue)",
       });
     }
