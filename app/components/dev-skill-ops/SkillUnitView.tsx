@@ -118,7 +118,7 @@ function ModeTable({ modes, withDesc }: { modes: Mode[]; withDesc?: boolean }) {
 
 /** 탭 맨 위: 엔진에 있는 호출 방식 전부 + 칸 범례 (한 번만) */
 export function CallModesTable() {
-  const [open, setOpen] = React.useState(true);
+  const [open, setOpen] = React.useState(false);
   return (
     <section className="bg-white border border-[#cfd8e3] rounded-xl shadow-[0_1px_4px_rgba(23,38,61,.10)] overflow-hidden">
       <button onClick={() => setOpen(!open)} className="w-full px-4 py-2 flex items-center gap-2 text-left text-[13.5px] font-extrabold bg-[#f6f8fa]">

@@ -729,10 +729,10 @@ export function v2TargetToSelectorKind(
  * 같은 편 안에서 대상 묶음이 달라질 때만 나눔 (편마다 첫 대상 = macro_1, 두 번째 = macro_2 …, 적군 macro_1 과 아군 macro_1 은 같은 macro op).
  * 조건·강화·초월 줄은 대상이 같으면 같은 macro. 패시브는 감시표가 조건 묶음별로 따로 실행하므로 전부 macro_1.
  */
-export function macroGroupsByTarget<T extends Pick<EditableMicroOp, "targetSide" | "target" | "targetSelector" | "targetFilter" | "macroGroupId">>(ops: T[], isPassive: boolean, withFilter = false): T[] {
+export function macroGroupsByTarget<T extends Pick<EditableMicroOp, "targetSide" | "target" | "targetSelector" | "targetFilter" | "macroGroupId"> & { opKind?: string }>(ops: T[], isPassive: boolean, withFilter = false): T[] {
   if (isPassive) return ops.map((o) => ({ ...o, macroGroupId: "macro_1" }));
   const sets: Record<"E" | "A", string[]> = { E: [], A: [] };
-  return ops.map((o) => {
+  const out = ops.map((o) => {
     const sd = o.targetSide === "enemy" ? "E" : "A";
     // 대상 = 머리줄 글 (분해기 op 는 머리줄 글이 대상 묶음 그대로. 거르기 칸엔 '대상이 ~일 경우' 조건도 들어 있어 안 씀)
     // 손으로 만든 op 는 '모든 아군' + 거르기 '공격형, 마법형' 처럼 적혀 있어 거르기까지 봄 (withFilter)
@@ -745,6 +745,16 @@ export function macroGroupsByTarget<T extends Pick<EditableMicroOp, "targetSide"
     if (!t && !sets[sd].length) sets[sd].push("");
     return { ...o, macroGroupId: `macro_${Math.max(0, i) + 1}` };
   });
+  // 예외 (사용자 2026-12-06, 파이 기본 공격 '단일 적군 피해 + 적군 3명 화상'·겔리두스 6초월 기본 공격):
+  // 적군 쪽 대상 묶음에 자기 피해(damage op)가 없으면 대상만 다른 같은 macro → 적군 첫 macro 에 합침.
+  // 자기 피해가 있는 묶음(파이 2스 같은 열 피해)과 아군 쪽 묶음(클레미스 속성별)은 그대로 나눔
+  const enemyGroups = [...new Set(out.filter((o) => o.targetSide === "enemy").map((o) => o.macroGroupId))];
+  if (enemyGroups.length > 1) {
+    const first = enemyGroups[0];
+    const noDmg = new Set(enemyGroups.slice(1).filter((g) => !out.some((o) => o.targetSide === "enemy" && o.macroGroupId === g && o.opKind === "damage")));
+    if (noDmg.size) for (const o of out) if (o.targetSide === "enemy" && noDmg.has(o.macroGroupId)) o.macroGroupId = first;
+  }
+  return out;
 }
 
 /** macro 칸이 하나도 없는 op 목록(손으로 만든 op)만 대상 규칙으로 채움. 하나라도 있으면 포털에서 고친 묶음이라 그대로 */
