@@ -21,7 +21,7 @@ import type {
   UnitState,
   WatchTriggerCode,
 } from "./simTypes";
-import type { HookRuntime } from "./heroHooks";
+import type { HookRuntime, OpTiming } from "./simTypes";
 import { computeUnitCombatSnapshot } from "./formulas";
 import { dictEffectPlan, dictEffectStats, dictMechanicParams, getEffectEntry } from "./effectSubOps";
 
@@ -205,7 +205,7 @@ export type WatchEvent =
 
 export interface WatchRuntime extends HookRuntime {
   /** 포털에서 고른 발동 시점에 실행 (battleEngine.runAtTiming) */
-  runAtTiming?: (timing: import("./opTiming").OpTiming | string, fn: () => void, owner: UnitState, label: string) => void;
+  runAtTiming?: (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => void;
   getTurn: () => number;
   dispelAllyDebuffs: (target: UnitState, count: number) => number;
 }

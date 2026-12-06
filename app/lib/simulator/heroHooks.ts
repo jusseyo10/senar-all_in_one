@@ -8,83 +8,13 @@ import type {
   CompiledModifierTemplate,
   CompiledSkillSpec,
   FifoModifier,
+  HookRuntime,
   PermanentModifier,
   UnitState,
 } from "./simTypes";
 
-/** 효과 사전 하위 부여(grant) 공통 실행 옵션 (사용자 2026-12-06 '본체 규칙 + 하위 부여') */
-export interface EffectGrantOpts {
-  sourceUnitId: string;
-  /** 시전자 스킬 원문: 부가효과 상세 수치가 사전 기본값보다 우선 */
-  skillRaw?: string | null;
-  /** 확률 판정: status = 효과 적중·저항 반영(항상 굴림), raw = 확률 그대로(100% 면 굴리지 않음) */
-  roll?: "status" | "raw";
-  /** 피해 무효화: max = 남은 횟수와 큰 쪽, add = 더함 */
-  nullify?: "max" | "add";
-  /** 칸 덮어쓰기 (op 칸·초월 값이 사전·상세보다 우선): 부여 key → 값 */
-  override?: Record<string, { value?: number; turns?: number }>;
-  /** 붙일 버프·디버프 key·이름 (같은 효과 갱신 규칙이 key 로 묶임) */
-  keyOf?: (grantKey: string, stat: string) => string;
-  labelOf?: (grantLabel: string) => string;
-  /** 부여한 버프·디버프를 해제 불가로 (악성 채무 변환 중첩) */
-  undispellable?: boolean;
-}
-
-export interface HookRuntime {
-  /** 상태이상 부여: 시전자 효과 적중 vs 대상 효과 저항으로 굴린 뒤 붙임 (시전자 사망 시 장비·펫·진형 스탯) */
-  applyStatusMod: (src: UnitState, target: UnitState, tpl: CompiledModifierTemplate) => boolean;
-  /** 효과 사전 하위 부여 실행 (holder 대상). 반환 = 로그용 글 목록, 사전에 부여가 없으면 null */
-  applyEffectGrants: (effect: string, holder: UnitState, opts: EffectGrantOpts) => string[] | null;
-  units: UnitState[];
-  rng: SeededRng;
-  turn: number;
-  elapsedSec: number;
-  addFifoMod: (
-    target: UnitState,
-    sourceUnitId: string,
-    tpl: CompiledModifierTemplate
-  ) => boolean;
-  addPermMod: (target: UnitState, mod: PermanentModifier) => void;
-  applyHeal: (caster: UnitState, target: UnitState, amount: number, label: string) => number;
-  applyShield: (
-    target: UnitState,
-    amount: number,
-    turns: number,
-    sourceUnitId: string,
-    label: string
-  ) => void;
-  applyDirectFixedDamage: (
-    attacker: UnitState,
-    defender: UnitState,
-    amount: number,
-    label: string,
-    isPenetrate?: boolean
-  ) => number;
-  reduceCooldowns: (target: UnitState, sec: number) => void;
-  increaseCooldowns: (target: UnitState, sec: number) => void;
-  gainAwakening: (target: UnitState, amount: number) => void;
-  cleanseCC: (target: UnitState, maxCount?: number) => number;
-  triggerFreeSkill: (
-    caster: UnitState,
-    skill: CompiledSkillSpec,
-    reason: "chain" | "counter" | "passive" | "reaction",
-    label: string,
-    powerScale?: number,
-    /** 이 적 한 명에게만 (막기 성공 시 공격자 등) */
-    forcedTarget?: UnitState
-  ) => void;
-  enqueueInterrupt: (fn: () => void, ownerUnitId?: string, label?: string) => void;
-  enqueuePostAction: (fn: () => void, ownerUnitId?: string, label?: string) => void;
-  /** 행동 정산 묶음에 넣기 (①생존 후속 ②공격 쪽 후속 ③상태 변화 반응), 지금 행동이 끝난 직후 큐 맨 앞 */
-  pushActionIrq: (tier: 1 | 2 | 3, fn: () => void, ownerUnitId?: string, label?: string) => void;
-  pushLog: (
-    kind: BattleEventLog["kind"],
-    title: string,
-    detail: string,
-    actor?: UnitState
-  ) => void;
-  addEffectNote?: (kind: BattleEffectNote["kind"], text: string) => void;
-}
+// 예전 위치 호환: 타입 정의는 simTypes.ts 로 옮김 (순환 참조 정리)
+export type { EffectGrantOpts, HookRuntime } from "./simTypes";
 
 function getAllies(rt: HookRuntime, unit: UnitState, aliveOnly = true): UnitState[] {
   return rt.units.filter(

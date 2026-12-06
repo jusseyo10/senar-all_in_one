@@ -5344,7 +5344,17 @@ export function runNvsNBattle(params: {
         for (const u of initUnitsSorted) {
           for (const aura of u.spec.passiveTeamAuras) {
             if (aura.mod.requireAllyRole && !roleOkAtStart(u, aura.mod.requireAllyRole)) continue;
+            const topAtk =
+              aura.target === "allies_highest_atk"
+                ? units
+                    .filter((x) => x.spec.side === u.spec.side && (aura.includeSelf || x !== u))
+                    .map((x) => ({ x, atk: computeUnitCombatSnapshot(x).atk }))
+                    .sort((a, b) => b.atk - a.atk)
+                    .slice(0, Math.max(1, aura.topCount ?? 1))
+                    .map((e) => e.x)
+                : null;
             const targets = units.filter((x) => {
+              if (topAtk) return topAtk.includes(x);
               if (aura.target === "all_allies") {
                 if (x.spec.side !== u.spec.side) return false;
                 // '아군(자신, 방어형, 지원형)': 그 형 아군 + 자신
