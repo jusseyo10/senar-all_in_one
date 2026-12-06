@@ -1644,7 +1644,13 @@ function parseDamageAndEffectsFromText(
             // '지속 회복' op 는 즉시 회복이 아니다 (원문 줄의 지속 회복 효과가 처리)
             const isHot = /지속\s*회복/.test(`${activeOp.name} ${activeOp.coeffOrValue}`);
             // 원문에 지속 회복이 없으면 op 로 만든다 (C 5단계)
-            if (OP_TEMPLATE_ON && isHot && /^-?지속\s*회복$/.test(activeOp.name.trim()) && !compiledSpec.appliedModifiers.some((m) => m.mod.stat === "continuous_heal")) {
+            // 원문에 있으면 수치·턴은 op 값 (녹스 6성 강화 '지속 회복량 20%' 를 원문 해석이 놓쳐 15 로 남던 것)
+            const textHot = isHot && /^-?지속\s*회복$/.test(activeOp.name.trim()) ? compiledSpec.appliedModifiers.find((m) => m.mod.stat === "continuous_heal" && !opMatchedMods.has(m)) : undefined;
+            if (textHot) {
+              opMatchedMods.add(textHot);
+              if (typeof activeOp.payload?.value === "number" && activeOp.payload.value > 0) textHot.mod.value = activeOp.payload.value;
+              if (activeOp.payload?.durationValue && (activeOp.payload.durationType ?? "turn") === "turn") textHot.mod.turns = Number(activeOp.payload.durationValue);
+            } else if (OP_TEMPLATE_ON && isHot && /^-?지속\s*회복$/.test(activeOp.name.trim()) && !compiledSpec.appliedModifiers.some((m) => m.mod.stat === "continuous_heal")) {
               const fb = opTemplateModifier(activeOp, "지속 회복", mappedTarget, seenDamage, /_watch\d+$/.test(sk.id), compiledSpec.attackType);
               if (fb) {
                 fb.mod.baseChance = 100;
@@ -2033,7 +2039,7 @@ const SIMPLE_EFFECTS: Record<string, Omit<EffectTemplate, "label">> = {
   물리피해면역: { stat: "phys_immunity", kind: "buff", value: 1 },
   마법피해면역: { stat: "magic_immunity", kind: "buff", value: 1 },
   행동제어면역: { stat: "cc_immunity", kind: "buff", value: 1 },
-  폭탄: { stat: "bomb", kind: "debuff", value: 1 },
+  폭탄: { stat: "bomb", kind: "debuff", value: 1, signed: true },
   수호령: { stat: "guardian_spirit", kind: "buff", value: 1 },
   마력역류: { stat: "mana_backflow", kind: "debuff", value: 1 },
 };
@@ -2042,7 +2048,8 @@ function effectTemplateFromName(name0: string, txt = ""): EffectTemplate | undef
   let n = name.replace(/\s+/g, "");
   // op 이름 '피해 면역' 은 글이 종류를 말함 (모든·물리·마법 피해 면역)
   if (n === "피해면역") n = /물리\s*피해\s*면역/.test(txt) ? "물리피해면역" : /마법\s*피해\s*면역/.test(txt) ? "마법피해면역" : "모든피해면역";
-  for (const [re, stat, label] of CC_PAIRS) if (label.replace(/\s+/g, "") === n) return { stat, kind: "cc", label, value: stat === "deep_sleep" ? 30 : stat === "sleep" ? 7 : 1 };
+  // 오라는 원문 경로처럼 op 수치(고정 공격력 %)를 값으로도 둔다
+  for (const [re, stat, label] of CC_PAIRS) if (label.replace(/\s+/g, "") === n) return { stat, kind: "cc", label, value: stat === "deep_sleep" ? 30 : stat === "sleep" ? 7 : 1, ...(stat === "aura" ? { signed: true } : {}) };
   for (const [, stat, label, coeff] of DOT_PAIRS) if (label === n) return { stat, kind: "dot", label, value: coeff * 100, signed: true };
   for (const [kName, stat, fb] of STAT_BUFF_PAIRS) {
     const lbl = kName === "피해량 감소" ? "모든 피해량 감소" : kName;
@@ -2082,16 +2089,19 @@ function opTemplateModifier(
   const core = txt.replace(/\([^)]*\)/g, "").replace(/^각\s*공격\s*마다/, "");
   const pay = op.payload || {};
   // 대상 상태 조건은 효과에 requireTargetStatus 로 (괄호 밖 조건 글일 때만)
-  const reqRaw = typeof pay.requireTargetStatus === "string" && /상태일\s*경우|중첩\s*이상\s*보유|대상에게/.test(core) ? pay.requireTargetStatus : undefined;
+  const baseCore = (OP_BASE_TEXT.get(op) ?? txt).replace(/\([^)]*\)/g, "");
+  const reqRaw = typeof pay.requireTargetStatus === "string" && /상태일\s*경우|중첩\s*이상\s*보유|대상에게/.test(`${core} ${baseCore}`) ? pay.requireTargetStatus : undefined;
   const reqM = reqRaw?.match(/^(.+?)\s*(\d+)\s*중첩\s*이상$/);
-  const req = reqRaw ? (reqM ? { name: reqM[1].replace(/[\[\]]/g, "").trim(), minStacks: Number(reqM[2]) } : { name: reqRaw.replace(/[\[\]]/g, "").trim() }) : undefined;
+  const req = reqRaw ? (reqM ? { name: reqM[1].replace(/[\[\]]/g, "").trim(), minStacks: Number(reqM[2]) } : { name: reqRaw.replace(/[\[\]]/g, "").trim(), minStacks: 1 }) : undefined;
   const coreNoReq = req ? core.replace(/^.*?(?:상태일\s*경우|보유\s*중이면|대상에게)\s*,?/, "") : core;
   if (!inWatch && /마다|비례|경우|보유\s*시|발동\s*시|상태일|상태인/.test(coreNoReq)) return undefined;
   const mc = op.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
   let value = t.value;
   if (t.stat === "nullify") value = Number(pay.value ?? pay.durationValue ?? (txt.match(/피격\s*(\d+)회/)?.[1] ?? 1));
   else if (t.signed && pay.value !== undefined && Number(pay.value)) value = (t.value < 0 ? -1 : 1) * Math.abs(Number(pay.value));
-  const turns = t.turns99 ? 99 : (pay.durationType ?? "turn") === "turn" && pay.durationValue ? Number(pay.durationValue) : pay.durationType === "always" ? 99 : 2;
+  // op 에 지속 턴이 비어 있으면 op 글의 '[N턴 지속]' (녹스 각성 즉사)
+  const txtTurns = (OP_BASE_TEXT.get(op) ?? txt).match(/\[(\d+)턴\s*지속\]/);
+  const turns = t.turns99 ? 99 : (pay.durationType ?? "turn") === "turn" && pay.durationValue ? Number(pay.durationValue) : pay.durationType === "always" ? 99 : txtTurns ? Number(txtTurns[1]) : 2;
   const stacksM = txt.match(/최대\s*(\d+)중첩/);
   return {
     side: (op.targetSide ?? "enemy") as CompiledSkillSpec["appliedModifiers"][number]["side"],
@@ -2105,7 +2115,8 @@ function opTemplateModifier(
       value,
       turns,
       baseChance: op.chancePct ?? 100,
-      timing: perHit ? "per_hit" : seenDamage ? "after_damage" : "before_damage",
+      // 지속 회복은 시점 없음 (원문 경로와 같음)
+      timing: t.kind === "hot" ? undefined : perHit ? "per_hit" : seenDamage ? "after_damage" : "before_damage",
       ...(t.kind === "dot" ? { dotBasis: t.stat === "instant_death" ? ("target_current_hp_pct" as const) : ("atk_pct" as const), dotAttackType: attackType } : {}),
       ...(t.stat === "aura" ? { auraFixedAtkPct: Number(pay.value ?? 15) } : {}),
       ...(pay.maxStacks || stacksM ? { maxStacks: Number(pay.maxStacks ?? stacksM![1]) } : {}),
@@ -2991,6 +3002,8 @@ function compileHeroSurvivalAndPassives(params: {
     for (const [kName, stat, fb] of permHits) {
       if (permHits.some(([k2]) => k2 !== kName && k2.includes(kName))) continue;
       if (kName === "감쇄" && /마법\s*감쇄|물리\s*감쇄/.test(ln)) continue;
+      // '즉사 효과 적용 확률 증가' 는 아래(compileTeamSetup)에서 자기 즉사 확률에 더함. 모든 효과 적용 확률이 아님 (아킬라·녹스)
+      if (kName === "효과 적용 확률 증가" && /즉사\s*효과\s*적용\s*확률/.test(ln)) continue;
       // '피해량 감소' = 주는 피해량 감소 디버프 (챈슬러). 받는 피해 감소 글은 아님
       if (kName === "피해량 감소" && /받는\s*피해/.test(ln)) continue;
       {
@@ -3186,9 +3199,8 @@ function compileHeroSurvivalAndPassives(params: {
 
   // 원문 해석에 없는 [상시] 능력치 op 는 op 로 만든다 (C 5단계): 대상 편(자신·아군·적군)과 형 거르기·편성 조건·수치 모두 op 에서
   if (pOps.length) {
-    // 지금 원문 해석과 같은 근사: 'N인 공격기 X'·'즉사 효과 적용 확률 증가' 는 X 로 (대상 수·효과 종류 조건 칸은 아직 엔진에 없음)
-    const nkP = (x: string) =>
-      x.replace(/^-/, "").replace(/[\s\[\]]+/g, "").replace(/^\d인공격기/, "").replace(/^즉사(?=효과적용확률)/, "").replace(/^모든(?!공격력)/, "");
+    // 지금 원문 해석과 같은 근사: 'N인 공격기 X' 는 X 로 (대상 수 조건 칸은 아직 엔진에 없음)
+    const nkP = (x: string) => x.replace(/^-/, "").replace(/[\s\[\]]+/g, "").replace(/^\d인공격기/, "").replace(/^모든(?!공격력)/, "");
     const permMapX: Array<[string, string, number]> = [
       ...permMap,
       ["받는 회복량 증가", "incoming_heal_pct", 30],
@@ -4808,9 +4820,14 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     }
 
     // 패시브 '즉사 효과 적용 확률 증가 [상시]' (아킬라·녹스): 자기 스킬의 즉사 확률에 더한다 (35% + 25% = 60%)
-    const idUpM = passiveRawText.match(/즉사\s*효과\s*적용\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/);
-    if (idUpM) {
-      const up = Number(idUpM[1]);
+    // 수치는 패시브 op 값 (C 5단계), op 가 없으면 원문 상세
+    const idUpOp = compiledSkills
+      .filter((s) => /^passive/.test(s.slot))
+      .flatMap((s) => s.microOps ?? [])
+      .find((o) => String(o.payload?.effectName ?? o.name ?? "").replace(/^-/, "").replace(/\s+/g, "") === "즉사효과적용확률증가" && typeof o.payload?.value === "number");
+    const idUpM = idUpOp ? null : passiveRawText.match(/즉사\s*효과\s*적용\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/);
+    if (idUpOp || idUpM) {
+      const up = idUpOp ? Math.abs(Number(idUpOp.payload!.value)) : Number(idUpM![1]);
       for (const sk of [basicSkill, ...activeSkills, awakeningSkill]) {
         for (const am of sk?.appliedModifiers ?? []) {
           if (am.mod.stat === "instant_death") am.mod.baseChance = Math.min(100, am.mod.baseChance + up);
