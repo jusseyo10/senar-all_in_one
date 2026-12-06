@@ -476,6 +476,25 @@ export default function SkillOpsStudio() {
                     }}
                     className={`flex items-center gap-2 pl-1.5 pr-2.5 py-1.5 rounded-lg border text-left ${on ? "border-[#2f6fed] bg-[#e8f0fe]" : effHit.length ? "border-[#f1c27a] bg-[#fff8eb] hover:bg-[#fff1d6]" : "border-[#d5dde8] bg-white hover:bg-[#f6f8fa]"} ${effHit.length ? "ring-2 ring-[#f5b544]/60" : ""}`}
                   >
+                    {(() => {
+                      // 검토 체크 (글씨 없이 체크 표시만, 누르면 탭 선택 없이 토글)
+                      const rk = opsReviewKey(hero.id, form.form, s.row.slot, s.row.name);
+                      const done = !!rv[rk];
+                      return (
+                        <span
+                          role="checkbox"
+                          aria-checked={done}
+                          title={done ? "검토 완료 (누르면 해제)" : "검토 완료로 표시"}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setReview(rk, !done);
+                          }}
+                          className={`w-[18px] h-[18px] flex-none rounded border-2 flex items-center justify-center text-[12px] font-black leading-none ${done ? "bg-[#1a7f37] border-[#1a7f37] text-white" : "bg-white border-[#b6c0cc] text-transparent hover:border-[#1a7f37]"}`}
+                        >
+                          ✓
+                        </span>
+                      );
+                    })()}
                     {s.row.icon_path ? (
                       <img src={String(s.row.icon_path)} alt="" className="w-8 h-8 rounded-md object-cover bg-[#0f172a]" loading="lazy" />
                     ) : (
@@ -492,7 +511,6 @@ export default function SkillOpsStudio() {
                       )}
                       {nT > 0 && <span className="px-1 rounded border border-[#9dbcf2] bg-[#e4efff] text-[10.5px] font-bold">시점 {nT}</span>}
                       {dirty && <span className="px-1 rounded border border-[#e7c96a] bg-[#fff3c9] text-[10.5px] font-bold">수정됨</span>}
-                      {rv[opsReviewKey(hero.id, form.form, s.row.slot, s.row.name)] && <span className="px-1 rounded border border-[#86d3a0] bg-[#dcfce7] text-[10.5px] font-bold text-[#1a7f37]">검토 ✓</span>}
                       {isHM(s) && <span className="px-1 rounded border border-[#d0d7de] text-[10.5px] font-bold">직접 작성</span>}
                     </span>
                   </button>
@@ -519,7 +537,7 @@ export default function SkillOpsStudio() {
                       const rk = opsReviewKey(hero.id, form.form, skill.row.slot, skill.row.name);
                       const on = !!rv[rk];
                       return (
-                        <label className={`ml-auto mb-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer text-[13px] font-bold ${on ? "border-[#86d3a0] bg-[#dcfce7] text-[#1a7f37]" : "border-[#d0d7de] bg-white"}`}>
+                        <label className={`ml-2 mb-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border cursor-pointer text-[13px] font-bold ${on ? "border-[#86d3a0] bg-[#dcfce7] text-[#1a7f37]" : "border-[#d0d7de] bg-white"}`}>
                           <input type="checkbox" checked={on} onChange={(e) => setReview(rk, e.target.checked)} className="w-4 h-4 accent-[#1a7f37]" />
                           검토 완료
                           {rvErr && <span className="text-[11.5px] text-[#b42318] font-semibold">{rvErr}</span>}
