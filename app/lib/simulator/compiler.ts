@@ -1723,6 +1723,20 @@ function parseDamageAndEffectsFromText(
           }
         }
         // 피해 op 가 하나도 없고, 시전 op 가 한쪽 편(아군 또는 적군)만 볼 때만 (리나: 아군 버프 + 적 디버프 → 원문 값 유지)
+        // 즉시 회복·해제 순서·시전 조건도 op 에서 (C 2단계). 패시브는 시전하지 않으므로 제외
+        if ((compiledSpec.slot as string) !== "passive") {
+          const castOps = activeOps.filter((o) => isCastTimeOp(o));
+          const healOp = castOps.find((o) => o.opKind === "heal" && !/지속\s*회복|흡혈/.test(`${o.name} ${o.coeffOrValue}`) && !/피해량의/.test(o.coeffOrValue || "") && o.payload?.basis !== "damage_ratio");
+          // op 에 회복이 없는데 원문에 있으면 op 데이터 빈칸(리나 기본 공격 강화 회복 등) → 5단계에서 채울 때까지 원문 값 유지
+          if (healOp) compiledSpec.isImmediateHeal = true;
+          // 적 버프 해제·턴제 버프 감소가 피해 op 보다 앞이면 피해 전에 해제
+          const iDisp = castOps.findIndex((o) => (o.opKind === "buff_dispel" || o.opKind === "turn_reduce") && o.targetSide === "enemy");
+          const iDmg = castOps.findIndex((o) => o.opKind === "damage");
+          if (iDisp !== -1 && iDmg !== -1) compiledSpec.dispelBeforeDamage = iDisp < iDmg;
+          if (compiledSpec.castPrecondition === "none" || compiledSpec.castPrecondition === "ally_hp_lte_75") {
+            compiledSpec.castPrecondition = healOp && iDmg === -1 ? "ally_hp_lte_75" : "none";
+          }
+        }
         if (!mainDamageOp && !anyDamageOp && firstCastTarget?.kind && castSides.size === 1) {
           compiledSpec.targetKind = firstCastTarget.kind as CompiledSkillSpec["targetKind"];
           compiledSpec.targetCount = firstCastTarget.count;
