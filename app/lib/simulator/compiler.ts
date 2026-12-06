@@ -2037,10 +2037,12 @@ function buildSkillTransforms(
   transcendence: number
 ): import("./simTypes").SkillTransformSpec[] {
   const out: import("./simTypes").SkillTransformSpec[] = [];
+  // 스킬 교체 op (C 4단계): transformMode 변신·변환·분신, transformTo = 바뀌는 스킬 이름. op 가 없으면 원문 글로 판정
+  const tfOp = (i: number) => compiled[i]?.microOps?.find((o) => o.opKind === "skill_transform");
   // 1) 변신
   const tfIdx = formSkills.map((sk, i) => (/^변신\s*중/.test(sk.kind || "") ? i : -1)).filter((i) => i >= 0);
   const awIdx = compiled.findIndex((s) => s.slot === "awakening");
-  if (tfIdx.length && awIdx >= 0 && /변신\s*\[상시\]/.test(formSkills[awIdx].raw_excerpt || "")) {
+  if (tfIdx.length && awIdx >= 0 && (tfOp(awIdx)?.payload?.transformMode === "변신" || /변신\s*\[상시\]/.test(formSkills[awIdx].raw_excerpt || ""))) {
     const raw = formSkills[awIdx].raw_excerpt || "";
     const basicI = tfIdx.find((i) => /기본\s*공격/.test(formSkills[i].kind || ""));
     const actI = tfIdx.filter((i) => i !== basicI);
@@ -2058,14 +2060,16 @@ function buildSkillTransforms(
       turns: null,
       basic,
       replace,
-      ccImmune: /행동\s*제어에\s*대해\s*면역/.test(raw),
+      ccImmune: typeof tfOp(awIdx)?.payload?.ccImmune === "boolean" ? Boolean(tfOp(awIdx)!.payload!.ccImmune) : /행동\s*제어에\s*대해\s*면역/.test(raw),
     });
   }
   // 2) '[X]에서 [Y]로 스킬이 변환'
   formSkills.forEach((sk, i) => {
     const raw = sk.raw_excerpt || "";
-    const m = raw.match(/\[([^\]]+)\]에서\s*\[([^\]]+)\]로\s*스킬이\s*변환/);
-    if (!m) return;
+    const op = tfOp(i);
+    const opTo = op?.payload?.transformMode === "변환" && Array.isArray(op.payload.transformTo) ? op.payload.transformTo : null;
+    const m = opTo?.length ? (["", String(op!.payload!.effectName ?? ""), String(opTo[0])] as unknown as RegExpMatchArray) : raw.match(/\[([^\]]+)\]에서\s*\[([^\]]+)\]로\s*스킬이\s*변환/);
+    if (!m || !m[1]) return;
     const buffName = m[1].trim();
     const sq = (x: string) => x.replace(/\s+/g, "");
     const yi = compiled.findIndex((c, j) => j !== i && sq(c.name) === sq(m[2]));
@@ -2097,9 +2101,11 @@ function buildSkillTransforms(
   // 3) 분신 (손오공): 상세 '[X] 버프 유지시간 동안 … 일반공격, 스킬이 변경되어 유지' → '기본 공격(X)' 가 기본 공격을, '환.Y' 가 Y 를 대신
   formSkills.forEach((sk, i) => {
     const raw = sk.raw_excerpt || "";
-    const dm = raw.match(/-\s*([^\n\[]+?)\s*\n[^\n]*\n?[^\n]*일반\s*공격\s*,\s*스킬이\s*변경/);
-    if (!dm) return;
-    const buffName = dm[1].trim();
+    const op = tfOp(i);
+    const dm = op?.payload?.transformMode === "분신" ? null : raw.match(/-\s*([^\n\[]+?)\s*\n[^\n]*\n?[^\n]*일반\s*공격\s*,\s*스킬이\s*변경/);
+    if (!dm && op?.payload?.transformMode !== "분신") return;
+    const buffName = dm ? dm[1].trim() : String(op!.payload!.effectName ?? "");
+    if (!buffName) return;
     const tm = raw.match(new RegExp(`-\\s*${buffName}\\s*\\[(\\d+)턴\\s*지속\\]`));
     const sq = (x: string) => x.replace(/\s+/g, "");
     const isAlt = (c: CompiledSkillSpec) => /^환\./.test(sq(c.name));
@@ -2918,6 +2924,17 @@ function compileHeroSurvivalAndPassives(params: {
     if (m) coverRate = Math.max(coverRate, Number(m[1]));
     const u = ln.match(/확률\s*상승\s*:\s*엄호\s*확률\s*(\d+(?:\.\d+)?)%/);
     if (u) coverRate = Math.max(coverRate, Number(u[1]));
+  }
+  // 반격·엄호 확률은 op 칸(확률, 강화·초월 반영)이 기준 (C 4단계)
+  {
+    const rateOf = (name: string) => {
+      const o = (params.passiveOps ?? []).find((x) => String(x.payload?.effectName ?? "") === name && x.triggerType === "always" && (x.chancePct ?? 0) > 0);
+      return o ? Number(o.chancePct) : 0;
+    };
+    const cr = rateOf("반격");
+    if (cr) passiveCounterRate = cr;
+    const cv = rateOf("엄호");
+    if (cv) coverRate = cv;
   }
   if (coverRate > 0) {
     permanentMods.push({ key: `${hero.id}_cover_rate`, label: "엄호 확률", kind: "buff", stat: "cover_rate_pct", value: coverRate, turns: 99, baseChance: 100, undispellable: true });
@@ -4370,7 +4387,8 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       return JSON.stringify(ops);
     };
     let counterSkill: CompiledSkillSpec | undefined;
-    if (/반격\s*발동\s*시/.test(passiveRawText)) {
+    const counterOpsJson = specialAttackOps("on_counter");
+    if (/반격\s*발동\s*시/.test(passiveRawText) || counterOpsJson !== "[]") {
       const pLines = getEffectiveSkillLines(passiveRawText, sl.transcendence, false);
       const cLines: string[] = [];
       let inCounter = false;
@@ -4407,7 +4425,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
           cLines.push(ln);
         }
       }
-      if (cLines.length > 0) {
+      if (cLines.length > 0 || counterOpsJson !== "[]") {
         const syntheticSk: SimHeroSkillData = {
           id: `${hero.id}_passive_counter`,
           hero_id: hero.id,
@@ -4420,7 +4438,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
           icon_path: null,
           raw_excerpt: ["반격", ...cLines].join("\n"),
           components_json: "[]",
-          micro_ops_json: specialAttackOps("on_counter"),
+          micro_ops_json: counterOpsJson,
         };
         counterSkill = parseDamageAndEffectsFromText(hero, syntheticSk, sl.transcendence, attackType);
       }
@@ -4429,7 +4447,8 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     // 협공 (쥬리·발리스타): '협공 [N% 확률] [상시]' + '협공 발동 시 적군 N명' 아래 줄 = 협공 스킬. 아군 기본 공격 시 확률로 같은 대상 공격
     let coopSkill: CompiledSkillSpec | undefined;
     let coopRate = 0;
-    if (/협공\s*발동\s*시/.test(passiveRawText)) {
+    const coopOpsJson = specialAttackOps("on_coop");
+    if (/협공\s*발동\s*시/.test(passiveRawText) || coopOpsJson !== "[]") {
       const pLines = getEffectiveSkillLines(passiveRawText, sl.transcendence, false);
       const cLines: string[] = [];
       let inCoop = false;
@@ -4453,7 +4472,11 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
         }
         if (/^-\s*협공\s*피해량\s*상승/.test(ln)) cLines.push(ln.replace(/협공\s*피해량\s*상승/, "피해량 상승"));
       }
-      if (cLines.length > 0) {
+      {
+        const coopOp = compiledSkills.filter((x) => /^passive/.test(x.slot)).flatMap((x) => x.microOps ?? []).find((o) => String(o.payload?.effectName ?? "") === "협공" && (o.chancePct ?? 0) > 0);
+        if (coopOp) coopRate = Number(coopOp.chancePct);
+      }
+      if (cLines.length > 0 || coopOpsJson !== "[]") {
         coopSkill = parseDamageAndEffectsFromText(
           hero,
           {
@@ -4468,7 +4491,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
             icon_path: null,
             raw_excerpt: ["협공", ...cLines].join("\n"),
             components_json: "[]",
-            micro_ops_json: specialAttackOps("on_coop"),
+            micro_ops_json: coopOpsJson,
           },
           sl.transcendence,
           attackType
