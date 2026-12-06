@@ -196,7 +196,7 @@ export function buildSections(params: {
   onSave: (k: string, v: string) => void;
 }) {
   const { flow, slot, raw, saving, onSave } = params;
-  type Sec = { key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null };
+  type Sec = { key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null; group?: string };
   return (ops: EditableMicroOp[]): Sec[] => {
     const out: Sec[] = [];
     const byId = new Map(ops.map((o) => [o.id, o]));
@@ -260,8 +260,9 @@ export function buildSections(params: {
       out.push({
         key: `m${m}`,
         tone: "macro",
+        group: `M${m}`,
         head: (
-          <Stage no="2" name={`macro 실행 · M${m}`}>
+          <Stage no="2" name="macro 실행">
             {/* 대상 pill 은 뺌: 초월로 대상 수가 바뀌어도 그대로라 헷갈림, 대상은 아래 표에 다 있음 (사용자 2026-12-06) */}
             {killByHit && k === 0 && <span className="px-1.5 rounded border border-[#e7c96a] bg-[#fff3c9] text-[12px] font-semibold">이 macro 로 처치 = &lsquo;해당 피해로 처치 시&rsquo;</span>}
           </Stage>
@@ -271,9 +272,10 @@ export function buildSections(params: {
       out.push({
         key: `m${m}end`,
         tone: "stage",
+        group: `M${m}`,
         opIds: [],
         head: (
-          <Stage no="3" name={`macro 끝 · M${m}`}>
+          <Stage no="3" name="macro 끝">
             {k === macros.length - 1 && k > 0 && execExt ? <span>처형 대상 같은 열 확장 ({execExt}초월부터)</span> : null}
           </Stage>
         ),

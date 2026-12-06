@@ -82,7 +82,7 @@ interface Props {
   focusOpId?: string | null;
   /** 스킬 단위 보기 (Dev-스킬 ops 탭): 머리(호출 방식·속성) + 칸(단계·macro 묶음)마다 op. 없으면 원문 줄 단위 보기 */
   skillHead?: React.ReactNode;
-  sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null }>;
+  sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null; group?: string }>;
 }
 
 const gidOf = (op: EditableMicroOp) => op.macroGroupId || `solo_${op.id}`;
@@ -823,7 +823,7 @@ export default function SkillMicroOpsPanel({
     <div className="mt-1.5 rounded-xl border border-[#d0d7de] bg-white overflow-hidden">
       <button type="button" onClick={() => setOpen((v) => !v)} className="w-full px-3 py-2 flex items-center justify-between text-[13px] font-semibold text-[#1f2328] hover:bg-[#f6f8fa]">
         <span className="flex flex-wrap items-center gap-2">
-          <span>Sub-Ops</span>
+          <span>Ops 편집</span>
           {/* 항목마다 옅은 테두리 칩: 이름(보통) + 개수(굵게) (사용자 2026-12-06: 뭐가 몇 개인지 구분) */}
           {(
             [
@@ -887,7 +887,8 @@ export default function SkillMicroOpsPanel({
                       <span className="text-[14px] font-extrabold whitespace-nowrap">실행 순서</span>
                       <span className="flex-1 border-t-2 border-[#2f6fed]/40" />
                     </div>
-                    {secs.map((sec) => {
+                    {(() => {
+                      const renderSec = (sec: (typeof secs)[number]) => {
                       const idxs = sec.opIds.map((id) => idxOf.get(id)).filter((x): x is number => x !== undefined);
                       // 이 단계 op 가 전부 아직 안 열린 초월 추가 op 면 단계 전체를 비활성처럼 (바엘 2초월 연속 발동 등)
                       const allOff = idxs.length > 0 && idxs.every((i) => inactive(ops[i]));
@@ -927,9 +928,30 @@ export default function SkillMicroOpsPanel({
                           {sec.tail && <div className="px-3 py-1.5 border-t border-[#eaeef2] text-[12.5px]">{sec.tail}</div>}
                         </div>
                       );
-                    })}
+                    };
+                      // 같은 macro(M1, M2 …)의 'macro 실행'·'macro 끝' 표는 왼쪽 중괄호로 묶음 (사용자 2026-12-06 손그림)
+                      const runs: Array<{ group?: string; items: typeof secs }> = [];
+                      for (const sec of secs) {
+                        const last = runs[runs.length - 1];
+                        if (sec.group && last && last.group === sec.group) last.items.push(sec);
+                        else runs.push({ group: sec.group, items: [sec] });
+                      }
+                      return runs.map((r, ri) =>
+                        r.group ? (
+                          <div key={`g${ri}`} className="flex items-stretch gap-1.5">
+                            <div className="w-[30px] flex-none flex items-center justify-end gap-0.5" title={`${r.group} = macro op 한 묶음 (대상·처치 판정·macro 끝 단위)`}>
+                              <span className="text-[13px] font-extrabold text-[#1d4ed8]">{r.group}</span>
+                              <span className="self-stretch w-[7px] my-1 border-y-2 border-l-2 border-[#9db4dd] rounded-l-md" />
+                            </div>
+                            <div className="flex-1 min-w-0 space-y-2.5">{r.items.map(renderSec)}</div>
+                          </div>
+                        ) : (
+                          <div key={`s${ri}`} className="pl-[36px]">{renderSec(r.items[0])}</div>
+                        )
+                      );
+                    })()}
                     {rest.length > 0 && (
-                      <div className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+                      <div className="ml-[36px] border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
                         <div className="px-3 py-1.5 text-[13px] font-semibold bg-[#f1f2f4]">어느 단계에도 안 들어간 op</div>
                         <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">{opLineRows(rest)}</div>
                       </div>
