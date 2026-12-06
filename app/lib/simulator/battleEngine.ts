@@ -460,6 +460,9 @@ export function runNvsNBattle(params: {
   let activePostQueue: Array<() => void> | null = null;
   let activeTurnCounteredSides: Set<SimSide> | null = null;
   let activeCounterEligibleExtras: Set<string> | null = null;
+  /** 이번 행동의 적중 기록: 방호로 피해가 옮겨간 방호자(면역으로 0이어도), 피해를 실제로 받은 대상(보호막 포함) */
+  type HitTrack = { guards: Set<UnitState>; damaged: Set<UnitState> };
+  let activeHitTrack: HitTrack | null = null;
   let activeQueuePhase: BattleEventLog["queuePhase"] = "init";
 
   const effectOpsRegistry: Record<string, EffectMicroOp[]> = {
@@ -1512,11 +1515,24 @@ export function runNvsNBattle(params: {
             value: ignPct,
           });
         }
-        const allies = units.filter((u) => u.alive && u.spec.side === target.spec.side);
-        const healAmt = awSkill.healCoeff ? Math.round(computeUnitCombatSnapshot(target).atk * awSkill.healCoeff) : 0;
-        for (const al of allies) {
-          if (healAmt > 0) applyHeal(target, al, healAmt, awSkill.name);
-          if (awSkill.dispelAllyDebuffCount > 0) dispelAllyDebuffs(al, awSkill.dispelAllyDebuffCount);
+        // 모든 아군 회복·디버프 해제는 그 행동과 거기서 생긴 반응(부활·청천벽력 등)이 끝난 뒤 = EQ (사용자 2026-12-06)
+        if (awSkill.healCoeff || awSkill.dispelAllyDebuffCount > 0) {
+          pushEnqueueOp(() => {
+            if (!target.alive) return;
+            const allies = units.filter((u) => u.alive && u.spec.side === target.spec.side);
+            const healAmt = awSkill.healCoeff ? Math.round(computeUnitCombatSnapshot(target).atk * awSkill.healCoeff) : 0;
+            let dispelled = 0;
+            for (const al of allies) {
+              if (healAmt > 0) applyHeal(target, al, healAmt, awSkill.name);
+              if (awSkill.dispelAllyDebuffCount > 0) dispelled += dispelAllyDebuffs(al, awSkill.dispelAllyDebuffCount);
+            }
+            pushLog(
+              "skill",
+              `${target.spec.name} [${awSkill.name}] 각성 패시브 발동 효과`,
+              `모든 아군${healAmt > 0 ? ` 회복 ${healAmt.toLocaleString()}` : ""}${awSkill.dispelAllyDebuffCount > 0 ? ` · 디버프 해제 ${awSkill.dispelAllyDebuffCount}개씩 (해제 ${dispelled}개)` : ""}`,
+              target
+            );
+          }, target.spec.unitId, `${target.spec.name} [${awSkill.name}] 회복·디버프 해제`);
         }
       }
     }
@@ -1862,12 +1878,15 @@ export function runNvsNBattle(params: {
           })()
         : applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
 
+    if (res.hpLoss + res.shieldAbsorbed > 0) activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
       triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
     }
 
     // 3. Guard (방호) or Link (링크) shared damage SECOND -> then reactions (링크·방호로 인한 오라/감전/빙극 등)
     if (guardian && guardTakeRaw > 0) {
+      // 방호로 받은 피해 = 방호자에게 별도 적중 (면역으로 0이어도, 인게임 라드그리드 '아군 N회 적중' 카운터, 사용자 2026-12-06)
+      activeHitTrack?.guards.add(guardian);
       const gRes = applyHitOrBufferPain(
         attacker,
         guardian,
@@ -2572,6 +2591,7 @@ export function runNvsNBattle(params: {
     const wasAliveMap = new Map<string, boolean>();
     const prevDeathCountMap = new Map<string, number>();
     const counterEligibleExtras = new Set<string>();
+    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set() };
     const dispelledByTarget = new Map<string, number>();
     const allyDispelledByTarget = new Map<string, number>();
     const skillEndQ: Array<() => void> = [];
@@ -2688,7 +2708,7 @@ export function runNvsNBattle(params: {
       const isActiveSkillCast =
         skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
       // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
-      if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets, tag: reasonTag });
+      emitHitAction(caster, skill, reasonTag, hitTargets, hitTrack);
       if (reasonTag !== "passive") {
         onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
       }
@@ -3322,9 +3342,11 @@ export function runNvsNBattle(params: {
           const prevNotes = activeEffectNotes;
           const prevStack = activeStackQueue;
           const prevExtras = activeCounterEligibleExtras;
+          const prevHitTrack = activeHitTrack;
           activeEffectNotes = notes;
           activeStackQueue = stackQueue;
           activeCounterEligibleExtras = counterEligibleExtras;
+          activeHitTrack = hitTrack;
 
           const painBatch = new Map<string, number>();
           const isSkillFixed =
@@ -3407,7 +3429,7 @@ export function runNvsNBattle(params: {
                 });
                 rawHitDmg = single.damage;
                 singleMiss = single.isMiss;
-                if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
+                if (single.isBlock) emitBlock(target, caster, reasonTag, hookCond.forcePenetrate);
                 baseBd = single.breakdown;
               }
 
@@ -3554,6 +3576,7 @@ export function runNvsNBattle(params: {
           activeEffectNotes = prevNotes;
           activeStackQueue = prevStack;
           activeCounterEligibleExtras = prevExtras;
+          activeHitTrack = prevHitTrack;
 
           stackQueue.sort((a, b) => {
             const sa = computeUnitCombatSnapshot(a.unit).speed;
@@ -3621,7 +3644,7 @@ export function runNvsNBattle(params: {
                 precomputedMiss: miss,
                 aoeTargetCount: rowTargets.length,
               });
-              if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
+              if (single.isBlock) emitBlock(target, caster, reasonTag, splash.piercing);
               const bd = applyDamageToTargetWithSurvival(caster, target, single.damage, splash.piercing, false, single.breakdown, false);
               if (bd) {
                 breakdowns.push(bd);
@@ -4038,6 +4061,38 @@ export function runNvsNBattle(params: {
    * 자기 공격 횟수 카운터는 여기서 센다. '1회 발동 시' 는 감시표가 바로(피해 전) 실행, N회·중첩형은 끝난 뒤 enqueue.
    * 연속 발동·조건 발동·스킬 호출은 선언하지 않음 → 스킬 선언은 스킬 1번에 1번
    */
+  /**
+   * 적중 행동 방송 (감시표 '적중당할 시' 카운터).
+   * - 조건 발동·스킬 호출(passive) = 적중 X. 단 '~경우 아래 효과 부여' 피해(hitOnDamage, 라드그리드)는
+   *   무효화로 막히지 않고 실제로 피해(보호막 포함)를 받은 대상에게 적중 (사용자 2026-12-06)
+   * - 방호로 피해가 옮겨간 방호자는 따로 적중 1회 (guardHits)
+   */
+  const emitHitAction = (
+    caster: UnitState,
+    skill: CompiledSkillSpec,
+    reasonTag: "chain" | "counter" | "passive" | "reaction" | undefined,
+    hitTargets: UnitState[],
+    track: HitTrack
+  ) => {
+    if (!watch) return;
+    const guardHits = [...track.guards];
+    if (reasonTag !== "passive") {
+      if (hitTargets.length > 0) watch.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets, tag: reasonTag, guardHits });
+      return;
+    }
+    if (!skill.hitOnDamage) return;
+    const damaged = hitTargets.filter((t) => track.damaged.has(t));
+    if (damaged.length > 0 || guardHits.length > 0) watch.emit({ type: "hit_action", attacker: caster, hitUnits: damaged, tag: "below_effect", guardHits });
+  };
+  /**
+   * 막기 성공 방송. 무효화·(관통 아닌) 면역으로 피해를 안 받으면 막기 판정 자체가 없음 → 막기 반응 X.
+   * 면역이어도 관통 피해를 막으면 막기 O (아리스, 사용자 2026-12-06). 판정 순서는 피해 적용과 같게 무효화 → 면역
+   */
+  const emitBlock = (target: UnitState, caster: UnitState, reasonTag: string | undefined, penetrate: boolean) => {
+    if (target.nullifyHitsRemaining > 0) return;
+    if (!penetrate && hasDamageImmunity(target, caster.spec.attackType)) return;
+    watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
+  };
   const declareAttack = (u: UnitState, basic: boolean, active: boolean) => {
     watch?.emit({ type: "self_action", unit: u, basic, active });
   };
@@ -4135,9 +4190,12 @@ export function runNvsNBattle(params: {
     const prevStackQueue = activeStackQueue;
     const counterEligibleExtras = new Set<string>();
     const prevCounterExtras = activeCounterEligibleExtras;
+    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set() };
+    const prevHitTrack = activeHitTrack;
     activeEffectNotes = effectNotes;
     activeStackQueue = stackQueue;
     activeCounterEligibleExtras = counterEligibleExtras;
+    activeHitTrack = hitTrack;
     let totalDispelled = 0;
 
     // 1. Revive dead allies first if this is a revive skill
@@ -4553,7 +4611,7 @@ export function runNvsNBattle(params: {
             });
             rawHitDmg = single.damage;
             singleMiss = single.isMiss;
-            if (single.isBlock) watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
+            if (single.isBlock) emitBlock(target, caster, reasonTag, hookCond.forcePenetrate);
             baseBd = single.breakdown;
           }
 
@@ -4801,6 +4859,7 @@ export function runNvsNBattle(params: {
     activeEffectNotes = prevEffectNotes;
     activeStackQueue = prevStackQueue;
     activeCounterEligibleExtras = prevCounterExtras;
+    activeHitTrack = prevHitTrack;
 
     // 사이에 낀 스택 처리: 동시 발동 패시브(부활/권능/불사/불굴/사망 등)는 1. 속공 내림차순 2. 진형 번호 오름차순으로 처리
     stackQueue.sort((a, b) => {
@@ -4824,7 +4883,7 @@ export function runNvsNBattle(params: {
     const isActiveSkillCast =
       skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
     // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
-      if (hitTargets.length > 0 && reasonTag !== "passive") watch?.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets, tag: reasonTag });
+      emitHitAction(caster, skill, reasonTag, hitTargets, hitTrack);
     // 발동 카운터(self_action)는 선언 순간에 보냄 (declareAttack)
     watch?.emit({ type: "hp_check" });
     if (reasonTag !== "passive") {
@@ -5718,6 +5777,10 @@ export function runNvsNBattle(params: {
       const scCaster = skillChoice.caster;
       const scSkill = skillChoice.skill;
       let skillDeclareBlocked = false;
+      // 각성 패시브 영웅(아리스): 스킬로 오르는 각성 게이지는 스킬 선언 시점 → 그 스킬부터 각성 효과(방어 무시 40%) 적용.
+      // 기본 공격 게이지와 다른 영웅은 그대로 턴 끝 (사용자 2026-12-06)
+      const gaugeAtDeclare = scSkill.slot !== "awakening" && Boolean(scCaster.spec.awakeningSkill?.isAwakeningPassive);
+      let gaugeGainedAtDeclare = false;
       const skillStage0Ops: BattleQueueOp[] = [
         {
           source: "stage0",
@@ -5729,6 +5792,10 @@ export function runNvsNBattle(params: {
               return;
             }
             pushLog("declare", `[행동] ${scCaster.spec.name} 스킬 선언 [${scSkill.name}]`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, scCaster);
+            if (gaugeAtDeclare) {
+              gaugeGainedAtDeclare = true;
+              gainAwakening(scCaster, tuning.skillGaugeGain, true);
+            }
             declareAttack(scCaster, false, scSkill.slot === "skill1" || scSkill.slot === "skill2" || scSkill.slot === "awakening");
             if (
               scCaster.spec.nullifyOnDeclare &&
@@ -5772,7 +5839,7 @@ export function runNvsNBattle(params: {
         if (teamAwakeningLockSkillTurns[nextSkillSide] > 0) {
           teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
         }
-        if (skillChoice.skill.slot !== "awakening") {
+        if (skillChoice.skill.slot !== "awakening" && !gaugeGainedAtDeclare) {
           gainAwakening(skillChoice.caster, tuning.skillGaugeGain, true);
         }
       }

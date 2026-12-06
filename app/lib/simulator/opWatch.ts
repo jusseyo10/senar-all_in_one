@@ -25,6 +25,9 @@ import type { HookRuntime } from "./heroHooks";
 import { computeUnitCombatSnapshot } from "./formulas";
 import { dictEffectPlan, dictEffectStats, dictMechanicParams, getEffectEntry } from "./effectSubOps";
 
+/** 방호로 넘어간 피해 = 방호자의 별도 적중 1회 ('아군 N회 적중' 카운터). [잠정] 인게임 관찰(사용자 2026-12-06, 추가 확인 예정): 리 방호 중 전체기 1번 = 2회 */
+const GUARD_HIT_COUNTS_AS_ALLY_HIT = true;
+
 export const WATCH_TRIGGERS: WatchTriggerCode[] = [
   "on_authority",
   "on_revive",
@@ -189,7 +192,7 @@ export type WatchEvent =
    */
   | { type: "death"; unit: UnitState; scope?: "self" | "others" }
   | { type: "skill_cast"; unit: UnitState }
-  | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[]; tag?: string }
+  | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[]; tag?: string; guardHits?: UnitState[] }
   /** 자기 행동 1회 (반격·연속 발동 포함, 패시브 추격 제외). active = 스킬1·2·각성기 */
   | { type: "self_action"; unit: UnitState; basic: boolean; active: boolean }
   /** 행동이 끝난 뒤 생명력 N% 이하 진입 확인 */
@@ -421,12 +424,21 @@ export function createWatchTable(rt: WatchRuntime) {
           return ev.attacker.spec.side !== o.spec.side && ev.hitUnits.includes(o);
         }
         // 아군이 적의 공격에 N회 적중: 자신 제외, 한 행동이 아군 여러 명을 맞혀도 1회 (사용자 규칙 2026-12-05)
-        return (
-          t === "ally_hit_received_count" &&
-          ev.attacker.spec.side !== o.spec.side &&
-          ev.hitUnits.some((u) => u !== o && u.spec.side === o.spec.side)
-        );
+        // + 방호로 받은 피해는 방호자의 적중 1회 더 (사용자 2026-12-06) → allyHitWeight
+        return t === "ally_hit_received_count" && allyHitWeight(o, ev) > 0;
     }
+  };
+
+  /**
+   * '아군이 적의 공격에 N회 적중' 한 행동의 적중 수 (자신 제외):
+   * 직접 맞은 아군이 있으면 1 + 방호로 피해를 대신 받은 아군 방호자(리 등, 면역으로 0이어도)가 있으면 1
+   * 예) 리가 라드그리드·손오공을 방호 중 전체기 → 2회 (인게임, 사용자 2026-12-06)
+   */
+  const allyHitWeight = (o: UnitState, ev: Extract<WatchEvent, { type: "hit_action" }>): number => {
+    if (ev.attacker.spec.side === o.spec.side) return 0;
+    const direct = ev.hitUnits.some((u) => u !== o && u.spec.side === o.spec.side) ? 1 : 0;
+    const guard = GUARD_HIT_COUNTS_AS_ALLY_HIT && (ev.guardHits ?? []).some((u) => u !== o && u.spec.side === o.spec.side) ? 1 : 0;
+    return direct + guard;
   };
 
   const hpBelow = new Map<WatchState, boolean>();
@@ -474,7 +486,7 @@ export function createWatchTable(rt: WatchRuntime) {
       }
       if (g.maxPerRound && st.firedRound >= g.maxPerRound) continue;
       if (!force) {
-        st.count += 1;
+        st.count += ev.type === "hit_action" && st.group.trigger === "ally_hit_received_count" ? allyHitWeight(st.owner, ev) : 1;
         if (st.count < g.need) continue;
         // '[변신] 상태에서 …': 횟수는 그 상태가 아닐 때도 계속 세고, 발동만 그 상태일 때 (원문 'ㄴ 변신 전에도 카운트')
         if (g.selfStatus && !hasSelfStatus(st.owner, g.selfStatus)) continue;
@@ -908,7 +920,8 @@ export function createWatchTable(rt: WatchRuntime) {
     if (g.skill) {
       const sk = g.skill as CompiledSkillSpec;
       const attacks = sk.hits > 0 && (sk.atkCoeffPerHit > 0 || sk.defCoeffPerHit > 0 || (sk.fixedDamagePerHit ?? 0) > 0 || sk.targetMaxHpCoeffPerHit > 0);
-      if (attacks && owner.fifoMods.some((m) => m.kind === "cc")) return;
+      // 막기 성공 반응(아리스 각성)은 행동 제어 중에도 나감 (사용자 2026-12-06)
+      if (attacks && g.trigger !== "on_block_count" && owner.fifoMods.some((m) => m.kind === "cc")) return;
       // 막기 성공 시 반응 공격 = 완전한 공격 (아리스, 사용자 2026-12-06). 그 밖의 조건 발동은 불완전
       const tag = g.trigger === "on_block_count" ? ("reaction" as const) : ("passive" as const);
       rt.triggerFreeSkill(owner, sk, tag, `${g.heroName} [${g.skillName}] ${g.label}`, 1, forcedEnemy?.alive ? forcedEnemy : undefined);

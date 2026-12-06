@@ -2177,6 +2177,9 @@ function buildWatchGroups(
           micro_ops_json: JSON.stringify(synthOps),
         };
         skill = parseDamageAndEffectsFromText(hero, synth, transcendence, attackType);
+        // '~경우 아래 효과 부여' 로 거는 피해(라드그리드 준비된 병략 고정 피해): 피해를 실제로 받은(보호막 포함) 적에게
+        // 적중 판정을 준다. 다른 패시브 추가 피해엔 없는 유형 (사용자 2026-12-06). 발동 판정은 없음
+        if (skill && skill.hits > 0 && isBelowEffectGroup(sk.raw_excerpt, g.ops)) skill = { ...skill, hitOnDamage: true };
       }
       out.push({
         id: `${sk.id}_w${n}`,

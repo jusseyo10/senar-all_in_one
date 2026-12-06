@@ -191,6 +191,8 @@ export interface CompiledModifierTemplate {
 }
 
 export interface CompiledSkillSpec {
+  /** '~경우 아래 효과 부여' 피해 (라드그리드): 조건 발동이지만 피해를 실제로 받은 적에게 적중 판정을 준다 (발동 판정 X) */
+  hitOnDamage?: boolean;
   skillId: string;
   heroId: string;
   slot: "basic" | "skill1" | "skill2" | "passive" | "awakening";
