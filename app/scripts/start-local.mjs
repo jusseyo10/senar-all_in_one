@@ -314,6 +314,7 @@ const extraMigrations = [
   { marker: ".seeded-v74", file: "0053_fix_serab_gear_set_ids.sql", msg: "세랩 길드전 덱의 기본 장비 세트 번호를 이름에 맞게 바로잡습니다(추적자·수문장, v74)..." },
   { marker: ".seeded-v76", file: "0054_seed_hero_gear_presets.sql", msg: "우선 최적화 28인 영웅 추천 장비 프리셋(hero_gear_presets_v1, v76)을 넣습니다..." },
   { marker: ".seeded-v77", file: "0055_fill_judas_6star_raw.sql", msg: "쥬다스 6성 스킬 원문(v77)을 채웁니다..." },
+  { marker: ".seeded-v78", file: "0056_micro_ops_upgrade_base.sql", msg: "Micro-Op 에 스킬 강화 전 값(v78)을 붙입니다 (스킬 강화 OFF 계산용)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
