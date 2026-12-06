@@ -321,6 +321,7 @@ const extraMigrations = [
   { marker: ".seeded-v82", file: "0060_fix_hevnia_passive_awakening.sql", msg: "헤브니아 패시브·각성기 원문·op 를 인게임 기준으로 고칩니다 (v82)..." },
   { marker: ".seeded-v83", file: "0061_fill_op_gaps_c5.sql", msg: "op 빈칸(루디 링크·녹스 즉사 턴·쥬다스 회복 불가·편성 조건 효과 적중 시)을 채웁니다 (v83)..." },
   { marker: ".seeded-v84", file: "0062_op_only_fields.sql", msg: "엔진이 op 만 읽도록 op 칸(초월 쿨타임·중첩 소모·쿨 감소 대상 등)을 채웁니다 (v84)..." },
+  { marker: ".seeded-v85", file: "0063_op_effect_details.sql", msg: "스킬 부가효과 상세 수치를 op 칸(payload.detail)으로 옮깁니다 (v85)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);

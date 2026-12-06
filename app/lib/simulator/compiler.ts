@@ -16,6 +16,7 @@ import { formationCounts } from "../guideCatalog";
 import { FORMATION_TABLE } from "./types";
 import { assignDefaultMacroGroups, fillMissingMacroGroups, hydrateMicroOpV2, v2TargetToSelectorKind } from "./microOpsV2";
 import { dictMechanicParams, registerEffectDictionary } from "./effectSubOps";
+import { detailFor, effectDetailsOfOps } from "./effectDetail";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
 import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, normalizeOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
@@ -805,10 +806,10 @@ function parseDamageAndEffectsFromText(
       // '[신성]을 N개 우선 소모' (프레이야): 고유 효과 중첩은 감시표 칸(custom_이름)에 쌓이고, 1중첩 스탯은 부가효과 상세
       const divConsumeM = ln.match(/\[([^\]]+)\]을\s*(\d+)개\s*우선\s*소모/);
       const consumeStat = divConsumeM
-        ? customEffectStats(raw, divConsumeM[1], compilingSkillEnhanced, transcendence)[0] ??
+        ? customEffectStats(detailFor(effectDetailsOfOps(safeJson(sk.micro_ops_json, [])), divConsumeM[1]), divConsumeM[1], compilingSkillEnhanced, transcendence)[0] ??
           (hero.skills || [])
             .filter((o) => o.form_id === sk.form_id && o !== sk)
-            .map((o) => customEffectStats(o.raw_excerpt, divConsumeM[1], compilingSkillEnhanced, transcendence)[0])
+            .map((o) => customEffectStats(detailFor(effectDetailsOfOps(safeJson(o.micro_ops_json, [])), divConsumeM[1]), divConsumeM[1], compilingSkillEnhanced, transcendence)[0])
             .find(Boolean)
         : undefined;
       const consumeCounter = divConsumeM
@@ -1951,6 +1952,7 @@ function parseDamageAndEffectsFromText(
           );
         }
         compiledSpec.microOps = activeOps;
+        compiledSpec.effectDetails = effectDetailsOfOps(rawOps);
         // '방어 무시 효율 증가 N%' (백룡 6초월) = 방어 무시 % 가 N 으로 바뀜. DB op 값보다 우선
         if (condScan.ignoreDefOverride !== undefined) compiledSpec.ignoreDefensePct = condScan.ignoreDefOverride;
       }
@@ -2342,7 +2344,7 @@ function applyOpSkillFields(spec: CompiledSkillSpec, ops: import("./simTypes").E
   // '[신성]을 4개 우선 소모하여 생명력 전환' (프레이야): 소모 칸 = op consumeEffect·consumeCount, 1중첩 스탯 = 효과 사전
   if (hc && spec.hpConversion && P(hc).consumeEffect && Number(P(hc).consumeCount) > 0) {
     const nm = String(P(hc).consumeEffect);
-    const st = customEffectStats("", nm)[0];
+    const st = customEffectStats(detailFor(spec.effectDetails, nm), nm)[0];
     spec.hpConversion.consumeCounter = { key: `custom_${nm}`, count: Number(P(hc).consumeCount), groupKey: `custom_${nm}`, stat: st?.stat ?? "magic_atk_pct", unitValue: st?.value ?? 5, labelPrefix: nm };
   }
   const mainDmg = ops.find((o) => o.opKind === "damage" && isCastTimeOp(o));
@@ -2597,24 +2599,6 @@ function selfOrWatchTrigger(
   return { code, count: Math.max(1, Number(op.triggerCount ?? nTxt?.[1] ?? 1)) };
 }
 
-/** 강화·초월 '턴 상승: X [N턴 지속]' / '턴 상승 : X 지속 N턴' 이 op 지속에 아직 안 들어간 경우 감시표 실행 값에 반영 */
-function turnUpgradeOf(raw: string | null | undefined, effectName: string, transcendence: number): number | null {
-  if (!effectName) return null;
-  let on = false;
-  let out: number | null = null;
-  const key = effectName.replace(/\s+/g, "");
-  for (const ln of String(raw || "").split(/\r?\n/)) {
-    if (/^부가\s*효과\s*상세/.test(ln)) break;
-    if (/^스킬\s*강화\s*효과/.test(ln)) { on = compilingSkillEnhanced; continue; }
-    const tm = ln.match(/^(\d+)초월\s*효과/);
-    if (tm) { on = Number(tm[1]) <= transcendence; continue; }
-    if (!on) continue;
-    const m = ln.match(/턴\s*상승\s*:\s*(.+?)\s*(?:\[\s*(\d+)\s*턴|지속\s*(\d+)\s*턴)/);
-    if (m && m[1].replace(/\s+/g, "") === key) out = Number(m[2] ?? m[3]);
-  }
-  return out;
-}
-
 function buildWatchGroups(
   hero: SimHeroData,
   formSkills: SimHeroSkillData[],
@@ -2636,9 +2620,8 @@ function buildWatchGroups(
       const t = selfOrWatchTrigger(op0, sk.slot);
       if (!t) continue;
       if (watchSkipReason(hero.name, t.code, op0)) continue;
-      let op = op0;
-      const tu = op0.payload?.durationType === "turn" ? turnUpgradeOf(sk.raw_excerpt, String(op0.payload?.effectName || ""), transcendence) : null;
-      if (tu && tu !== op0.payload?.durationValue) op = { ...op0, payload: { ...op0.payload, durationValue: tu } };
+      // 강화·초월 '턴 상승' 은 op 변형·upgradeBase 에 들어 있음 (원문 다시 읽기 없음, 0062)
+      const op = op0;
       const key = `${t.code}:${t.count}${t.selfStatus ? `@${t.selfStatus}` : ""}|${op.triggerParam ?? ""}|${JSON.stringify(op.macroCondition ?? null)}${watchGroupSuffix(sk.raw_excerpt, op)}`;
       const g = groups.get(key) ?? {
         code: t.code,
@@ -2653,49 +2636,12 @@ function buildWatchGroups(
       g.ops.push(op);
       groups.set(key, g);
     }
-    // '자신 부활 시, [스킬] 발동' (아일린 각성 청천벽력·진): 어떤 방식이든 부활·불사가 되면 그 스킬을 별개 행동으로 (사용자 규칙 2026-12-05)
-    // 6성 원문엔 이 줄이 없지만 6성도 발동 (사용자 확인 2026-12-05): 다른 형태 패시브의 줄을 보고 같은 칸(slot) 스킬을 부름
-    const REVIVE_CALL_RE = /자신\s*부활\s*시\s*,?\s*\[([^\]]+)\]\s*발동/;
-    let reviveCall = /^passive/.test(sk.slot) ? (sk.raw_excerpt || "").match(REVIVE_CALL_RE) : null;
-    let reviveSlot: string | undefined;
-    if (!reviveCall && /^passive/.test(sk.slot)) {
-      const other = (hero.skills || []).find((o) => o.form_id !== sk.form_id && /^passive/.test(o.slot) && REVIVE_CALL_RE.test(o.raw_excerpt || ""));
-      const m = other ? (other.raw_excerpt || "").match(REVIVE_CALL_RE) : null;
-      const target = m ? (hero.skills || []).find((o) => o.form_id === other!.form_id && o.name.replace(/\s+/g, "") === m[1].replace(/\s+/g, "")) : undefined;
-      if (m && target) {
-        reviveCall = m;
-        reviveSlot = target.slot;
-      }
-    }
-    let reviveCallAdded = false;
-    if (reviveCall && ![...groups.values()].some((g) => g.callSkill)) {
-      const nm = reviveCall[1].replace(/\s+/g, "");
-      const ci = reviveSlot
-        ? formSkills.findIndex((f) => f.slot === reviveSlot)
-        : formSkills.findIndex((f) => f.name.replace(/\s+/g, "") === nm);
-      if (ci >= 0) reviveCallAdded = true;
-      if (ci >= 0)
-        out.push({
-          id: `${sk.id}_wrevive`,
-          heroName: hero.name,
-          skillName: sk.name,
-          label: "자신 부활·불사 시",
-          trigger: "on_revive",
-          need: 1,
-          queueType: "Interrupt",
-          directOps: [],
-          raw: sk.raw_excerpt ?? undefined,
-          callSkill: compiledSkills[ci],
-          callSkillName: formSkills[ci].name,
-          alsoOnImmortal: true,
-        });
-    }
+    // '자신 부활 시, [스킬] 발동' (아일린 청천벽력): 스킬 호출 op(on_revive · callSkill) 묶음이 처리 (원문 다시 읽기 없음, 6성은 0062 op)
     let n = 0;
     for (const g of groups.values()) {
       n++;
       // 스킬 호출 뒤에 나열된 그 스킬의 설명 줄(적에게 거는 피해·감전·방깎 등)은 따로 실행하지 않음:
       // 호출된 스킬이 이미 그대로 쏨 (14절 규칙, 아일린 각성 청천벽력·진 두 번 나가던 것 2026-12-06)
-      if (reviveCallAdded && g.code === "on_revive" && g.ops.every((o) => o.targetSide === "enemy")) continue;
       const hasSwap = g.ops.some((o) => o.opKind === "hp_swap");
       // 적에게 거는 피해·상태이상·디버프·[표식] 은 합성 스킬(스킬 파이프라인)로
       const pipeOps = hasSwap
@@ -2760,6 +2706,7 @@ function buildWatchGroups(
         if (skill && skill.hits > 0 && isBelowEffectGroup(sk.raw_excerpt, g.ops)) skill = { ...skill, hitOnDamage: true };
       }
       out.push({
+        details: effectDetailsOfOps(safeJson(sk.micro_ops_json, [])),
         id: `${sk.id}_w${n}`,
         heroName: hero.name,
         skillName: sk.name,
@@ -2907,6 +2854,8 @@ function compileHeroSurvivalAndPassives(params: {
     refAccGrade,
   } = params;
 
+  // 패시브 op 의 효과 상세 칸 (원문 '부가효과 상세' 대신)
+  const passiveDetails = effectDetailsOfOps(params.passiveOps);
   const lines = getEffectiveSkillLines(passiveText, transcendence, true);
   const activeText = lines.filter((l) => l !== "__RESET_SELF__").join("\n");
   const glossaryMap = extractGlossaryValues(passiveText);
@@ -3027,9 +2976,7 @@ function compileHeroSurvivalAndPassives(params: {
           if (m) pct = Number(m[1]);
         }
       if (!pct) {
-        const det = passiveText.split(/부가\s*효과\s*상세내용/)[1] || "";
-        const m = det.match(/-\s*축복\s*\r?\n[^\n]*?최대\s*생명력의\s*(\d+)%를?\s*넘을\s*수\s*없/);
-        pct = m ? Number(m[1]) : dictMechanicParams("축복").percentage_1 ?? 40; // 상세 없으면 효과 사전 값
+        pct = dictMechanicParams("축복", detailFor(passiveDetails, "축복")).percentage_1 ?? 40; // 스킬 상세 칸 > 효과 사전 값
       }
       const roleM = blLine.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상/);
       if (roleM) survival.blessingConditional = { ratio: pct / 100, requireAllyRole: { role: roleM[1], minCount: Number(roleM[2]) } };
@@ -3281,7 +3228,7 @@ function compileHeroSurvivalAndPassives(params: {
         .replace(/\s*\[상시\].*$/, "")
         .trim();
       if (!nm || /\d|%/.test(nm) || permMap.some(([k]) => nm.includes(k))) continue;
-      const stats = customEffectStats(passiveText, nm, compilingSkillEnhanced, transcendence);
+      const stats = customEffectStats(detailFor(passiveDetails, nm), nm, compilingSkillEnhanced, transcendence);
       if (!stats.length) continue;
       const roleM = ln.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상/);
       for (const st of stats) {
@@ -3450,7 +3397,7 @@ function compileHeroSurvivalAndPassives(params: {
       const n = nkP(effName);
       const hit = o.opKind === "stat_mod" ? permMapX.find(([k]) => k.replace(/\s+/g, "") === n) : undefined;
       // 고유 효과(용이무모·내비치는 세계·무도의 경지 등): 효과 사전 sub-op 의 스탯들 (값: 사전, 스탯 하나면 op 값)
-      const customStats = !hit && !permMapX.some(([k]) => k.replace(/\s+/g, "") === n) ? customEffectStats(passiveText, effName, compilingSkillEnhanced, transcendence) : [];
+      const customStats = !hit && !permMapX.some(([k]) => k.replace(/\s+/g, "") === n) ? customEffectStats(detailFor(passiveDetails, effName), effName, compilingSkillEnhanced, transcendence) : [];
       if (!hit && !customStats.length) continue;
       const opV = typeof o.payload?.value === "number" && o.payload.value !== 0 ? Math.abs(o.payload.value) : undefined;
       const entries: Array<{ kName: string; stat: string; signed: number; key: string }> = hit
@@ -5043,7 +4990,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
         if (!m) continue;
         const srcKey = m[1].replace(/\s+/g, " ");
         const dst = m[2].trim();
-        const prm = dictMechanicParams(nm, passiveRawText);
+        const prm = dictMechanicParams(nm, detailFor(passiveSkill?.effectDetails, nm));
         const per = prm.value_1;
         const flatDst = dst === "공격력" || dst === "방어력";
         const step = flatDst ? prm.value_2 : Number(o.payload?.value) || prm.percentage_1;

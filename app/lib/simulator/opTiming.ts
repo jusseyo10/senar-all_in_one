@@ -10,7 +10,7 @@
  *  3) 횟수 발동: 자신이 적의 공격 N회 적중당할 시 등 (패시브 Enqueue 카운터 op)               키 = 스킬id|triggerType:N
  */
 import type { EditableMicroOp, OpTiming, SurvivalKind } from "./simTypes";
-import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
+import { isBelowEffectOp } from "./belowEffect";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 
 /**
@@ -111,9 +111,8 @@ export const SURVIVAL_DEFAULT_TIMING: Partial<Record<SurvivalKind, OpTiming>> = 
 
 /** 묶음 안에 '~시 아래 효과 부여' 머리줄 밑의 op 가 있는지 */
 export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType" | "payload">>): boolean {
-  if (ops.some((o) => o.payload?.belowEffect)) return true;
-  const lines = belowEffectLines(raw);
-  return lines.length > 0 && ops.some((o) => isBelowEffectOp(lines, o));
+  void raw;
+  return ops.some((o) => Boolean(o.payload?.belowEffect));
 }
 
 /** 감시 묶음 키: 같은 발동 조건이라도 '아래 효과 부여' 머리줄 밑 op 는 따로 묶는다 (시점이 다름) */

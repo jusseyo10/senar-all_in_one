@@ -29,6 +29,7 @@ import { unitHasStatus } from "./targetStatus";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 import { evalBonusDamage } from "./bonusDamage";
 import { dictMechanicParams, dictGrants } from "./effectSubOps";
+import { detailFor, type EffectDetail } from "./effectDetail";
 import { SeededRng } from "./prng";
 import {
   BattleEffectNote,
@@ -428,20 +429,20 @@ export function runNvsNBattle(params: {
           fifoMods: [],
           permanentMods: u.permanentMods.filter((m) => (m.groupKey.startsWith("pet_") && !m.groupKey.startsWith("pet_enemy_")) || m.groupKey.startsWith("formation_")),
         });
-  /** 마력 역류 수치: 피해 %·상한 %·전이 인원·전이 확률 (사전 > 스킬 상세, 6초월 '피해량 N%로 변경, 전이 대상 N명으로 변경') */
+  /** 마력 역류 수치: 피해 %·상한 %·전이 인원·전이 확률 (op 칸 > 스킬 상세 > 사전. 6초월 '피해량 15%·전이 대상 4명' 은 op 변형) */
   const backflowParams = (src: UnitState | null | undefined) => {
-    const raw = sourceRawFor(src, "마력 역류");
-    const mpS = dictMechanicParams("마력 역류", raw);
-    const g = dictGrants("마력 역류", raw).find((x) => x.key === "마력 역류");
+    const det = detailOfUnit(src, "마력 역류");
+    const mpS = dictMechanicParams("마력 역류", det);
+    const g = dictGrants("마력 역류", det).find((x) => x.key === "마력 역류");
     let pct = mpS.percentage_1 ?? 12;
     let count = g?.count ?? 3;
-    if (src && src.spec.transcendence >= 6) {
-      const all = [src.spec.basicSkill, ...src.spec.activeSkills, src.spec.passiveSkill, src.spec.awakeningSkill].map((k) => k?.rawExcerpt || "").join("\n");
-      const pm = all.match(/마력\s*역류\s*피해량\s*(\d+)%\s*로\s*변경/);
-      const cm = all.match(/마력\s*역류\s*전이\s*대상\s*(\d+)\s*명/);
-      if (pm) pct = Number(pm[1]);
-      if (cm) count = Number(cm[1]);
-    }
+    const bop = src
+      ? [src.spec.basicSkill, ...src.spec.activeSkills, src.spec.passiveSkill, src.spec.awakeningSkill]
+          .flatMap((k) => k?.microOps ?? [])
+          .find((o) => o.payload?.effectName === "마력 역류" && (Number(o.payload?.value) > 0 || Number((o.payload as { transferCount?: number }).transferCount) > 0))
+      : undefined;
+    if (bop && Number(bop.payload?.value) > 0) pct = Number(bop.payload!.value);
+    if (bop && Number((bop.payload as { transferCount?: number }).transferCount) > 0) count = Number((bop.payload as { transferCount?: number }).transferCount);
     return { pct, capPct: mpS.percentage_2 ?? 90, count, chance: g?.chance ?? 100 };
   };
   /** 상태이상 부여: 시전자 효과 적중 vs 대상 효과 저항 (시전자 사망 시 장비·펫·진형 스탯) */
@@ -471,18 +472,17 @@ export function runNvsNBattle(params: {
       pushLog("expire_proc", `${holder.spec.name} 마력 역류 전이 (${why})`, got.length ? got.join(" / ") : "전이할 대상 없음", holder);
     }
   };
-  /** 그 효과의 부가효과 상세가 있는 시전자 스킬 원문 (상세 수치가 사전보다 우선) */
-  const sourceRawFor = (src: UnitState | null | undefined, effect: string): string | null => {
+  /** 시전자 스킬 op 의 그 효과 상세 칸 (상세 수치가 사전보다 우선) */
+  const detailOfUnit = (src: UnitState | null | undefined, effect: string): EffectDetail | null => {
     if (!src) return null;
-    const re = new RegExp(`부가\\s*효과\\s*상세[\\s\\S]*\\n-\\s*${effect.replace(/\s+/g, "\\s*")}\\s*(?:\\(중첩\\))?\\s*\\r?\\n`);
     for (const k of [src.spec.basicSkill, ...src.spec.activeSkills, src.spec.passiveSkill, src.spec.awakeningSkill]) {
-      const r = k?.rawExcerpt;
-      if (r && re.test(r)) return r;
+      const d = detailFor(k?.effectDetails, effect);
+      if (d) return d;
     }
     return null;
   };
   const applyEffectGrants = (effect: string, holder: UnitState, opts: EffectGrantOpts): string[] | null => {
-    const gs = dictGrants(effect, opts.skillRaw).filter((g) => g.to === "holder");
+    const gs = dictGrants(effect, opts.detail).filter((g) => g.to === "holder");
     if (!gs.length) return null;
     const src = units.find((u) => u.spec.unitId === opts.sourceUnitId) ?? null;
     const notes: string[] = [];
@@ -1406,7 +1406,7 @@ export function runNvsNBattle(params: {
       if (target.alive) {
         const done = applyEffectGrants("폭탄", target, {
           sourceUnitId: m.sourceUnitId,
-          skillRaw: sourceRawFor(src, "폭탄"),
+          detail: detailOfUnit(src, "폭탄"),
           roll: "raw",
           keyOf: (_k, stat) => (stat === "paralysis" ? "bomb_paralysis" : `bomb_${stat}`),
           labelOf: (l) => `${l}(폭탄)`,
@@ -1731,7 +1731,7 @@ export function runNvsNBattle(params: {
         const cdSec = cm.crystalCdIncSec ?? 14;
         const done = applyEffectGrants("수정 결정", target, {
           sourceUnitId: cm.sourceUnitId,
-          skillRaw: sourceRawFor(srcUnit, "수정 결정"),
+          detail: detailOfUnit(srcUnit, "수정 결정"),
           roll: "status",
           override: { "쿨타임 증가": { value: cdSec } },
         });
@@ -1773,7 +1773,7 @@ export function runNvsNBattle(params: {
       const src = units.find((u) => u.spec.unitId === dm.sourceUnitId) ?? null;
       const done = applyEffectGrants("악성 채무", target, {
         sourceUnitId: dm.sourceUnitId,
-        skillRaw: sourceRawFor(src, "악성 채무"),
+        detail: detailOfUnit(src, "악성 채무"),
         roll: "raw",
         undispellable: true,
         keyOf: (_k, stat) => `debt_${stat}`,

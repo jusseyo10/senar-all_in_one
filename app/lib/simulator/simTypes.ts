@@ -299,6 +299,8 @@ export interface CompiledSkillSpec {
   /** 해당 스킬로 적군 처치 시 자신에게 보호막 (크리스 '해당 스킬로 적군 처치 시 물리 공격력의 135%만큼 보호막 [3턴 지속]') */
   shieldOnKill?: { basis: "caster_atk" | "caster_max_hp" | "caster_def"; coeff: number; turns: number };
   /** op custom '폭탄 폭파' (콜트): 적중 대상의 폭탄 즉시 폭파 */
+  /** 이 스킬 op 들의 효과 상세 칸 (효과 이름 → 수치, op payload.detail 모음) */
+  effectDetails?: Record<string, import("./effectDetail").EffectDetail>;
   detonateBombs?: boolean;
   /** op custom '즉사 턴 감소' (아킬라): 적중 대상 즉사 남은 턴 1 감소, 0 이면 사망 */
   reduceInstantDeathTurns?: boolean;
@@ -1075,6 +1077,8 @@ export type WatchTriggerCode =
 /** 트리거 하나에 묶인 op 들 (같은 스킬·같은 조건 머리줄) */
 export interface CompiledWatchGroup {
   id: string;
+  /** 원래 스킬 op 들의 효과 상세 칸 (효과 이름 → 수치) */
+  details?: Record<string, import("./effectDetail").EffectDetail>;
   heroName: string;
   skillName: string;
   /** 화면·로그용 조건 글 (예: "권능 발동 시") */
@@ -1135,8 +1139,8 @@ export type SurvivalKind = "authority" | "revive" | "immortality" | "indomitable
 /** 효과 사전 하위 부여(grant) 공통 실행 옵션 (사용자 2026-12-06 '본체 규칙 + 하위 부여') */
 export interface EffectGrantOpts {
   sourceUnitId: string;
-  /** 시전자 스킬 원문: 부가효과 상세 수치가 사전 기본값보다 우선 */
-  skillRaw?: string | null;
+  /** 시전자 스킬 상세 칸(op payload.detail): 상세 수치가 사전 기본값보다 우선 */
+  detail?: import("./effectDetail").EffectDetail | null;
   /** 확률 판정: status = 효과 적중·저항 반영(항상 굴림), raw = 확률 그대로(100% 면 굴리지 않음) */
   roll?: "status" | "raw";
   /** 피해 무효화: max = 남은 횟수와 큰 쪽, add = 더함 */

@@ -12,7 +12,7 @@
  * 엔진에 아직 없는 트리거(아군 피격 N회, 권능 발동 시 등)는 triggerType "condition" + triggerParam 코드로 남기고
  * issues 에 "엔진에 없는 트리거" 로 적는다.
  */
-import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
+import { belowEffectLines, isBelowEffectOpText } from "./belowEffect";
 import { macroGroupsByTarget } from "./microOpsV2";
 import type {
   EditableMicroOp,
@@ -1529,7 +1529,12 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   // '~시 아래 효과 부여' 머리줄 밑 op 는 별개 enqueue (사용자 규칙 2026-12-05). 생명력 고정·행동 제어 면역도 마찬가지
   {
     const below = belowEffectLines(raw);
-    if (below.length) for (const op of ops) if (op.queueType === "Interrupt" && isBelowEffectOp(below, op)) op.queueType = "Enqueue";
+    if (below.length)
+      for (const op of ops)
+        if (isBelowEffectOpText(below, op)) {
+          op.payload = { ...(op.payload ?? {}), belowEffect: true };
+          if (op.queueType === "Interrupt") op.queueType = "Enqueue";
+        }
   }
   // 액티브 스킬 '적군 사망 시 스킬 쿨타임 초기화' (탄지로 2스) = 이 스킬로 처치 시 (엔진 규칙: 직접 대상 처치, 차해인 검무와 같은 op 형태, 사용자 2026-12-06)
   if (!isPassive)
