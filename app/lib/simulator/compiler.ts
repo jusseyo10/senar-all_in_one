@@ -3172,6 +3172,67 @@ function compileHeroSurvivalAndPassives(params: {
     }
   }
 
+  // 원문 해석에 없는 [상시] 능력치 op 는 op 로 만든다 (C 5단계): 대상 편(자신·아군·적군)과 형 거르기·편성 조건·수치 모두 op 에서
+  if (pOps.length) {
+    // 지금 원문 해석과 같은 근사: 'N인 공격기 X'·'즉사 효과 적용 확률 증가' 는 X 로 (대상 수·효과 종류 조건 칸은 아직 엔진에 없음)
+    const nkP = (x: string) =>
+      x.replace(/^-/, "").replace(/[\s\[\]]+/g, "").replace(/^\d인공격기/, "").replace(/^즉사(?=효과적용확률)/, "").replace(/^모든(?!공격력)/, "");
+    const permMapX: Array<[string, string, number]> = [
+      ...permMap,
+      ["받는 회복량 증가", "incoming_heal_pct", 30],
+      ["받는 보호막량 증가", "shield_in_pct", 20],
+      ["치명타 피해 감소", "crit_dmg_pct", -30],
+    ];
+    const TRIG = /발동\s*(?:시|마다)|사망\s*시|이하가\s*되면|이상일\s*(?:시|경우)|당할\s*시|부활\s*시|처치\s*시|피격\s*시|보유\s*시|마다|비례/;
+    for (const o of pOps) {
+      if (o.triggerType !== "always" || o.opKind !== "stat_mod") continue;
+      // 초월 variant 는 글이 '효과 상승 : …' 으로 바뀌므로 원래 글로 확인
+      const txt = (OP_BASE_TEXT.get(o) ?? o.coeffOrValue ?? "").replace(/\([^)]*\)/g, "");
+      if (!/\[상시\]/.test(txt) || TRIG.test(txt)) continue;
+      const n = nkP(String(o.payload?.effectName ?? o.name ?? ""));
+      const hit = permMapX.find(([k]) => k.replace(/\s+/g, "") === n);
+      if (!hit) continue;
+      const [kName, stat, fb] = hit;
+      const v = typeof o.payload?.value === "number" && o.payload.value !== 0 ? Math.abs(o.payload.value) : Math.abs(fb);
+      const signed = fb < 0 ? -v : v;
+      const filter = `${o.targetFilter || ""} ${o.target || ""}`;
+      const roles = [...new Set([...filter.matchAll(/(공격|마법|방어|지원|만능)형/g)].map((x) => x[1]))];
+      let target: "self" | "all_allies" | "all_enemies" | "enemies_atk_mag" | "enemies_def_sup_uni";
+      if (o.targetSide === "self" || o.targetSelector === "self") target = "self";
+      // '공격력이 가장 높은 아군 2명' (데이지·헤브니아) 은 상시 칸이 없음 → 원문 해석 유지 (나중에 새 칸)
+      else if (o.targetSelector && o.targetSelector !== "all") continue;
+      else if (o.targetSide === "ally") target = "all_allies";
+      // 적에게 거는 버프(파이 6초월 '약점 공격 확률 증가 100%' = 확정 약점, 다른 칸)는 제외
+      else if (o.targetSide === "enemy" && !stat.includes("vuln") && signed > 0) continue;
+      else if (o.targetSide === "enemy") target = roles.length ? (roles.includes("공격") || roles.includes("마법") ? "enemies_atk_mag" : "enemies_def_sup_uni") : "all_enemies";
+      else continue;
+      const exists =
+        target === "self"
+          ? permanentMods.some((m) => m.stat === stat)
+          : teamAuras.some((a) => a.target === target && a.mod.stat === stat);
+      if (exists) continue;
+      const mc = o.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
+      const tpl: CompiledModifierTemplate = {
+        key: `${hero.id}_${stat}`,
+        label: kName,
+        kind: stat.includes("vuln") ? (signed > 0 ? "debuff" : "buff") : signed < 0 ? "debuff" : "buff",
+        stat,
+        value: signed,
+        turns: 99,
+        baseChance: 100,
+        undispellable: true,
+        ...(mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
+      };
+      if (target === "self") permanentMods.push(tpl);
+      else
+        teamAuras.push({
+          target,
+          mod: tpl,
+          ...(target === "all_allies" && roles.length ? { allyRoles: roles, includeSelf: /자신(?!\s*제외)/.test(filter) } : {}),
+        });
+    }
+  }
+
   return {
     survival,
     permanentMods,
