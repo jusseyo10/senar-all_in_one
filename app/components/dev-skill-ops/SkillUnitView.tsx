@@ -281,7 +281,12 @@ export function buildSections(params: {
         ),
       });
     });
-    if (!macros.length && !passive) out.push({ key: "m0", tone: "macro", head: <Stage no="2" name="macro 실행" />, opIds: [] });
+    // macro 가 없는 스킬(패시브 등)도 스킬 안은 전부 sub-macro 하나 → 아래 2·3 단계를 M1 로 묶음 (사용자 2026-12-06)
+    const m1Start = out.length;
+    if (!macros.length && !passive) {
+      out.push({ key: "m0", tone: "macro", head: <Stage no="2" name="macro 실행" />, opIds: [] });
+      if (!(ids("3").length || itemSecs("3").length)) out.push({ key: "m0end", tone: "stage", head: <Stage no="3" name="macro 끝" />, opIds: [] });
+    }
     const hasS2 = ids("2").length || itemSecs("2").length;
     const hasS3 = ids("3").length || itemSecs("3").length;
     if (!macros.length && passive) {
@@ -297,6 +302,7 @@ export function buildSections(params: {
       out.push({ key: "s3", tone: "stage", head: <Stage no="3" name="macro 끝" />, opIds: ids("3") });
       out.push(...itemSecs("3"));
     }
+    if (!macros.length) for (let i = m1Start; i < out.length; i++) out[i].group = "M1";
     // 4 행동 정산
     for (const lane of ["4_1", "4_2", "4_3"] as FlowLane[]) {
       const its = itemSecs(lane);
