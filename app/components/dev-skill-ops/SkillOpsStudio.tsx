@@ -12,15 +12,11 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import SkillMicroOpsPanel from "@/components/heroes/SkillMicroOpsPanel";
 import type { EditableMicroOp, HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
-import { V3SkillDetail } from "@/components/dev-engine-architecture/V3SkillView";
+import { V3SkillDetail, decodeV3, unresolvedLineCount } from "@/components/dev-engine-architecture/V3SkillView";
 import { compileHeroUnit, engineSkillView, getCatalogRaw } from "@/components/dev-engine-architecture/engineCompiled";
-import { GAP_KINDS } from "./opsGapAnalyzer";
 import {
-  GapCatalog,
   RARS,
-  SEVS,
   SLOT_LABEL,
-  SevBadge,
   SkillDetail,
   getCatalogEffects,
   getLastOverrides,
@@ -38,7 +34,7 @@ type SubTab = "edit" | "flow" | "check" | "v3";
 const SUB_TABS: Array<[SubTab, string]> = [
   ["edit", "Micro-Ops 편집"],
   ["flow", "발동 순서"],
-  ["check", "점검 (원문 ↔ op)"],
+  ["check", "예전 점검 (원문 글 규칙)"],
   ["v3", "새 엔진 표현"],
 ];
 
@@ -66,9 +62,9 @@ export default function SkillOpsStudio() {
   const [error, setError] = useState("");
   const [q, setQ] = useState("");
   const [rar, setRar] = useState("all");
-  const [onlyIssue, setOnlyIssue] = useState<"all" | "gap" | "wrong" | "handmade" | "timing">("all");
-  const [gapFilter, setGapFilter] = useState("");
-  const [showCatalog, setShowCatalog] = useState(false);
+  const [onlyIssue, setOnlyIssue] = useState<"all" | "unres" | "handmade" | "timing">("all");
+  /** 스킬별 '확인 필요' 줄 수 = 새 분해기 + 엔진 컴파일로도 처리 안 되는 원문 줄 (14절과 같은 판정). 예전 '불가'(원문 글 규칙) 대신 */
+  const [unres, setUnres] = useState<Map<string, number> | null>(null);
   const [sel, setSel] = useState("");
   const [formIdx, setFormIdx] = useState(0);
   const [skillId, setSkillId] = useState("");
@@ -100,6 +96,30 @@ export default function SkillOpsStudio() {
   }, []);
 
   useEffect(() => {
+    if (!heroes) return;
+    const t = setTimeout(() => {
+      const m = new Map<string, number>();
+      const rules = (getCatalogRaw()?.dispelRules as Record<string, string> | undefined) || undefined;
+      for (const h of heroes)
+        for (const f of h.forms) {
+          let u: ReturnType<typeof compileHeroUnit> | null = null;
+          try {
+            u = compileHeroUnit(h.id, f.form, { transcendence: 12, skillEnhanced: true });
+          } catch {
+            u = null;
+          }
+          for (const s of f.skills) {
+            const ev = u && typeof u !== "string" ? engineSkillView(u, String(s.row.slot || ""), String(s.row.name || ""), rules) : null;
+            m.set(String(s.row.id), unresolvedLineCount(decodeV3(s, h.atk), ev));
+          }
+        }
+      setUnres(m);
+    }, 50);
+    return () => clearTimeout(t);
+  }, [heroes]);
+  const unresOf = (h: HeroView) => h.forms.reduce((n, f) => n + f.skills.reduce((k, s) => k + (unres?.get(String(s.row.id)) ?? 0), 0), 0);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(""), 2600);
     return () => clearTimeout(t);
@@ -127,16 +147,15 @@ export default function SkillOpsStudio() {
   const results = useMemo(() => {
     return (heroes || []).flatMap((h) => {
       if (rar !== "all" && h.rar !== rar) return [];
-      if (onlyIssue === "gap" && !h.counts.gap) return [];
-      if (onlyIssue === "wrong" && !h.counts.wrong) return [];
+      if (onlyIssue === "unres" && !unresOf(h)) return [];
       if (onlyIssue === "handmade" && !h.handMade) return [];
       if (onlyIssue === "timing" && !h.forms.some((f) => f.skills.some((s) => timingKeysBySkill.has(String(s.row.id))))) return [];
-      if (gapFilter && !h.gapIds.has(gapFilter)) return [];
       const m = matchSkills(h, q);
       if (m === null) return [];
       return [{ h, skills: m }];
     });
-  }, [heroes, q, rar, onlyIssue, gapFilter, timingKeysBySkill]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [heroes, q, rar, onlyIssue, timingKeysBySkill, unres]);
 
   const saveTiming = useCallback(async (key: string, v: string) => {
     setSavingKey(key);
@@ -202,12 +221,7 @@ export default function SkillOpsStudio() {
         <div className="p-3 space-y-2 border-b border-[#e3e8ef]">
           <div className="text-[14px] font-extrabold flex items-center justify-between">
             <span>Dev · 스킬 ops 편집</span>
-            <button
-              onClick={() => setShowCatalog((v) => !v)}
-              className="text-[11.5px] font-bold px-2 py-1 rounded-md border border-[#d0d7de] bg-white hover:bg-[#f6f8fa]"
-            >
-              부족한 op 종류 {Object.keys(GAP_KINDS).length}
-            </button>
+            <span className="text-[11.5px] font-semibold">{unres ? `확인 필요 줄 ${[...unres.values()].reduce((a, b) => a + b, 0)}` : "판정 중…"}</span>
           </div>
           <div className="relative">
             <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5" />
@@ -233,8 +247,7 @@ export default function SkillOpsStudio() {
             {(
               [
                 ["all", "모두"],
-                ["gap", "표현 불가"],
-                ["wrong", "op 오류 의심"],
+                ["unres", "확인 필요"],
                 ["handmade", "직접 작성 op"],
                 ["timing", "시점 고른 것"],
               ] as const
@@ -247,11 +260,6 @@ export default function SkillOpsStudio() {
                 {l}
               </button>
             ))}
-            {gapFilter && (
-              <button onClick={() => setGapFilter("")} className="px-2 py-0.5 rounded-md text-[11.5px] font-bold border bg-[#17263d] text-white">
-                {gapFilter} {GAP_KINDS[gapFilter]?.title} ✕
-              </button>
-            )}
           </div>
           <div className="text-[12px]">영웅 {results.length}명{q.trim() ? ` · 스킬 ${results.reduce((n, r) => n + r.skills.length, 0)}개 걸림` : ""}</div>
         </div>
@@ -272,8 +280,11 @@ export default function SkillOpsStudio() {
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-0.5">
-                  {h.counts.gap > 0 && <SevBadge sev="gap" n={h.counts.gap} small />}
-                  {h.counts.wrong > 0 && <SevBadge sev="wrong" n={h.counts.wrong} small />}
+                  {unresOf(h) > 0 && (
+                    <span className="px-1 rounded border border-[#f1a7a0] bg-[#fdecea] text-[10.5px] font-bold text-[#b42318]" title="새 분해기·엔진으로도 처리 안 되는 원문 줄">
+                      확인 {unresOf(h)}
+                    </span>
+                  )}
                 </div>
               </div>
               {skills.length > 0 && (
@@ -300,28 +311,6 @@ export default function SkillOpsStudio() {
 
       {/* ── 오른쪽 ── */}
       <main className="flex-1 min-w-0 p-5 space-y-3">
-        {showCatalog && (
-          <GapCatalog
-            byGap={(() => {
-              const byGap: Record<string, { lines: number; heroes: Set<string> }> = {};
-              for (const h of heroes)
-                for (const f of h.forms)
-                  for (const s of f.skills)
-                    for (const fd of [...s.ana.lines.flatMap((l) => l.findings), ...Object.values(s.ana.opFindings).flat()])
-                      if (fd.gapId) {
-                        const b = (byGap[fd.gapId] ||= { lines: 0, heroes: new Set() });
-                        b.lines++;
-                        b.heroes.add(h.id);
-                      }
-              return byGap;
-            })()}
-            onPick={(id) => {
-              setGapFilter(id);
-              setShowCatalog(false);
-            }}
-          />
-        )}
-
         {hero && form && (
           <>
             {/* 영웅 머리 */}
@@ -389,7 +378,9 @@ export default function SkillOpsStudio() {
                       <b className="block text-[13px]">{s.row.name}</b>
                     </span>
                     <span className="flex flex-col items-end gap-0.5">
-                      {SEVS.filter((sv) => sv === "gap" || sv === "wrong").map((sv) => (s.ana.counts[sv] ? <SevBadge key={sv} sev={sv} n={s.ana.counts[sv]} small /> : null))}
+                      {(unres?.get(String(s.row.id)) ?? 0) > 0 && (
+                        <span className="px-1 rounded border border-[#f1a7a0] bg-[#fdecea] text-[10.5px] font-bold text-[#b42318]">확인 {unres!.get(String(s.row.id))}</span>
+                      )}
                       {nT > 0 && <span className="px-1 rounded border border-[#9dbcf2] bg-[#e4efff] text-[10.5px] font-bold">시점 {nT}</span>}
                       {dirty && <span className="px-1 rounded border border-[#e7c96a] bg-[#fff3c9] text-[10.5px] font-bold">수정됨</span>}
                       {isHM(s) && <span className="px-1 rounded border border-[#d0d7de] text-[10.5px] font-bold">직접 작성</span>}
@@ -466,7 +457,14 @@ export default function SkillOpsStudio() {
                       }}
                     />
                   )}
-                  {sub === "check" && <SkillDetail s={skill} />}
+                  {sub === "check" && (
+                    <>
+                      <p className="mb-2 text-[13px]">
+                        예전(2026-12-05) 원문 글 규칙 판정이에요. 그 뒤 새 분해기·엔진·효과 사전으로 대부분 해결돼서, 지금 남은 것은 왼쪽·스킬 탭의 &lsquo;확인 N&rsquo;(새 엔진 표현 탭과 같은 판정)만 보면 돼요.
+                      </p>
+                      <SkillDetail s={skill} />
+                    </>
+                  )}
                   {sub === "v3" && (
                     <V3SkillDetail
                       s={skill}
