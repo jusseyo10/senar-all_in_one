@@ -159,7 +159,7 @@ export function buildSections(params: {
         tone: "stage",
         head: (
           <Stage no="1" name="선언">
-            <span>{passive ? "패시브는 선언 없음 (아래 사건을 기다림)" : slot === "basic" ? "기본 공격 선언 (게이지 +15, 자기 공격 '1회 발동 시' 는 여기서 피해 전에)" : "스킬 선언 (쿨타임 설정, 게이지 +45)"}</span>
+            <span>{passive ? "이 영웅이 기본 공격·스킬을 선언할 때 (자기 공격 '1회 발동 시', 피해 전에 바로)" : slot === "basic" ? "기본 공격 선언 (게이지 +15, 자기 공격 '1회 발동 시' 는 여기서 피해 전에)" : "스킬 선언 (쿨타임 설정, 게이지 +45)"}</span>
           </Stage>
         ),
         opIds: ids("1"),

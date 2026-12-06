@@ -215,6 +215,11 @@ export function valueText(op: EditableMicroOp, p: MicroOpPayload = op.payload ||
   void _r;
   void _s;
   let v = formatPayloadSummary(op.opKind, rest);
+  // 횟수 단위(피해 무효화 [피격 N회] 증가 등)는 % 가 아니라 회 (윤건: 1%/2% 로 보이던 것)
+  if (p.valueUnit === "count" && p.value != null && !p.requireTargetStatus) {
+    const max = p.maxStacks ?? Number(String(op.coeffOrValue || "").match(/최대\s*(\d+)\s*회/)?.[1] ?? 0);
+    v = `${/무효화/.test(String(p.effectName || op.name || "")) ? "피격 " : ""}${p.value}회${/증가/.test(String(op.coeffOrValue || "")) ? " 증가" : ""}${max ? ` (최대 ${max}회)` : ""}`;
+  }
   if (p.stacksPerApply && p.stacksPerApply > 1) v += ` · ${p.stacksPerApply}중첩씩`;
   if (p.applyTimes && p.applyTimes > 1) v += ` · ${p.applyTimes}회 부여`;
   if (p.unremovable) v += " · 해제 불가";
