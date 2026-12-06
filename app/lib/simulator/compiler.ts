@@ -1897,6 +1897,17 @@ function parseDamageAndEffectsFromText(
               const imS = allyCast.find((o) => String(o.payload?.effectName ?? "") === "불사");
               compiledSpec.reviveWithImmortalityTurns = Number(imS?.payload?.durationValue) || Number(imRev.payload?.durationValue) || 2;
             }
+            // 불사 부활 op 의 대상 형(클레미스 '사망 한 대상이 공격형, 마법형일 경우 불사 상태로 부활')
+            if (imRev && plainRev.length) {
+              const roles = [...String(imRev.targetFilter ?? "").matchAll(/(공격|마법|방어|지원|만능)형/g)].map((m) => m[1]);
+              if (roles.length) compiledSpec.reviveImmortalRoles = roles;
+            }
+            // '부활 시 / 불사 발동 시 행동 제어 면역' = 살아난 아군에게만 (산 아군에게 걸던 것 수정, 사용자 2026-12-06)
+            const ccOp = allyCast.find((o) => String(o.payload?.effectName ?? "").replace(/\s+/g, "") === "행동제어면역");
+            if (ccOp) {
+              compiledSpec.reviveCcImmuneTurns = Number(ccOp.payload?.durationValue) || 2;
+              compiledSpec.appliedModifiers = compiledSpec.appliedModifiers.filter((m) => !(m.side === "ally" && m.mod.label.replace(/\s+/g, "") === "행동제어면역"));
+            }
             if (!mainDamageOp) {
               compiledSpec.targetKind = "dead_allies";
               compiledSpec.targetCount = compiledSpec.reviveMaxCount;

@@ -1310,6 +1310,35 @@ export function runNvsNBattle(params: {
    */
   const SELF_DEATH_ON_IMMORTALITY_END = true;
   /**
+   * 스킬로 사망 아군 부활 (로지·유이·카린·클레미스 각성기·이브 처치 시). 불사 상태로 부활 = 생명력 1 고정 + 불사 버프,
+   * '부활 시' 와 '불사 발동 시' 둘 다 발동(immortal 사건). 그냥 부활 = 생명력 N%, '부활 시' 만 (사용자 2026-12-06)
+   */
+  const reviveUnitBySkill = (dead: UnitState, o: { hpRatio: number; immortalTurns?: number; authority?: boolean }): string => {
+    dead.alive = true;
+    dead.fifoMods = [];
+    resetOnRevival(dead);
+    syncUnitMaxHp(dead);
+    if (o.authority) dead.authorityAvailable = true;
+    if (o.immortalTurns) {
+      dead.hp = 1;
+      grantImmortalityBuff(dead, o.immortalTurns);
+      watch?.emit({ type: "immortal", unit: dead });
+      return `${dead.spec.name} 불사 상태로 부활 (생명력 1 고정, 불사 ${o.immortalTurns}턴)`;
+    }
+    dead.hp = Math.max(1, Math.floor(dead.maxHp * o.hpRatio));
+    watch?.emit({ type: "revive", unit: dead });
+    return `${dead.spec.name} 생명력 ${Math.round(o.hpRatio * 100)}%로 부활`;
+  };
+  /** 클레미스 각성기 '부활 시 / 불사 발동 시 행동 제어 면역': 살아난 아군에게만 */
+  const giveReviveCcImmune = (dead: UnitState, caster: UnitState, turns: number) => {
+    addFifoMod(dead, caster.spec.unitId, { key: "revive_cc_immunity", label: "행동 제어 면역", kind: "buff", stat: "cc_immunity", value: 1, turns, baseChance: 100 });
+  };
+  /** 클레미스 각성기: 불사 부활은 공격형·마법형만, 나머지 형은 생명력 N% 부활 */
+  const skillImmortalTurnsFor = (skill: CompiledSkillSpec, dead: UnitState): number | undefined =>
+    skill.reviveWithImmortalityTurns && (!skill.reviveImmortalRoles?.length || skill.reviveImmortalRoles.includes(String(dead.spec.role).replace(/형$/, "")))
+      ? skill.reviveWithImmortalityTurns
+      : undefined;
+  /**
    * 패시브 '자신 부활 시' 자기 효과(무효화·각성 게이지·위장, 생존 칸 survival.revive): 부활·불사·불굴 어느 쪽으로 살아나도 (사용자 2026-12-06).
    * 대부분 원문이 전투당 1회라 한 번만 (부활 패시브는 어차피 1회)
    */
@@ -2932,22 +2961,9 @@ export function runNvsNBattle(params: {
             const deadAllies = units.filter((u) => !u.alive && u.spec.side === caster.spec.side);
             const revived = deadAllies.slice(0, rok.count);
             for (const dead of revived) {
-              dead.alive = true;
-              dead.fifoMods = [];
-              resetOnRevival(dead);
-              watch?.emit({ type: "revive", unit: dead });
-              syncUnitMaxHp(dead);
-              dead.hp = rok.immortalityTurns
-                ? 1
-                : Math.max(1, Math.floor(dead.maxHp * rok.hpRatio));
-              if (rok.immortalityTurns) grantImmortalityBuff(dead, rok.immortalityTurns);
+              const txt = reviveUnitBySkill(dead, { hpRatio: rok.hpRatio, immortalTurns: rok.immortalityTurns });
               if (rok.nullifyHits) dead.nullifyHitsRemaining = Math.max(dead.nullifyHitsRemaining, rok.nullifyHits);
-              pushLog(
-                "survival",
-                `${caster.spec.name} 처치 시 부활 지원`,
-                `${dead.spec.name} ${rok.immortalityTurns ? `불사(${rok.immortalityTurns}턴)` : `생명력 ${Math.round(rok.hpRatio * 100)}%`}로 부활`,
-                caster
-              );
+              pushLog("survival", `${caster.spec.name} 처치 시 부활 지원`, txt, caster);
             }
             const reviveMods = skill.appliedModifiers.filter((a) => a.targetOverride === "dead_allies");
             if (revived.length && reviveMods.length) {
@@ -3083,30 +3099,19 @@ export function runNvsNBattle(params: {
           const deadPool = targets.filter((t) => !t.alive);
           const count = skill.reviveMaxCount ?? 1;
           const revivedNames: string[] = [];
+          const revivedTexts: string[] = [];
           for (const dead of deadPool.slice(0, count)) {
-            dead.alive = true;
-            dead.fifoMods = [];
-            resetOnRevival(dead);
-            watch?.emit({ type: "revive", unit: dead });
-            syncUnitMaxHp(dead);
-            dead.hp = Math.max(1, Math.floor(dead.maxHp * reviveRatio));
-            if (skill.reviveWithAuthority) dead.authorityAvailable = true;
-            if (skill.reviveWithImmortalityTurns) {
-              grantImmortalityBuff(dead, skill.reviveWithImmortalityTurns);
-            }
+            const txt = reviveUnitBySkill(dead, { hpRatio: reviveRatio, immortalTurns: skillImmortalTurnsFor(skill, dead), authority: skill.reviveWithAuthority });
+            if (skill.reviveCcImmuneTurns) giveReviveCcImmune(dead, caster, skill.reviveCcImmuneTurns);
             revivedNames.push(dead.spec.name);
-            notes.push({
-              kind: "heal",
-              text: `${dead.spec.name}: 생명력 ${Math.round(reviveRatio * 100)}%로 부활`,
-            });
+            revivedTexts.push(txt);
+            notes.push({ kind: "heal", text: txt });
           }
           activeEffectNotes = prevNotes;
           pushLog(
             kindLog,
             `${baseTitle} -부활`,
-            revivedNames.length > 0
-              ? `${revivedNames.join(", ")} 생명력 ${Math.round(reviveRatio * 100)}%로 부활`
-              : "부활 대상 없음",
+            revivedNames.length > 0 ? revivedTexts.join(" / ") : "부활 대상 없음",
             caster,
             undefined,
             notes
@@ -4453,22 +4458,9 @@ export function runNvsNBattle(params: {
       const deadPool = targets.filter((t) => !t.alive);
       const count = skill.reviveMaxCount ?? 1;
       for (const dead of deadPool.slice(0, count)) {
-        dead.alive = true;
-        dead.fifoMods = [];
-        resetOnRevival(dead);
-        watch?.emit({ type: "revive", unit: dead });
-        syncUnitMaxHp(dead);
-        dead.hp = Math.max(1, Math.floor(dead.maxHp * skill.reviveHpRatio));
-        if (skill.reviveWithAuthority) dead.authorityAvailable = true;
-        if (skill.reviveWithImmortalityTurns) {
-          grantImmortalityBuff(dead, skill.reviveWithImmortalityTurns);
-        }
-        pushLog(
-          "survival",
-          `${caster.spec.name} 부활 지원`,
-          `${dead.spec.name} 생명력 ${Math.round(skill.reviveHpRatio * 100)}%로 부활`,
-          caster
-        );
+        const txt = reviveUnitBySkill(dead, { hpRatio: skill.reviveHpRatio, immortalTurns: skillImmortalTurnsFor(skill, dead), authority: skill.reviveWithAuthority });
+        if (skill.reviveCcImmuneTurns) giveReviveCcImmune(dead, caster, skill.reviveCcImmuneTurns);
+        pushLog("survival", `${caster.spec.name} 부활 지원`, txt, caster);
       }
     }
 

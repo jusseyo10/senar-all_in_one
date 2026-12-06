@@ -287,6 +287,10 @@ export interface CompiledSkillSpec {
   reviveMaxCount?: number;
   reviveWithAuthority?: boolean;
   reviveWithImmortalityTurns?: number;
+  /** 불사 부활 대상 형 (클레미스 각성기: 공격·마법). 없으면 전부 */
+  reviveImmortalRoles?: string[];
+  /** 살아난 아군에게만 거는 행동 제어 면역 턴 (클레미스 각성기) */
+  reviveCcImmuneTurns?: number;
   reviveOnKill?: {
     hpRatio: number;
     count: number;
