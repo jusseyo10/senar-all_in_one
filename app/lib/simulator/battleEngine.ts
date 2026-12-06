@@ -416,6 +416,61 @@ export function runNvsNBattle(params: {
   // '언제' 는 본체 규칙(호출하는 쪽: 만료·폭발·N개 소모)이 정하고, '무엇을 얼마나' 는 사전 부여 칸(+ 스킬 상세·op 칸 덮어쓰기)
   const GRANT_CC_STATS: Record<string, string> = { 마비: "paralysis", 기절: "stun", 빙결: "freeze", 석화: "petrify", 수면: "sleep" };
   const GRANT_IMMUNITY_STATS: Record<string, string> = { "모든 피해 면역": "all_immunity", "행동 제어 면역": "cc_immunity" };
+  /**
+   * 상태이상 피해·적용 확률에 쓰는 시전자 스탯 (사용자 2026-12-06): 살아 있으면 지금 스탯,
+   * 죽었으면 장비(세트·반지 포함 1단계 스탯)·펫·진형만 남기고 다른 버프·[상시] 효과는 모두 뺀다
+   */
+  const statusSrcSnap = (u: UnitState) =>
+    u.alive
+      ? computeUnitCombatSnapshot(u)
+      : computeUnitCombatSnapshot({
+          ...u,
+          fifoMods: [],
+          permanentMods: u.permanentMods.filter((m) => (m.groupKey.startsWith("pet_") && !m.groupKey.startsWith("pet_enemy_")) || m.groupKey.startsWith("formation_")),
+        });
+  /** 마력 역류 수치: 피해 %·상한 %·전이 인원·전이 확률 (사전 > 스킬 상세, 6초월 '피해량 N%로 변경, 전이 대상 N명으로 변경') */
+  const backflowParams = (src: UnitState | null | undefined) => {
+    const raw = sourceRawFor(src, "마력 역류");
+    const mpS = dictMechanicParams("마력 역류", raw);
+    const g = dictGrants("마력 역류", raw).find((x) => x.key === "마력 역류");
+    let pct = mpS.percentage_1 ?? 12;
+    let count = g?.count ?? 3;
+    if (src && src.spec.transcendence >= 6) {
+      const all = [src.spec.basicSkill, ...src.spec.activeSkills, src.spec.passiveSkill, src.spec.awakeningSkill].map((k) => k?.rawExcerpt || "").join("\n");
+      const pm = all.match(/마력\s*역류\s*피해량\s*(\d+)%\s*로\s*변경/);
+      const cm = all.match(/마력\s*역류\s*전이\s*대상\s*(\d+)\s*명/);
+      if (pm) pct = Number(pm[1]);
+      if (cm) count = Number(cm[1]);
+    }
+    return { pct, capPct: mpS.percentage_2 ?? 90, count, chance: g?.chance ?? 100 };
+  };
+  /** 상태이상 부여: 시전자 효과 적중 vs 대상 효과 저항 (시전자 사망 시 장비·펫·진형 스탯) */
+  const applyStatusMod = (src: UnitState, target: UnitState, tpl: CompiledModifierTemplate): boolean => {
+    if (!target.alive) return false;
+    const pct = computeStatusSuccessPct(tpl.baseChance, statusSrcSnap(src), computeUnitCombatSnapshot(target));
+    if (!rng.chance(pct)) return false;
+    return addFifoMod(target, src.spec.unitId, { ...tpl, baseChance: 100 });
+  };
+  /**
+   * 마력 역류 전이 (사용자 2026-12-06): 만료(턴·턴 감소)되거나 보유자 사망 시, 하나마다 같은 팀 N명(보유자 제외)에게
+   * 각자 확률(멜키르 효과 적중 vs 받는 쪽 효과 저항)로 전이, 원래 지속 턴으로 새로 시작. 시전자가 죽어도 계속
+   */
+  const transferBackflow = (holder: UnitState, mods: FifoModifier[], why: string) => {
+    for (const bm of mods) {
+      const src = units.find((u) => u.spec.unitId === bm.sourceUnitId) ?? null;
+      if (!src) continue;
+      const bp = backflowParams(src);
+      const pool = units.filter((u) => u.alive && u !== holder && u.spec.side === holder.spec.side);
+      const picked: UnitState[] = [];
+      while (pool.length && picked.length < bp.count) picked.push(pool.splice(rng.int(pool.length), 1)[0]);
+      const got: string[] = [];
+      for (const r of picked) {
+        const ok = applyStatusMod(src, r, { key: "mana_backflow", label: bm.label || "마력 역류", kind: "debuff", stat: "mana_backflow", value: bm.value, turns: bm.initialTurns || 2, baseChance: bp.chance });
+        got.push(`${r.spec.name} ${ok ? "전이" : "실패"}`);
+      }
+      pushLog("expire_proc", `${holder.spec.name} 마력 역류 전이 (${why})`, got.length ? got.join(" / ") : "전이할 대상 없음", holder);
+    }
+  };
   /** 그 효과의 부가효과 상세가 있는 시전자 스킬 원문 (상세 수치가 사전보다 우선) */
   const sourceRawFor = (src: UnitState | null | undefined, effect: string): string | null => {
     if (!src) return null;
@@ -442,7 +497,7 @@ export function runNvsNBattle(params: {
       const chance = g.chance ?? 100;
       if (g.key === "쿨타임 증가" && (value <= 0 || holder.fifoMods.some((x) => x.stat === "cd_inc_immunity"))) continue;
       if (opts.roll === "status") {
-        const pct = src ? computeStatusSuccessPct(chance, computeUnitCombatSnapshot(src), computeUnitCombatSnapshot(holder)) : chance;
+        const pct = src ? computeStatusSuccessPct(chance, statusSrcSnap(src), computeUnitCombatSnapshot(holder)) : chance;
         if (!rng.chance(pct)) continue;
       } else if (chance < 100 && !rng.chance(chance)) continue;
       if (g.key === "피해 무효화") {
@@ -864,7 +919,7 @@ export function runNvsNBattle(params: {
   /** 표식 2중첩 발동 효과 (원문 부가효과 상세내용) */
   const runMarkEffect = (name: string, src: UnitState | null, target: UnitState) => {
     if (!target.alive) return;
-    const srcSnap = src ? computeUnitCombatSnapshot(src) : null;
+    const srcSnap = src ? statusSrcSnap(src) : null;
     if (name === "실타래") {
       // 대상: 턴제 버프 감소 1턴, 시전자 공격력 20% 추가 고정 피해 / 자신: 마법 공격력 15% 증가 1중첩 [최대 8중첩]
       reduceEnemyBuffTurns(target, 1, src);
@@ -1031,7 +1086,7 @@ export function runNvsNBattle(params: {
         return false;
       }
       const srcUnit = units.find((u) => u.spec.unitId === sourceUnitId);
-      const srcSnap = srcUnit ? computeUnitCombatSnapshot(srcUnit) : null;
+      const srcSnap = srcUnit ? statusSrcSnap(srcUnit) : null;
       const dotMult = Math.max(
         0,
         (1 + (srcSnap?.dotDmgUpPct ?? 0) / 100) * (1 + snap.incomingDotDmgPct / 100)
@@ -1057,10 +1112,14 @@ export function runNvsNBattle(params: {
       return true;
     }
 
+    // 마력 역류 (사용자 2026-12-06): 하나하나 자기 지속 턴을 가진 별개 디버프, 최대 N개(툴팁 7)
+    if (tpl.stat === "mana_backflow") {
+      const cap = mp("마력 역류", "count_1", 7);
+      if (target.fifoMods.filter((m) => m.stat === "mana_backflow").length >= cap) return false;
+      tpl = { ...tpl, key: `mana_backflow_${globalModSeq}`, maxStacks: 1 };
+    }
     const defaultMaxStacks =
-      tpl.stat === "mana_backflow"
-        ? 7
-        : tpl.stat === "bomb"
+      tpl.stat === "bomb"
         ? 3
         : tpl.maxStacks ?? 1;
     const existing = target.fifoMods.find(
@@ -1073,6 +1132,7 @@ export function runNvsNBattle(params: {
           defaultMaxStacks === 1 &&
           (m.maxStacks ?? 1) === 1 &&
           tpl.stat !== "shield" &&
+          tpl.stat !== "mana_backflow" &&
           tpl.kind !== "dot" &&
           tpl.kind !== "cc")
     );
@@ -1243,7 +1303,9 @@ export function runNvsNBattle(params: {
     target.immortalityTurnsRemaining = 0;
     target.allDamageImmuneTurns = 0;
     target.deathCount += 1;
+    const deadBackflows = target.fifoMods.filter((m) => m.stat === "mana_backflow");
     target.fifoMods = [];
+    if (deadBackflows.length) transferBackflow(target, deadBackflows, "사망");
     if (killer) killer.kills += 1;
     const emit = () => {
       pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
@@ -1309,7 +1371,7 @@ export function runNvsNBattle(params: {
   ) => {
     if (!target.alive) return;
     const src = units.find((u) => u.spec.unitId === m.sourceUnitId) ?? null;
-    const srcSnap = src ? computeUnitCombatSnapshot(src) : null;
+    const srcSnap = src ? statusSrcSnap(src) : null;
     const tSnap = computeUnitCombatSnapshot(target);
 
     if (m.stat === "freeze") {
@@ -1333,6 +1395,8 @@ export function runNvsNBattle(params: {
         : "즉사 지속시간 만료로 즉시 사망";
       if (target.authorityAvailable) target.authorityAvailable = false;
       killUnitFromImmortalityLoss(target, expireMsg, src);
+    } else if (m.stat === "mana_backflow" && (reason === "natural_tick" || reason === "turn_reduction")) {
+      transferBackflow(target, [m], "만료");
     } else if (m.stat === "bomb" && reason !== "dispel") {
       const stacks = Math.max(1, m.stacks);
       const atk = srcSnap ? srcSnap.atk : 1000;
@@ -1651,7 +1715,7 @@ export function runNvsNBattle(params: {
         if (done?.length)
           activeEffectNotes?.push({ kind: "cd", text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cdSec}초` });
         if (done === null && cdSec > 0 && !target.fifoMods.some((x) => x.stat === "cd_inc_immunity")) {
-          const srcSnap = srcUnit ? computeUnitCombatSnapshot(srcUnit) : null;
+          const srcSnap = srcUnit ? statusSrcSnap(srcUnit) : null;
           const effPct = srcSnap ? computeStatusSuccessPct(100, srcSnap, computeUnitCombatSnapshot(target)) : 100;
           if (rng.chance(effPct)) {
             increaseCooldowns(target, cdSec);
@@ -1760,7 +1824,7 @@ export function runNvsNBattle(params: {
         applyHeal(attacker, attacker, Math.floor((directDmgDealt * mp("빙극", "percentage_1", 100)) / 100), "빙극 회복");
       }
       const fCaster = units.find((u) => u.spec.unitId === glacialMod.sourceUnitId) ?? attacker;
-      const fcSnap = fCaster ? computeUnitCombatSnapshot(fCaster) : null;
+      const fcSnap = fCaster ? statusSrcSnap(fCaster) : null;
       const rSnap = computeUnitCombatSnapshot(receiver);
       const rawGlacial = Math.floor(receiver.maxHp * (mp("빙극", "percentage_2", 60) / 100) * (467 / (rSnap.def * 0.6 + 467)));
       const capGlacial = fcSnap ? Math.floor(fcSnap.atk * 4.0) : rawGlacial;
@@ -1774,21 +1838,23 @@ export function runNvsNBattle(params: {
       }
     }
 
-    // 5. 마력 역류 (피격 시 최대HP 12%, 시전자 공 90% 상한 x 적용 개수)
-    const backflowMod = receiver.fifoMods.find((m) => m.stat === "mana_backflow");
-    if (backflowMod && receiver.alive) {
-      const bfCaster = units.find((u) => u.spec.unitId === backflowMod.sourceUnitId) ?? attacker;
-      const bfSnap = bfCaster ? computeUnitCombatSnapshot(bfCaster) : null;
-      const perStack = Math.min(
-        Math.floor(receiver.maxHp * (mp("마력 역류", "percentage_1", 12) / 100)),
-        bfSnap ? Math.floor(bfSnap.atk * (mp("마력 역류", "percentage_2", 90) / 100)) : Math.floor(receiver.maxHp * (mp("마력 역류", "percentage_1", 12) / 100))
-      );
-      const bfDmg = Math.max(0, perStack * Math.max(1, backflowMod.stacks));
+    // 5. 마력 역류 (피격 시 하나마다 최대 생명력 12%(6초월 15%), 하나마다 시전자 공격력 90% 상한, 시전자 사망 시 장비·펫·진형 스탯)
+    const backflows = receiver.fifoMods.filter((m) => m.stat === "mana_backflow");
+    if (backflows.length && receiver.alive) {
+      let bfDmg = 0;
+      let bfCaster: UnitState | null = null;
+      for (const bm of backflows) {
+        const c = units.find((u) => u.spec.unitId === bm.sourceUnitId) ?? attacker;
+        bfCaster = bfCaster ?? c;
+        const bp = backflowParams(c);
+        const raw = Math.floor(receiver.maxHp * (bp.pct / 100));
+        bfDmg += c ? Math.min(raw, Math.floor(statusSrcSnap(c).atk * (bp.capPct / 100))) : raw;
+      }
       if (bfDmg > 0) {
         const res = applyDirectSingleHpDamage(bfCaster, receiver, bfDmg, true, false);
         activeEffectNotes?.push({
           kind: "debuff",
-          text: `[마력 역류 피해] ${receiver.spec.name}: ${bfDmg.toLocaleString()} (${backflowMod.stacks}개, 실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[마력 역류 피해] ${receiver.spec.name}: ${bfDmg.toLocaleString()} (${backflows.length}개, 실피해 ${res.hpLoss.toLocaleString()})`,
         });
       }
     }
@@ -1797,7 +1863,7 @@ export function runNvsNBattle(params: {
     if (freezeMod && receiver.alive) {
       receiver.fifoMods = receiver.fifoMods.filter((m) => m.uid !== freezeMod.uid);
       const fCaster = units.find((u) => u.spec.unitId === freezeMod.sourceUnitId) ?? attacker;
-      const fcSnap = fCaster ? computeUnitCombatSnapshot(fCaster) : null;
+      const fcSnap = fCaster ? statusSrcSnap(fCaster) : null;
       const rSnap = computeUnitCombatSnapshot(receiver);
       const rawFreeze = Math.floor(receiver.maxHp * (mp("빙결", "percentage_1", 40) / 100) * (467 / (rSnap.def * (1 - mp("빙결", "percentage_2", 40) / 100) + 467)));
       const capFreeze = fcSnap ? Math.floor(fcSnap.atk * (mp("빙결", "percentage_3", 300) / 100)) : rawFreeze;
@@ -2283,7 +2349,9 @@ export function runNvsNBattle(params: {
       defender.shield = 0;
       defender.shieldMax = 0;
       defender.deathCount += 1;
+      const deadBackflows = defender.fifoMods.filter((m) => m.stat === "mana_backflow");
       defender.fifoMods = [];
+      if (deadBackflows.length) transferBackflow(defender, deadBackflows, "사망");
       if (defender.spec.awakeningSkill && !defender.awakeningUsed && defender.awakeningGauge > 0) {
         defender.awakeningGauge = Math.max(
           0,
@@ -3898,7 +3966,7 @@ export function runNvsNBattle(params: {
             let sum = 0;
             for (const mod of use) {
               const src = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? caster;
-              const cSnap = computeUnitCombatSnapshot(src);
+              const cSnap = statusSrcSnap(src);
               const tick = computeDotTick({
                 casterSnapAtk: cSnap.atk,
                 casterMaxHp: src.maxHp,
@@ -5087,6 +5155,7 @@ export function runNvsNBattle(params: {
 
   const hookRt: HookRuntime = {
     applyEffectGrants,
+    applyStatusMod,
     units,
     rng,
     turn,
@@ -5629,7 +5698,7 @@ export function runNvsNBattle(params: {
           run: () => {
             if (!actor.alive) return;
             const caster = units.find((u) => u.spec.unitId === mod.sourceUnitId) ?? actor;
-            const cSnap = computeUnitCombatSnapshot(caster);
+            const cSnap = statusSrcSnap(caster);
             const aSnap = computeUnitCombatSnapshot(actor);
             const bleedCnt = actor.fifoMods.filter(
               (m) => m.stat === "bleed" || m.stat === "split_bleed"

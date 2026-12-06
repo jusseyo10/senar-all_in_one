@@ -872,6 +872,13 @@ export function createWatchTable(rt: WatchRuntime) {
           for (const ev of emitLater.splice(0)) emit(ev);
           return;
         }
+        // 마력 역류 (멜키르 2초월 '모든 공격 3회 발동 시'): 상태이상 부여 (효과 적중 vs 저항), 만료·사망 전이는 엔진
+        if (effName2 === "마력 역류") {
+          const chM = op.coeffOrValue.match(/(\d+)%\s*확률/);
+          const got = targets.map((t) => `${t.spec.name} ${rt.applyStatusMod(owner, t, { key: "mana_backflow", label: "마력 역류", kind: "debuff", stat: "mana_backflow", value: 1, turns: turns || 1, baseChance: chM ? Number(chM[1]) : 100 }) ? "적용" : "실패"}`);
+          rt.pushLog("passive_proc", label, `마력 역류: ${got.join(" / ")}`, owner);
+          return;
+        }
         rt.pushLog("passive_proc", label, `${name}: 영웅 고유 효과라 아직 실행 안 함`, owner);
         return;
       }

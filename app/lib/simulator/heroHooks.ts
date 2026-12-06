@@ -31,6 +31,8 @@ export interface EffectGrantOpts {
 }
 
 export interface HookRuntime {
+  /** 상태이상 부여: 시전자 효과 적중 vs 대상 효과 저항으로 굴린 뒤 붙임 (시전자 사망 시 장비·펫·진형 스탯) */
+  applyStatusMod: (src: UnitState, target: UnitState, tpl: CompiledModifierTemplate) => boolean;
   /** 효과 사전 하위 부여 실행 (holder 대상). 반환 = 로그용 글 목록, 사전에 부여가 없으면 null */
   applyEffectGrants: (effect: string, holder: UnitState, opts: EffectGrantOpts) => string[] | null;
   units: UnitState[];

@@ -923,6 +923,14 @@ function parseDamageAndEffectsFromText(
       });
     }
 
+    // 마력 역류 (멜키르): 하나하나 자기 지속 턴, 최대 7개, 만료·사망 시 전이 (battleEngine transferBackflow, 2026-12-06)
+    if (/마력\s*역류\s*\[/.test(ln) && /확률/.test(ln) && !/면역|변경/.test(ln)) {
+      appliedModifiers.push({
+        side: curTargetSide,
+        ...modTargetOverride,
+        mod: { key: "mana_backflow", label: "마력 역류", kind: "debuff", stat: "mana_backflow", value: 1, turns, baseChance: chance, timing: modTiming, lineIndex: li, requireAllyRole },
+      });
+    }
     // 악성 채무 (오르카): 수정 결정과 같은 구조 — 피격 N회 디버프(해제 가능), 채우면 사라지고 하위 부여 (2026-12-06)
     if (/악성\s*채무/.test(ln) && !/면역/.test(ln)) {
       const hitM = ln.match(/\[피격\s*(\d+)회\]/);
@@ -1648,7 +1656,7 @@ function parseDamageAndEffectsFromText(
               matchedMod.mod.baseChance = activeOp.chancePct;
               // 링크 감소율은 원문 파싱(스킬 강화 '링크 시 피해 감소율' 반영)을 그대로 둔다
               // op 수치는 크기만(부호 없음). 원문 파싱이 감소(음수)로 본 효과는 부호를 유지
-              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link" && matchedMod.mod.stat !== "debt") {
+              if (activeOp.payload?.value !== undefined && matchedMod.mod.stat !== "link" && matchedMod.mod.stat !== "debt" && matchedMod.mod.stat !== "mana_backflow") {
                 const ov = activeOp.payload.value;
                 matchedMod.mod.value = matchedMod.mod.value < 0 && ov > 0 ? -ov : ov;
               }
