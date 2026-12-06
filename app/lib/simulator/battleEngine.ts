@@ -1262,20 +1262,28 @@ export function runNvsNBattle(params: {
         const ind = defender.spec.survival.indomitable!;
         defender.indomitableHitsRemaining = Math.max(1, ind.hits);
         defender.initialIndomitableHits = defender.indomitableHitsRemaining;
-        // 불굴 = 생명력 1 고정으로 부활: '불굴 발동 시 회복'(동영·카구라)도 불굴 중엔 적용 안 됨 (사용자 2026-12-06)
-        const initHeal = 0;
+        // 불굴 = 생명력 1 고정으로 부활. '불굴 발동 시 시전자 공격력 N% 회복'(동영·카구라)은 아군 전체 회복,
+        // 본인은 불굴 중이라 회복 X(생명력 1 유지) (사용자 2026-12-06)
         defender.hp = 1;
         const emit = () => {
           if (defender.transformBuff) setTransform(defender, null); // 불굴도 사망 후 부활 → 변신 초기화
           resetOnRevival(defender);
           applyReviveExtras(defender);
           onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
+          const healed: string[] = [];
+          if (ind.healAtkCoeff && ind.healAtkCoeff > 0) {
+            const cSnap = computeUnitCombatSnapshot(defender);
+            for (const a of units) {
+              if (!a.alive || a.spec.side !== defender.spec.side) continue;
+              const v = computeHealValue({ casterSnap: cSnap, casterMaxHp: defender.maxHp, targetMaxHp: a.maxHp, targetSnap: computeUnitCombatSnapshot(a), basis: "caster_atk", coeff: ind.healAtkCoeff });
+              const got = applyHeal(defender, a, v, "불굴 발동 시 회복");
+              if (got > 0) healed.push(`${a.spec.name} +${got.toLocaleString()}`);
+            }
+          }
           pushLog(
             "survival",
             `${defender.spec.name} 불굴 발동!`,
-            initHeal > 0
-              ? `생명력 1 부활 + ${initHeal.toLocaleString()} 즉시 회복 (피격 ${defender.indomitableHitsRemaining}회 버팀)`
-              : `생명력 1로 부활 (피격 ${defender.indomitableHitsRemaining}회 버팀)`,
+            `생명력 1로 부활 (피격 ${defender.indomitableHitsRemaining}회 버팀)${healed.length ? ` · 아군 회복: ${healed.join(", ")}` : ""}`,
             defender
           );
           watch?.emit({ type: "indomitable", unit: defender });
