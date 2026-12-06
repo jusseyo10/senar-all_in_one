@@ -2342,6 +2342,82 @@ function buildWatchGroups(
   return out;
 }
 
+/**
+ * 패시브 op 로 만든 생존 칸 (C 4단계, 2026-12-06). 자신 대상 op 만 본다.
+ * 원문 해석(compileHeroSurvivalAndPassives)과 같은 칸 이름을 쓰고, 원문에 없는 칸은 만들지 않는다(부활 시 각성 게이지 등은 원문 몫).
+ */
+export function survivalFromOps(pOps: import("./simTypes").EditableMicroOp[]): CompiledSurvivalSpec {
+  const out: CompiledSurvivalSpec = {};
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : undefined);
+  const eff = (o: import("./simTypes").EditableMicroOp) => String(o.payload?.effectName ?? o.name ?? "").replace(/^-/, "").trim();
+  const selfOps = pOps.filter((o) => !o.targetSide || o.targetSide === "self");
+  // 조건이 붙은 것(생명력 N% 이하·부활 시·발동 시 등)은 개전 효과가 아님
+  const startOps = selfOps.filter((o) => o.triggerType === "on_battle_start" || o.triggerType === "always");
+  const roleOf = (o: import("./simTypes").EditableMicroOp) => {
+    const m = `${o.condition ?? ""} ${o.coeffOrValue ?? ""}`.match(/(공격|마법|방어|지원|만능)형\s*(?:영웅이?\s*)?(\d+)명\s*이상/);
+    return m ? { role: m[1], minCount: Number(m[2]) } : undefined;
+  };
+  // 권능 + '권능 발동 시 … 보호막'
+  if (selfOps.some((o) => eff(o) === "권능" && o.opKind === "survival")) {
+    const sh = pOps.find((o) => o.opKind === "shield" && /권능\s*발동/.test(`${o.condition ?? ""} ${o.coeffOrValue ?? ""}`));
+    out.authority = { shieldAtkRatio: sh ? (num(sh.payload?.value) ?? 0) / 100 : 0, shieldTurns: sh ? num(sh.payload?.durationValue) ?? 0 : 0 };
+  }
+  const reviveOps = selfOps.filter((o) => o.opKind === "revive" && o.triggerType === "on_death");
+  const plain = reviveOps.find((o) => !o.payload?.reviveState);
+  if (plain && num(plain.payload?.value)) {
+    out.revive = { hpRatio: Number(plain.payload!.value) / 100 };
+    // '부활 시' 붙은 무효화·위장·각성 게이지
+    for (const o of selfOps.filter((x) => x.triggerParam === "on_revive")) {
+      const e = eff(o);
+      if (/피해\s*무효화$/.test(e) && num(o.payload?.value)) out.revive.nullifyHits = Math.max(out.revive.nullifyHits ?? 0, Number(o.payload!.value));
+      else if (e === "위장") out.revive.camouflageTurns = num(o.payload?.durationValue) ?? 2;
+      else if (o.opKind === "awakening_gauge" && num(o.payload?.amount)) out.revive.awGaugeGain = Number(o.payload!.amount);
+    }
+  }
+  // 불사: 생존 op(강화 '턴 상승' 반영) > 부활 op 의 턴
+  const imSurv = selfOps.find((o) => o.opKind === "survival" && eff(o) === "불사" && o.triggerType === "on_death");
+  const imRev = reviveOps.find((o) => o.payload?.reviveState === "불사");
+  if (imSurv || imRev) out.immortality = { turns: num(imSurv?.payload?.durationValue) ?? num(imRev?.payload?.durationValue) ?? 2 };
+  const inSurv = selfOps.find((o) => o.opKind === "survival" && eff(o) === "불굴" && o.triggerType === "on_death");
+  const inRev = reviveOps.find((o) => o.payload?.reviveState === "불굴");
+  if (inSurv || inRev) {
+    out.indomitable = {
+      hits: num(inRev?.payload?.durationValue) ?? num(inSurv?.payload?.hits) ?? 8,
+      gainOnEnemyDeath: num(inSurv?.payload?.gainOnEnemyDeath) ?? 1,
+    };
+    const h = pOps.find((o) => o.opKind === "heal" && o.triggerParam === "on_indomitable" && num(o.payload?.value));
+    if (h) out.indomitable.healAtkCoeff = Number(h.payload!.value) / 100;
+  }
+  // 고통 감내 [상시]: 문턱(최대 생명력 N%)은 op 값, 나눠 받는 75%·5턴은 효과 상세 공통값
+  const pain = selfOps.find((o) => eff(o) === "고통 감내" && o.triggerType === "always");
+  if (pain) out.painEndurance = { thresholdPct: num(pain.payload?.value) ?? 10, spreadPct: 75, turns: 5 };
+  for (const o of startOps) {
+    const e = eff(o);
+    const role = roleOf(o);
+    if (o.opKind !== "survival" && o.opKind !== "shield") continue;
+    if (e === "축복" && num(o.payload?.value)) {
+      const r = Number(o.payload!.value) / 100;
+      if (role) out.blessingConditional = { ratio: r, requireAllyRole: role };
+      else out.blessingRatio = Math.min(out.blessingRatio ?? 1, r);
+    } else if (/^(?:모든\s*)?피해\s*무효화$/.test(e) && num(o.payload?.value)) {
+      out.nullifyHits = Math.max(out.nullifyHits ?? 0, Number(o.payload!.value));
+      if (role) out.nullifyRequireAllyRole = role;
+    } else if (/^(?:모든\s*)?피해\s*면역$/.test(e) && num(o.payload?.durationValue)) {
+      out.startingAllImmunityTurns = Math.max(out.startingAllImmunityTurns ?? 0, Number(o.payload!.durationValue));
+    } else if (e === "위장") {
+      out.startingCamouflageTurns = Math.max(out.startingCamouflageTurns ?? 0, num(o.payload?.durationValue) ?? 2);
+    } else if (o.opKind === "shield" && o.triggerType === "on_battle_start" && num(o.payload?.value)) {
+      const b = String(o.payload?.basis ?? "");
+      out.startingShieldRatio = {
+        basis: /max_hp/.test(b) ? "max_hp" : /def/.test(b) ? "def" : "atk",
+        coeff: Number(o.payload!.value) / 100,
+        turns: num(o.payload?.durationValue) ?? 3,
+      };
+    }
+  }
+  return out;
+}
+
 function compileHeroSurvivalAndPassives(params: {
   hero: SimHeroData;
   passiveText: string;
@@ -2430,35 +2506,15 @@ function compileHeroSurvivalAndPassives(params: {
     };
   }
 
-  // op 가 기준 (C 3단계, 2026-12-06): 영웅 패시브의 권능 보호막·부활 HP·불사 턴·불굴 횟수는 op 값.
-  // 원문에만 있고 op 가 없는 것(쥬다스 6성 권능)은 가짜가 아니라 op 빈칸이라 원문 값 유지 → 5단계에서 채움. 장신구 반지는 아래에서 따로 합침
-  // (원문 해석은 '사망 시 생명력 55%로 부활' 을 기본값 80% 와 큰 쪽으로 잡아 아멜리아 6성이 80% 로 부활했음)
-  {
-    const pOps = params.passiveOps ?? [];
-    if (pOps.length) {
-      const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : undefined);
-      const reviveOps = pOps.filter((o) => o.opKind === "revive" && o.triggerType === "on_death" && o.targetSide !== "ally" && o.targetSide !== "enemy");
-      const stateOf = (o: import("./simTypes").EditableMicroOp) => String(o.payload?.reviveState ?? "");
-      // 권능
-      if (survival.authority) {
-        const sh = pOps.find((o) => o.opKind === "shield" && /권능\s*발동/.test(`${o.condition ?? ""} ${o.coeffOrValue ?? ""}`));
-        if (sh && num(sh.payload?.value)) {
-          survival.authority = { shieldAtkRatio: Number(sh.payload!.value) / 100, shieldTurns: num(sh.payload?.durationValue) ?? survival.authority.shieldTurns };
-        }
-      }
-      // 부활 (불사·불굴 상태 부활은 아래 칸 몫)
-      const plain = reviveOps.find((o) => !stateOf(o));
-      if (survival.revive && plain && num(plain.payload?.value) && (plain.payload?.basis ?? "target_max_hp") === "target_max_hp") {
-        survival.revive.hpRatio = Number(plain.payload!.value) / 100;
-      }
-      // 불사: '불사 상태로 부활 [N턴]' op 의 턴
-      const imOp = reviveOps.find((o) => stateOf(o) === "불사");
-      if (survival.immortality && imOp && num(imOp.payload?.durationValue)) survival.immortality.turns = Number(imOp.payload!.durationValue);
-      // 불굴: '불굴 상태로 부활 [피격 N회]' op 의 횟수
-      const inOp = reviveOps.find((o) => stateOf(o) === "불굴");
-      if (survival.indomitable && inOp && num(inOp.payload?.durationValue)) survival.indomitable.hits = Number(inOp.payload!.durationValue);
-    }
-  }
+  // op 가 기준 (C 3·4단계, 2026-12-06): 영웅 패시브 생존 칸은 op(survivalFromOps) 값. 원문에만 있는 부가값(부활 시 각성 게이지 등)은 그대로 둠.
+  // 원문에만 있고 op 가 없는 것(쥬다스 6성 권능)은 op 빈칸이라 원문 값 유지 → 5단계에서 채움. 장신구 반지는 아래에서 따로 합침
+  // (원문 해석 오류 예: 아멜리아 6성 부활 55% → 80%, 오르카 6성 강화 '턴 상승: 불사 [3턴 지속]' 미적용, 스쿨드 강화 OFF 에도 무효화 4회)
+  const opSurv: CompiledSurvivalSpec = params.passiveOps?.length ? survivalFromOps(params.passiveOps) : {};
+  if (opSurv.authority) survival.authority = { ...survival.authority, ...opSurv.authority };
+  if (opSurv.revive) survival.revive = { ...survival.revive, ...opSurv.revive };
+  if (opSurv.immortality) survival.immortality = { ...survival.immortality, ...opSurv.immortality };
+  if (opSurv.indomitable) survival.indomitable = { ...survival.indomitable, ...opSurv.indomitable };
+  if (opSurv.painEndurance) survival.painEndurance = { ...survival.painEndurance, ...opSurv.painEndurance };
 
   // Merge Main & Refined Ring Survival (never duplicate, highest grade wins!)
   const ringInputs = [
@@ -2533,7 +2589,7 @@ function compileHeroSurvivalAndPassives(params: {
     if (shUp && survival.startingShieldRatio && selfHdr) survival.startingShieldRatio.coeff = Number(shUp[2]) / 100;
     // '턴 상승 : 불사 지속 3턴' (베인·실비아), '턴 상승 : 위장 지속 3턴' (제인)
     const tuImm = ln.match(/턴\s*상승\s*[:：]\s*불사\s*지속\s*(\d+)\s*턴/);
-    if (tuImm && survival.immortality && selfHdr) survival.immortality = { ...survival.immortality, turns: Number(tuImm[1]) };
+    if (tuImm && survival.immortality && selfHdr && !opSurv.immortality) survival.immortality = { ...survival.immortality, turns: Number(tuImm[1]) };
     const tuCam = ln.match(/턴\s*상승\s*[:：]\s*위장\s*지속\s*(\d+)\s*턴/);
     if (tuCam && survival.startingCamouflageTurns && selfHdr) survival.startingCamouflageTurns = Number(tuCam[1]);
     // '횟수 상승 : 모든 피해 무효화 횟수 4회' (스쿨드·카일 개전 무효화)
@@ -2598,6 +2654,15 @@ function compileHeroSurvivalAndPassives(params: {
       }
     }
   }
+
+  // 개전 무효화·면역·위장·보호막도 op 값 (C 4단계)
+  if (opSurv.blessingConditional && !survival.blessingConditional) survival.blessingConditional = opSurv.blessingConditional;
+  if (opSurv.blessingRatio && !survival.blessingConditional) survival.blessingRatio = Math.min(survival.blessingRatio ?? 1, opSurv.blessingRatio);
+  if (opSurv.nullifyHits) survival.nullifyHits = opSurv.nullifyHits;
+  if (opSurv.nullifyRequireAllyRole) survival.nullifyRequireAllyRole = opSurv.nullifyRequireAllyRole;
+  if (opSurv.startingAllImmunityTurns) survival.startingAllImmunityTurns = opSurv.startingAllImmunityTurns;
+  if (opSurv.startingCamouflageTurns) survival.startingCamouflageTurns = opSurv.startingCamouflageTurns;
+  if (opSurv.startingShieldRatio) survival.startingShieldRatio = opSurv.startingShieldRatio;
 
   // Parse permanent self & team buffs/debuffs in passive
   let curSide:
