@@ -1279,7 +1279,7 @@ export function runNvsNBattle(params: {
               const fixed = isHpFixedSurvival(a);
               const got = applyHeal(defender, a, v, "불굴 발동 시 회복");
               // 회복량과 실제로 오른 생명력(최대 생명력에서 잘림)을 같이 보여 줌 (사용자 2026-12-06)
-              healed.push(fixed ? `${a.spec.name} ${v.toLocaleString()} (불사·불굴 상태, 변동 없음)` : got === v ? `${a.spec.name} +${got.toLocaleString()}` : `${a.spec.name} ${v.toLocaleString()} (실제 +${got.toLocaleString()})`);
+              healed.push(fixed ? `${a.spec.name} (불사·불굴 상태, 변동 없음)` : got === v ? `${a.spec.name} +${got.toLocaleString()}` : `${a.spec.name} ${v.toLocaleString()} (실제 +${got.toLocaleString()})`);
             }
           }
           pushLog(
