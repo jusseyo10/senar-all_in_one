@@ -1698,6 +1698,21 @@ function parseDamageAndEffectsFromText(
             }
           }
         }
+        // op 가 기준 (C 1단계, 2026-12-06): 원문 해석이 만든 효과 중 같은 이름 op 가 하나도 없는 것은 버린다
+        // (예: '약점 공격 피해량 증가' 줄에서 생기던 가짜 '피해량 증가 20'). 이름이 같은 op 가 있으면 다른 실행기 몫이라 그대로 둔다
+        {
+          const nk2 = (x: string) => x.replace(/\s+/g, "").replace(/^-/, "").replace(/[\[\]]/g, "").replace(/^표식:/, "").replace(/^모든/, "").replace(/\d+중첩$/, "");
+          const opNames = new Set<string>();
+          for (const o of rawOps) {
+            const h = hydrateMicroOpV2(o);
+            opNames.add(nk2(h.name || ""));
+            if (h.payload?.effectName) opNames.add(nk2(String(h.payload.effectName)));
+            for (const v of h.variants ?? []) opNames.add(nk2(v.name || ""));
+          }
+          compiledSpec.appliedModifiers = compiledSpec.appliedModifiers.filter(
+            (m) => opMatchedMods.has(m) || opNames.has(nk2(m.mod.label)) || [...opNames].some((n) => n.endsWith(nk2(m.mod.label)) && /면역$/.test(n))
+          );
+        }
         compiledSpec.microOps = activeOps;
         // '방어 무시 효율 증가 N%' (백룡 6초월) = 방어 무시 % 가 N 으로 바뀜. DB op 값보다 우선
         if (condScan.ignoreDefOverride !== undefined) compiledSpec.ignoreDefensePct = condScan.ignoreDefOverride;
@@ -2702,6 +2717,44 @@ function compileHeroSurvivalAndPassives(params: {
         max: Math.max(Number(bm?.[2] ?? 0), Number(sm?.[2] ?? 0)) || 6,
         ...(rm ? { requireAllyRole: { role: rm[1], minCount: Number(rm[2]) } } : {}),
       };
+    }
+  }
+
+  // op 가 기준 (C 1단계, 2026-12-06): 패시브 [상시] 효과는 같은 이름 op 가 있을 때만 걸고, 수치는 op 값(강화·초월 반영)을 쓴다.
+  // 원문 표(permMap)·고유 효과 상세에서 만든 것만 대상 (반격·엄호 확률은 아래 칸이 따로 만듦)
+  const pOps = params.passiveOps ?? [];
+  if (pOps.length) {
+    const nk = (x: string) => x.replace(/\s+/g, "").replace(/^-/, "").replace(/[\[\]]/g, "").replace(/^표식:/, "").replace(/^모든/, "").replace(/\d+중첩$/, "");
+    const byName = new Map<string, import("./simTypes").EditableMicroOp[]>();
+    for (const o of pOps) {
+      for (const n of new Set([nk(o.name || ""), nk(String(o.payload?.effectName ?? ""))])) {
+        if (!n) continue;
+        byName.set(n, [...(byName.get(n) ?? []), o]);
+      }
+    }
+    const fromText = (m: CompiledModifierTemplate) => m.key === `${hero.id}_${m.stat}` || m.key.startsWith("custom_");
+    // 같은 이름 op 가 없으면 버림. '공격력 비례 X' 처럼 이름 끝이 같은 op 는 다른 실행기 몫이라 그대로 둠
+    const keep = (m: CompiledModifierTemplate) =>
+      !fromText(m) || byName.has(nk(m.label)) || [...byName.keys()].some((n) => n.endsWith(nk(m.label)));
+    // 수치: 이름이 정확히 같은 op 하나의 % 값 (여러 스탯을 가진 고유 효과(custom_)는 상세 값 유지)
+    const opValue = (m: CompiledModifierTemplate) => {
+      if (!m.key.startsWith(`${hero.id}_`)) return undefined;
+      const os = byName.get(nk(m.label)) ?? [];
+      const vs = [...new Set(os.map((o) => o.payload?.value).filter((x): x is number => typeof x === "number" && x > 0))];
+      // 같은 이름 op 가 서로 다른 값이면(헤브니아: 자신 25·아군 19) 어느 쪽 값인지 몰라 원문 값 유지
+      return vs.length === 1 ? vs[0] : undefined;
+    };
+    for (let i = permanentMods.length - 1; i >= 0; i--) {
+      const m = permanentMods[i];
+      if (!keep(m)) { permanentMods.splice(i, 1); continue; }
+      const v = opValue(m);
+      if (v !== undefined) m.value = m.value < 0 ? -v : v;
+    }
+    for (let i = teamAuras.length - 1; i >= 0; i--) {
+      const m = teamAuras[i].mod;
+      if (!keep(m)) { teamAuras.splice(i, 1); continue; }
+      const v = opValue(m);
+      if (v !== undefined) m.value = m.value < 0 ? -v : v;
     }
   }
 
