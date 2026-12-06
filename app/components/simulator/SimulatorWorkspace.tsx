@@ -245,7 +245,9 @@ export default function SimulatorWorkspace({
           accessories: AccessoryItem[];
           pets: PetItem[];
           decks: RawDeckRow[];
+          effects?: SimCatalog["effects"];
           opTiming?: Record<string, string>;
+          dispelRules?: Record<string, string>;
         }>;
       })
       .then((data) => {
@@ -255,8 +257,11 @@ export default function SimulatorWorkspace({
           gearSets: data.gearSets ?? gearSets,
           accessories: data.accessories ?? accessories,
           pets: data.pets ?? pets,
+          // 효과 사전(상세 수치·sub-op 기본값)과 해제 가능 규칙(16절)도 엔진에 넘김 (빠져 있던 것, 2026-12-06)
+          effects: data.effects ?? [],
           // 발동 시점 검토 값 (Dev-engine architecture 15절)
           opTiming: data.opTiming ?? {},
+          dispelRules: data.dispelRules ?? {},
         });
         const allDecks = data.decks ?? [];
         setSavedDecks(allDecks);
@@ -2096,6 +2101,7 @@ export default function SimulatorWorkspace({
                                                 {b.label}
                                                 {b.valueText ? ` ${b.valueText}` : ""} {b.turns}T
                                                 {b.stacks > 1 ? `×${b.stacks}` : ""}
+                                                {b.stackable ? " · 중첩" : ""}
                                                 {b.undispellable ? " · 해제불가" : ""}
                                               </span>
                                             ))}

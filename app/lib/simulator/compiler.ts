@@ -2926,25 +2926,32 @@ function compileHeroSurvivalAndPassives(params: {
   if (opSurv.painEndurance) survival.painEndurance = { ...survival.painEndurance, ...opSurv.painEndurance };
 
   // Merge Main & Refined Ring Survival (never duplicate, highest grade wins!)
+  // 반지 수치는 DB 반지 설명(effect_text_6star)에서 읽음 (사용자 2026-12-06: 권능 반지 보호막 = 발동 시점 공격력 N% [해제불가]).
+  // 설명이 비었거나 문형이 다르면 예전 성급 표로.
   const ringInputs = [
-    { name: mainAccName, grade: mainAccGrade },
-    { name: refAccName, grade: refAccGrade },
+    { name: mainAccName, grade: mainAccGrade, text: params.mainAccText },
+    { name: refAccName, grade: refAccGrade, text: params.refAccText },
   ];
   for (const rg of ringInputs) {
     if (!rg.name) continue;
+    const txt = String(rg.text || "");
     if (rg.name.includes("권능")) {
-      const ratio = rg.grade === 6 ? 1.5 : rg.grade === 5 ? 0.75 : 0.3;
-      const turns = rg.grade === 6 ? 4 : rg.grade === 5 ? 3 : 2;
+      const sm = txt.match(/공격력\s*(\d+(?:\.\d+)?)%\s*보호막\s*\[?(\d+)\s*턴/);
+      const ratio = sm ? Number(sm[1]) / 100 : rg.grade === 6 ? 1.5 : rg.grade === 5 ? 0.75 : 0.3;
+      const turns = sm ? Number(sm[2]) : rg.grade === 6 ? 4 : rg.grade === 5 ? 3 : 2;
+      const undisp = sm ? /\[\s*해제\s*불가\s*\]/.test(txt) : true;
       if (!survival.authority || ratio > survival.authority.shieldAtkRatio) {
-        survival.authority = { shieldAtkRatio: ratio, shieldTurns: turns };
+        survival.authority = { shieldAtkRatio: ratio, shieldTurns: turns, ...(undisp ? { shieldUndispellable: true } : {}) };
       }
     } else if (rg.name.includes("부활")) {
-      const ratio = rg.grade === 6 ? 1.0 : rg.grade === 5 ? 0.5 : 0.25;
+      const hm = txt.match(/생명력\s*(\d+(?:\.\d+)?)%로[^\n]*부활/);
+      const ratio = hm ? Number(hm[1]) / 100 : rg.grade === 6 ? 1.0 : rg.grade === 5 ? 0.5 : 0.25;
       if (!survival.revive || ratio > survival.revive.hpRatio) {
         survival.revive = { ...(survival.revive || {}), hpRatio: ratio };
       }
     } else if (rg.name.includes("불사")) {
-      const turns = rg.grade === 6 ? 3 : rg.grade === 5 ? 2 : 1;
+      const tm = txt.match(/불사\s*\[?(\d+)\s*턴/);
+      const turns = tm ? Number(tm[1]) : rg.grade === 6 ? 3 : rg.grade === 5 ? 2 : 1;
       if (!survival.immortality || turns > survival.immortality.turns) {
         survival.immortality = { turns };
       }

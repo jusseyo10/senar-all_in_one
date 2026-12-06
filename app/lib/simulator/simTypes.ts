@@ -353,7 +353,8 @@ export interface CompiledSkillSpec {
 }
 
 export interface CompiledSurvivalSpec {
-  authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number };
+  /** shieldUndispellable: 권능 보호막 [해제 불가] (권능 반지 설명) */
+  authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number; shieldUndispellable?: boolean };
   revive?: { hpRatio: number; awGaugeGain?: number; nullifyHits?: number; camouflageTurns?: number };
   immortality?: { turns: number; fromRingOnly?: boolean };
   indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number; /** 적군 사망 시 불굴 피격 횟수 증가 (탄지로 상세 1회, 2초월 2회) */ gainOnEnemyDeath?: number };
@@ -662,7 +663,12 @@ export interface UnitMiniSnapshot {
     kind: FifoModifier["kind"];
     turns: number;
     stacks: number;
+    /** 버프 해제·디버프 해제로 안 지워짐 (16절 규칙·[해제 불가]·중첩 버프·피해 면역·무효화) */
     undispellable?: boolean;
+    /** 중첩형 (최대 중첩 2 이상) */
+    stackable?: boolean;
+    /** 턴 감소(턴제 버프 감소 등)도 안 받음 */
+    turnReduceImmune?: boolean;
   }>;
   cooldowns: Array<{
     skillName: string;

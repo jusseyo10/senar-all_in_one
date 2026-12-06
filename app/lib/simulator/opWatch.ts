@@ -290,7 +290,8 @@ export function createWatchTable(rt: WatchRuntime) {
       case "revive":
         return t === "on_revive" && ev.unit === o;
       case "immortal":
-        return (t === "on_immortal" || (t === "on_revive" && Boolean(st.group.alsoOnImmortal))) && ev.unit === o;
+        // 불사 = 사망 후 생명력 1 고정으로 부활 → '자신 부활 시' 도 발동 (아일린 청천벽력, 사용자 2026-12-06)
+        return (t === "on_immortal" || t === "on_revive") && ev.unit === o;
       case "indomitable":
         return t === "on_indomitable" && ev.unit === o;
       case "self_cc":
@@ -446,7 +447,8 @@ export function createWatchTable(rt: WatchRuntime) {
       // '자신이 N회 적중당할 시' 도 별개 enqueue (스킬 전체 끝난 뒤 → enqueue 로 합침, 사용자 2026-12-05)
       // 끼어들기 = 행동 정산 묶음 (사용자 2026-12-06): ① 생존 후속(부활·불사·불굴 시, CC 걸릴 시) ③ 그 밖의 상태 변화 반응
       else if (g.queueType === "Interrupt") {
-        const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" ? 1 : 3;
+        // '자신 사망 시' = 죽는 순간 → ① (부활 실행·연속 발동보다 먼저, 사용자 2026-12-06 시노부 극독)
+        const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" || g.trigger === "self_death" ? 1 : 3;
         rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
       }
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
@@ -807,6 +809,20 @@ export function createWatchTable(rt: WatchRuntime) {
 
   const runGroup = (owner: UnitState, g: CompiledWatchGroup, forcedEnemy?: UnitState): "cc_cancel" | void => {
     if (!owner.alive && g.trigger !== "self_death") return;
+    // '자신 사망 시' 는 죽은 순간의 효과라 시전자가 쓰러져 있어도 실행 (시노부 극독, 사용자 2026-12-06):
+    // 실행하는 동안만 살아 있는 것으로 두고 끝나면 되돌림 (부활·불사는 그 뒤 정산 ① 에서)
+    if (!owner.alive) {
+      owner.alive = true;
+      try {
+        return runGroupBody(owner, g, forcedEnemy);
+      } finally {
+        owner.alive = false;
+      }
+    }
+    return runGroupBody(owner, g, forcedEnemy);
+  };
+
+  const runGroupBody = (owner: UnitState, g: CompiledWatchGroup, forcedEnemy?: UnitState): "cc_cancel" | void => {
     rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "조건 충족 → 발동", owner);
     // 생명력 교환이 있는 묶음은 교환 대상에게 나머지 효과(회복 불가·버프 차단)를 같이 건다
     const swapOp = g.directOps.find((o) => o.opKind === "hp_swap");
