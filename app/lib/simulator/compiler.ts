@@ -1311,12 +1311,18 @@ function parseDamageAndEffectsFromText(
             : gVal ?? fallbackVal;
         const maxStkM = ln.match(/최대\s*(\d+)중첩/);
         const stkM = ln.match(/(\d+)중첩/);
+        const isUpLine = /상승\s*:/.test(ln);
         const existingStatMod =
           !/\d+\s*턴/.test(ln) && inlinePctM
-            ? appliedModifiers.find((a) => a.mod.label === kName && a.side === curTargetSide)
+            ? appliedModifiers.find((a) => a.mod.label === kName && a.side === curTargetSide) ??
+              // '스킬 강화 효과 - 효과 상승 : X N%' 는 위 머리줄 편과 상관없이 앞의 같은 효과 수치만 바꿈
+              (isUpLine ? appliedModifiers.find((a) => a.mod.label === kName) : undefined)
             : undefined;
         if (existingStatMod) {
           existingStatMod.mod.value = signed;
+        } else if (isUpLine && /효과\s*상승/.test(ln)) {
+          // 앞에 같은 효과가 없는 '효과 상승' 줄은 새 효과가 아님 (데이지 불나비: 적에게 마법 공격력 증가 33% 가 걸리던 것)
+          continue;
         } else {
           appliedModifiers.push({
             side: curTargetSide,
@@ -1708,7 +1714,8 @@ function parseDamageAndEffectsFromText(
               }
             }
           } else {
-            const cleanName = activeOp.name.replace(/^-/, "").trim();
+            // '방어자세 1중첩' 처럼 중첩 수가 붙은 op 이름은 효과 이름만
+            const cleanName = activeOp.name.replace(/^-/, "").replace(/\s*\d+\s*중첩$/, "").trim();
             // 같은 이름 효과가 여러 줄이면(예: 크리스 즉사 + 6초월 효과 추가 즉사) op 순서대로 하나씩 짝짓는다
             // 이름은 띄어쓰기·'모든' 접두 차이를 무시 (op '약점공격 확률 증가' ↔ 원문 '약점 공격 확률 증가', '모든 피해량 증가' ↔ '피해량 증가')
             const nk = (x: string) => x.replace(/[\s\[\]]+/g, "").replace(/^모든/, "");
@@ -2044,7 +2051,7 @@ const SIMPLE_EFFECTS: Record<string, Omit<EffectTemplate, "label">> = {
   마력역류: { stat: "mana_backflow", kind: "debuff", value: 1 },
 };
 function effectTemplateFromName(name0: string, txt = ""): EffectTemplate | undefined {
-  const name = name0.replace(/^-/, "").replace(/^\[|\]$/g, "").trim();
+  const name = name0.replace(/^-/, "").replace(/^\[|\]$/g, "").replace(/\s*\d+\s*중첩$/, "").trim();
   let n = name.replace(/\s+/g, "");
   // op 이름 '피해 면역' 은 글이 종류를 말함 (모든·물리·마법 피해 면역)
   if (n === "피해면역") n = /물리\s*피해\s*면역/.test(txt) ? "물리피해면역" : /마법\s*피해\s*면역/.test(txt) ? "마법피해면역" : "모든피해면역";
@@ -2064,6 +2071,12 @@ function effectTemplateFromName(name0: string, txt = ""): EffectTemplate | undef
   if (n === "지속회복") return { stat: "continuous_heal", kind: "hot", label: "지속 회복", value: 15, signed: true };
   if (n === "링크") return { stat: "link", kind: "buff", label: "링크", value: 20, signed: true };
   if (n === "피해무효화" || n === "모든피해무효화") return { stat: "nullify", kind: "buff", label: "피해 무효화", value: 1, turns99: true };
+  // 중첩·횟수형 고유 효과 (원문 경로와 같은 칸): 수치는 opTemplateModifier 가 op 에서 채움
+  if (n === "방어자세") return { stat: "defense_stance", kind: "buff", label: "방어자세", value: 1, turns99: true };
+  if (n === "독축적") return { stat: "poison_stack", kind: "debuff", label: "독 축적", value: 1, turns99: true };
+  if (n === "악성채무") return { stat: "debt", kind: "debuff", label: "악성 채무", value: 4, turns99: true };
+  if (n === "수정결정") return { stat: "crystal", kind: "debuff", label: "수정 결정", value: 6, turns99: true, extra: { crystalFixedDmg: 2435, crystalCdIncSec: 14 } };
+  if (n === "수정공명") return { stat: "crystal_resonance", kind: "debuff", label: "수정 공명", value: 4, extra: { turns: 1 } };
   return undefined;
 }
 
@@ -2097,7 +2110,12 @@ function opTemplateModifier(
   if (!inWatch && /마다|비례|경우|보유\s*시|발동\s*시|상태일|상태인/.test(coreNoReq)) return undefined;
   const mc = op.macroCondition as { type?: string; role?: string; minCount?: number } | undefined;
   let value = t.value;
-  if (t.stat === "nullify") value = Number(pay.value ?? pay.durationValue ?? (txt.match(/피격\s*(\d+)회/)?.[1] ?? 1));
+  const hitsM = (OP_BASE_TEXT.get(op) ?? txt).match(/피격\s*(\d+)회/);
+  if (t.stat === "nullify") value = Number(pay.value ?? pay.durationValue ?? (hitsM?.[1] ?? 1));
+  else if (t.stat === "defense_stance" || t.stat === "poison_stack")
+    value = Number(pay.stacksPerApply ?? (name.match(/(\d+)\s*중첩/) ?? txt.match(/(\d+)\s*중첩(?!\s*\])/))?.[1] ?? 1);
+  else if (t.stat === "debt" || t.stat === "crystal") value = Number((pay.durationType === "count" ? pay.durationValue : undefined) ?? hitsM?.[1] ?? t.value);
+  else if (t.stat === "crystal_resonance") value = Number(pay.amount ?? t.value);
   else if (t.signed && pay.value !== undefined && Number(pay.value)) value = (t.value < 0 ? -1 : 1) * Math.abs(Number(pay.value));
   // op 에 지속 턴이 비어 있으면 op 글의 '[N턴 지속]' (녹스 각성 즉사)
   const txtTurns = (OP_BASE_TEXT.get(op) ?? txt).match(/\[(\d+)턴\s*지속\]/);
@@ -2123,6 +2141,7 @@ function opTemplateModifier(
       ...(typeof pay.unremovable === "boolean" ? { undispellable: pay.unremovable } : t.stat === "nullify" ? { undispellable: true } : {}),
       ...(req ? { requireTargetStatus: req } : {}),
       ...(mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
+      ...(t.stat === "crystal" ? { crystalHits: value } : {}),
       ...(t.extra ?? {}),
     } as CompiledSkillSpec["appliedModifiers"][number]["mod"],
   };
