@@ -189,12 +189,19 @@ export function buildSections(params: {
           </Stage>
         ),
         opIds: mops.map((o) => o.id),
-        tail: (
-          <span>
-            <b>3 macro 끝</b> M{m}: 맞은 쪽 권능 보호막·&lsquo;권능 발동 시&rsquo; 후속
-            {k === macros.length - 1 && k > 0 && execExt ? ` · 처형 대상 같은 열 확장 (${execExt}초월부터, 같은 열 피해 뒤)` : ""}
-            {macros.length > k + 1 ? ` → M${macros[k + 1]}` : " → 행동 끝"}
-          </span>
+      });
+      out.push({
+        key: `m${m}end`,
+        tone: "stage",
+        opIds: [],
+        head: (
+          <Stage no="3" name={`macro 끝 · M${m}`}>
+            <span>
+              맞은 쪽 권능 보호막·&lsquo;권능 발동 시&rsquo; 후속
+              {k === macros.length - 1 && k > 0 && execExt ? ` · 처형 대상 같은 열 확장 (${execExt}초월부터, 같은 열 피해 뒤)` : ""}
+              {macros.length > k + 1 ? ` → 다음 M${macros[k + 1]}` : " → 행동 끝"}
+            </span>
+          </Stage>
         ),
       });
     });
