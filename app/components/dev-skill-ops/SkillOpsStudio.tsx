@@ -418,15 +418,24 @@ export default function SkillOpsStudio() {
           <>
             {/* 영웅 머리 */}
             <section className="bg-white border border-[#cfd8e3] rounded-xl shadow-[0_1px_4px_rgba(23,38,61,.10)] px-4 py-3 flex flex-wrap items-center gap-4">
-              {/* 사진 = 도감처럼 반짝이 + 왼쪽 아래 유형 아이콘 (사용자 2026-12-06), 회색 설명 줄은 뺌 */}
+              {/* 사진 = 도감처럼 반짝이 + 왼쪽 아래 유형 아이콘 (사용자 2026-12-06) */}
               <div className="relative w-[84px] h-[84px] rounded-xl overflow-hidden bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee] flex-none">
                 {(form.img || hero.img) && <img src={form.img || hero.img} alt="" className="w-full h-full object-cover" />}
                 <Sparkle rar={hero.rar} />
                 {ROLE_ICON[hero.role] && <img src={ROLE_ICON[hero.role]} alt={hero.role} title={hero.role} className="absolute left-[3px] bottom-[3px] w-[26%] pointer-events-none" />}
               </div>
-              <div className="min-w-0 text-[19px] font-extrabold leading-tight">{hero.name}</div>
+              <div className="min-w-0">
+                <div className="text-[19px] font-extrabold leading-tight">{hero.name}</div>
+                <div className="text-[12.5px]">
+                  {hero.rar} · {hero.role} · {hero.atk} · {hero.fac}
+                </div>
+              </div>
+            </section>
+
+            {/* 형태 스위치·초월 슬라이더 = 스킬 버튼 위 한 줄 (사용자 2026-12-06) */}
+            <div className="flex flex-wrap items-center gap-3">
               {hero.forms.length > 1 && (
-                <div className="inline-flex rounded-lg border border-[#d5dde8] overflow-hidden">
+                <div className="inline-flex h-[32px] rounded-lg border border-[#cfd8e3] overflow-hidden bg-white">
                   {hero.forms.map((f, i) => (
                     <button
                       key={f.id}
@@ -448,11 +457,8 @@ export default function SkillOpsStudio() {
                 </div>
               )}
               {/* 초월 = 도감과 같은 슬라이더 (영웅·형태마다 따로 기억) */}
-              <div className="w-[230px] px-2 pt-1.5 pb-1 bg-[#f6f8fa] border border-[#e3e8ef] rounded-[9px]">
-                <div className="flex justify-between items-center text-[12px]">
-                  <span>초월</span>
-                  <b className="text-[13px]">{tr}초월</b>
-                </div>
+              <div className="w-[320px] h-[32px] px-3 flex items-center gap-3 bg-white border border-[#cfd8e3] rounded-lg">
+                <span className="text-[12px] flex-none">초월</span>
                 <input
                   type="range"
                   min={0}
@@ -460,11 +466,12 @@ export default function SkillOpsStudio() {
                   step={1}
                   value={tr}
                   onChange={(e) => setTr(Number(e.target.value))}
-                  className="dso-range"
+                  className="dso-range flex-1 min-w-0"
                   style={{ ["--p" as string]: `${(tr / 12) * 100}%` }}
                 />
+                <b className="text-[13px] flex-none w-[44px] text-right">{tr}초월</b>
               </div>
-            </section>
+            </div>
 
             {/* 스킬 탭 */}
             <nav className="flex flex-wrap gap-1.5">
