@@ -2749,14 +2749,9 @@ function buildWatchGroups(
         // 불사·불굴로 살아날 땐 안 생김 (사용자 2026-12-06 인게임 관찰, 가설 b '부활만 뜻함')
         reviveOnly:
           g.code === "on_revive" &&
-          (() => {
-            const body = String(sk.raw_excerpt || "").split(/부가\s*효과\s*상세/)[0];
-            const plain = body.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^-\s*(?:효과\s*추가\s*[:：]\s*)?부활\s*시(?!\s*생명력)/.test(l));
-            if (!plain.length) return false;
-            const sq = (x: string) => x.replace(/[\s\[\]-]/g, "");
-            const names = g.ops.map((o) => sq(String(o.payload?.effectName ?? o.name ?? ""))).filter(Boolean);
-            return names.length > 0 && names.every((nm) => plain.some((l) => sq(l).includes(nm)));
-          })(),
+          g.ops.length > 0 &&
+          // op 의 조건 글이 '부활 시' (자신 없음). '자신 부활 시'·'부활 발동 시' 는 아님 (엔진은 원문 대신 op 칸만 읽음)
+          g.ops.every((o) => /(?:^|·\s*)부활\s*시/.test(String(o.condition ?? "")) && !/자신\s*부활\s*시/.test(String(o.condition ?? ""))),
         requireAwakeningPassive: sk.slot === "awakening" && Boolean(spec.isAwakeningPassive),
         raw: sk.raw_excerpt ?? undefined,
         altSkillNeed: (() => {
