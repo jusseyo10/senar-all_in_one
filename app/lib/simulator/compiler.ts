@@ -2430,6 +2430,36 @@ function compileHeroSurvivalAndPassives(params: {
     };
   }
 
+  // op 가 기준 (C 3단계, 2026-12-06): 영웅 패시브의 권능 보호막·부활 HP·불사 턴·불굴 횟수는 op 값.
+  // 원문에만 있고 op 가 없는 것(쥬다스 6성 권능)은 가짜가 아니라 op 빈칸이라 원문 값 유지 → 5단계에서 채움. 장신구 반지는 아래에서 따로 합침
+  // (원문 해석은 '사망 시 생명력 55%로 부활' 을 기본값 80% 와 큰 쪽으로 잡아 아멜리아 6성이 80% 로 부활했음)
+  {
+    const pOps = params.passiveOps ?? [];
+    if (pOps.length) {
+      const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? x : undefined);
+      const reviveOps = pOps.filter((o) => o.opKind === "revive" && o.triggerType === "on_death" && o.targetSide !== "ally" && o.targetSide !== "enemy");
+      const stateOf = (o: import("./simTypes").EditableMicroOp) => String(o.payload?.reviveState ?? "");
+      // 권능
+      if (survival.authority) {
+        const sh = pOps.find((o) => o.opKind === "shield" && /권능\s*발동/.test(`${o.condition ?? ""} ${o.coeffOrValue ?? ""}`));
+        if (sh && num(sh.payload?.value)) {
+          survival.authority = { shieldAtkRatio: Number(sh.payload!.value) / 100, shieldTurns: num(sh.payload?.durationValue) ?? survival.authority.shieldTurns };
+        }
+      }
+      // 부활 (불사·불굴 상태 부활은 아래 칸 몫)
+      const plain = reviveOps.find((o) => !stateOf(o));
+      if (survival.revive && plain && num(plain.payload?.value) && (plain.payload?.basis ?? "target_max_hp") === "target_max_hp") {
+        survival.revive.hpRatio = Number(plain.payload!.value) / 100;
+      }
+      // 불사: '불사 상태로 부활 [N턴]' op 의 턴
+      const imOp = reviveOps.find((o) => stateOf(o) === "불사");
+      if (survival.immortality && imOp && num(imOp.payload?.durationValue)) survival.immortality.turns = Number(imOp.payload!.durationValue);
+      // 불굴: '불굴 상태로 부활 [피격 N회]' op 의 횟수
+      const inOp = reviveOps.find((o) => stateOf(o) === "불굴");
+      if (survival.indomitable && inOp && num(inOp.payload?.durationValue)) survival.indomitable.hits = Number(inOp.payload!.durationValue);
+    }
+  }
+
   // Merge Main & Refined Ring Survival (never duplicate, highest grade wins!)
   const ringInputs = [
     { name: mainAccName, grade: mainAccGrade },
