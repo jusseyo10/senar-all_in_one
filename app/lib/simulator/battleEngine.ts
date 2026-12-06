@@ -5383,14 +5383,14 @@ export function runNvsNBattle(params: {
       }
       for (const sk of u.spec.activeSkills) {
         if (!canCastSkill(u, sk, units, tuning).ok) continue;
-        // Tier 2: Urgent heal / revive / dispel when precondition passed!
-        const isSupportPriority =
-          sk.isImmediateHeal ||
-          (sk.reviveHpRatio ?? 0) > 0 ||
-          sk.castPrecondition === "ally_hp_lte_75" ||
-          sk.castPrecondition === "ally_revivable" ||
-          sk.castPrecondition === "ally_has_removable_debuff";
-        candidates.push({ caster: u, skill: sk, tier: isSupportPriority ? 2 : 3 });
+        // 자동 스킬 우선순위 (사용자 2026-12-06, 인게임 도움말): 예약 > 각성기 > 부활(사망 아군 있을 때) > 회복(HP 70% 이하 아군 있을 때) > 무작위.
+        // 해제 스킬은 따로 우선하지 않음 (전엔 회복·부활·해제를 항상 먼저 골랐음)
+        const isRevive = (sk.reviveHpRatio ?? 0) > 0 || sk.castPrecondition === "ally_revivable";
+        const healNeeded =
+          (sk.isImmediateHeal || sk.castPrecondition === "ally_hp_lte_75") &&
+          units.some((a) => a.alive && a.spec.side === side && a.hp / Math.max(1, a.maxHp) <= tuning.healThresholdRatio);
+        const revNeeded = isRevive && units.some((a) => !a.alive && a.spec.side === side);
+        candidates.push({ caster: u, skill: sk, tier: revNeeded ? 2 : healNeeded ? 3 : 4 });
       }
     }
 
