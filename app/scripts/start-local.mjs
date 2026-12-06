@@ -312,6 +312,8 @@ const extraMigrations = [
   { marker: ".seeded-v59", file: "0047_seed_effect_sub_ops.sql", msg: "효과 사전 sub-op 를 상세 문형으로 자동 채웁니다(v59 위치별 효과·부여 시 동작 추가, 포털에서 고친 효과는 그대로)..." },
   { marker: ".seeded-v73a", file: "0052_effect_grant_subops.sql", msg: "효과 사전: 다른 효과를 부여·획득하는 효과(우위·폭탄·수정 결정 등 9개)를 본체 규칙 + 하위 부여로 나눕니다(v73a)..." },
   { marker: ".seeded-v74", file: "0053_fix_serab_gear_set_ids.sql", msg: "세랩 길드전 덱의 기본 장비 세트 번호를 이름에 맞게 바로잡습니다(추적자·수문장, v74)..." },
+  { marker: ".seeded-v76", file: "0054_seed_hero_gear_presets.sql", msg: "우선 최적화 28인 영웅 추천 장비 프리셋(hero_gear_presets_v1, v76)을 넣습니다..." },
+  { marker: ".seeded-v77", file: "0055_fill_judas_6star_raw.sql", msg: "쥬다스 6성 스킬 원문(v77)을 채웁니다..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
