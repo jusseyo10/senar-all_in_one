@@ -1,49 +1,51 @@
 "use client";
 
+/**
+ * Micro-Ops 편집기 (원문 대조형, 2026-12-05 개편)
+ * - 14절 '새 분해기 보기'와 같은 모양: 원문 블록(대상·조건) 안에서 왼쪽 = 원문 줄, 오른쪽 = 그 줄의 op
+ * - op 줄을 누르면 원문 줄 바로 아래에 편집 칸이 열림 (한 번에 하나)
+ * - 묶음(Macro): 같은 macroGroupId 로 이어진 op 는 왼쪽 세로선으로 이어 보여 줌. 위 Sub-macro에 묶기·Sub-macro op 나누기
+ * - 딸린 op(타격당 효과·횟수 다 차면)로 넣기·꺼내기, 다른 원문 줄로 옮기기, 줄마다 op 추가
+ * - 저장 형식은 기존 micro_ops_json 그대로. op 가 붙은 원문 줄은 payload.srcLine 에 남김(엔진은 무시)
+ * - 원문 글(coeffOrValue·condition)은 엔진이 읽는 곳이 있어 수치를 바꿔도 자동으로 덮지 않음
+ */
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, CheckCircle2, GitBranchPlus, MessageSquare, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
-import { decodeSkillToMicroOps } from "@/lib/simulator/compiler";
+import { ArrowDown, ArrowUp, CheckCircle2, MessageSquare, Plus, RotateCcw, Save, Trash2, X } from "lucide-react";
+import { decodeComponentsToMicroOps, type DecodeEffectDef, type DecodeLine } from "@/lib/simulator/componentOpsDecoder";
+import { ALLY_ROLE_OPTIONS, fillMissingMacroGroups, hydrateMicroOpV2 } from "@/lib/simulator/microOpsV2";
+import type { EditableMicroOp, HeroSkillMicroOpsOverride, MacroStartCondition, MicroOpTranscendenceTag, MicroOpVariant } from "@/lib/simulator/simTypes";
+import { KIND_COLOR, SkillText, TargetIcon } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
+import OpForm, { BTN, BTN_DEL, F, INPUT, Row } from "@/components/heroes/microOpsEditor/OpForm";
+import { placeOps, srcOf, type Dec } from "@/components/heroes/microOpsEditor/placeOps";
 import {
-  ALLY_ROLE_OPTIONS,
-  formatPayloadSummary,
-  formatTargetV2ToText,
-  hydrateMicroOpV2,
-  OP_KIND_META,
-  OP_NAME_PRESETS,
-  SCALING_BASIS_OPTIONS,
-  STATUS_CONDITION_OPTIONS,
-  TARGET_SELECTOR_OPTIONS,
-  TARGET_SIDE_OPTIONS,
-  TRIGGER_TYPE_OPTIONS,
-} from "@/lib/simulator/microOpsV2";
-import type {
-  EditableMicroOp,
-  HeroSkillMicroOpsOverride,
-  MacroStartCondition,
-  MicroOpDamageScaling,
-  MicroOpKind,
-  MicroOpPayload,
-  MicroOpScalingBasis,
-  MicroOpTargetSelector,
-  MicroOpTargetSide,
-  MicroOpTranscendenceTag,
-  MicroOpTriggerType,
-  MicroOpVariant,
-  SimAttackType,
-} from "@/lib/simulator/simTypes";
+  VARIANT_KEYS,
+  chanceText,
+  cleanName,
+  fixLine,
+  kindLabel,
+  newId,
+  parseTriggerParam,
+  targetText,
+  trigText,
+  valueText,
+  setMainHitsForDisplay,
+  variantFromOp,
+  variantText,
+} from "@/components/heroes/microOpsEditor/opModel";
 
-const TR_TAG_LABELS: Record<MicroOpTranscendenceTag, { label: string; cls: string }> = {
-  base: { label: "기본/공통", cls: "bg-slate-100 text-slate-700 border-slate-300" },
-  upgrade: { label: "스킬 강화", cls: "bg-emerald-100 text-emerald-800 border-emerald-300" },
-  t2_add: { label: "2초월 추가", cls: "bg-purple-100 text-purple-800 border-purple-300" },
-  t6_add: { label: "6초월 추가", cls: "bg-purple-100 text-purple-900 border-purple-400" },
-  t12_add: { label: "12초월 추가", cls: "bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300" },
-  t_variant: { label: "초월 변경(분기)", cls: "bg-indigo-100 text-indigo-800 border-indigo-300" },
+const ADD_BG = "#e4efff";
+const ADD_BD = "#9dbcf2";
+const MOD_BG = "#fff3c9";
+const MOD_BD = "#e7c96a";
+
+const TAG_LABEL: Record<MicroOpTranscendenceTag, string> = {
+  base: "기본",
+  upgrade: "스킬 강화",
+  t2_add: "2초월부터 추가",
+  t6_add: "6초월부터 추가",
+  t12_add: "12초월부터 추가",
+  t_variant: "초월 분기",
 };
-
-function variantSig(v: Pick<MicroOpVariant, "name" | "target" | "chancePct" | "condition" | "coeffOrValue">): string {
-  return `${v.name}|${v.target}|${v.chancePct}|${v.condition}|${v.coeffOrValue}`;
-}
 
 interface Props {
   heroId: string;
@@ -67,11 +69,35 @@ interface Props {
   };
   override?: HeroSkillMicroOpsOverride;
   effectNames?: string[];
+  /** 새 분해기(원문 줄 나누기)용 효과 사전. 없으면 효과 이름 연결 없이 줄만 나눔 */
+  catalogEffects?: DecodeEffectDef[];
   onSaved: (overrides: Record<string, HeroSkillMicroOpsOverride>) => void;
   onToast: (msg: string) => void;
   /** 처음에 펼쳐 둘지 (기본 true). 도감·스탯 DB 화면에서는 접어 둔 채로 시작 */
   defaultOpen?: boolean;
+  /** Dev-스킬 ops 탭: op 마다 발동 단계 표시 (예: '2 macro 실행 M1', '4③') */
+  stageOf?: (op: EditableMicroOp) => string | undefined;
+  /** Dev-스킬 ops 탭: 저장 전 편집 내용을 발동 순서 보기에 바로 반영 */
+  onDraftChange?: (ops: EditableMicroOp[]) => void;
+  /** 바깥에서 고른 op 를 펼쳐 둠 (발동 순서 보기에서 op 를 누르면) */
+  focusOpId?: string | null;
+  /** 스킬 단위 보기 (Dev-스킬 ops 탭): 머리(호출 방식·속성) + 칸(단계·macro 묶음)마다 op. 없으면 원문 줄 단위 보기 */
+  skillHead?: React.ReactNode;
+  /** 같은 형태의 다른 스킬 (스킬 변환 op 가 바뀌는 스킬 이름을 찾을 때) */
+  siblings?: Array<{ name: string; slot: string; kind?: string | null }>;
+  sections?: (ops: EditableMicroOp[]) => Array<{ key: string; head: React.ReactNode; opIds: string[]; tail?: React.ReactNode; tone?: "stage" | "macro" | "item" | "empty"; add?: Partial<EditableMicroOp> | null; group?: string }>;
 }
+
+const gidOf = (op: EditableMicroOp) => op.macroGroupId || `solo_${op.id}`;
+
+/** sub-macro(M1, M2 …) 묶음 색: 중괄호·라벨·macro 실행 머리 (차분한 파스텔) */
+// 각성(보라)·스킬 강화(초록)·6성(노랑)·초월(보라) 색과 겹치지 않게: 파랑 → 주황 → 장미 → 회갈 (사용자 2026-12-06)
+const GROUP_TONE = [
+  { text: "#1d4ed8", line: "#9db4dd", head: "#eef3ff" },
+  { text: "#c2410c", line: "#f0b48f", head: "#fdf0e7" },
+  { text: "#be185d", line: "#eaa7c4", head: "#fcedf3" },
+  { text: "#6b5444", line: "#c7b5a6", head: "#f4efea" },
+];
 
 export default function SkillMicroOpsPanel({
   heroId,
@@ -82,401 +108,223 @@ export default function SkillMicroOpsPanel({
   skill,
   override,
   effectNames = [],
+  catalogEffects = [],
   onSaved,
   onToast,
   defaultOpen = true,
+  stageOf,
+  onDraftChange,
+  focusOpId,
+  skillHead,
+  sections,
+  siblings,
 }: Props) {
   const [open, setOpen] = useState(defaultOpen);
   const [saving, setSaving] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [lineView, setLineView] = useState(false);
+  const simAttackType: "physical" | "magic" = attackType?.includes("마법") ? "magic" : "physical";
 
-  const simAttackType: SimAttackType = attackType?.includes("마법") ? "magic" : "physical";
+  const dec = useMemo<Dec>(() => {
+    try {
+      const r = decodeComponentsToMicroOps({ skill, effects: catalogEffects, attackType: simAttackType, siblings });
+      return { ops: r.ops, lines: r.lines };
+    } catch {
+      return { ops: [], lines: [] };
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skill.id, skill.components_json, skill.raw_excerpt, catalogEffects, simAttackType, (siblings || []).map((x) => `${x.slot}:${x.name}`).join("|")]);
 
   const dbOps = useMemo<EditableMicroOp[] | null>(() => {
-    if (override?.ops && override.ops.length > 0) {
-      return override.ops.map(hydrateMicroOpV2);
-    }
+    if (override?.ops && override.ops.length > 0) return fillMissingMacroGroups(override.ops, /^passive/.test(skill.slot)).map(hydrateMicroOpV2);
     if (skill.micro_ops_json) {
       try {
         const parsed = JSON.parse(skill.micro_ops_json) as EditableMicroOp[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map(hydrateMicroOpV2);
-        }
+        // 손으로 만든 op 는 macro 칸이 비어 있을 수 있음 → 대상 규칙으로 채워 보여 줌 (엔진 compiler 와 같은 규칙)
+        if (Array.isArray(parsed) && parsed.length > 0) return fillMissingMacroGroups(parsed, /^passive/.test(skill.slot)).map(hydrateMicroOpV2);
       } catch {
-        // fallback below
+        // 아래로
       }
     }
     return null;
   }, [override, skill.micro_ops_json]);
 
-  const autoGroupedOps = useMemo(() => {
-    const tiers = [0, 2, 6, 12] as const;
-    const byTier = tiers.map((t) => ({
-      tier: t,
-      ops: decodeSkillToMicroOps({
-        heroId,
-        heroName,
-        attackType: simAttackType,
-        skill,
-        transcendence: t,
-      }),
-    }));
-
-    const t0Ops = byTier[0].ops;
-    const blocks: EditableMicroOp[] = [];
-
-    for (const baseOp of t0Ops) {
-      const variants: MicroOpVariant[] = [
-        {
-          minTranscendence: 0,
-          name: baseOp.name,
-          target: baseOp.target,
-          chancePct: baseOp.chancePct,
-          condition: baseOp.condition,
-          coeffOrValue: baseOp.coeffOrValue,
-          targetSide: baseOp.targetSide,
-          targetSelector: baseOp.targetSelector,
-          targetCount: baseOp.targetCount,
-          triggerType: baseOp.triggerType,
-          triggerCount: baseOp.triggerCount,
-          triggerParam: baseOp.triggerParam,
-          payload: baseOp.payload,
-        },
-      ];
-      let prevSig = variantSig(baseOp);
-      for (let i = 1; i < byTier.length; i++) {
-        const t = byTier[i].tier;
-        const match = byTier[i].ops.find(
-          (o) => o.opKind === baseOp.opKind && o.name === baseOp.name
-        );
-        if (match) {
-          const curSig = variantSig(match);
-          if (curSig !== prevSig) {
-            variants.push({
-              minTranscendence: t,
-              name: match.name,
-              target: match.target,
-              chancePct: match.chancePct,
-              condition: match.condition,
-              coeffOrValue: match.coeffOrValue,
-              targetSide: match.targetSide,
-              targetSelector: match.targetSelector,
-              targetCount: match.targetCount,
-              triggerType: match.triggerType,
-              triggerCount: match.triggerCount,
-              triggerParam: match.triggerParam,
-              payload: match.payload,
-            });
-            prevSig = curSig;
-          }
-        }
-      }
-      if (variants.length > 1) {
-        blocks.push(
-          hydrateMicroOpV2({
-            ...baseOp,
-            transcendenceTag: "t_variant",
-            variants,
-          })
-        );
-      } else {
-        blocks.push(
-          hydrateMicroOpV2({
-            ...baseOp,
-            transcendenceTag: "base",
-          })
-        );
-      }
-    }
-
-    const seenAdded = new Set<string>();
-    for (let i = 1; i < byTier.length; i++) {
-      const t = byTier[i].tier;
-      for (const op of byTier[i].ops) {
-        const key = `${op.opKind}::${op.name}`;
-        const existedInT0 = t0Ops.some((o) => o.opKind === op.opKind && o.name === op.name);
-        if (!existedInT0 && !seenAdded.has(key)) {
-          seenAdded.add(key);
-          const tag: MicroOpTranscendenceTag =
-            t === 2 ? "t2_add" : t === 6 ? "t6_add" : "t12_add";
-          blocks.push(
-            hydrateMicroOpV2({
-              ...op,
-              transcendenceTag: tag,
-            })
-          );
-        }
-      }
-    }
-
-    return blocks;
-  }, [heroId, heroName, simAttackType, skill]);
-
-  const [draftOps, setDraftOps] = useState<EditableMicroOp[]>(() =>
-    dbOps ?? autoGroupedOps
-  );
-  const [commentDraft, setCommentDraft] = useState<string>(
-    () => override?.comment ?? skill.micro_ops_comment ?? ""
-  );
-
+  const initial = () => placeOps(dbOps ?? dec.ops.map(hydrateMicroOpV2), dec).ops;
+  const [draft, setDraftRaw] = useState<EditableMicroOp[]>(initial);
+  // 조건부 계수 추가 표시(+ / 각 타격에 + / 첫 타격에만 +)는 이 스킬 주 피해 타수를 봄
+  setMainHitsForDisplay(draft);
+  const [commentDraft, setCommentDraft] = useState<string>(() => override?.comment ?? skill.micro_ops_comment ?? "");
   useEffect(() => {
-    setDraftOps(dbOps ?? autoGroupedOps);
-  }, [dbOps, autoGroupedOps]);
-
+    setDraftRaw(initial());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dbOps, dec]);
   useEffect(() => {
     setCommentDraft(override?.comment ?? skill.micro_ops_comment ?? "");
   }, [override?.comment, skill.micro_ops_comment]);
 
+  const placed = useMemo(() => placeOps(draft, dec), [draft, dec]);
+  const ops = placed.ops;
+  useEffect(() => {
+    onDraftChange?.(ops);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ops]);
+  useEffect(() => {
+    if (focusOpId) {
+      setOpen(true);
+      setOpenId(focusOpId);
+    }
+  }, [focusOpId]);
+  const lineOf = placed.lineOf;
+  const setDraft = (fn: (prev: EditableMicroOp[]) => EditableMicroOp[]) => setDraftRaw((prev) => placeOps(fn(placeOps(prev, dec).ops), dec).ops);
+
   const isDirty = Boolean(override?.dirty || skill.micro_ops_dirty === 1);
 
-  const moveOp = (idx: number, dir: -1 | 1) => {
-    const nextIdx = idx + dir;
-    if (nextIdx < 0 || nextIdx >= draftOps.length) return;
-    const copy = [...draftOps];
-    const [picked] = copy.splice(idx, 1);
-    copy.splice(nextIdx, 0, picked);
-    setDraftOps(copy);
-  };
+  /* ---------- 묶음 번호 ---------- */
+  const groupNo: number[] = [];
+  const groupStart: boolean[] = [];
+  const groupEnd: boolean[] = [];
+  const groupSize = new Map<number, number>();
+  // 묶음 번호 = macro 칸 첫 등장 순서 (원문에서 떨어져 있어도 같은 macro 면 같은 번호)
+  const gidNo = new Map<string, number>();
+  ops.forEach((op, i) => {
+    const same = i > 0 && gidOf(ops[i - 1]) === gidOf(op);
+    if (!gidNo.has(gidOf(op))) gidNo.set(gidOf(op), gidNo.size + 1);
+    groupNo[i] = gidNo.get(gidOf(op))!;
+    groupStart[i] = !same;
+    groupSize.set(groupNo[i], (groupSize.get(groupNo[i]) ?? 0) + 1);
+  });
+  ops.forEach((_, i) => (groupEnd[i] = i === ops.length - 1 || groupNo[i + 1] !== groupNo[i]));
+  const groupIdx = (i: number) => ops.map((_, j) => j).filter((j) => groupNo[j] === groupNo[i]);
 
-  const updateOp = (idx: number, patch: Partial<EditableMicroOp>) => {
-    setDraftOps((prev) =>
-      prev.map((op, i) => {
-        if (i !== idx) return op;
+  /* ---------- 편집 동작 ---------- */
+  const patchOp = (id: string, patch: Partial<EditableMicroOp>) =>
+    setDraft((prev) =>
+      prev.map((op) => {
+        if (op.id !== id) return op;
         const next = { ...op, ...patch };
-        if (
-          patch.targetSide !== undefined ||
-          patch.targetSelector !== undefined ||
-          patch.targetCount !== undefined ||
-          patch.targetFilter !== undefined
-        ) {
-          next.target = formatTargetV2ToText(
-            next.targetSide ?? "enemy",
-            next.targetSelector ?? "single",
-            next.targetCount ?? 1,
-            next.targetFilter
-          );
+        // 0초월 분기가 있으면 기본 칸과 같이 고침 (예전 편집기와 같은 규칙)
+        if (op.variants?.[0]?.minTranscendence === 0) {
+          const v0: Record<string, unknown> = { ...op.variants[0] };
+          for (const k of VARIANT_KEYS) if (k in patch) v0[k] = (patch as Record<string, unknown>)[k];
+          next.variants = [v0 as unknown as MicroOpVariant, ...op.variants.slice(1)];
         }
         return next;
       })
     );
-  };
-
-  const updateOpPayload = (
-    idx: number,
-    vIdx: number | null,
-    payloadPatch: Partial<MicroOpPayload>
-  ) => {
-    setDraftOps((prev) =>
-      prev.map((op, i) => {
-        if (i !== idx) return op;
-        if (vIdx !== null && op.variants && op.variants[vIdx]) {
-          const nextVars = op.variants.map((v, vi) => {
-            if (vi !== vIdx) return v;
-            const nextPay = { ...(v.payload ?? {}), ...payloadPatch };
-            return {
-              ...v,
-              payload: nextPay,
-              coeffOrValue: formatPayloadSummary(op.opKind, nextPay),
-            };
-          });
-          return {
-            ...op,
-            ...(vIdx === 0
-              ? { payload: nextVars[0].payload, coeffOrValue: nextVars[0].coeffOrValue }
-              : {}),
-            variants: nextVars,
-          };
-        }
-        const nextPay = { ...(op.payload ?? {}), ...payloadPatch };
-        return {
-          ...op,
-          payload: nextPay,
-          coeffOrValue: formatPayloadSummary(op.opKind, nextPay),
-        };
-      })
-    );
-  };
-
-  const addVariantRow = (idx: number) => {
-    setDraftOps((prev) =>
-      prev.map((op, i) => {
-        if (i !== idx) return op;
-        const baseRows: MicroOpVariant[] =
-          op.variants && op.variants.length > 0
-            ? [...op.variants]
-            : [
-                {
-                  minTranscendence: 0,
-                  name: op.name,
-                  target: op.target,
-                  chancePct: op.chancePct,
-                  condition: op.condition,
-                  coeffOrValue: op.coeffOrValue,
-                  targetSide: op.targetSide,
-                  targetSelector: op.targetSelector,
-                  targetCount: op.targetCount,
-                  triggerType: op.triggerType,
-                  triggerCount: op.triggerCount,
-                  triggerParam: op.triggerParam,
-                  payload: op.payload,
-                },
-              ];
-        const nextMin: 0 | 2 | 6 | 12 =
-          !baseRows.some((r) => r.minTranscendence === 6)
-            ? 6
-            : !baseRows.some((r) => r.minTranscendence === 2)
-            ? 2
-            : 12;
-        baseRows.push({
-          minTranscendence: nextMin,
-          name: op.name,
-          target: op.target,
-          chancePct: op.chancePct,
-          condition: op.condition,
-          coeffOrValue: op.coeffOrValue,
-          targetSide: op.targetSide,
-          targetSelector: op.targetSelector,
-          targetCount: op.targetCount,
-          triggerType: op.triggerType,
-          triggerCount: op.triggerCount,
-          triggerParam: op.triggerParam,
-          payload: op.payload,
+  const patchVariant = (id: string, vi: number, patch: Partial<EditableMicroOp>) =>
+    setDraft((prev) =>
+      prev.map((op) => {
+        if (op.id !== id || !op.variants) return op;
+        const vars = op.variants.map((v, j) => {
+          if (j !== vi) return v;
+          const nv: Record<string, unknown> = { ...v };
+          for (const [k, val] of Object.entries(patch)) if ((VARIANT_KEYS as readonly string[]).includes(k) || k === "minTranscendence") nv[k] = val;
+          return nv as unknown as MicroOpVariant;
         });
-        return { ...op, transcendenceTag: "t_variant", variants: baseRows };
+        const first = vars[0];
+        return first?.minTranscendence === 0 ? { ...op, ...Object.fromEntries(VARIANT_KEYS.filter((k) => k in patch).map((k) => [k, (first as unknown as Record<string, unknown>)[k]])), variants: vars } : { ...op, variants: vars };
       })
     );
-  };
-
-  const updateVariantRow = (opIdx: number, varIdx: number, patch: Partial<MicroOpVariant>) => {
-    setDraftOps((prev) =>
-      prev.map((op, i) => {
-        if (i !== opIdx || !op.variants) return op;
-        const nextVars = op.variants.map((v, vi) => {
-          if (vi !== varIdx) return v;
-          const next = { ...v, ...patch };
-          if (
-            patch.targetSide !== undefined ||
-            patch.targetSelector !== undefined ||
-            patch.targetCount !== undefined ||
-            patch.targetFilter !== undefined
-          ) {
-            next.target = formatTargetV2ToText(
-              next.targetSide ?? "enemy",
-              next.targetSelector ?? "single",
-              next.targetCount ?? 1,
-              next.targetFilter
-            );
-          }
-          return next;
-        });
-        const first = nextVars[0];
-        return {
-          ...op,
-          name: first?.name ?? op.name,
-          target: first?.target ?? op.target,
-          chancePct: first?.chancePct ?? op.chancePct,
-          condition: first?.condition ?? op.condition,
-          coeffOrValue: first?.coeffOrValue ?? op.coeffOrValue,
-          targetSide: first?.targetSide ?? op.targetSide,
-          targetSelector: first?.targetSelector ?? op.targetSelector,
-          targetCount: first?.targetCount ?? op.targetCount,
-          triggerType: first?.triggerType ?? op.triggerType,
-          payload: first?.payload ?? op.payload,
-          variants: nextVars,
-        };
-      })
+  const setVariants = (id: string, vars: MicroOpVariant[] | undefined) =>
+    setDraft((prev) =>
+      prev.map((op) =>
+        op.id !== id
+          ? op
+          : {
+              ...op,
+              variants: vars && vars.length ? vars : undefined,
+              transcendenceTag: vars && vars.length ? (op.transcendenceTag === "base" || !op.transcendenceTag ? "t_variant" : op.transcendenceTag) : op.transcendenceTag === "t_variant" ? "base" : op.transcendenceTag,
+            }
+      )
     );
-  };
 
-  const removeVariantRow = (opIdx: number, varIdx: number) => {
-    setDraftOps((prev) =>
-      prev.map((op, i) => {
-        if (i !== opIdx || !op.variants) return op;
-        const nextVars = op.variants.filter((_, vi) => vi !== varIdx);
-        if (nextVars.length <= 1) {
-          const single = nextVars[0];
-          return {
-            ...op,
-            transcendenceTag: "base",
-            name: single?.name ?? op.name,
-            target: single?.target ?? op.target,
-            chancePct: single?.chancePct ?? op.chancePct,
-            condition: single?.condition ?? op.condition,
-            coeffOrValue: single?.coeffOrValue ?? op.coeffOrValue,
-            targetSide: single?.targetSide ?? op.targetSide,
-            targetSelector: single?.targetSelector ?? op.targetSelector,
-            targetCount: single?.targetCount ?? op.targetCount,
-            triggerType: single?.triggerType ?? op.triggerType,
-            payload: single?.payload ?? op.payload,
-            variants: undefined,
-          };
-        }
-        return { ...op, variants: nextVars };
-      })
-    );
-  };
-
-  const addPerHitOp = (idx: number, vIdx: number | null) => {
-    const newSub: EditableMicroOp = hydrateMicroOpV2({
-      id: `${skill.id}_perhit_${Date.now()}`,
-      queueType: "Interrupt",
-      opKind: "status_dot",
-      name: "-타격당 효과",
-      target: "적군",
-      chancePct: 100,
-      condition: "타격당",
-      coeffOrValue: "",
-      targetSide: "enemy",
-      targetSelector: "single",
-      targetCount: 1,
-      triggerType: "immediate",
-    });
-    const curPay =
-      vIdx !== null && draftOps[idx]?.variants?.[vIdx]
-        ? draftOps[idx].variants![vIdx].payload
-        : draftOps[idx]?.payload;
-    updateOpPayload(idx, vIdx, {
-      perHitOps: [...(curPay?.perHitOps ?? []), newSub],
+  const moveOp = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= ops.length) return;
+    if (lineOf[j] !== lineOf[i]) {
+      // 다른 원문 줄로 넘어감
+      const target = lineOf[j] >= 0 ? dec.lines[lineOf[j]].text : undefined;
+      setDraft((prev) => {
+        const arr = placeOps(prev, dec).ops.map((op) => (op.id === ops[i].id ? withSrc(op, target) : op));
+        return arr;
+      });
+      return;
+    }
+    setDraft((prev) => {
+      const arr = [...placeOps(prev, dec).ops];
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+      return arr;
     });
   };
-
-  const removePerHitOp = (idx: number, vIdx: number | null, subIdx: number) => {
-    const curPay =
-      vIdx !== null && draftOps[idx]?.variants?.[vIdx]
-        ? draftOps[idx].variants![vIdx].payload
-        : draftOps[idx]?.payload;
-    const nextSubs = (curPay?.perHitOps ?? []).filter((_, si) => si !== subIdx);
-    updateOpPayload(idx, vIdx, { perHitOps: nextSubs });
+  const withSrc = (op: EditableMicroOp, text: string | undefined): EditableMicroOp => {
+    const pay: Record<string, unknown> = { ...(op.payload || {}) };
+    if (text) pay.srcLine = text;
+    else pay.srcLine = "(붙지 않음)";
+    // 원문 글이 예전 줄 글 그대로였으면 새 줄 글로 바꿈
+    const old = srcOf(op);
+    const coeff = text && old && fixLine(op.coeffOrValue) === fixLine(old) ? text : op.coeffOrValue;
+    return { ...op, coeffOrValue: coeff, payload: pay };
   };
-
-  const removeOp = (idx: number) => {
-    setDraftOps((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  const updateMacroCondition = (macroGroupId: string, cond: MacroStartCondition) => {
-    setDraftOps((prev) =>
-      prev.map((op, i) => {
-        const gId = op.macroGroupId || `macro_${i + 1}`;
-        if (gId !== macroGroupId) return op;
-        return {
-          ...op,
-          macroCondition: cond.type === "none" ? undefined : cond,
-        };
-      })
+  const bindUp = (i: number) => {
+    if (i <= 0) return;
+    const prevOp = ops[i - 1];
+    const g = prevOp.macroGroupId || newId("macro");
+    setDraft((prev) =>
+      prev.map((op) => (op.id === prevOp.id ? { ...op, macroGroupId: g } : op.id === ops[i].id ? { ...op, macroGroupId: g, macroCondition: prevOp.macroCondition } : op))
     );
   };
-
-  const addMicroToMacro = (
-    macroGroupId: string,
-    queueType: EditableMicroOp["queueType"],
-    insertAfterIdx: number
-  ) => {
-    const newOp = hydrateMicroOpV2({
-      id: `${skill.id}_micro_${Date.now()}`,
-      macroGroupId,
-      queueType,
+  const splitHere = (i: number) => {
+    const ids = new Set(groupIdx(i).filter((j) => j >= i).map((j) => ops[j].id));
+    const g = newId("macro");
+    setDraft((prev) => prev.map((op) => (ids.has(op.id) ? { ...op, macroGroupId: g } : op)));
+  };
+  const setGroupCond = (i: number, cond: MacroStartCondition) => {
+    const ids = new Set(groupIdx(i).map((j) => ops[j].id));
+    setDraft((prev) => prev.map((op) => (ids.has(op.id) ? { ...op, macroCondition: cond.type === "none" ? undefined : cond } : op)));
+  };
+  const removeOp = (id: string) => {
+    setDraft((prev) => prev.filter((op) => op.id !== id));
+    setOpenId(null);
+  };
+  const nestIntoPrev = (i: number, key: "perHitOps" | "onExpireOps") => {
+    const parent = ops[i - 1];
+    const child = ops[i];
+    const { srcLine: _s, ...cp } = (child.payload || {}) as Record<string, unknown>;
+    void _s;
+    const sub = { ...child, payload: cp } as EditableMicroOp;
+    setDraft((prev) =>
+      prev
+        .filter((op) => op.id !== child.id)
+        .map((op) => (op.id === parent.id ? { ...op, payload: { ...(op.payload || {}), [key]: [...(op.payload?.[key] || []), sub] } } : op))
+    );
+    setOpenId(parent.id);
+  };
+  const extractSub = (parentId: string, key: "perHitOps" | "onExpireOps", si: number) => {
+    setDraft((prev) => {
+      const out: EditableMicroOp[] = [];
+      for (const op of prev) {
+        if (op.id !== parentId) {
+          out.push(op);
+          continue;
+        }
+        const subs = [...(op.payload?.[key] || [])];
+        const [sub] = subs.splice(si, 1);
+        out.push({ ...op, payload: { ...(op.payload || {}), [key]: subs.length ? subs : undefined } });
+        if (sub) out.push({ ...sub, macroGroupId: op.macroGroupId, payload: { ...(sub.payload || {}), srcLine: srcOf(op) } as EditableMicroOp["payload"] });
+      }
+      return out;
+    });
+  };
+  /** 실행 순서 단계 머리 '+ op': 그 단계 발동 칸으로 새 op */
+  const addOpAtStage = (preset: Partial<EditableMicroOp>) => {
+    const id = newId(`${skill.id}_op`);
+    const op = hydrateMicroOpV2({
+      id,
+      macroGroupId: preset.macroGroupId ?? newId("macro"),
+      queueType: "Pre",
       opKind: "stat_mod",
       transcendenceTag: "base",
-      name: "-새 Micro-Op",
+      name: "-새 효과",
       target: "단일 적군",
       chancePct: 100,
       condition: "즉시",
@@ -484,103 +332,72 @@ export default function SkillMicroOpsPanel({
       targetSide: "enemy",
       targetSelector: "single",
       targetCount: 1,
-      triggerType: "immediate",
+      ...preset,
+      payload: { effectName: "새 효과", durationType: "turn", durationValue: 2, srcLine: "(붙지 않음)" } as EditableMicroOp["payload"],
+    } as EditableMicroOp);
+    setDraft((prev) => [...prev, op]);
+    setOpenId(id);
+  };
+  const stageAddBtn = (preset: Partial<EditableMicroOp> | null | undefined) =>
+    preset === undefined ? null : (
+      <button
+        type="button"
+        disabled={!preset}
+        onClick={() => preset && addOpAtStage(preset)}
+        title={preset ? "이 단계에 새 op 추가 (발동 칸이 이 단계로 맞춰짐)" : "엔진에 이 단계에서 발동하는 조건이 없어요"}
+        className="ml-auto shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-[#d0d7de] bg-white text-[11.5px] font-semibold hover:border-[#2f6fed] disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        <Plus className="w-3 h-3" /> op
+      </button>
+    );
+  const addOpToLine = (li: number) => {
+    const l = li >= 0 ? dec.lines[li] : undefined;
+    const sameBlock = ops.find((_, j) => lineOf[j] >= 0 && l && dec.lines[lineOf[j]].header === l.header);
+    const id = newId(`${skill.id}_op`);
+    const op = hydrateMicroOpV2({
+      id,
+      macroGroupId: newId("macro"),
+      queueType: "Pre",
+      opKind: "stat_mod",
+      transcendenceTag: l?.section === "transcendence" ? (l.level === 2 ? "t2_add" : l.level === 6 ? "t6_add" : "t12_add") : l?.section === "upgrade" ? "upgrade" : "base",
+      name: "-새 효과",
+      target: sameBlock?.target ?? "단일 적군",
+      chancePct: 100,
+      condition: l?.conditions.join(" · ") || "즉시",
+      coeffOrValue: l?.text ?? "",
+      targetSide: sameBlock?.targetSide ?? "enemy",
+      targetSelector: sameBlock?.targetSelector ?? "single",
+      targetCount: sameBlock?.targetCount ?? 1,
+      targetFilter: sameBlock?.targetFilter,
+      triggerType: sameBlock?.triggerType ?? "immediate",
+      triggerParam: sameBlock?.triggerParam,
+      payload: { effectName: "새 효과", durationType: "turn", durationValue: 2, ...(l ? { srcLine: l.text } : {}) } as EditableMicroOp["payload"],
     });
-    setDraftOps((prev) => {
-      const next = [...prev];
-      next.splice(insertAfterIdx + 1, 0, newOp);
-      return next;
-    });
+    setDraft((prev) => [...prev, op]);
+    setOpenId(id);
   };
 
-  const moveMacroGroup = (macroGroupId: string, dir: -1 | 1) => {
-    setDraftOps((prev) => {
-      const groups: Array<{ id: string; items: EditableMicroOp[] }> = [];
-      for (let i = 0; i < prev.length; i++) {
-        const gId = prev[i].macroGroupId || `macro_${i + 1}`;
-        const last = groups[groups.length - 1];
-        if (last && last.id === gId) last.items.push(prev[i]);
-        else groups.push({ id: gId, items: [prev[i]] });
-      }
-      const gIdx = groups.findIndex((g) => g.id === macroGroupId);
-      const nextGIdx = gIdx + dir;
-      if (gIdx < 0 || nextGIdx < 0 || nextGIdx >= groups.length) return prev;
-      const [picked] = groups.splice(gIdx, 1);
-      groups.splice(nextGIdx, 0, picked);
-      return groups.flatMap((g) => g.items);
-    });
+  /* ---------- 저장 ---------- */
+  const put = async (body: Record<string, unknown>) => {
+    const res = await fetch("/api/heroes/micro-ops", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return (await res.json()) as { ok?: boolean; overrides?: Record<string, HeroSkillMicroOpsOverride> };
   };
-
-  const addOp = () => {
-    setDraftOps((prev) => [
-      ...prev,
-      hydrateMicroOpV2({
-        id: `${skill.id}_custom_${Date.now()}`,
-        macroGroupId: `macro_${Date.now() % 100000}`,
-        queueType: "Pre",
-        opKind: "stat_mod",
-        transcendenceTag: "base",
-        name: "-새 Macro-Op",
-        target: "단일 적군",
-        chancePct: 100,
-        condition: "즉시",
-        coeffOrValue: "",
-        targetSide: "enemy",
-        targetSelector: "single",
-        targetCount: 1,
-        triggerType: "immediate",
-      }),
-    ]);
-  };
-
   const handleSave = async () => {
     setSaving(true);
     try {
-      const res = await fetch("/api/heroes/micro-ops", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "save",
-          skillId: skill.id,
-          heroId,
-          heroName,
-          formId,
-          slot: skill.slot,
-          skillName: skill.name,
-          comment: commentDraft,
-          ops: draftOps,
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        overrides?: Record<string, HeroSkillMicroOpsOverride>;
-      };
+      const data = await put({ action: "save", skillId: skill.id, heroId, heroName, formId, slot: skill.slot, skillName: skill.name, comment: commentDraft, ops });
       if (data.ok && data.overrides) {
         onSaved(data.overrides);
-        onToast(`[${skill.name}] Micro-Ops 저장 완료 (Dirty 표시됨)`);
+        onToast(`[${skill.name}] μ-Ops 저장 완료 (Dirty 표시됨)`);
       }
     } finally {
       setSaving(false);
     }
   };
-
   const handleClearDirty = async () => {
     setSaving(true);
     try {
-      const res = await fetch("/api/heroes/micro-ops", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "clear_dirty",
-          skillId: skill.id,
-          comment: "",
-          ops: draftOps,
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        overrides?: Record<string, HeroSkillMicroOpsOverride>;
-      };
+      const data = await put({ action: "clear_dirty", skillId: skill.id, comment: "", ops });
       if (data.ok && data.overrides) {
         setCommentDraft("");
         onSaved(data.overrides);
@@ -590,1284 +407,626 @@ export default function SkillMicroOpsPanel({
       setSaving(false);
     }
   };
-
   const handleReset = async () => {
     setSaving(true);
     try {
-      const res = await fetch("/api/heroes/micro-ops", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "reset",
-          skillId: skill.id,
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        overrides?: Record<string, HeroSkillMicroOpsOverride>;
-      };
+      const auto = placeOps(dec.ops.map(hydrateMicroOpV2), dec).ops;
+      await put({ action: "reset", skillId: skill.id });
+      const data = await put({ action: "clear_dirty", skillId: skill.id, comment: "", ops: auto });
       if (data.ok && data.overrides) {
         setCommentDraft("");
+        setDraftRaw(auto);
         onSaved(data.overrides);
-        setDraftOps(autoGroupedOps);
-        onToast(`[${skill.name}] 자동 디코드로 초기화 완료`);
+        onToast(`[${skill.name}] 원문 자동 분해 결과로 되돌림`);
       }
     } finally {
       setSaving(false);
     }
   };
 
+  /* ---------- 블록 ---------- */
+  type Block = { key: string; section: DecodeLine["section"]; level: number; header: string; conds: string[]; lis: number[] };
+  const blocks: Block[] = [];
+  dec.lines.forEach((l, li) => {
+    const key = `${l.section}|${l.level}|${l.header}|${l.conditions.join("|")}`;
+    const last = blocks[blocks.length - 1];
+    if (last && last.key === key) last.lis.push(li);
+    else blocks.push({ key, section: l.section, level: l.level, header: l.header, conds: l.conditions, lis: [li] });
+  });
+  const orphanIdx = ops.map((_, i) => i).filter((i) => lineOf[i] < 0);
+  const opNo = new Map(ops.map((op, i) => [op.id, i + 1]));
+
+  const inactive = (op: EditableMicroOp) =>
+    (op.transcendenceTag === "t2_add" && transcendence < 2) || (op.transcendenceTag === "t6_add" && transcendence < 6) || (op.transcendenceTag === "t12_add" && transcendence < 12);
+
+  const renderOpRows = (idxs: number[], noGroup = false) =>
+    idxs.map((i) => {
+      const op = ops[i];
+      const actV = (op.variants || []).filter((v) => v.minTranscendence > 0 && transcendence >= v.minTranscendence).sort((a, b) => b.minTranscendence - a.minTranscendence)[0];
+      // 조건부 추가 피해는 엔진처럼 원래 문장(각 공격마다 등)을 유지 (compiler variant 적용과 같음)
+      const actM = actV ? ({ ...op, ...actV, opKind: op.opKind, variants: undefined, ...(op.opKind === "conditional_bonus_damage" ? { coeffOrValue: op.coeffOrValue } : {}) } as EditableMicroOp) : null;
+      const strike = (now: string, base: string) => (actM && now !== base ? "line-through decoration-[#7c3aed] opacity-60" : "");
+      const addTag =
+        op.transcendenceTag === "t2_add" ? 2 : op.transcendenceTag === "t6_add" ? 6 : op.transcendenceTag === "t12_add" ? 12 : 0;
+      const multi = (groupSize.get(groupNo[i]) ?? 1) > 1;
+      const sel = openId === op.id;
+      return (
+        <div key={op.id} className={inactive(op) ? "opacity-55" : ""}>
+          <button
+            type="button"
+            onClick={() => setOpenId(sel ? null : op.id)}
+            className={`relative w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1.5 text-[12.5px] leading-snug ${sel ? "bg-[#e4efff]" : addTag ? "bg-[#f3efff] hover:bg-[#ebe4ff]" : op.transcendenceTag === "upgrade" ? "bg-[#ecfdf3] hover:bg-[#dcfce7]" : "hover:bg-[#eef2f7]"}`}
+          >
+            <span className="relative self-stretch">
+              {!noGroup && multi && (
+                <span
+                  className="absolute left-[9px] w-[3px] bg-[#8fa9e8]"
+                  style={{ top: groupStart[i] ? 6 : -6, bottom: groupEnd[i] ? 6 : -6, borderRadius: 2 }}
+                />
+              )}
+              {!noGroup && groupStart[i] && <span className={`relative ml-[16px] text-[11px] font-bold ${multi ? "text-[#2f55b5]" : "text-[#57606a]"}`}>M{groupNo[i]}</span>}
+            </span>
+            <span className="text-[13.5px] font-extrabold text-[#1f2328] pl-1">{i + 1}</span>
+            <span className="flex flex-wrap items-start gap-1 min-w-0">
+              <span className="px-1 rounded text-[10.5px] font-bold text-white whitespace-nowrap" style={{ background: KIND_COLOR[op.opKind] || "#868e96" }}>
+                {kindLabel(op.opKind)}
+              </span>
+              {addTag > 0 && (
+                <span
+                  className={`px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${transcendence >= addTag ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}
+                  title={transcendence >= addTag ? `${addTag}초월 달성: 추가된 효과` : `${addTag}초월 미달성: 달성하면 추가`}
+                >
+                  {addTag}초월
+                </span>
+              )}
+              {op.transcendenceTag === "upgrade" && <span className="px-1 rounded text-[10.5px] font-bold whitespace-nowrap bg-[#d1fae5] text-[#064e3b] border border-[#6ee7b7]" title="스킬 강화로 추가된 효과">강화</span>}
+            </span>
+            <b className="text-[#0f172a] break-keep">{cleanName(op.name)}</b>
+            <span className={`text-[#1d4ed8] break-keep ${actM ? strike(valueText(actM, actV?.payload || {}), valueText(op)) : ""}`}>{valueText(op)}</span>
+            <span className={`font-semibold break-keep ${op.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"} ${actM ? strike(targetText(actM), targetText(op)) : ""}`}>{targetText(op)}</span>
+            <span className="text-[#1f2328] break-keep">
+              <span className={actM ? strike(trigText(actM), trigText(op)) : ""}>{trigText(op)}</span>
+              {/* 스킬 단위 보기에선 칸 묶음이 단계를 보여 주니, 시점을 직접 고른 op(*)만 표시 */}
+              {stageOf?.(op) && (lineView || !sections || String(stageOf(op)).includes("*")) && (
+                <span className="ml-1 inline-block px-1 rounded border border-[#9dbcf2] bg-[#e4efff] text-[11px] font-semibold whitespace-nowrap" title="발동 순서 단계 (* = 시점을 직접 고름)">
+                  {stageOf(op)}
+                </span>
+              )}
+            </span>
+            <span className="text-right tabular-nums whitespace-nowrap">{chanceText(op)}</span>
+          </button>
+          {(() => {
+            // 초월로 바뀌는 값 = 표 칸 그대로 보라색 줄로 미리 적어 둠. 달성하면 진하게(바뀐 칸만 위 기본 값에 취소선), 미달이면 흐리게
+            const vars = (op.variants || []).filter((v) => v.minTranscendence > 0).sort((a, b) => a.minTranscendence - b.minTranscendence);
+            if (!vars.length) return null;
+            const activeVr = [...vars].reverse().find((v) => transcendence >= v.minTranscendence);
+            return vars.map((vr, k) => {
+              const merged = { ...op, ...vr, opKind: op.opKind, variants: undefined, ...(op.opKind === "conditional_bonus_damage" ? { coeffOrValue: op.coeffOrValue } : {}) } as EditableMicroOp;
+              const on = vr === activeVr;
+              const reached = transcendence >= vr.minTranscendence;
+              const dv = valueText(merged, vr.payload || {});
+              const dt = targetText(merged);
+              const dg = trigText(merged);
+              const dc = chanceText(merged);
+              const cell = (val: string, base: string, cls = "") => <span className={`break-keep ${val !== base ? `font-semibold ${cls}` : "text-[#8c959f]"}`}>{val !== base ? val : "〃"}</span>;
+              return (
+                <div
+                  key={k}
+                  title={reached ? (on ? `${vr.minTranscendence}초월 달성: 지금 이 값으로 계산` : `${vr.minTranscendence}초월 달성 (더 높은 초월 값이 덮음)`) : `${vr.minTranscendence}초월 미달성: 달성하면 이 값`}
+                  className={`${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1 text-[12.5px] leading-snug ${on ? "bg-[#f3efff]" : reached ? "bg-[#faf8ff] opacity-70" : "bg-[#faf8ff] opacity-45"}`}
+                >
+                  <span />
+                  <span className="font-mono text-[11px] text-[#57606a]">↳</span>
+                  <span>
+                    <span className={`px-1 rounded text-[10.5px] font-bold whitespace-nowrap ${reached ? "bg-[#7c3aed] text-white" : "border border-[#a78bfa] text-[#6d28d9] bg-white"}`}>
+                      {vr.minTranscendence}초월
+                    </span>
+                  </span>
+                  <span />
+                  {cell(dv, valueText(op), "text-[#1d4ed8]")}
+                  {cell(dt, targetText(op), merged.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]")}
+                  {cell(dg, trigText(op), "text-[#1f2328]")}
+                  <span className="text-right tabular-nums whitespace-nowrap">{dc !== chanceText(op) ? dc : <span className="text-[#8c959f]">〃</span>}</span>
+                </div>
+              );
+            });
+          })()}
+          {(["perHitOps", "onExpireOps"] as const).map((key) =>
+            (op.payload?.[key] || []).map((sub, k) => {
+              const so = { ...op, ...sub, payload: sub.payload ?? sub, variants: undefined } as unknown as EditableMicroOp;
+              return (
+                <button
+                  key={`${key}${k}`}
+                  type="button"
+                  onClick={() => setOpenId(op.id)}
+                  className={`w-full text-left ${noGroup ? OP_COLS_NG : OP_COLS} pl-1 pr-3 py-1 text-[12.5px] leading-snug hover:bg-[#eef2f7]`}
+                >
+                  <span />
+                  <span className="text-[12.5px] font-bold text-[#1f2328] pl-1">
+                    {i + 1}.{k + 1}
+                  </span>
+                  <span>
+                    <span className="px-1 rounded text-[10.5px] font-bold text-white whitespace-nowrap" style={{ background: KIND_COLOR[sub.opKind ?? ""] || "#868e96" }}>
+                      {kindLabel(String(sub.opKind || ""))}
+                    </span>
+                  </span>
+                  <b className="text-[#0f172a] break-keep">{cleanName(sub.name)}</b>
+                  <span className="text-[#1d4ed8] break-keep">{valueText(sub as EditableMicroOp)}</span>
+                  <span className={`font-semibold break-keep ${so.targetSide === "enemy" ? "text-[#b42318]" : "text-[#1d5fae]"}`}>{sub.targetSelector || sub.targetSide ? targetText(so) : "〃"}</span>
+                  <span className="text-[#1f2328] break-keep">{key === "perHitOps" ? "타격마다" : `${cleanName(op.name)} 터질 때`}</span>
+                  <span className="text-right tabular-nums whitespace-nowrap">{chanceText(sub as EditableMicroOp)}</span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      );
+    });
+
+  const renderEditor = (i: number) => {
+    const op = ops[i];
+    const prevOp = i > 0 ? ops[i - 1] : null;
+    const sameAsPrev = prevOp && gidOf(prevOp) === gidOf(op);
+    const cond: MacroStartCondition = op.macroCondition ?? { type: "none" };
+    const vars = op.variants || [];
+    return (
+      <div className="col-span-2 border-t border-[#c9d6ee] bg-[#f7f9fc] px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5 pb-1.5 mb-1 border-b border-[#e3e8ef]">
+          <b className="text-[13px] mr-1">#{i + 1} 편집</b>
+          <button type="button" className={BTN} disabled={i === 0} onClick={() => moveOp(i, -1)} title="위로">
+            <ArrowUp className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" className={BTN} disabled={i === ops.length - 1} onClick={() => moveOp(i, 1)} title="아래로">
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
+          {prevOp && !sameAsPrev && (
+            <button type="button" className={BTN} onClick={() => bindUp(i)} title="이 op 를 바로 위 op 의 sub-macro(같은 macro 묶음)에 넣음">
+              위 Sub-macro에 묶기
+            </button>
+          )}
+          {sameAsPrev && (
+            <button type="button" className={BTN} onClick={() => splitHere(i)} title="이 op 부터 새 sub-macro 로 나눔 (위 op 들과 다른 macro 묶음)">
+              Sub-macro op 나누기
+            </button>
+          )}
+          {prevOp && (prevOp.opKind === "damage" || prevOp.opKind === "conditional_bonus_damage") && (
+            <button type="button" className={BTN} onClick={() => nestIntoPrev(i, "perHitOps")}>
+              #{i}의 타격당 효과로 넣기
+            </button>
+          )}
+          {prevOp && prevOp.payload?.durationType === "count" && (
+            <button type="button" className={BTN} onClick={() => nestIntoPrev(i, "onExpireOps")}>
+              #{i}의 터질 때 효과로 넣기
+            </button>
+          )}
+          <span className="flex-1" />
+          <button type="button" className={BTN_DEL} onClick={() => removeOp(op.id)} title="op 삭제">
+            <Trash2 className="w-3.5 h-3.5" /> 삭제
+          </button>
+          <button type="button" className={BTN} onClick={() => setOpenId(null)} title="닫기">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <Row label="원문 줄">
+          <select
+            value={lineOf[i]}
+            onChange={(e) => {
+              const li = Number(e.target.value);
+              setDraft((prev) => prev.map((o) => (o.id === op.id ? withSrc(o, li >= 0 ? dec.lines[li].text : undefined) : o)));
+            }}
+            className={`${INPUT} w-[520px] max-w-full`}
+          >
+            <option value={-1}>원문 줄에 붙이지 않음</option>
+            {dec.lines.map((l, li) => (
+              <option key={li} value={li}>
+                {l.section === "transcendence" ? `${l.level}초월 · ` : l.section === "upgrade" ? "강화 · " : ""}
+                {l.text.length > 70 ? `${l.text.slice(0, 70)}…` : l.text}
+              </option>
+            ))}
+          </select>
+        </Row>
+        <Row label="묶음">
+          <span className="font-semibold">M{groupNo[i]}</span>
+          <F label="큐">
+            <select value={op.queueType} onChange={(e) => patchOp(op.id, { queueType: e.target.value as EditableMicroOp["queueType"] })} className={INPUT}>
+              <option value="Pre">Pre 선행</option>
+              <option value="Interrupt">Interrupt 끼어들기</option>
+              <option value="Enqueue">Enqueue 적재</option>
+            </select>
+          </F>
+          <F label="적용">
+            <select value={op.transcendenceTag ?? "base"} onChange={(e) => patchOp(op.id, { transcendenceTag: e.target.value as MicroOpTranscendenceTag })} className={INPUT}>
+              {(Object.keys(TAG_LABEL) as MicroOpTranscendenceTag[]).map((t) => (
+                <option key={t} value={t}>
+                  {TAG_LABEL[t]}
+                </option>
+              ))}
+            </select>
+          </F>
+          <F label="활성 조건">
+            <select
+              value={cond.type}
+              onChange={(e) => setGroupCond(i, e.target.value === "ally_role_min" ? { type: "ally_role_min", role: "만능형", minCount: 3 } : { type: "none" })}
+              className={INPUT}
+            >
+              <option value="none">항상</option>
+              <option value="ally_role_min">아군 편성 (형 N명 이상)</option>
+            </select>
+            {cond.type === "ally_role_min" && (
+              <>
+                <select value={cond.role ?? "만능형"} onChange={(e) => setGroupCond(i, { ...cond, role: e.target.value as MacroStartCondition["role"] })} className={INPUT}>
+                  {ALLY_ROLE_OPTIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  value={cond.minCount ?? 3}
+                  onChange={(e) => setGroupCond(i, { ...cond, minCount: Math.max(1, Number(e.target.value) || 1) })}
+                  className={`${INPUT} w-14`}
+                />
+                <span>명 이상</span>
+              </>
+            )}
+          </F>
+        </Row>
+
+        <OpForm op={op} mode="op" attackType={simAttackType} effectNames={effectNames} onChange={(patch) => patchOp(op.id, patch)} />
+
+        {(["perHitOps", "onExpireOps"] as const).some((k) => (op.payload?.[k] || []).length) && (
+          <Row label="꺼내기">
+            {(["perHitOps", "onExpireOps"] as const).map((k) =>
+              (op.payload?.[k] || []).map((s, si) => (
+                <button key={`${k}${si}`} type="button" className={BTN} onClick={() => extractSub(op.id, k, si)}>
+                  {cleanName(s.name)} 를 따로 op 로
+                </button>
+              ))
+            )}
+          </Row>
+        )}
+
+        <Row label="초월 분기">
+          <div className="w-full space-y-1">
+            {vars.map((vr, vi) => (
+              <VariantRow
+                key={vi}
+                op={op}
+                vr={vr}
+                active={vars.filter((v) => transcendence >= v.minTranscendence).sort((a, b) => b.minTranscendence - a.minTranscendence)[0] === vr}
+                onMin={(m) => patchVariant(op.id, vi, { minTranscendence: m } as Partial<EditableMicroOp>)}
+                onPatch={(patch) => patchVariant(op.id, vi, patch)}
+                onRemove={() => setVariants(op.id, vars.filter((_, j) => j !== vi))}
+                attackType={simAttackType}
+                effectNames={effectNames}
+              />
+            ))}
+            <button
+              type="button"
+              className={BTN}
+              onClick={() => {
+                const last = vars[vars.length - 1];
+                const used = new Set(vars.map((v) => v.minTranscendence));
+                const m = ([2, 6, 12] as const).find((t) => !used.has(t)) ?? 12;
+                const base = last ? ({ ...op, ...last, opKind: op.opKind } as EditableMicroOp) : op;
+                setVariants(op.id, [...vars, variantFromOp(base, m)]);
+              }}
+            >
+              <Plus className="w-3.5 h-3.5" /> 초월 분기 추가
+            </button>
+          </div>
+        </Row>
+      </div>
+    );
+  };
+
+  const lineRows = (lis: number[], orphan = false) => {
+    const rows = orphan ? [{ li: -1, idxs: orphanIdx }] : lis.map((li) => ({ li, idxs: ops.map((_, i) => i).filter((i) => lineOf[i] === li) }));
+    return rows.map(({ li, idxs }, ri) => {
+      const l = li >= 0 ? dec.lines[li] : undefined;
+      const openHere = idxs.find((i) => ops[i].id === openId);
+      const changed = l && (l.mode === "change" || l.mode === "call") ? l.opIds.map((id) => placed.decToDraft.get(id) ?? id).filter((id) => opNo.has(id)) : [];
+      return (
+        <React.Fragment key={`${li}_${ri}`}>
+          <div className={`group px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""}`}>
+            {l ? (
+              <>
+                <span className="mr-1.5 text-[#94a3b8]">-</span>
+                <SkillText text={l.text} />
+              </>
+            ) : (
+              <span>원문 줄을 정하지 않은 op</span>
+            )}
+            {l && l.mode !== "skill" && (
+              <button type="button" onClick={() => addOpToLine(li)} className="ml-2 inline-flex items-center gap-0.5 px-1.5 rounded border border-[#d0d7de] bg-white text-[11.5px] font-semibold align-middle hover:bg-[#f3f4f6] opacity-0 group-hover:opacity-100 focus:opacity-100" title="이 줄에 op 추가">
+                <Plus className="w-3 h-3" /> op
+              </button>
+            )}
+          </div>
+          <div className={`bg-[#f8fafc] ${ri ? "border-t border-[#eaeef2]" : ""}`}>
+            {renderOpRows(idxs)}
+            {changed.map((id) => {
+              const op = ops.find((o) => o.id === id)!;
+              const vr = l!.level ? (op.variants || []).find((x) => x.minTranscendence === l!.level && fixLine(x.coeffOrValue) === fixLine(l!.text)) || (op.variants || []).find((x) => x.minTranscendence === l!.level) : undefined;
+              return (
+                <button key={id} type="button" onClick={() => setOpenId(id)} className="block w-full text-left px-3 py-1.5 text-[12.5px] hover:bg-[#eef2f7]">
+                  → <b>#{opNo.get(id)} {cleanName(op.name)}</b>{" "}
+                  {l!.mode === "call"
+                    ? "가 실행하는 스킬의 설명 줄"
+                    : l!.level === 0
+                    ? "에 강화 값으로 반영"
+                    : vr
+                    ? `${l!.level}초월부터 ${variantText(op, vr)}`
+                    : (() => {
+                        const ru = parseTriggerParam(op).roundUp;
+                        return ru && ru.tr === l!.level ? `${ru.tr}초월부터 라운드당 ${ru.n}회` : "에 반영";
+                      })()}
+                </button>
+              );
+            })}
+            {l?.mode === "skill" && <div className="px-3 py-1.5 text-[12.5px]">스킬 쿨타임 칸 (op 아님)</div>}
+            {l && !idxs.length && !changed.length && l.mode !== "skill" && (() => {
+              // '별개 취급' 줄은 스킬 호출 op 의 칸
+              const call = /별개\s*취급/.test(l.text) ? ops.find((o) => parseTriggerParam(o).separateCast) : undefined;
+              return call ? (
+                <button type="button" onClick={() => setOpenId(call.id)} className="block w-full text-left px-3 py-1.5 text-[12.5px] hover:bg-[#eef2f7]">
+                  → <b>#{opNo.get(call.id)} {cleanName(call.name)}</b> 의 별개 취급 칸
+                </button>
+              ) : (
+                <div className="px-3 py-1.5 text-[12.5px]">op 없음</div>
+              );
+            })()}
+          </div>
+          {openHere !== undefined && renderEditor(openHere)}
+        </React.Fragment>
+      );
+    });
+  };
+
+  /** 스킬 단위 보기: op 하나 = 한 줄 (왼쪽 = 그 op 의 원문 줄) */
+  const opLineRows = (idxs: number[]) =>
+    idxs.map((i, ri) => {
+      const op = ops[i];
+      const l = lineOf[i] >= 0 ? dec.lines[lineOf[i]] : undefined;
+      return (
+        <React.Fragment key={op.id}>
+          <div className={`px-3 py-1.5 text-[13px] leading-[1.6] ${ri ? "border-t border-[#eaeef2]" : ""} ${inactive(op) ? "opacity-45" : ""}`}>
+            {l ? (
+              <>
+                {/* 초월·강화로 추가된 줄은 종류 칸 태그로 충분 → 원문 앞 pill 없음 */}
+                <SkillText text={l.text} />
+              </>
+            ) : (
+              <span>원문 줄 없음</span>
+            )}
+          </div>
+          <div className={`bg-[#f8fafc] ${ri ? "border-t border-[#eaeef2]" : ""}`}>{renderOpRows([i], true)}</div>
+          {openId === op.id && renderEditor(i)}
+        </React.Fragment>
+      );
+    });
+
+  const blockBox = (key: string, band: React.ReactNode, head: React.ReactNode, body: React.ReactNode) => (
+    <div key={key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+      {band}
+      {head}
+      <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">
+        <div className="px-3 pt-1.5 pb-1 text-[12px] font-semibold text-[#1f2328] border-b border-[#eaeef2]">원문 줄</div>
+        <div className="pt-1.5 pb-1 border-b border-[#eaeef2] bg-[#f8fafc]">
+          <div className={`${OP_COLS} pl-1 pr-3 text-[12px] font-semibold text-[#1f2328]`}>
+            <span className="pl-[16px]">묶음</span>
+            <span className="whitespace-nowrap">μ-ops #</span>
+            <span>종류</span>
+            <span>효과</span>
+            <span>수치</span>
+            <span>대상</span>
+            <span>발동</span>
+            <span className="text-right">확률</span>
+          </div>
+        </div>
+        {body}
+      </div>
+    </div>
+  );
+
+  const hasLines = dec.lines.length > 0;
+
   return (
-    <div className="mt-1.5 rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className="w-full px-3 py-2 flex items-center justify-between text-xs font-bold text-slate-700 hover:bg-slate-100 transition"
-      >
+    <div className="mt-1.5 rounded-xl border border-[#d0d7de] bg-white overflow-hidden">
+      <button type="button" onClick={() => setOpen((v) => !v)} className="w-full px-3 py-2 flex items-center justify-between text-[13px] font-semibold text-[#1f2328] hover:bg-[#f6f8fa]">
         <span className="flex flex-wrap items-center gap-2">
-          <span>Micro-Ops 검증 · 편집 (DB SSOT)</span>
-          <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold">
-            {draftOps.length}개 블럭 (현재 T{transcendence})
-          </span>
+          <span>Ops 편집</span>
+          {/* 항목마다 옅은 테두리 칩: 이름(보통) + 개수(굵게) (사용자 2026-12-06: 뭐가 몇 개인지 구분) */}
+          {(
+            [
+              ["Sub Macro-op", `${gidNo.size}개`],
+              ["μ-ops", `${ops.length}개`],
+            ] as Array<[string, string]>
+          ).map(([k, v]) => (
+            <span key={k} className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[#d0d7de] bg-[#f6f8fa] text-[12.5px]">
+              <span className="font-normal">{k}</span>
+              <b className="font-extrabold">{v}</b>
+            </span>
+          ))}
+          {/* 초월 = 'N초월', 각성 형태 파스텔 보라 / 6성 형태 파스텔 노랑 (사용자 2026-12-06) */}
+          {(() => {
+            const awk = /각성|awakened/i.test(String(formId || ""));
+            return (
+              <span
+                className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[12.5px] font-extrabold ${awk ? "border-[#c9b8f0] bg-[#efe9fc] text-[#5b3fa8]" : "border-[#ecd58a] bg-[#fdf6d8] text-[#7a5d00]"}`}
+                title={awk ? "각성 형태" : "6성 형태"}
+              >
+                {transcendence}초월
+              </span>
+            );
+          })()}
           {isDirty && (
-            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold">
-              DIRTY (검토 필요)
+            <span className="px-1.5 rounded text-[11.5px] font-bold" style={{ background: MOD_BG, border: `1px solid ${MOD_BD}` }}>
+              수정됨 (검토 필요)
             </span>
           )}
           {commentDraft && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[10px] font-semibold max-w-xs truncate">
-              <MessageSquare className="w-2.5 h-2.5 shrink-0" /> {commentDraft}
+            <span className="inline-flex items-center gap-1 px-1.5 rounded text-[11.5px] max-w-xs truncate" style={{ background: ADD_BG, border: `1px solid ${ADD_BD}` }}>
+              <MessageSquare className="w-3 h-3 shrink-0" /> {commentDraft}
             </span>
           )}
         </span>
-        <span className="text-[11px] text-slate-500">{open ? "접기 ▲" : "펼치기 ▼"}</span>
+        <span className="text-[12px] font-normal">{open ? "접기 ▲" : "펼치기 ▼"}</span>
       </button>
 
       {open && (
-        <div className="p-3 border-t border-slate-200 bg-white space-y-2.5">
-          {draftOps.length === 0 ? (
-            <div className="text-xs text-slate-400 py-2">등록된 Micro-Op이 없습니다.</div>
-          ) : (
-            <div className="space-y-3">
-              {(() => {
-                const macroBuckets: Array<{
-                  macroGroupId: string;
-                  queueType: EditableMicroOp["queueType"];
-                  items: Array<{ op: EditableMicroOp; idx: number }>;
-                }> = [];
-                draftOps.forEach((op, idx) => {
-                  const gId = op.macroGroupId || `macro_${idx + 1}`;
-                  const last = macroBuckets[macroBuckets.length - 1];
-                  if (last && last.macroGroupId === gId) {
-                    last.items.push({ op, idx });
-                  } else {
-                    macroBuckets.push({
-                      macroGroupId: gId,
-                      queueType: op.queueType,
-                      items: [{ op, idx }],
-                    });
-                  }
-                });
-                return macroBuckets.map((bucket, gIdx) => {
-                  const lastIdxInBucket = bucket.items[bucket.items.length - 1].idx;
-                  const bucketCond: MacroStartCondition =
-                    bucket.items[0]?.op.macroCondition ?? { type: "none" };
-                  const queueBadgeCls =
-                    bucket.queueType === "Interrupt"
-                      ? "bg-amber-100 text-amber-800 border-amber-300"
-                      : bucket.queueType === "Enqueue"
-                      ? "bg-sky-100 text-sky-800 border-sky-300"
-                      : "bg-indigo-100 text-indigo-800 border-indigo-300";
-                  return (
-                    <div
-                      key={`${bucket.macroGroupId}_${gIdx}`}
-                      className="rounded-xl border-2 border-indigo-200/80 bg-indigo-50/20 p-2.5 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-indigo-100">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-xs font-extrabold text-indigo-900">
-                            Macro-Op #{gIdx + 1}
-                          </span>
-                          <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${queueBadgeCls}`}>
-                            {bucket.queueType}
-                          </span>
-                          <span className="text-[10px] font-semibold text-slate-500">
-                            {bucket.items.length}개 Micro-Op
-                          </span>
-                          <div className="flex items-center gap-1 ml-1 pl-2 border-l border-indigo-200 text-[10px]">
-                            <span className="font-bold text-slate-600">활성 조건:</span>
-                            <select
-                              value={bucketCond.type}
-                              onChange={(e) => {
-                                const t = e.target.value as MacroStartCondition["type"];
-                                updateMacroCondition(
-                                  bucket.macroGroupId,
-                                  t === "ally_role_min"
-                                    ? { type: "ally_role_min", role: "만능형", minCount: 3 }
-                                    : { type: "none" }
-                                );
-                              }}
-                              className="px-1.5 py-0.5 rounded border border-slate-300 bg-white font-semibold"
-                            >
-                              <option value="none">항상 활성</option>
-                              <option value="ally_role_min">전투 시작 아군 편성</option>
-                            </select>
-                            {bucketCond.type === "ally_role_min" && (
-                              <>
-                                <select
-                                  value={bucketCond.role ?? "만능형"}
-                                  onChange={(e) =>
-                                    updateMacroCondition(bucket.macroGroupId, {
-                                      type: "ally_role_min",
-                                      role: e.target.value as MacroStartCondition["role"],
-                                      minCount: bucketCond.minCount ?? 3,
-                                    })
-                                  }
-                                  className="px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 font-bold text-amber-900"
-                                >
-                                  {ALLY_ROLE_OPTIONS.map((r) => (
-                                    <option key={r} value={r}>
-                                      {r}
-                                    </option>
-                                  ))}
-                                </select>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={5}
-                                  value={bucketCond.minCount ?? 3}
-                                  onChange={(e) =>
-                                    updateMacroCondition(bucket.macroGroupId, {
-                                      type: "ally_role_min",
-                                      role: bucketCond.role ?? "만능형",
-                                      minCount: Math.max(1, Number(e.target.value) || 1),
-                                    })
-                                  }
-                                  className="w-10 px-1 py-0.5 rounded border border-amber-300 bg-amber-50 font-bold text-center"
-                                />
-                                <span className="font-bold text-amber-900">명+</span>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              addMicroToMacro(bucket.macroGroupId, bucket.queueType, lastIdxInBucket)
-                            }
-                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-indigo-300 bg-white text-indigo-700 hover:bg-indigo-50 text-[10px] font-bold"
-                          >
-                            <Plus className="w-3 h-3" /> 이 Macro에 Micro 추가
-                          </button>
-                          <button
-                            type="button"
-                            disabled={gIdx === 0}
-                            onClick={() => moveMacroGroup(bucket.macroGroupId, -1)}
-                            className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40"
-                            title="Macro-Op 위로"
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={gIdx === macroBuckets.length - 1}
-                            onClick={() => moveMacroGroup(bucket.macroGroupId, 1)}
-                            className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40"
-                            title="Macro-Op 아래로"
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        {bucket.items.map(({ op, idx }) => {
-                const tag: MicroOpTranscendenceTag = op.transcendenceTag ?? "base";
-                const tagMeta = TR_TAG_LABELS[tag] ?? TR_TAG_LABELS.base;
-                const kindMeta = OP_KIND_META[op.opKind] ?? OP_KIND_META.custom;
-                const rows: MicroOpVariant[] =
-                  op.variants && op.variants.length > 0
-                    ? op.variants
-                    : [
-                        {
-                          minTranscendence: 0,
-                          name: op.name,
-                          target: op.target,
-                          chancePct: op.chancePct,
-                          condition: op.condition,
-                          coeffOrValue: op.coeffOrValue,
-                          targetSide: op.targetSide,
-                          targetSelector: op.targetSelector,
-                          targetCount: op.targetCount,
-                          targetFilter: op.targetFilter,
-                          triggerType: op.triggerType,
-                          triggerCount: op.triggerCount,
-                          triggerParam: op.triggerParam,
-                          payload: op.payload,
-                        },
-                      ];
-                let activeVarIdx = 0;
-                for (let vi = 0; vi < rows.length; vi++) {
-                  if (transcendence >= rows[vi].minTranscendence) activeVarIdx = vi;
-                }
-                const isAddTagInactive =
-                  (tag === "t2_add" && transcendence < 2) ||
-                  (tag === "t6_add" && transcendence < 6) ||
-                  (tag === "t12_add" && transcendence < 12);
-
-                const curMacroId = op.macroGroupId || `macro_${idx + 1}`;
-                const prevMacroId = idx > 0 ? draftOps[idx - 1].macroGroupId || `macro_${idx}` : null;
-                const isSameMacroAsPrev = Boolean(prevMacroId && prevMacroId === curMacroId);
-
+        <div className="p-3 border-t border-[#d0d7de] bg-[#fbfcfd] space-y-2.5">
+          <div className="overflow-x-auto">
+            <div className="space-y-2.5 min-w-[760px]">
+              {sections && (
+                <div className="flex items-center gap-2 text-[12.5px]">
+                  <button type="button" className={BTN} onClick={() => setLineView((v) => !v)}>
+                    {lineView ? "스킬 단위로 보기" : "원문 줄 단위로 보기"}
+                  </button>
+                  <span>{lineView ? "원문 구역 순서 (예전 보기)" : "호출 방식 → 단계·macro 묶음 순서 (엔진 실행 순서)"}</span>
+                </div>
+              )}
+              {sections && !lineView && skillHead}
+              {sections && !lineView && (() => {
+                const secs = sections(ops);
+                const used = new Set(secs.flatMap((x) => x.opIds));
+                const idxOf = new Map(ops.map((o, i) => [o.id, i]));
+                const rest = ops.map((_, i) => i).filter((i) => !used.has(ops[i].id));
                 return (
-                  <div
-                    key={op.id}
-                    className={`p-2.5 rounded-lg border space-y-2 ${
-                      isSameMacroAsPrev ? "border-l-4 border-l-indigo-500 -mt-1" : "border-l-4 border-l-slate-300"
-                    } ${
-                      isAddTagInactive
-                        ? "border-slate-200 bg-slate-50/40 opacity-65"
-                        : "border-slate-200 bg-slate-50/70"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-mono font-bold text-indigo-700">
-                          {curMacroId}
-                        </span>
-                        <span className="text-[11px] font-mono font-bold text-slate-500">
-                          #{idx + 1}
-                        </span>
-                        <select
-                          value={op.queueType}
-                          onChange={(e) =>
-                            updateOp(idx, {
-                              queueType: e.target.value as EditableMicroOp["queueType"],
-                            })
-                          }
-                          className="px-2 py-0.5 rounded border border-slate-300 text-[11px] font-bold bg-white"
-                        >
-                          <option value="Pre">Pre (순서 실행)</option>
-                          <option value="Interrupt">Interrupt (끼어들기)</option>
-                          <option value="Enqueue">Enqueue (조건부 후속)</option>
-                        </select>
-                        <select
-                          value={op.opKind}
-                          onChange={(e) => {
-                            const nextKind = e.target.value as MicroOpKind;
-                            const firstPreset = OP_NAME_PRESETS[nextKind]?.[0] ?? "효과";
-                            const nextPay: MicroOpPayload =
-                              nextKind === "damage" || nextKind === "conditional_bonus_damage"
-                                ? {
-                                    damageKind: simAttackType,
-                                    scalings: [{ basis: simAttackType === "magic" ? "magic_atk" : "phys_atk", coeffPct: 100 }],
-                                    hits: 1,
-                                    ...(nextKind === "conditional_bonus_damage" ? { requireTargetStatus: "화상" } : {}),
-                                  }
-                                : nextKind === "execute"
-                                ? { value: 24, valueUnit: "%" }
-                                : op.payload ?? {};
-                            updateOp(idx, {
-                              opKind: nextKind,
-                              name: `-${firstPreset}`,
-                              chancePct: 100,
-                              triggerType:
-                                nextKind === "damage" || nextKind === "conditional_bonus_damage"
-                                  ? "on_hit"
-                                  : op.triggerType,
-                              payload: nextPay,
-                              coeffOrValue: formatPayloadSummary(nextKind, nextPay),
-                            });
-                          }}
-                          className="px-2 py-0.5 rounded border border-slate-300 text-[11px] font-semibold bg-white"
-                        >
-                          {(Object.keys(OP_KIND_META) as MicroOpKind[]).map((k) => (
-                            <option key={k} value={k}>
-                              {OP_KIND_META[k].label}
-                            </option>
-                          ))}
-                        </select>
-                        <span className="text-[10px] text-slate-500 hidden sm:inline">
-                          ({kindMeta.desc})
-                        </span>
-                        <select
-                          value={tag}
-                          onChange={(e) =>
-                            updateOp(idx, {
-                              transcendenceTag: e.target.value as MicroOpTranscendenceTag,
-                            })
-                          }
-                          className={`px-2 py-0.5 rounded border text-[11px] font-bold ${tagMeta.cls}`}
-                        >
-                          {Object.entries(TR_TAG_LABELS).map(([tk, tm]) => (
-                            <option key={tk} value={tk}>
-                              {tm.label}
-                            </option>
-                          ))}
-                        </select>
-                        {isAddTagInactive && (
-                          <span className="text-[10px] font-semibold text-slate-400">
-                            (현재 T{transcendence} 미적용)
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {idx > 0 && !isSameMacroAsPrev && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateOp(idx, {
-                                macroGroupId: draftOps[idx - 1].macroGroupId || `macro_${idx}`,
-                              })
-                            }
-                            className="px-1.5 py-0.5 rounded border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50 text-[10px] font-bold"
-                            title="이전 Op와 같은 원자적 Macro-Op로 묶기"
-                          >
-                            이전과 묶기
-                          </button>
-                        )}
-                        {isSameMacroAsPrev && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              updateOp(idx, { macroGroupId: `macro_split_${idx + 1}_${Date.now() % 1000}` })
-                            }
-                            className="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 text-[10px] font-bold"
-                            title="새 Macro-Op 경계로 분리"
-                          >
-                            Macro 분리
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => addVariantRow(idx)}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-[10px] font-bold"
-                          title="같은 블럭 내 초월 조건 분기 줄 추가"
-                        >
-                          <GitBranchPlus className="w-3 h-3" /> 분기 추가
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === 0}
-                          onClick={() => moveOp(idx, -1)}
-                          className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40"
-                          title="위로"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={idx === draftOps.length - 1}
-                          onClick={() => moveOp(idx, 1)}
-                          className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-40"
-                          title="아래로"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeOp(idx)}
-                          className="p-1 rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                          title="블럭 삭제"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
+                  <>
+                    {/* 위 = 호출 방식·속성 표, 여기부터 = 실제 실행 순서 */}
+                    <div className="mt-5 mb-1 flex items-center gap-2">
+                      <span className="text-[14px] font-extrabold whitespace-nowrap">실행 순서</span>
+                      <span className="flex-1 border-t-2 border-[#2f6fed]/40" />
                     </div>
-
-                    <div className="space-y-1.5">
-                      {rows.map((vr, vIdx) => {
-                        const isMulti = Boolean(op.variants && op.variants.length > 0);
-                        const isActiveRow = !isAddTagInactive && (!isMulti || vIdx === activeVarIdx);
-                        const curSide: MicroOpTargetSide = vr.targetSide ?? "enemy";
-                        const curSelector: MicroOpTargetSelector = vr.targetSelector ?? "single";
-                        const curCount: number = vr.targetCount ?? 1;
-                        const curTrigger: MicroOpTriggerType = vr.triggerType ?? "immediate";
-                        const pay = vr.payload ?? {};
-
-                        const setRowField = (patch: Partial<MicroOpVariant>) => {
-                          if (isMulti) updateVariantRow(idx, vIdx, patch);
-                          else updateOp(idx, patch);
-                        };
-
+                    {(() => {
+                      const renderSec = (sec: (typeof secs)[number], gc?: (typeof GROUP_TONE)[number]) => {
+                      const idxs = sec.opIds.map((id) => idxOf.get(id)).filter((x): x is number => x !== undefined);
+                      // 이 단계 op 가 전부 아직 안 열린 초월 추가 op 면 단계 전체를 비활성처럼 (바엘 2초월 연속 발동 등)
+                      const allOff = idxs.length > 0 && idxs.every((i) => inactive(ops[i]));
+                      if (sec.tone === "empty")
                         return (
-                          <div
-                            key={`${op.id}_v_${vIdx}`}
-                            className={`p-2 rounded border text-xs space-y-2 ${
-                              isMulti && isActiveRow
-                                ? "bg-indigo-50/50 border-indigo-300"
-                                : "bg-white border-slate-200"
-                            }`}
-                          >
-                            {/* Row 1: opKind별 꼭 필요한 공통 열만 표시 (드롭다운 기반) */}
-                            {(() => {
-                              const isDmgKind =
-                                op.opKind === "damage" || op.opKind === "conditional_bonus_damage";
-                              const isExecKind = op.opKind === "execute";
-                              const hideNameInput = isDmgKind || isExecKind;
-                              const showChanceCol =
-                                !isDmgKind &&
-                                !isExecKind &&
-                                op.opKind !== "heal" &&
-                                op.opKind !== "shield" &&
-                                op.opKind !== "revive" &&
-                                op.opKind !== "hp_conversion" &&
-                                op.opKind !== "hp_swap";
-                              const showTriggerCol = !isDmgKind && !isExecKind;
-                              const isFreeTextName =
-                                op.opKind === "passive_trigger" || op.opKind === "custom";
-                              const cleanCurName = vr.name.replace(/^-/, "").trim();
-                              const basePresets = OP_NAME_PRESETS[op.opKind] ?? [];
-                              const mergedOptions = Array.from(
-                                new Set([
-                                  ...(cleanCurName ? [cleanCurName] : []),
-                                  ...basePresets,
-                                  ...(op.opKind === "stat_mod" ||
-                                  op.opKind === "status_cc" ||
-                                  op.opKind === "status_dot" ||
-                                  op.opKind === "survival" ||
-                                  op.opKind === "resource_stack"
-                                    ? effectNames
-                                    : []),
-                                ])
-                              );
-
-                              return (
-                                <div className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-end">
-                                  {isMulti && (
-                                    <div className="sm:col-span-2">
-                                      <label className="block text-[10px] font-bold text-indigo-700 mb-0.5">
-                                        적용 초월 {isActiveRow ? "(선택됨)" : ""}
-                                      </label>
-                                      <select
-                                        value={vr.minTranscendence}
-                                        onChange={(e) =>
-                                          updateVariantRow(idx, vIdx, {
-                                            minTranscendence: Number(e.target.value) as 0 | 2 | 6 | 12,
-                                          })
-                                        }
-                                        className="w-full px-1.5 py-1 rounded border border-slate-300 text-xs font-bold bg-white"
-                                      >
-                                        <option value={0}>0초+ (기본)</option>
-                                        <option value={2}>2초월+</option>
-                                        <option value={6}>6초월+</option>
-                                        <option value={12}>12초월+</option>
-                                      </select>
-                                    </div>
-                                  )}
-
-                                  {!hideNameInput && (
-                                    <div className="sm:col-span-3">
-                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                        효과 / Op 선택
-                                      </label>
-                                      {isFreeTextName ? (
-                                        <input
-                                          value={vr.name}
-                                          onChange={(e) => setRowField({ name: e.target.value })}
-                                          className="w-full px-2 py-1 rounded border border-slate-300 text-xs bg-white font-semibold"
-                                        />
-                                      ) : (
-                                        <select
-                                          value={cleanCurName}
-                                          onChange={(e) => {
-                                            const picked = e.target.value;
-                                            setRowField({ name: `-${picked}` });
-                                            updateOpPayload(idx, isMulti ? vIdx : null, {
-                                              effectName: picked,
-                                            });
-                                          }}
-                                          className="w-full px-1.5 py-1 rounded border border-slate-300 text-xs bg-white font-semibold"
-                                        >
-                                          {mergedOptions.map((opt) => (
-                                            <option key={opt} value={opt}>
-                                              {opt}
-                                            </option>
-                                          ))}
-                                        </select>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  <div className="sm:col-span-2">
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                      대상 진영
-                                    </label>
-                                    <select
-                                      value={curSide}
-                                      onChange={(e) =>
-                                        setRowField({ targetSide: e.target.value as MicroOpTargetSide })
-                                      }
-                                      className={`w-full px-1.5 py-1 rounded border text-xs font-bold ${
-                                        curSide === "ally"
-                                          ? "bg-emerald-50 border-emerald-300 text-emerald-800"
-                                          : curSide === "self"
-                                          ? "bg-sky-50 border-sky-300 text-sky-800"
-                                          : "bg-rose-50 border-rose-300 text-rose-800"
-                                      }`}
-                                    >
-                                      {TARGET_SIDE_OPTIONS.map((o) => (
-                                        <option key={o.value} value={o.value}>
-                                          {o.label}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </div>
-
-                                  <div className="sm:col-span-2">
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                      선택 기준
-                                    </label>
-                                    <select
-                                      value={curSelector}
-                                      onChange={(e) =>
-                                        setRowField({
-                                          targetSelector: e.target.value as MicroOpTargetSelector,
-                                        })
-                                      }
-                                      className="w-full px-1.5 py-1 rounded border border-slate-300 text-xs bg-white"
-                                    >
-                                      {TARGET_SELECTOR_OPTIONS.map((o) => (
-                                        <option key={o.value} value={o.value}>
-                                          {o.label}
-                                        </option>
-                                      ))}
-                                    </select>
-                                  </div>
-
-                                  <div className="sm:col-span-1">
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                      인원
-                                    </label>
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={5}
-                                      value={curCount}
-                                      onChange={(e) =>
-                                        setRowField({
-                                          targetCount: Math.max(1, Number(e.target.value) || 1),
-                                        })
-                                      }
-                                      className="w-full px-1.5 py-1 rounded border border-slate-300 text-xs bg-white"
-                                    />
-                                  </div>
-
-                                  {showChanceCol && (
-                                    <div className="sm:col-span-1">
-                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                        확률(%)
-                                      </label>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        max={100}
-                                        value={vr.chancePct}
-                                        onChange={(e) =>
-                                          setRowField({ chancePct: Number(e.target.value) || 0 })
-                                        }
-                                        className="w-full px-1.5 py-1 rounded border border-slate-300 text-xs bg-white"
-                                      />
-                                    </div>
-                                  )}
-
-                                  {showTriggerCol && (
-                                    <div className="sm:col-span-2">
-                                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
-                                        발동 트리거
-                                      </label>
-                                      <select
-                                        value={curTrigger}
-                                        onChange={(e) =>
-                                          setRowField({
-                                            triggerType: e.target.value as MicroOpTriggerType,
-                                          })
-                                        }
-                                        className="w-full px-1.5 py-1 rounded border border-slate-300 text-xs bg-white"
-                                      >
-                                        {TRIGGER_TYPE_OPTIONS.map((o) => (
-                                          <option key={o.value} value={o.value}>
-                                            {o.label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                  )}
-
-                                  {op.opKind === "conditional_bonus_damage" && (
-                                    <div className="sm:col-span-3">
-                                      <label className="block text-[10px] font-bold text-amber-700 mb-0.5">
-                                        추가 피해 조건 (대상 상태)
-                                      </label>
-                                      <select
-                                        value={pay.requireTargetStatus ?? "화상"}
-                                        onChange={(e) =>
-                                          updateOpPayload(idx, isMulti ? vIdx : null, {
-                                            requireTargetStatus: e.target.value,
-                                          })
-                                        }
-                                        className="w-full px-1.5 py-1 rounded border border-amber-300 bg-amber-50/50 text-xs font-bold text-amber-900"
-                                      >
-                                        {STATUS_CONDITION_OPTIONS.map((st) => (
-                                          <option key={st} value={st}>
-                                            [{st}] 상태일 경우
-                                          </option>
-                                        ))}
-                                      </select>
-                                    </div>
-                                  )}
-
-                                  {isExecKind && (
-                                    <div className="sm:col-span-3">
-                                      <label className="block text-[10px] font-bold text-rose-700 mb-0.5">
-                                        처형 기준 HP(%) 이하
-                                      </label>
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        max={100}
-                                        value={pay.value ?? 24}
-                                        onChange={(e) =>
-                                          updateOpPayload(idx, isMulti ? vIdx : null, {
-                                            value: Number(e.target.value) || 24,
-                                            valueUnit: "%",
-                                          })
-                                        }
-                                        className="w-full px-2 py-1 rounded border border-rose-300 bg-rose-50/40 text-xs font-bold"
-                                      />
-                                    </div>
-                                  )}
-
-                                  {isMulti && (
-                                    <div className="sm:col-span-1 flex justify-end">
-                                      <button
-                                        type="button"
-                                        onClick={() => removeVariantRow(idx, vIdx)}
-                                        className="p-1.5 rounded border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100"
-                                        title="분기 줄 삭제"
-                                      >
-                                        <Trash2 className="w-3 h-3" />
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })()}
-
-                            {/* Row 2: opKind별 전용 커스터마이징 빌더 */}
-                            {(op.opKind === "damage" || op.opKind === "conditional_bonus_damage") && (
-                              <div className="pt-1.5 border-t border-slate-100 space-y-2">
-                                {/* 계수 목록 (공/방/HP/고정 다중 조합 자유 추가) */}
-                                <div className="space-y-1">
-                                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                                    <span className="font-bold text-slate-600">
-                                      피해 계수 조합 (요약: <span className="font-mono text-indigo-700">{vr.coeffOrValue || "-"}</span>)
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const curScales: MicroOpDamageScaling[] = pay.scalings ?? [];
-                                        updateOpPayload(idx, isMulti ? vIdx : null, {
-                                          scalings: [
-                                            ...curScales,
-                                            {
-                                              basis: simAttackType === "magic" ? "magic_atk" : "phys_atk",
-                                              coeffPct: 100,
-                                            },
-                                          ],
-                                        });
-                                      }}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-[10px] font-bold"
-                                    >
-                                      <Plus className="w-2.5 h-2.5" /> 계수 추가
-                                    </button>
-                                  </div>
-                                  {(pay.scalings && pay.scalings.length > 0
-                                    ? pay.scalings
-                                    : [{ basis: simAttackType === "magic" ? ("magic_atk" as const) : ("phys_atk" as const), coeffPct: 100 }]
-                                  ).map((sc, scIdx) => (
-                                    <div
-                                      key={scIdx}
-                                      className="flex flex-wrap items-center gap-1.5 bg-slate-50 p-1.5 rounded border border-slate-200 text-[11px]"
-                                    >
-                                      <select
-                                        value={
-                                          sc.basis === "atk"
-                                            ? simAttackType === "magic"
-                                              ? "magic_atk"
-                                              : "phys_atk"
-                                            : sc.basis
-                                        }
-                                        onChange={(e) => {
-                                          const baseArr =
-                                            pay.scalings && pay.scalings.length > 0
-                                              ? pay.scalings
-                                              : [sc];
-                                          const nextSc = baseArr.map((item, i) =>
-                                            i === scIdx
-                                              ? { ...item, basis: e.target.value as MicroOpScalingBasis }
-                                              : item
-                                          );
-                                          updateOpPayload(idx, isMulti ? vIdx : null, {
-                                            scalings: nextSc,
-                                          });
-                                        }}
-                                        className="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs font-semibold"
-                                      >
-                                        {SCALING_BASIS_OPTIONS.map((b) => (
-                                          <option key={b.value} value={b.value}>
-                                            {b.label}
-                                          </option>
-                                        ))}
-                                      </select>
-                                      <input
-                                        type="number"
-                                        value={sc.coeffPct}
-                                        onChange={(e) => {
-                                          const baseArr =
-                                            pay.scalings && pay.scalings.length > 0
-                                              ? pay.scalings
-                                              : [sc];
-                                          const nextSc = baseArr.map((item, i) =>
-                                            i === scIdx
-                                              ? { ...item, coeffPct: Number(e.target.value) || 0 }
-                                              : item
-                                          );
-                                          updateOpPayload(idx, isMulti ? vIdx : null, {
-                                            scalings: nextSc,
-                                          });
-                                        }}
-                                        className="w-20 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs font-mono"
-                                      />
-                                      <span>{sc.basis === "fixed" ? "고정" : "%"}</span>
-                                      {(sc.basis === "target_max_hp" || sc.basis === "target_cur_hp") && (
-                                        <label className="inline-flex items-center gap-1 text-[10px] text-slate-600">
-                                          공격력 상한(%)
-                                          <input
-                                            type="number"
-                                            value={sc.atkCapPct ?? 0}
-                                            onChange={(e) => {
-                                              const baseArr =
-                                                pay.scalings && pay.scalings.length > 0
-                                                  ? pay.scalings
-                                                  : [sc];
-                                              const nextSc = baseArr.map((item, i) =>
-                                                i === scIdx
-                                                  ? {
-                                                      ...item,
-                                                      atkCapPct: Number(e.target.value) || undefined,
-                                                    }
-                                                  : item
-                                              );
-                                              updateOpPayload(idx, isMulti ? vIdx : null, {
-                                                scalings: nextSc,
-                                              });
-                                            }}
-                                            className="w-16 px-1 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                            placeholder="예: 450"
-                                          />
-                                        </label>
-                                      )}
-                                      {(pay.scalings?.length ?? 0) > 1 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            const nextSc = (pay.scalings ?? []).filter(
-                                              (_, i) => i !== scIdx
-                                            );
-                                            updateOpPayload(idx, isMulti ? vIdx : null, {
-                                              scalings: nextSc,
-                                            });
-                                          }}
-                                          className="ml-auto p-1 text-rose-600 hover:text-rose-800"
-                                        >
-                                          <Trash2 className="w-3 h-3" />
-                                        </button>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-
-                                {/* 타수 / 특수 태그 */}
-                                <div className="flex flex-wrap items-center gap-2.5 text-[11px]">
-                                  <label className="inline-flex items-center gap-1">
-                                    총 타수
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={20}
-                                      value={pay.hits ?? 1}
-                                      onChange={(e) =>
-                                        updateOpPayload(idx, isMulti ? vIdx : null, {
-                                          hits: Math.max(1, Number(e.target.value) || 1),
-                                        })
-                                      }
-                                      className="w-12 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs font-bold"
-                                    />
-                                  </label>
-                                  <label className="inline-flex items-center gap-1 cursor-pointer font-semibold">
-                                    <input
-                                      type="checkbox"
-                                      checked={Boolean(pay.piercing)}
-                                      onChange={(e) =>
-                                        updateOpPayload(idx, isMulti ? vIdx : null, {
-                                          piercing: e.target.checked,
-                                        })
-                                      }
-                                    />
-                                    관통
-                                  </label>
-                                  <label className="inline-flex items-center gap-1">
-                                    방어무시(%)
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={100}
-                                      value={pay.ignoreDefensePct ?? 0}
-                                      onChange={(e) =>
-                                        updateOpPayload(idx, isMulti ? vIdx : null, {
-                                          ignoreDefensePct: Number(e.target.value) || 0,
-                                        })
-                                      }
-                                      className="w-14 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                    />
-                                  </label>
-                                  <label className="inline-flex items-center gap-1">
-                                    치확+(%)
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={100}
-                                      value={pay.critRateBonusPct ?? 0}
-                                      onChange={(e) =>
-                                        updateOpPayload(idx, isMulti ? vIdx : null, {
-                                          critRateBonusPct: Number(e.target.value) || 0,
-                                        })
-                                      }
-                                      className="w-12 px-1 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                    />
-                                  </label>
-                                  <label className="inline-flex items-center gap-1">
-                                    약공+(%)
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      max={100}
-                                      value={pay.weakRateBonusPct ?? 0}
-                                      onChange={(e) =>
-                                        updateOpPayload(idx, isMulti ? vIdx : null, {
-                                          weakRateBonusPct: Number(e.target.value) || 0,
-                                        })
-                                      }
-                                      className="w-12 px-1 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                    />
-                                  </label>
-                                  <label className="inline-flex items-center gap-1 cursor-pointer">
-                                    <input
-                                      type="checkbox"
-                                      checked={Boolean(pay.ignoreMiss)}
-                                      onChange={(e) =>
-                                        updateOpPayload(idx, isMulti ? vIdx : null, {
-                                          ignoreMiss: e.target.checked,
-                                        })
-                                      }
-                                    />
-                                    빗나감 무시
-                                  </label>
-                                  <button
-                                    type="button"
-                                    onClick={() => addPerHitOp(idx, isMulti ? vIdx : null)}
-                                    className="ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 text-[10px] font-bold"
-                                  >
-                                    <Plus className="w-2.5 h-2.5" /> 타격당 효과 추가
-                                  </button>
-                                </div>
-
-                                {/* 타격당 효과 목록 (드롭다운 선택) */}
-                                {pay.perHitOps && pay.perHitOps.length > 0 && (
-                                  <div className="pl-3 border-l-2 border-amber-300 space-y-1">
-                                    {pay.perHitOps.map((sub, sIdx) => {
-                                      const cleanSub = sub.name.replace(/^-/, "").trim();
-                                      const subPresets = Array.from(
-                                        new Set([
-                                          ...(cleanSub ? [cleanSub] : []),
-                                          ...(OP_NAME_PRESETS[sub.opKind] ?? []),
-                                        ])
-                                      );
-                                      return (
-                                        <div
-                                          key={sub.id}
-                                          className="flex flex-wrap items-center gap-1.5 bg-amber-50/60 p-1.5 rounded border border-amber-200 text-[11px]"
-                                        >
-                                          <span className="font-bold text-amber-800">[타격당]</span>
-                                          <select
-                                            value={sub.opKind}
-                                            onChange={(e) => {
-                                              const nk = e.target.value as MicroOpKind;
-                                              const fp = OP_NAME_PRESETS[nk]?.[0] ?? "효과";
-                                              const nextSubs = (pay.perHitOps ?? []).map((s, si) =>
-                                                si === sIdx ? { ...s, opKind: nk, name: `-${fp}` } : s
-                                              );
-                                              updateOpPayload(idx, isMulti ? vIdx : null, {
-                                                perHitOps: nextSubs,
-                                              });
-                                            }}
-                                            className="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-semibold"
-                                          >
-                                            <option value="status_cc">행동 제어(CC)</option>
-                                            <option value="status_dot">지속 피해(DoT)</option>
-                                            <option value="stat_mod">스탯 버프/디버프</option>
-                                            <option value="resource_stack">고유 중첩/표식</option>
-                                            <option value="heal">생명력 회복</option>
-                                          </select>
-                                          <select
-                                            value={cleanSub}
-                                            onChange={(e) => {
-                                              const nextSubs = (pay.perHitOps ?? []).map((s, si) =>
-                                                si === sIdx ? { ...s, name: `-${e.target.value}` } : s
-                                              );
-                                              updateOpPayload(idx, isMulti ? vIdx : null, {
-                                                perHitOps: nextSubs,
-                                              });
-                                            }}
-                                            className="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-[11px] font-semibold"
-                                          >
-                                            {subPresets.map((sp) => (
-                                              <option key={sp} value={sp}>
-                                                {sp}
-                                              </option>
-                                            ))}
-                                          </select>
-                                          <input
-                                            type="number"
-                                            value={sub.chancePct}
-                                            onChange={(e) => {
-                                              const nextSubs = (pay.perHitOps ?? []).map((s, si) =>
-                                                si === sIdx
-                                                  ? { ...s, chancePct: Number(e.target.value) || 0 }
-                                                  : s
-                                              );
-                                              updateOpPayload(idx, isMulti ? vIdx : null, {
-                                                perHitOps: nextSubs,
-                                              });
-                                            }}
-                                            className="px-1.5 py-0.5 rounded border border-slate-300 bg-white w-12"
-                                          />
-                                          <span>%</span>
-                                          <label className="inline-flex items-center gap-1">
-                                            턴
-                                            <input
-                                              type="number"
-                                              min={1}
-                                              value={sub.payload?.durationValue ?? 2}
-                                              onChange={(e) => {
-                                                const val = Math.max(1, Number(e.target.value) || 1);
-                                                const nextSubs = (pay.perHitOps ?? []).map((s, si) =>
-                                                  si === sIdx
-                                                    ? {
-                                                        ...s,
-                                                        payload: {
-                                                          ...(s.payload ?? {}),
-                                                          durationType: "turn" as const,
-                                                          durationValue: val,
-                                                        },
-                                                      }
-                                                    : s
-                                                );
-                                                updateOpPayload(idx, isMulti ? vIdx : null, {
-                                                  perHitOps: nextSubs,
-                                                });
-                                              }}
-                                              className="px-1 py-0.5 rounded border border-slate-300 bg-white w-11"
-                                            />
-                                          </label>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              removePerHitOp(idx, isMulti ? vIdx : null, sIdx)
-                                            }
-                                            className="ml-auto p-1 text-rose-600 hover:text-rose-800"
-                                          >
-                                            <Trash2 className="w-3 h-3" />
-                                          </button>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-
-                            {(op.opKind === "buff_dispel" ||
-                              op.opKind === "debuff_dispel" ||
-                              op.opKind === "turn_reduce" ||
-                              op.opKind === "turn_extend" ||
-                              op.opKind === "cd_shift" ||
-                              op.opKind === "hp_conversion") && (
-                              <div className="pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-2 text-[11px]">
-                                <span className="font-bold text-slate-600">
-                                  {op.opKind === "buff_dispel" || op.opKind === "debuff_dispel"
-                                    ? "해제 개수 (99=전체):"
-                                    : op.opKind === "turn_reduce"
-                                    ? "감소 턴 수:"
-                                    : op.opKind === "turn_extend"
-                                    ? "증가 턴 수:"
-                                    : op.opKind === "cd_shift"
-                                    ? "쿨타임 증감(초, 음수=감소 / 999=초기화):"
-                                    : "전환 목표 HP(%):"}
-                                </span>
-                                <input
-                                  type="number"
-                                  value={
-                                    op.opKind === "hp_conversion"
-                                      ? pay.value ?? 50
-                                      : pay.amount ?? 1
-                                  }
-                                  onChange={(e) => {
-                                    const num = Number(e.target.value) || 0;
-                                    updateOpPayload(
-                                      idx,
-                                      isMulti ? vIdx : null,
-                                      op.opKind === "hp_conversion"
-                                        ? { value: num, valueUnit: "%" }
-                                        : { amount: num }
-                                    );
-                                  }}
-                                  className="w-20 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs font-mono"
-                                />
-                              </div>
-                            )}
-
-                            {(op.opKind === "heal" || op.opKind === "shield" || op.opKind === "revive") && (
-                              <div className="pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-2 text-[11px]">
-                                <span className="font-bold text-slate-600">회복/보호막 상세:</span>
-                                <select
-                                  value={pay.basis ?? "atk"}
-                                  onChange={(e) =>
-                                    updateOpPayload(idx, isMulti ? vIdx : null, {
-                                      basis: e.target.value as MicroOpScalingBasis,
-                                    })
-                                  }
-                                  className="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                >
-                                  {SCALING_BASIS_OPTIONS.map((b) => (
-                                    <option key={b.value} value={b.value}>
-                                      {b.label}
-                                    </option>
-                                  ))}
-                                </select>
-                                <label className="inline-flex items-center gap-1">
-                                  계수(%)
-                                  <input
-                                    type="number"
-                                    value={pay.value ?? 0}
-                                    onChange={(e) =>
-                                      updateOpPayload(idx, isMulti ? vIdx : null, {
-                                        value: Number(e.target.value) || 0,
-                                      })
-                                    }
-                                    className="w-16 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                  />
-                                </label>
-                                {op.opKind === "shield" && (
-                                  <label className="inline-flex items-center gap-1">
-                                    지속(턴)
-                                    <input
-                                      type="number"
-                                      value={pay.durationValue ?? 2}
-                                      onChange={(e) =>
-                                        updateOpPayload(idx, isMulti ? vIdx : null, {
-                                          durationType: "turn",
-                                          durationValue: Number(e.target.value) || 1,
-                                        })
-                                      }
-                                      className="w-12 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                    />
-                                  </label>
-                                )}
-                              </div>
-                            )}
-
-                            {(op.opKind === "stat_mod" ||
-                              op.opKind === "status_cc" ||
-                              op.opKind === "status_dot" ||
-                              op.opKind === "survival" ||
-                              op.opKind === "resource_stack") && (
-                              <div className="pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-2 text-[11px]">
-                                <span className="font-bold text-slate-600">효과 상세:</span>
-                                <label className="inline-flex items-center gap-1">
-                                  수치
-                                  <input
-                                    type="number"
-                                    value={pay.value ?? 0}
-                                    onChange={(e) =>
-                                      updateOpPayload(idx, isMulti ? vIdx : null, {
-                                        value: Number(e.target.value) || 0,
-                                      })
-                                    }
-                                    className="w-16 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                  />
-                                </label>
-                                <label className="inline-flex items-center gap-1">
-                                  지속
-                                  <select
-                                    value={pay.durationType ?? "turn"}
-                                    onChange={(e) =>
-                                      updateOpPayload(idx, isMulti ? vIdx : null, {
-                                        durationType: e.target.value as MicroOpPayload["durationType"],
-                                      })
-                                    }
-                                    className="px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                  >
-                                    <option value="turn">턴</option>
-                                    <option value="count">횟수</option>
-                                    <option value="always">상시</option>
-                                    <option value="instant">즉시</option>
-                                  </select>
-                                  {(pay.durationType ?? "turn") !== "always" &&
-                                    (pay.durationType ?? "turn") !== "instant" && (
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        value={pay.durationValue ?? 2}
-                                        onChange={(e) =>
-                                          updateOpPayload(idx, isMulti ? vIdx : null, {
-                                            durationValue: Number(e.target.value) || 1,
-                                          })
-                                        }
-                                        className="w-12 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                      />
-                                    )}
-                                </label>
-                                <label className="inline-flex items-center gap-1 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(pay.unremovable)}
-                                    onChange={(e) =>
-                                      updateOpPayload(idx, isMulti ? vIdx : null, {
-                                        unremovable: e.target.checked,
-                                      })
-                                    }
-                                  />
-                                  해제 불가
-                                </label>
-                                <label className="inline-flex items-center gap-1">
-                                  최대 중첩
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    value={pay.maxStacks ?? 0}
-                                    onChange={(e) =>
-                                      updateOpPayload(idx, isMulti ? vIdx : null, {
-                                        maxStacks: Number(e.target.value) || undefined,
-                                      })
-                                    }
-                                    className="w-12 px-1.5 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                    placeholder="0"
-                                  />
-                                </label>
-                                {(curTrigger.endsWith("_count") ||
-                                  curTrigger === "on_hp_below" ||
-                                  curTrigger === "on_stack_reached" ||
-                                  curTrigger === "on_kill") && (
-                                  <>
-                                    <label className="inline-flex items-center gap-1">
-                                      카운터 N/%
-                                      <input
-                                        type="number"
-                                        min={1}
-                                        value={vr.triggerCount ?? 1}
-                                        onChange={(e) =>
-                                          setRowField({ triggerCount: Number(e.target.value) || 1 })
-                                        }
-                                        className="w-12 px-1.5 py-0.5 rounded border border-indigo-300 bg-indigo-50/40 text-xs"
-                                      />
-                                    </label>
-                                    <label className="inline-flex items-center gap-1">
-                                      전투당
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        value={op.maxPerBattle ?? 0}
-                                        onChange={(e) =>
-                                          updateOp(idx, {
-                                            maxPerBattle: Number(e.target.value) || undefined,
-                                          })
-                                        }
-                                        className="w-11 px-1 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                        placeholder="무한"
-                                      />
-                                    </label>
-                                    <label className="inline-flex items-center gap-1">
-                                      라운드당
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        value={op.maxPerRound ?? 0}
-                                        onChange={(e) =>
-                                          updateOp(idx, {
-                                            maxPerRound: Number(e.target.value) || undefined,
-                                          })
-                                        }
-                                        className="w-11 px-1 py-0.5 rounded border border-slate-300 bg-white text-xs"
-                                        placeholder="무한"
-                                      />
-                                    </label>
-                                  </>
-                                )}
-                              </div>
-                            )}
+                          <div key={sec.key} className="border border-dashed border-[#d0d7de] rounded-xl px-3 py-1 text-[12.5px] flex items-center gap-2">
+                            <div className="opacity-50 min-w-0">{sec.head}</div>
+                            {stageAddBtn(sec.add)}
                           </div>
                         );
-                      })}
-                    </div>
+                      const headCls =
+                        sec.tone === "macro" ? (gc ? "" : "bg-[#eef3ff]") : sec.tone === "item" ? "bg-[#e6ebf2] border-b border-[#cfd8e3]" : "bg-[#f1f2f4]";
+                      return (
+                        <div key={sec.key} className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+                          <div className={`px-3 py-1.5 text-[13px] ${headCls} flex items-center gap-2`} style={gc && sec.tone === "macro" ? { background: gc.head } : undefined}>
+                            <div className={`min-w-0 flex-1 ${allOff ? "opacity-45" : ""}`}>{sec.head}</div>
+                            {stageAddBtn(sec.add)}
+                          </div>
+                          {idxs.length > 0 && (
+                            <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">
+                              {/* 표 머리줄 = 내용과 구분만 (연한 배경·아래 선), 강조는 상자 머리 조건에 (사용자 2026-12-06) */}
+                              <div className="px-3 pt-1 pb-0.5 text-[11.5px] text-[#8c959f] border-b border-[#eaeef2]">원문 줄</div>
+                              <div className="pt-1 pb-0.5 border-b border-[#eaeef2]">
+                                <div className={`${OP_COLS_NG} pl-1 pr-3 text-[11.5px] text-[#8c959f]`}>
+                                  <span />
+                                  <span className="whitespace-nowrap">μ-ops #</span>
+                                  <span>종류</span>
+                                  <span>효과</span>
+                                  <span>수치</span>
+                                  <span>대상</span>
+                                  <span>발동</span>
+                                  <span className="text-right">확률</span>
+                                </div>
+                              </div>
+                              {opLineRows(idxs)}
+                            </div>
+                          )}
+                          {sec.tail && <div className="px-3 py-1.5 border-t border-[#eaeef2] text-[12.5px]">{sec.tail}</div>}
+                        </div>
+                      );
+                    };
+                      // 같은 macro(M1, M2 …)의 'macro 실행'·'macro 끝' 표는 왼쪽 중괄호로 묶음 (사용자 2026-12-06 손그림)
+                      const runs: Array<{ group?: string; items: typeof secs }> = [];
+                      for (const sec of secs) {
+                        const last = runs[runs.length - 1];
+                        if (sec.group && last && last.group === sec.group) last.items.push(sec);
+                        else runs.push({ group: sec.group, items: [sec] });
+                      }
+                      return runs.map((r, ri) =>
+                        r.group ? (
+                          (() => {
+                            // sub-macro 마다 차분한 색 (M1 파랑, M2 초록, M3 주황, M4 보라 …)
+                            const gc = GROUP_TONE[(Number(r.group.replace(/\D/g, "")) - 1 + GROUP_TONE.length) % GROUP_TONE.length];
+                            return (
+                              <div key={`g${ri}`} className="flex items-stretch gap-1.5">
+                                <div className="w-[30px] flex-none flex items-center justify-end gap-0.5" title={`${r.group} = sub-macro 한 묶음 (대상·처치 판정·macro 끝 단위)`}>
+                                  <span className="text-[13px] font-extrabold" style={{ color: gc.text }}>{r.group}</span>
+                                  <span className="self-stretch w-[7px] my-1 border-y-2 border-l-2 rounded-l-md" style={{ borderColor: gc.line }} />
+                                </div>
+                                <div className="flex-1 min-w-0 space-y-2.5">{r.items.map((x) => renderSec(x, gc))}</div>
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <div key={`s${ri}`}>{renderSec(r.items[0])}</div>
+                        )
+                      );
+                    })()}
+                    {rest.length > 0 && (
+                      <div className="border border-[#d0d7de] rounded-xl overflow-hidden bg-white">
+                        <div className="px-3 py-1.5 text-[13px] font-semibold bg-[#f1f2f4]">어느 단계에도 안 들어간 op</div>
+                        <div className="grid grid-cols-[minmax(0,0.85fr)_minmax(0,2.4fr)]">{opLineRows(rest)}</div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+              {(!sections || lineView) && !hasLines && <div className="text-[13px]">원문 구성 데이터가 없어 줄을 나눌 수 없어요. 아래에서 op 를 바로 고칠 수 있어요.</div>}
+              {(!sections || lineView) && blocks.map((b, bi) => {
+                const enemy = /적/.test(b.header);
+                const band =
+                  b.section === "upgrade" ? (
+                    <div className="px-3 py-1.5 bg-[rgba(209,250,229,.7)] text-[#064e3b] text-[12.5px] font-semibold">스킬 강화 효과</div>
+                  ) : b.section === "transcendence" ? (
+                    <div className="px-3 py-1.5 bg-[#6741d9] text-white text-[12.5px] font-semibold">✦ {b.level}초월 효과</div>
+                  ) : null;
+                const head = (
+                  <div className={`flex flex-wrap items-center gap-x-2 px-3 py-1.5 text-[13px] font-semibold bg-[#f1f2f4] ${enemy ? "text-[#b42318]" : "text-[#1d5fae]"}`}>
+                    <span className="flex items-center">
+                      <TargetIcon t={b.header || "자신"} />
+                      {b.header || "대상 없음"}
+                    </span>
+                    {b.conds.length > 0 && <span className="text-[#1f2328] font-normal">조건: {b.conds.join(" · ")}</span>}
                   </div>
                 );
-                        })}
-                      </div>
-                    </div>
-                  );
-                });
-              })()}
+                return blockBox(`${bi}|${b.key}`, band, head, lineRows(b.lis));
+              })}
+              {(!sections || lineView) && (orphanIdx.length > 0 || !hasLines) &&
+                blockBox(
+                  "orphan",
+                  null,
+                  <div className="px-3 py-1.5 text-[13px] font-semibold bg-[#f1f2f4]">원문 줄에 붙지 않은 op</div>,
+                  lineRows([], true)
+                )}
             </div>
-          )}
+          </div>
 
-          {/* 코멘트 기반 Dirty 워크플로우 바 */}
-          <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <div className="pt-2 border-t border-[#e3e8ef] flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
             <div className="flex-1 flex items-center gap-1.5">
-              <MessageSquare className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <input
-                value={commentDraft}
-                onChange={(e) => setCommentDraft(e.target.value)}
-                placeholder="수정 요청 코멘트 입력 (예: 아군 2명으로 변경 필요, 타격당 출혈 추가 등)"
-                className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
-              />
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+              <input value={commentDraft} onChange={(e) => setCommentDraft(e.target.value)} placeholder="수정 요청 코멘트" className={`${INPUT} w-full h-8`} />
             </div>
             <div className="flex flex-wrap items-center justify-end gap-1.5">
-              <button
-                type="button"
-                onClick={addOp}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
-              >
-                <Plus className="w-3.5 h-3.5" /> 새 Macro-Op 추가
+              <button type="button" className={BTN} onClick={() => addOpToLine(-1)}>
+                <Plus className="w-3.5 h-3.5" /> 새 op
               </button>
               {isDirty && (
                 <>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={handleClearDirty}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" /> Dirty 해제
+                  <button type="button" disabled={saving} onClick={handleClearDirty} className={BTN}>
+                    <CheckCircle2 className="w-3.5 h-3.5" /> 검토 완료 (Dirty 해제)
                   </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={handleReset}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                  >
+                  <button type="button" disabled={saving} onClick={handleReset} className={BTN} title="원문 자동 분해 결과로 되돌림">
                     <RotateCcw className="w-3.5 h-3.5" /> 초기화
                   </button>
                 </>
@@ -1876,12 +1035,67 @@ export default function SkillMicroOpsPanel({
                 type="button"
                 disabled={saving}
                 onClick={handleSave}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1 h-8 px-3 rounded-md bg-[#2f6fdb] text-white text-[12.5px] font-bold hover:bg-[#245ec2] disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" /> 저장 (Dirty 표시)
               </button>
             </div>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const OP_COLS = "grid grid-cols-[46px_52px_92px_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
+/** 스킬 단위 보기: macro 묶음은 바깥 상자라 '묶음' 칸 없음 */
+const OP_COLS_NG = "grid grid-cols-[2px_52px_92px_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,0.95fr)_minmax(0,1fr)_42px] gap-x-2 items-baseline";
+
+function VariantRow({
+  op,
+  vr,
+  active,
+  onMin,
+  onPatch,
+  onRemove,
+  attackType,
+  effectNames,
+}: {
+  op: EditableMicroOp;
+  vr: MicroOpVariant;
+  active: boolean;
+  onMin: (m: MicroOpVariant["minTranscendence"]) => void;
+  onPatch: (p: Partial<EditableMicroOp>) => void;
+  onRemove: () => void;
+  attackType: "physical" | "magic";
+  effectNames: string[];
+}) {
+  const [open, setOpen] = useState(false);
+  const merged = { ...op, ...vr, opKind: op.opKind, variants: undefined } as EditableMicroOp;
+  return (
+    <div className="rounded-md border border-[#d0d7de] bg-white" style={active ? { background: ADD_BG, borderColor: ADD_BD } : undefined}>
+      <div className="flex flex-wrap items-center gap-2 px-2 py-1">
+        <select value={vr.minTranscendence} onChange={(e) => onMin(Number(e.target.value) as MicroOpVariant["minTranscendence"])} className={INPUT}>
+          {[0, 2, 6, 12].map((t) => (
+            <option key={t} value={t}>
+              {t}초월부터
+            </option>
+          ))}
+        </select>
+        <button type="button" onClick={() => setOpen((v) => !v)} className="flex-1 min-w-0 text-left truncate">
+          {variantText(op, vr) || "기본과 같음"}
+          {active && <b className="ml-2">현재 적용</b>}
+        </button>
+        <button type="button" className={BTN} onClick={() => setOpen((v) => !v)}>
+          {open ? "닫기" : "편집"}
+        </button>
+        <button type="button" className={BTN_DEL} onClick={onRemove} title="분기 삭제">
+          <Trash2 className="w-3.5 h-3.5" />
+        </button>
+      </div>
+      {open && (
+        <div className="border-t border-[#eaeef2] px-2 py-1 bg-[#fbfcfd]">
+          <OpForm op={merged} mode="variant" attackType={attackType} effectNames={effectNames} onChange={onPatch} />
         </div>
       )}
     </div>

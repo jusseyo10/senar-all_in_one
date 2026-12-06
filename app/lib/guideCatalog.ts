@@ -332,6 +332,8 @@ export interface ReserveHeroLoadout {
   heroId: string;
   form: string;
   transcendence: number;
+  /** 6성 '스킬 강화 효과' 적용 여부 (없으면 적용). 각성은 스킬 강화가 전제라 항상 적용 */
+  skillEnhanced?: boolean;
   potentials?: { attack: number; defense: number; hp: number };
   gearSet: string;
   set1Id?: string;
@@ -421,6 +423,7 @@ export function extractHeroLoadout(sl: GuideHeroSlot): ReserveHeroLoadout {
     heroId: sl.heroId,
     form: sl.form,
     transcendence: sl.transcendence,
+    skillEnhanced: sl.skillEnhanced,
     potentials: sl.potentials ? { ...sl.potentials } : undefined,
     gearSet: sl.gearSet,
     set1Id: sl.set1Id,

@@ -12,7 +12,7 @@ import { compareHeroes } from "./heroReleaseDates";
 
 export interface EncyclopediaHooks {
   /** 스킬 목록을 다시 그릴 때마다 호출. host 에 Micro-Ops 패널을 붙인다. */
-  onSkills: (info: { heroId: string; formId: string; tr: number; slots: Array<{ skillId: string; host: HTMLElement }> }) => void;
+  onSkills: (info: { heroId: string; formId: string; formName?: string; tr: number; slots: Array<{ skillId: string; host: HTMLElement }> }) => void;
   /** 왼쪽 위 도구 칸(tools)·프로필 아래 칸(prof) 자리. React 화면을 여기에 붙인다 */
   onHosts?: (hosts: Record<string, HTMLElement>) => void;
 }
@@ -79,7 +79,7 @@ function attachMo() {
     slot.replaceWith(host);
     slots.push({ skillId: id, host });
   });
-  hooks.onSkills({ heroId: h.id, formId: f.id, tr: S.tr, slots });
+  hooks.onSkills({ heroId: h.id, formId: f.id, formName: f.form, tr: S.tr, slots });
 }
 
 /* 영웅 목록 순서(등급 → 각성 → 최신 출시)와 출시일 표: heroReleaseDates.ts */
@@ -95,7 +95,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 // 영웅별 키워드 모음 (모든 형태 합산)
 D.heroes.forEach(h=>{h.kws=new Set();h.forms.forEach(f=>f.skills.forEach(s=>s.kw.forEach(k=>h.kws.add(k))))});
 
-const S={rar:'all',slotSets:['','','',''],excl:false,exOpts:null as any,acc:{main:'',mainG:6,ref:'',refG:6},ringPop:'' as ''|'main'|'ref',ringCat:'전체',petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
+const S={glOpen:new Set(),rar:'all',slotSets:['','','',''],excl:false,exOpts:null as any,acc:{main:'',mainG:6,ref:'',refG:6},ringPop:'' as ''|'main'|'ref',ringCat:'전체',petLv:3,petPot:[{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0},{statKey:'',value:0}],chg:'green',upOff:new Set(),pot:{attack:-1,defense:-1,hp:-1},lv:30,enh:5,role:'all',q:'',filter:new Set(),hero:D.heroes[0].id,form:0,tr:6,gearOn:true,petOpen:false,eqOpen:false,set:'set_6',pet:'',
   presetTab:0,presetsByHero:D.gearPresetsByHero||{},directDraft:null,presetLabel:'',presetStatus:'',presetCompactSubs:[] as Array<{key:string;count:number}>,
   pinned:new Set(),hover:null,open:null,ex:new Set(),off:new Set(),q2:{}};
 
@@ -541,7 +541,7 @@ const ICON_CLOCK='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" st
 const ICON_ZAP='<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg>';
 const ICON_SPARK=c=>`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2"><path d="M12 3l1.9 5.6L19.5 10l-5.6 1.9L12 17.5l-1.9-5.6L4.5 10l5.6-1.4z"/></svg>`;
 const TR_ICON={2:A+'tr2.webp',6:A+'tr6.webp'};
-const OP_KIND={damage:'데미지',buff_dispel:'버프 해제',debuff_dispel:'디버프 해제',turn_reduce:'턴제 감소',cd_shift:'쿨타임 증감',hp_conversion:'생명력 전환',heal:'회복',shield:'보호막',revive:'부활',status_cc:'행동제어(CC)',status_dot:'지속피해(DoT)',stat_mod:'스탯 버프/디버프',survival:'생존기',passive_trigger:'패시브/연쇄',custom:'기타'};
+const OP_KIND={damage:'데미지',buff_dispel:'버프 해제',debuff_dispel:'디버프 해제',turn_reduce:'턴제 감소',cd_shift:'쿨타임 증감',hp_conversion:'생명력 전환',heal:'회복',shield:'보호막',revive:'부활',status_cc:'행동제어(CC)',status_dot:'지속피해(DoT)',stat_mod:'스탯 버프/디버프',survival:'생존기',passive_trigger:'패시브/연속 발동',custom:'기타'};
 const TR_TAG={base:['기본/공통','t-base'],t2_add:['2초월 추가','t-t2'],t6_add:['6초월 추가','t-t6'],t12_add:['12초월 추가','t-t12'],t_variant:['초월 변경(분기)','t-var']};
 
 /* 초월로 바뀌는 값을 기본 스킬 설명에 반영 (보라색). … 로 감싼 부분이 바뀐 값 */
@@ -645,7 +645,9 @@ function skillCard(s){
    (ups.length?`<div class="c-up${upOn?'':' off'}"><div class="c-uph"><span>스킬 강화 효과</span><button class="uptg${upOn?' on':''}" title="${upOn?'스킬 강화 적용 중 (끄기)':'스킬 강화 미적용 (켜기)'}"><i></i></button></div><div class="c-pad">${ups.map(u=>{const pre=groups.length>1&&u.target&&u.target!==groups[0]?.target;return `<div class="c-ln"><span class="dash up">-</span>${pre?`<span class="c-pre">[${esc(u.target)}]</span>`:''}${hl(u.text,K)}</div>`}).join('')}</div></div>`:'')+
    trs.map(([lv,items])=>{const un=S.tr>=lv;return `<div class="c-tr ${un?'on':'off'}"><div class="c-trh"><span>${TR_ICON[lv]?`<img class="c-tri${un?'':' off'}" src="${TR_ICON[lv]}" alt="">`:ICON_SPARK(un?'#ffd43b':'#64748b')} ${esc(lv)}초월 효과</span>${un?'':`<img class="c-lock" src="${LOCK_IMG}" alt="미해금" title="미해금 (${esc(lv)}초월 필요)">`}</div><div class="c-pad">${items.map(t=>`<div class="c-ln"><span class="dash ${un?'trn':''}">-</span>${un?hl(t.text,K):esc(t.text)}</div>`).join('')}</div></div>`}).join('');
   adjGloss(gc,C,upOn);
-  const gloss=gc.length?`<div class="c-gl"><div class="c-glt">부가효과 상세내용 (${gc.length})</div>${gc.map(g=>`<div class="c-gc${g.lock?' off':''}" data-key="${esc(g.key)}" data-name="${esc(g.name)}"><div class="c-gn">${effIcon(g.name)}${esc(g.name)}${g.lock?`<span class="gl-lock" title="${g.lock}"><img src="${LOCK_IMG}" alt="">${g.lock}</span>`:''}</div><div class="c-gd">${g.lines.map(l=>`<p>${trcHTML(hl(l,[]))}</p>`).join('')}</div></div>`).join('')}</div>`:'';
+  /* 부가효과: 좁으면 설명 아래에 접힌 막대(눌러서 펼침), 카드가 충분히 넓으면 CSS 가 옆에 펼쳐 놓음 (encyclopedia.css .gl-*) */
+  const glOpen=S.glOpen.has(s.id);
+  const gloss=gc.length?`<div class="c-gl${glOpen?' open':''}"><button type="button" class="gl-bar" title="부가효과 상세내용 펼치기/접기"><span class="c-glt">부가효과 상세내용 (${gc.length})</span><span class="gl-names">${gc.map(g=>esc(g.name)).join(' · ')}</span><span class="gl-tg">${glOpen?'접기 ▲':'펼치기 ▼'}</span></button><div class="gl-body">${gc.map(g=>`<div class="c-gc${g.lock?' off':''}" data-key="${esc(g.key)}" data-name="${esc(g.name)}"><div class="c-gn">${effIcon(g.name)}${esc(g.name)}${g.lock?`<span class="gl-lock" title="${g.lock}"><img src="${LOCK_IMG}" alt="">${g.lock}</span>`:''}</div><div class="c-gd">${g.lines.map(l=>`<p>${trcHTML(hl(l,[]))}</p>`).join('')}</div></div>`).join('')}</div></div>`:'';
   const ops=s.ops.map((op,idx)=>{
     const tag=op.transcendenceTag||'base';const tg=TR_TAG[tag]||TR_TAG.base;
     const rows=op.variants&&op.variants.length?op.variants:[{minTranscendence:0,name:op.name,target:op.target,chancePct:op.chancePct,condition:op.condition,coeffOrValue:op.coeffOrValue}];
@@ -688,10 +690,14 @@ function renderSkills(){
     const sk=e.target.closest('.sk');if(!sk)return;const id=sk.dataset.id;
     if(e.target.closest('.uptg')){S.upOff.has(id)?S.upOff.delete(id):S.upOff.add(id);renderSkills();return}
     if(e.target.matches('.c-use input')){e.target.checked?S.off.delete(id):S.off.add(id);return}
+    const gb=e.target.closest('.gl-bar');
+    if(gb){const w=gb.parentElement;const on=!w.classList.contains('open');w.classList.toggle('open',on);on?S.glOpen.add(id):S.glOpen.delete(id);gb.querySelector('.gl-tg').textContent=on?'접기 ▲':'펼치기 ▼';return}
     const bar=e.target.closest('.o-bar');
     if(bar){const w=bar.parentElement;const on=!w.classList.contains('ex');w.classList.toggle('ex',on);on?S.ex.add(id):S.ex.delete(id);bar.querySelector('.o-tg').textContent=on?'접기 ▲':'펼치기 ▼';return}
     const ef=e.target.closest('.c-eff');
-    if(ef){const card=sk;const k=ef.dataset.key;card._sticky=card._sticky===k?null:k;setActiveGloss(card,card._sticky)}
+    if(ef){const card=sk;const k=ef.dataset.key;card._sticky=card._sticky===k?null:k;setActiveGloss(card,card._sticky);
+      /* 접혀 있던 부가효과는 효과 이름을 누르면 같이 펼친다 */
+      const w=card.querySelector('.c-gl');if(card._sticky&&w&&!w.classList.contains('open')){w.classList.add('open');S.glOpen.add(id);const t=w.querySelector('.gl-tg');if(t)t.textContent='접기 ▲'}}
   };
   el.onmouseover=e=>{const sk=e.target.closest('.sk');if(!sk)return;const ef=e.target.closest('.c-eff'),gc=e.target.closest('.c-gc');
     if(ef)setActiveGloss(sk,ef.dataset.key);else if(gc)setActiveGloss(sk,gc.dataset.key);else setActiveGloss(sk,sk._sticky||null)};

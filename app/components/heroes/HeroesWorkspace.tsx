@@ -1477,6 +1477,7 @@ export default function HeroesWorkspace({
                         skill={sk}
                         override={microOpsOverrides[sk.id]}
                         effectNames={effectGlossary.map((e) => e.name)}
+                        siblings={activeSkills.map((x) => ({ name: x.name, slot: x.slot, kind: (x as { kind?: string | null }).kind ?? null }))}
                         onSaved={(ov) => setMicroOpsOverrides(ov)}
                         onToast={showToast}
                       />

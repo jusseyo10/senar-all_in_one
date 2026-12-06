@@ -1102,6 +1102,17 @@ export default function TeamLoadoutPanel({
                           </option>
                         ))}
                       </select>
+                      {sl.form !== "각성" && (
+                        <select
+                          value={sl.skillEnhanced === false ? "off" : "on"}
+                          onChange={(e) => updateSlot(idx, (s) => ({ ...s, skillEnhanced: e.target.value === "on" }))}
+                          title="6성 스킬 강화 효과 적용 (각성은 항상 적용)"
+                          className="px-2 py-1 rounded-lg border border-slate-200 bg-emerald-50 text-[11px] font-bold text-emerald-800"
+                        >
+                          <option value="on">스킬 강화</option>
+                          <option value="off">강화 안 함</option>
+                        </select>
+                      )}
                     </div>
                   </div>
 
