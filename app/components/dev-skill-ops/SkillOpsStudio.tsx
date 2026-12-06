@@ -307,14 +307,14 @@ export default function SkillOpsStudio() {
   };
 
   return (
-    <div className="-mx-7 -mt-6 -mb-12 bg-[#f3f5f8] text-[#17263d]">
-      <div className="p-3 pb-0 space-y-3">
+    <div className="-mx-7 -mt-6 -mb-12 bg-[#e3e8ef] text-[#17263d]">
+      <div className="px-4 pt-4 pb-5 space-y-3">
         <ActionStagesTable />
         <CallModesTable />
       </div>
     <div className="flex min-h-screen">
       {/* ── 왼쪽: 검색 ── */}
-      <aside ref={asideRef} className="w-[320px] flex-none self-start bg-white border-r border-[#e3e8ef] flex flex-col h-screen relative z-10">
+      <aside ref={asideRef} className="w-[320px] flex-none self-start bg-white border-r border-t border-[#cfd8e3] shadow-[1px_0_4px_rgba(23,38,61,.08)] flex flex-col h-screen relative z-10">
         <div className="p-3 space-y-2 border-b border-[#e3e8ef]">
           <div className="text-[14px] font-extrabold flex items-center justify-between">
             <span>Dev · 스킬 ops 편집</span>
@@ -408,7 +408,7 @@ export default function SkillOpsStudio() {
         {hero && form && (
           <>
             {/* 영웅 머리 */}
-            <section className="bg-white border border-[#e3e8ef] rounded-xl px-4 py-3 flex flex-wrap items-center gap-4">
+            <section className="bg-white border border-[#cfd8e3] rounded-xl shadow-[0_1px_4px_rgba(23,38,61,.10)] px-4 py-3 flex flex-wrap items-center gap-4">
               <div className="w-[64px] h-[64px] rounded-xl overflow-hidden bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee] flex-none">
                 {(form.img || hero.img) && <img src={form.img || hero.img} alt="" className="w-full h-full object-cover" />}
               </div>
@@ -501,7 +501,7 @@ export default function SkillOpsStudio() {
             </nav>
 
             {skill && (
-              <section className="bg-white border border-[#e3e8ef] rounded-xl">
+              <section className="bg-white border border-[#cfd8e3] rounded-xl shadow-[0_1px_4px_rgba(23,38,61,.10)]">
                 <div className="flex flex-wrap items-center gap-1 px-3 pt-2 border-b border-[#e3e8ef]">
                   {SUB_TABS.map(([k, l]) => (
                     <React.Fragment key={k}>

@@ -20,7 +20,7 @@ export const STAGE_ROWS: Array<{ no: string; name: string; when: string; what: s
 export function ActionStagesTable() {
   const [open, setOpen] = useState(true);
   return (
-    <section className="bg-white border border-[#e3e8ef] rounded-xl overflow-hidden">
+    <section className="bg-white border border-[#cfd8e3] rounded-xl shadow-[0_1px_4px_rgba(23,38,61,.10)] overflow-hidden">
       <button onClick={() => setOpen(!open)} className="w-full px-4 py-2 flex items-center gap-2 text-left text-[13.5px] font-extrabold bg-[#f6f8fa]">
         <span>행동 단계 전체 (한 번의 기본 공격·스킬이 지나가는 순서)</span>
         <span className="ml-auto text-[12px] font-semibold">{open ? "접기 ▲" : "펼치기 ▼"}</span>
