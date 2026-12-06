@@ -446,8 +446,11 @@ export interface CompiledUnitSpec {
       | "allies_front"
       | "allies_back"
       | "enemies_atk_mag"
-      | "enemies_def_sup_uni";
+      | "enemies_def_sup_uni"
+      /** 전투 시작 시 공격력이 가장 높은 아군 topCount 명 (헤브니아·데이지 상시) */
+      | "allies_highest_atk";
     mod: CompiledModifierTemplate;
+    topCount?: number;
     /** 머리줄 '아군(자신, 방어형, 지원형)': 이 형 아군만 (+ includeSelf 면 자신도) */
     allyRoles?: string[];
     includeSelf?: boolean;

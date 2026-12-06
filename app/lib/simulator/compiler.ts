@@ -1735,7 +1735,8 @@ function parseDamageAndEffectsFromText(
             const matchedMod =
               compiledSpec.appliedModifiers.find((m) => m.mod.label === cleanName && !opMatchedMods.has(m)) ??
               compiledSpec.appliedModifiers.find((m) => sameName(m) && !opMatchedMods.has(m)) ??
-              compiledSpec.appliedModifiers.find((m) => sameName(m) && !opCreatedMods.has(m)) ??
+              // 이미 짝지은 효과에 또 덮기는 같은 편 op 일 때만 (헤브니아 치명타 피해 증가: 자신 op·아군 op 는 각각)
+              compiledSpec.appliedModifiers.find((m) => sameName(m) && !opCreatedMods.has(m) && (!activeOp.targetSide || m.side === activeOp.targetSide)) ??
               // op '피해 면역' ↔ 원문 '물리 피해 면역'·'마법 피해 면역' (호킨·리·헬레니아 강화 지속 3턴)
               (/면역$/.test(cleanName) ? compiledSpec.appliedModifiers.find((m) => nk(m.mod.label).endsWith(nk(cleanName)) && !opMatchedMods.has(m)) : undefined);
             // 원문 해석에 없는 효과라도 엔진 칸이 있으면 op 로 효과를 만든다 (전엔 짝 없는 op 를 버림: 중독·도발·빗나감 확률 증가·혼란 등)
@@ -2962,7 +2963,8 @@ function compileHeroSurvivalAndPassives(params: {
     | "all_allies"
     | "all_enemies"
     | "enemies_atk_mag"
-    | "enemies_def_sup_uni" = "self";
+    | "enemies_def_sup_uni"
+    | "skip" = "self";
   const permMap: Array<[string, string, number]> = [
     ["모든 공격력 증가", "all_atk_pct", 20],
     ["물리 공격력 증가", "phys_atk_pct", 22],
@@ -3004,6 +3006,8 @@ function compileHeroSurvivalAndPassives(params: {
   ];
 
   let curAllyRoles: ReturnType<typeof allyHeaderRoles>;
+  // 원문 해석이 대상 칸을 몰라 건너뛴 상시 효과 (op 경로가 만듦) → 그 '효과 상승' 줄도 새 효과로 만들지 않음
+  const skippedStats = new Set<string>();
   for (const ln of lines) {
     if (ln === "__RESET_SELF__") {
       curSide = "self";
@@ -3012,6 +3016,11 @@ function compileHeroSurvivalAndPassives(params: {
     if (/^모든\s*아군|^아군/.test(ln)) {
       curSide = "all_allies";
       curAllyRoles = allyHeaderRoles(ln);
+      continue;
+    }
+    // '공격력이 가장 높은 아군 2명(자신 제외)' 머리줄: 원문 해석으로는 대상 칸이 없음 → 아래 op 경로가 만듦 (전엔 자신에게 한 번 더 걸림)
+    if (/^[^-].*가장\s*높은\s*아군/.test(ln) && !/^자신/.test(ln)) {
+      curSide = "skip";
       continue;
     }
     if (/^적군\s*\(\s*공격형/.test(ln)) {
@@ -3031,6 +3040,10 @@ function compileHeroSurvivalAndPassives(params: {
       continue;
     }
     if (!/상시/.test(ln) && !/효과\s*상승/.test(ln)) continue;
+    if (curSide === "skip") {
+      for (const [k, st] of permMap) if (ln.includes(k)) skippedStats.add(st);
+      continue;
+    }
     // 긴 이름 안에 든 짧은 이름은 빼기 ('물리 피해량 증가' 줄에 '피해량 증가' 가 또 걸리지 않게, '마법 감쇄' 는 감쇄 아님)
     const permHits = permMap.filter(([k]) => ln.includes(k));
     for (const [kName, stat, fb] of permHits) {
@@ -3059,6 +3072,7 @@ function compileHeroSurvivalAndPassives(params: {
         if (roleM) tpl.requireAllyRole = { role: roleM[1], minCount: Number(roleM[2]) };
         // '효과 상승 : 마법 취약 20%' 는 앞에서 이미 건 같은 효과의 수치만 바꿈 (밀리아: 적군 마법 취약이 자신에게도 붙던 문제)
         if (/효과\s*상승/.test(ln) && !/상시/.test(ln)) {
+          if (skippedStats.has(stat) && !permanentMods.some((m) => m.stat === stat) && !teamAuras.some((a) => a.mod.stat === stat)) continue;
           const prevPerm = permanentMods.find((m) => m.stat === stat);
           const prevAura = teamAuras.find((a) => a.mod.stat === stat);
           if (prevPerm || prevAura) {
@@ -3264,9 +3278,10 @@ function compileHeroSurvivalAndPassives(params: {
           }));
       const filter = `${o.targetFilter || ""} ${o.target || ""}`;
       const roles = [...new Set([...filter.matchAll(/(공격|마법|방어|지원|만능)형/g)].map((x) => x[1]))];
-      let target: "self" | "all_allies" | "all_enemies" | "enemies_atk_mag" | "enemies_def_sup_uni";
+      let target: "self" | "all_allies" | "all_enemies" | "enemies_atk_mag" | "enemies_def_sup_uni" | "allies_highest_atk";
       if (o.targetSide === "self" || o.targetSelector === "self") target = "self";
-      // '공격력이 가장 높은 아군 2명' (데이지·헤브니아) 은 상시 칸이 없음 → 원문 해석 유지 (나중에 새 칸)
+      // '공격력이 가장 높은 아군 N명' (데이지·헤브니아): 전투 시작 시 공격력 순 N명 (allies_highest_atk)
+      else if (o.targetSide === "ally" && o.targetSelector === "highest_atk") target = "allies_highest_atk";
       else if (o.targetSelector && o.targetSelector !== "all") continue;
       else if (o.targetSide === "ally") target = "all_allies";
       // 적에게 거는 버프(파이 6초월 '약점 공격 확률 증가 100%' = 확정 약점, 다른 칸)는 제외
@@ -3296,6 +3311,9 @@ function compileHeroSurvivalAndPassives(params: {
             target,
             mod: tpl,
             ...(target === "all_allies" && roles.length ? { allyRoles: roles, includeSelf: /자신(?!\s*제외)/.test(filter) } : {}),
+            ...(target === "allies_highest_atk"
+              ? { topCount: Number(o.targetCount) || Number(filter.match(/(\d+)\s*명/)?.[1]) || 1, includeSelf: !/자신\s*제외/.test(filter) }
+              : {}),
           });
       }
     }
