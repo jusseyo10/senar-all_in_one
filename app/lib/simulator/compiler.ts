@@ -1479,17 +1479,10 @@ function parseDamageAndEffectsFromText(
   };
 
   // DB op 수치는 스킬 강화 후 값이라, 6성 스킬 강화를 끈 영웅은 원문 파싱 값(강화 전)을 그대로 쓴다
-  // 스킬 강화 OFF: op 에 강화 전 값(upgradeBase)이나 강화로 더한 op 표시(upgrade)가 있으면 op 를 강화 전으로 되돌려 쓰고,
-  // 둘 다 없으면(예전 데이터) 예전처럼 원문 해석 값(강화 전)을 쓴다 (C 1.5단계, 2026-12-06)
-  let opsUsable = true;
-  if (!compilingSkillEnhanced && /스킬\s*강화\s*효과/.test(raw || "")) {
-    try {
-      const probe = JSON.parse(sk.micro_ops_json || "[]") as import("./simTypes").EditableMicroOp[];
-      opsUsable = Array.isArray(probe) && probe.some((o) => o.upgradeBase || o.transcendenceTag === "upgrade");
-    } catch {
-      opsUsable = false;
-    }
-  }
+  // 스킬 강화 OFF 도 op 로 계산 (C 1.5단계, 2026-12-06): 강화로 더한 op 는 빼고, 강화가 바꾼 칸은 upgradeBase(강화 전 값)로 되돌린다.
+  // 강화 줄이 쿨타임만 바꾸는 스킬(빅토리아·스니퍼 등)은 op 에 바뀔 칸이 없어 그대로 쓰면 됨.
+  // 예전처럼 원문으로 돌아가면 발동형 op(전투 시작 시·사망 시 등)가 통째로 사라졌음
+  const opsUsable = true;
   if (sk.micro_ops_json && opsUsable) {
     try {
       // 손으로 만든 op 는 macro 칸이 비어 있을 수 있음 → 대상 규칙으로 채움 (스킬 1개 = macro 1개, 같은 편 대상이 다를 때만 나눔)
