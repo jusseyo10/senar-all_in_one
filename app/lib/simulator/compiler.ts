@@ -1493,6 +1493,10 @@ function parseDamageAndEffectsFromText(
         const opMatchedMods = new Set<object>();
         // 주 피해 op(스킬 시전에 바로 실행되는 첫 적군 피해 op). 같은 대상의 피해 op 는 수치를 합친다 (예: 공격력 % + 고정 피해가 두 op 로 나뉜 경우)
         let mainDamageOp: import("./simTypes").EditableMicroOp | null = null;
+        // 피해 op 가 없는 스킬(버프·회복 스킬)의 대상 칸 = 첫 시전 op 의 대상 (C 2단계)
+        let firstCastTarget: { kind: string; count: number } | null = null;
+        let anyDamageOp = false;
+        const castSides = new Set<string>();
         for (const rawOp0 of rawOps) {
           // 스킬 강화 OFF: 강화로 더한 op 는 빼고, 강화가 바꾼 칸은 강화 전 값으로
           if (!compilingSkillEnhanced && rawOp0.transcendenceTag === "upgrade") continue;
@@ -1527,6 +1531,10 @@ function parseDamageAndEffectsFromText(
             mappedTarget.kind = "single_enemy_marked";
           }
 
+          // '단일 아군' 은 대상 변환표에 칸이 없어 모든 아군으로 바뀌므로 원문 값(생명력 낮은 아군 등)을 둔다
+          if (!firstCastTarget) firstCastTarget = activeOp.targetSide === "ally" && (activeOp.targetSelector ?? "single") === "single" ? { kind: "", count: 0 } : mappedTarget;
+          castSides.add(activeOp.targetSide === "self" ? "ally" : String(activeOp.targetSide));
+          if (activeOp.opKind === "damage") anyDamageOp = true;
           if (activeOp.opKind === "damage") {
             seenDamage = true;
             if (activeOp.targetSide !== "enemy") continue;
@@ -1713,6 +1721,11 @@ function parseDamageAndEffectsFromText(
               }
             }
           }
+        }
+        // 피해 op 가 하나도 없고, 시전 op 가 한쪽 편(아군 또는 적군)만 볼 때만 (리나: 아군 버프 + 적 디버프 → 원문 값 유지)
+        if (!mainDamageOp && !anyDamageOp && firstCastTarget?.kind && castSides.size === 1) {
+          compiledSpec.targetKind = firstCastTarget.kind as CompiledSkillSpec["targetKind"];
+          compiledSpec.targetCount = firstCastTarget.count;
         }
         // op 가 기준 (C 1단계, 2026-12-06): 원문 해석이 만든 효과 중 같은 이름 op 가 하나도 없는 것은 버린다
         // (예: '약점 공격 피해량 증가' 줄에서 생기던 가짜 '피해량 증가 20'). 이름이 같은 op 가 있으면 다른 실행기 몫이라 그대로 둔다
