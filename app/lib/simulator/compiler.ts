@@ -507,8 +507,8 @@ function parseDamageAndEffectsFromText(
   let reviveWithImmortalityTurns = 0;
   let reviveOnKill: CompiledSkillSpec["reviveOnKill"];
   const isActiveRevive =
-    slotKey !== "passive" && /사망한\s*(?:대상|단일\s*아군|아군)/.test(activeText) && !/처치\s*시/.test(activeText);
-  if (isActiveRevive || (hero.name === "클레미스" && slotKey === "awakening")) {
+    slotKey !== "passive" && /사망\s*한\s*(?:대상|단일\s*아군|아군)/.test(activeText) && !/처치\s*시/.test(activeText);
+  if (isActiveRevive) {
     const rm = activeText.match(/생명력\s*(\d+(?:\.\d+)?)%로?\s*부활/);
     const rmUp = activeText.match(/부활\s*시\s*생명력\s*(\d+(?:\.\d+)?)%/);
     reviveHpRatio = rmUp ? Number(rmUp[1]) / 100 : rm ? Number(rm[1]) / 100 : 0.55;
@@ -1341,7 +1341,7 @@ function parseDamageAndEffectsFromText(
   // 3) Dispel-conditional ally skill ONLY if explicitly specified ("해제 가능한 디버프가 있어야 사용 가능" on 관우 진두지휘, or 루시 신내림) — NEVER enemy buff dispel (블랙로즈), NEVER 하연 봉월문!
   // 4) Pure immediate heal skill (no damage) -> needs alive ally HP <= 75% (and cannot cast if none!)
   let castPrecondition: CastPrecondition = "none";
-  if (isActiveRevive || (hero.name === "클레미스" && (slotKey as string) === "awakening")) {
+  if (isActiveRevive) {
     castPrecondition = "ally_revivable";
   } else if (slotKey === "awakening") {
     castPrecondition = "awakening_gauge_full";
@@ -1774,17 +1774,38 @@ function parseDamageAndEffectsFromText(
             };
           }
           // 처치 시 아군 부활 (브란즈&브란셀): on_kill 부활 op + 같은 때 무효화 op
-          const rkOp = activeOps.find((o) => o.opKind === "revive" && o.triggerType === "on_kill" && Number(o.payload?.value) > 0);
+          const rkOp = activeOps.find((o) => o.opKind === "revive" && o.triggerType === "on_kill" && (Number(o.payload?.value) > 0 || o.payload?.reviveState === "불사"));
           if (rkOp) {
+            const rkImm = rkOp.payload?.reviveState === "불사" ? Number(rkOp.payload?.durationValue) || 2 : undefined;
             const nuOp = activeOps.find((o) => o.triggerType === "on_kill" && /피해\s*무효화/.test(String(o.payload?.effectName ?? "")));
             const roleM = (rkOp.coeffOrValue || "").match(/(공격|마법|방어|지원|만능)형\s*(\d+)명\s*이상/);
             compiledSpec.reviveOnKill = {
               ...compiledSpec.reviveOnKill,
-              hpRatio: Number(rkOp.payload!.value) / 100,
+              hpRatio: rkImm ? compiledSpec.reviveOnKill?.hpRatio ?? 0.01 : Number(rkOp.payload!.value) / 100,
               count: compiledSpec.reviveOnKill?.count ?? 1,
+              ...(rkImm ? { immortalityTurns: rkImm } : {}),
               ...(nuOp && Number(nuOp.payload?.value) > 0 ? { nullifyHits: Number(nuOp.payload!.value) } : {}),
               ...(roleM ? { requireAllyRoleAtStart: { role: roleM[1], minCount: Number(roleM[2]) } } : {}),
             };
+          }
+          // 사망 아군 부활 스킬 (로지·유이·카린·클레미스 각성): 시전 부활 op. 대상 = 사망 아군 N명, 사망 아군이 있어야 시전
+          const revOps = activeOps.filter((o) => o.opKind === "revive" && isCastTimeOp(o) && o.targetSide === "ally");
+          if (revOps.length) {
+            const plainRev = revOps.filter((o) => !o.payload?.reviveState && Number(o.payload?.value) > 0);
+            if (plainRev.length) compiledSpec.reviveHpRatio = Math.max(...plainRev.map((o) => Number(o.payload!.value))) / 100;
+            compiledSpec.reviveMaxCount = Math.max(...revOps.map((o) => o.targetCount ?? 1));
+            const allyCast = activeOps.filter((o) => isCastTimeOp(o) && o.targetSide === "ally" && o.opKind === "survival");
+            if (allyCast.some((o) => String(o.payload?.effectName ?? "") === "권능")) compiledSpec.reviveWithAuthority = true;
+            const imRev = revOps.find((o) => o.payload?.reviveState === "불사");
+            if (imRev) {
+              const imS = allyCast.find((o) => String(o.payload?.effectName ?? "") === "불사");
+              compiledSpec.reviveWithImmortalityTurns = Number(imS?.payload?.durationValue) || Number(imRev.payload?.durationValue) || 2;
+            }
+            if (!mainDamageOp) {
+              compiledSpec.targetKind = "dead_allies";
+              compiledSpec.targetCount = compiledSpec.reviveMaxCount;
+            }
+            compiledSpec.castPrecondition = "ally_revivable";
           }
           // 적 쿨타임 증가의 확률·대상 상태 조건 (값 칸 increaseEnemyCdSec 와 같은 op)
           const cdUpOp = activeOps.find((o) => o.opKind === "cd_shift" && o.targetSide === "enemy" && Number(o.payload?.amount) > 0 && Number(o.payload?.amount) === compiledSpec.increaseEnemyCdSec);
