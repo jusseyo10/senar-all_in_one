@@ -312,9 +312,9 @@ export default function SkillOpsStudio() {
         <ActionStagesTable />
         <CallModesTable />
       </div>
-    <div className="flex min-h-screen">
+    <div className="flex min-h-screen pl-4">
       {/* ── 왼쪽: 검색 ── */}
-      <aside ref={asideRef} className="w-[320px] flex-none self-start bg-white border-r border-t border-[#cfd8e3] shadow-[1px_0_4px_rgba(23,38,61,.08)] flex flex-col h-screen relative z-10">
+      <aside ref={asideRef} className="w-[320px] flex-none self-start bg-white border border-[#cfd8e3] rounded-xl shadow-[0_1px_4px_rgba(23,38,61,.10)] flex flex-col h-screen relative z-10">
         <div className="p-3 space-y-2 border-b border-[#e3e8ef]">
           <div className="text-[14px] font-extrabold flex items-center justify-between">
             <span>Dev · 스킬 ops 편집</span>
