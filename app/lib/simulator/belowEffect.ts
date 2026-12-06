@@ -18,9 +18,11 @@ export function belowEffectLines(raw: string | null | undefined): string[] {
 
 export function isBelowEffectOp(
   rawOrLines: string | string[] | null | undefined,
-  op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">
+  op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType"> & { payload?: EditableMicroOp["payload"] }
 ): boolean {
   if (!EVENT_TRIGGERS.test(String(op.triggerType || "")) || op.triggerType === "on_battle_start") return false;
+  // op 칸이 기준 (C 5단계 마무리, 0062): payload.belowEffect
+  if (op.payload?.belowEffect) return true;
   const lines = Array.isArray(rawOrLines) ? rawOrLines : belowEffectLines(rawOrLines);
   if (lines.length === 0) return false;
   const conds = String(op.condition || "")

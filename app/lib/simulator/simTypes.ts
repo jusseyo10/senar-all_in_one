@@ -294,6 +294,14 @@ export interface CompiledSkillSpec {
     nullifyHits?: number;
     requireAllyRoleAtStart?: { role: string; minCount: number };
   };
+  /** 각성 패시브가 켜진 동안 자기 턴마다 줄어드는 각성 게이지 (아리스 '[각성 게이지 감소] : 25') */
+  awakeningPassiveDecay?: number;
+  /** 해당 스킬로 적군 처치 시 자신에게 보호막 (크리스 '해당 스킬로 적군 처치 시 물리 공격력의 135%만큼 보호막 [3턴 지속]') */
+  shieldOnKill?: { basis: "caster_atk" | "caster_max_hp" | "caster_def"; coeff: number; turns: number };
+  /** op custom '폭탄 폭파' (콜트): 적중 대상의 폭탄 즉시 폭파 */
+  detonateBombs?: boolean;
+  /** op custom '즉사 턴 감소' (아킬라): 적중 대상 즉사 남은 턴 1 감소, 0 이면 사망 */
+  reduceInstantDeathTurns?: boolean;
   shieldBasis?: "caster_atk" | "caster_max_hp" | "caster_def";
   shieldCoeff?: number;
   shieldTurns?: number;
@@ -906,6 +914,43 @@ export interface MicroOpPayload {
   stacksPerApply?: number;
   stackRefreshMode?: "refresh_all" | "per_instance";
   requireTargetStatus?: string;
+  /** requireTargetStatus 의 최소 중첩 (팔라누스 '[표식] 2중첩 이상일 경우') */
+  requireTargetMinStacks?: number;
+  /** 초월 '쿨타임 감소 : 스킬 쿨타임 N초' = 이 스킬 쿨타임이 N초 (C 5단계 마무리, 0062) */
+  setCooldownSec?: number;
+  /** 무한의 탑·시련의 탑에서만 (벨리카) → 전투 시뮬레이터(PVP)는 건너뜀 */
+  pveOnly?: boolean;
+  /** 아군 쿨타임 감소가 자신도 포함 ('자신, 공격력이 가장 높은 아군'·'자신, 아군 후열 2명') */
+  includeSelf?: boolean;
+  /** 중첩 소모 추가 피해: 소모할 고유 효과·개수 (스니퍼 사냥술·에스파다 마력 정화·카르마 인고·프레이야 신성) */
+  consumeEffect?: string;
+  consumeCount?: number;
+  /** 추가 피해가 각 공격마다 (카르마 인고) */
+  everyHit?: boolean;
+  /** 출혈 폭발 최대 개수 (비담) */
+  maxCount?: number;
+  /** '대상이 보유한 디버프(버프) 1개당 N% 피해량 증가 [최대 K개]' (세인) */
+  perTargetStatusKind?: "debuff" | "buff";
+  perTargetStatusPct?: number;
+  perTargetStatusCap?: number;
+  /** 각성 패시브 각성 게이지 감소 (턴마다) */
+  awakeningPassiveDecay?: number;
+  /** '대상의 공격력이 자신의 공격력보다 낮을 경우' (미스트 즉사). 엔진은 아직 이 조건을 보지 않음(원문 경로와 같음) */
+  atkBelowCaster?: boolean;
+  /** '각 공격마다' 거는 효과 (타격마다 판정) */
+  perHit?: boolean;
+  /** '~시 아래 효과 부여' 머리줄 밑 효과 (별개 enqueue 묶음) */
+  belowEffect?: boolean;
+  /** 표식 대상 고정 (카일 강자 주시·칼 헤론 전뢰의 표식): 공격력이 가장 높은 적 1명, 전투 동안 고정 */
+  /** '해제한 버프 개수만큼'(buff)·'해제한 디버프 1개당'(debuff): 해제한 수만큼 반복 부여 */
+  perDispelled?: "buff" | "debuff";
+  focusMark?: boolean;
+  /** 표식 대상에게 거는 상시 디버프 */
+  focusStats?: Array<{ stat: string; value: number; label: string }>;
+  /** 이 영웅의 모든 단일 적군 공격이 표식 대상을 우선 (카일) */
+  preferAll?: boolean;
+  /** 시전 조건 (관우 '아군에게 해제 가능한 디버프가 있어야 사용 가능') */
+  castPrecondition?: "ally_has_removable_debuff";
   // heal / shield / revive / dispel / shift payload
   basis?: MicroOpScalingBasis;
   amount?: number;

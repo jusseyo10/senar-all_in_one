@@ -1618,8 +1618,9 @@ export function runNvsNBattle(params: {
       );
       // 각성 패시브 켜질 때 효과 (원문 줄로, 영웅 이름 분기 제거 2026-12-06): 한 번만, [상시] 줄은 상시로
       {
-        const raw = String(awSkill.rawExcerpt || "");
-        const isPerm = (label: string) => new RegExp(`-\\s*${label.replace(/\s+/g, "\\s*")}\\s*\\[상시\\]`).test(raw);
+        // [상시] 여부 = 같은 이름 op 의 지속 칸(always) (C 5단계 마무리: 원문 대신 op)
+        const nkA = (x: string) => x.replace(/^-/, "").replace(/\s+/g, "");
+        const isPerm = (label: string) => (awSkill.microOps ?? []).some((o) => nkA(String(o.payload?.effectName ?? o.name)) === nkA(label) && o.payload?.durationType === "always");
         const enemyApps = awSkill.appliedModifiers.filter((ap) => ap.side === "enemy");
         const enemyLabels = new Set(enemyApps.map((ap) => ap.mod.label));
         const seen = new Set<string>();
@@ -1648,9 +1649,9 @@ export function runNvsNBattle(params: {
           }
         }
         // '모든 피해가 방어 무시 피해로 적용 [상시]' = 부가효과 상세 '방어력을 N% 무시' (사용자 확인 2026-12-05, 모든 공격)
-        if (/방어\s*무시\s*피해로\s*적용\s*\[상시\]/.test(raw)) {
-          const ignM = raw.match(/방어력을\s*(\d+(?:\.\d+)?)%\s*무시/);
-          const ignPct = ignM ? Number(ignM[1]) : 40;
+        const ignOp = (awSkill.microOps ?? []).find((o) => String(o.payload?.effectName ?? "") === "방어 무시" && o.payload?.durationType === "always" && (o.targetSide ?? "self") === "self");
+        if (ignOp) {
+          const ignPct = Number(ignOp.payload?.value) || 40;
           addPermMod(target, {
             key: `awakening_passive_${target.spec.unitId}_def_ignore`,
             groupKey: "awakening_passive_def_ignore",
@@ -2734,14 +2735,13 @@ export function runNvsNBattle(params: {
     const hasEnemyDispel =
       hasAttackPortion &&
       (skill.dispelEnemyBuffCount > 0 ||
-        skill.reduceEnemyBuffTurns > 0 ||
-        skill.rawExcerpt.includes("보호막 해제"));
+        skill.reduceEnemyBuffTurns > 0);
     const hasAfterEffects =
       afterMods.length > 0 ||
       perHitMods.length > 0 ||
       skill.increaseEnemyCdSec > 0 ||
-      skill.rawExcerpt.includes("폭탄 폭파") ||
-      skill.rawExcerpt.includes("즉사 턴") ||
+      skill.detonateBombs ||
+      skill.reduceInstantDeathTurns ||
       (!hasAttackPortion &&
         (skill.dispelEnemyBuffCount > 0 || skill.reduceEnemyBuffTurns > 0));
 
@@ -2987,12 +2987,6 @@ export function runNvsNBattle(params: {
       for (const target of orderedEnemyTargets) {
         if (!target.alive) continue;
         if (!checkHitTableForOp(target).hit) continue;
-        if (skill.rawExcerpt.includes("보호막 해제") && target.shield > 0) {
-          target.shield = 0;
-          target.shieldMax = 0;
-          target.fifoMods = target.fifoMods.filter((m) => m.stat !== "shield");
-          notes.push({ kind: "dispel", text: `${target.spec.name}: 보호막 해제` });
-        }
         if (skill.dispelEnemyBuffCount > 0) {
           const dCnt = dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
           totalDispelled += dCnt;
@@ -3894,17 +3888,17 @@ export function runNvsNBattle(params: {
 
     const hasEnemyStatusUtil =
       skill.increaseEnemyCdSec > 0 ||
-      skill.rawExcerpt.includes("폭탄 폭파") ||
-      skill.rawExcerpt.includes("즉사 턴") ||
+      skill.detonateBombs ||
+      skill.reduceInstantDeathTurns ||
       (!hasAttackPortion && (skill.dispelEnemyBuffCount > 0 || skill.reduceEnemyBuffTurns > 0));
 
     if (hasEnemyStatusUtil) {
       const utilLabel =
         skill.increaseEnemyCdSec > 0
           ? "-쿨타임 증가"
-          : skill.rawExcerpt.includes("폭탄 폭파")
+          : skill.detonateBombs
           ? "-폭탄 폭파"
-          : skill.rawExcerpt.includes("즉사 턴")
+          : skill.reduceInstantDeathTurns
           ? "-즉사 턴 감소"
           : "-버프 해제";
       microSpecs.push({
@@ -3912,14 +3906,14 @@ export function runNvsNBattle(params: {
         runPart: (notes) => {
           for (const target of orderedEnemyTargets) {
             if (target.alive && checkHitTableForOp(target).hit) {
-              if (skill.rawExcerpt.includes("폭탄 폭파")) {
+              if (skill.detonateBombs) {
                 const bombs = target.fifoMods.filter((m) => m.stat === "bomb");
                 if (bombs.length > 0) {
                   target.fifoMods = target.fifoMods.filter((m) => m.stat !== "bomb");
                   for (const bm of bombs) handleSpecialDebuffEnd(target, bm, "detonate");
                 }
               }
-              if (skill.rawExcerpt.includes("즉사 턴")) {
+              if (skill.reduceInstantDeathTurns) {
                 const keptId: FifoModifier[] = [];
                 let triggerDeath = false;
                 for (const m of target.fifoMods) {
@@ -4908,7 +4902,7 @@ export function runNvsNBattle(params: {
             }
           }
           // 폭탄 폭파: 보유 폭탄 즉시 폭파 소모
-          if (skill.rawExcerpt.includes("폭탄 폭파")) {
+          if (skill.detonateBombs) {
             const bombs = target.fifoMods.filter((m) => m.stat === "bomb");
             if (bombs.length > 0) {
               target.fifoMods = target.fifoMods.filter((m) => m.stat !== "bomb");
@@ -4918,7 +4912,7 @@ export function runNvsNBattle(params: {
             }
           }
           // 즉사 턴 감소: 0 이하 내려가면 즉시 사망
-          if (skill.rawExcerpt.includes("즉사 턴")) {
+          if (skill.reduceInstantDeathTurns) {
             const keptId: FifoModifier[] = [];
             let triggerDeath = false;
             for (const m of target.fifoMods) {
@@ -4936,15 +4930,6 @@ export function runNvsNBattle(params: {
               if (target.authorityAvailable) target.authorityAvailable = false;
               killUnitFromImmortalityLoss(target, "즉사 턴 감소로 즉시 사망", caster);
             }
-          }
-          if (skill.rawExcerpt.includes("보호막 해제") && target.shield > 0) {
-            target.shield = 0;
-            target.shieldMax = 0;
-            target.fifoMods = target.fifoMods.filter((m) => m.stat !== "shield");
-            effectNotes.push({
-              kind: "dispel",
-              text: `${target.spec.name}: 보호막 해제`,
-            });
           }
           if (skill.dispelEnemyBuffCount > 0) {
             const dCnt = dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
@@ -5822,8 +5807,7 @@ export function runNvsNBattle(params: {
 
       if (actor.awakeningPassiveActive && actor.spec.awakeningSkill) {
         // 원문 '[각성 게이지 감소] : N' (아리스 25, 인게임 정보 화면 2026-12-06), 없으면 각성 게이지의 33%
-        const decM = String(actor.spec.awakeningSkill.rawExcerpt || "").match(/\[각성\s*게이지\s*감소\]\s*:\s*(\d+)/);
-        const decay = decM ? Number(decM[1]) : Math.floor(actor.spec.awakeningSkill.awakeningCost * 0.33);
+        const decay = actor.spec.awakeningSkill.awakeningPassiveDecay ?? Math.floor(actor.spec.awakeningSkill.awakeningCost * 0.33);
         actor.awakeningGauge = Math.max(0, actor.awakeningGauge - decay);
         if (actor.awakeningGauge <= 0) {
           actor.awakeningPassiveActive = false;

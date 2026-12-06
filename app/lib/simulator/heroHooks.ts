@@ -1,5 +1,5 @@
 import { unitHasStatus, countTargetStatuses } from "./targetStatus";
-import { computeUnitCombatSnapshot } from "./formulas";
+import { computeUnitCombatSnapshot, computeShieldValue } from "./formulas";
 import { delayedFollowUp } from "./opWatch";
 import type { SeededRng } from "./prng";
 import type {
@@ -201,9 +201,16 @@ export function onSkillResolvedHeroHook(
   const mainKilled = mainKilledTargets ?? killedTargets;
 
   // 1. 직접 공격 대상 처치 시 스킬 쿨타임 초기화 (탄지로 원무일섬, 파이 염룡의 연주, 란드그리드, 린, 차해인 등)
-  if (mainKilled.length > 0 && (skill.resetCdOnKill || skill.rawExcerpt.includes("적군 사망 시 스킬 쿨타임 초기화"))) {
+  if (mainKilled.length > 0 && skill.resetCdOnKill) {
     caster.cooldowns[skill.skillId] = 0;
     rt.pushLog("skill", `${name} 처치 쿨초`, `[${skill.name}] 직접 대상 처치로 쿨타임 초기화`, caster);
+  }
+
+  // 1-0. 해당 스킬로 적군 처치 시 자신 보호막 (크리스, op shieldOnKill)
+  if (killedTargets.length > 0 && skill.shieldOnKill && caster.alive) {
+    const snap = computeUnitCombatSnapshot(caster);
+    const v = computeShieldValue({ casterSnap: snap, targetSnap: snap, casterMaxHp: caster.maxHp, basis: skill.shieldOnKill.basis, coeff: skill.shieldOnKill.coeff });
+    rt.applyShield(caster, v, skill.shieldOnKill.turns, caster.spec.unitId, `${skill.name} 처치 보호막`);
   }
 
   // 1-A. 직접 피해로 처치 시 이 스킬 쿨타임 N초 감소 (차해인 검무 60초). 초기화가 있으면 그쪽이 먼저

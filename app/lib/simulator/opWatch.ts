@@ -136,9 +136,11 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
   if (code === "on_authority" && op.opKind === "shield" && op.targetSide === "self") return "권능 보호막(survival.authority)";
   if (code === "on_revive") {
     // 부활 자체·부활 시 생명력·무효화·위장·각성 게이지: survival.revive 가 처리
+    // 아군 대상(칼 헤론 6초월 '아군(공격형) 자신 부활 시 무효화')은 감시표 directOps 로
+    const selfOnly = !op.targetSide || op.targetSide === "self";
     if (op.opKind === "revive") return "부활(survival.revive)";
-    if (op.opKind === "survival" && /피해 무효화|위장/.test(name)) return "부활 시 무효화·위장(survival.revive)";
-    if (op.opKind === "awakening_gauge") return "부활 시 각성 게이지(survival.revive)";
+    if (selfOnly && op.opKind === "survival" && /피해 무효화|위장/.test(name)) return "부활 시 무효화·위장(survival.revive)";
+    if (selfOnly && op.opKind === "awakening_gauge") return "부활 시 각성 게이지(survival.revive)";
   }
   // 불굴 발동 시 회복: survival.indomitable.healAtkCoeff 가 처리
   if (code === "on_indomitable" && op.opKind === "heal" && heroName === "동영") return "불굴 회복(survival.indomitable)";

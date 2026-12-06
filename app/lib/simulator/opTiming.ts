@@ -110,13 +110,14 @@ export function opTimingKeyOf(skillId: string, op: EditableMicroOp, raw?: string
 export const SURVIVAL_DEFAULT_TIMING: Partial<Record<SurvivalKind, OpTiming>> = { authority: "after_macro" };
 
 /** 묶음 안에 '~시 아래 효과 부여' 머리줄 밑의 op 가 있는지 */
-export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">>): boolean {
+export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType" | "payload">>): boolean {
+  if (ops.some((o) => o.payload?.belowEffect)) return true;
   const lines = belowEffectLines(raw);
   return lines.length > 0 && ops.some((o) => isBelowEffectOp(lines, o));
 }
 
 /** 감시 묶음 키: 같은 발동 조건이라도 '아래 효과 부여' 머리줄 밑 op 는 따로 묶는다 (시점이 다름) */
-export const watchGroupSuffix = (raw: string | null | undefined, op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">) =>
+export const watchGroupSuffix = (raw: string | null | undefined, op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType" | "payload">) =>
   isBelowEffectOp(raw, op) ? "|아래 효과" : "";
 
 /** 조건 글 'A · B' 의 마지막 칸 (괄호 안 '청천벽력·진' 의 · 은 나누지 않음) */
