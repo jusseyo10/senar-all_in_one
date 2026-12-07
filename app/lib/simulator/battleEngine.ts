@@ -580,9 +580,22 @@ export function runNvsNBattle(params: {
       pushActionIrq(Number(t.slice(-1)) as ActionIrqTier, fn, owner, label);
     } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ
   };
+  /** 부활·불사·불굴 처리를 기다리는 영웅 (사망 상태지만 곧 살아남) */
+  const pendingRevival = new Set<UnitState>();
+  const markPendingRevival = (u: UnitState, fn: () => void) => {
+    pendingRevival.add(u);
+    return () => {
+      pendingRevival.delete(u);
+      fn();
+    };
+  };
+  /** 전멸 판정용: 살아 있거나 부활·불사·불굴 대기 중인 영웅이 있는 편인가 */
+  const sideStanding = (side: SimSide) => units.some((u) => u.spec.side === side && (u.alive || pendingRevival.has(u)));
   const SURVIVAL_NAME: Partial<Record<SurvivalKind, string>> = { revive: "부활", immortality: "불사", indomitable: "불굴", authority: "권능" };
   /** 권능·부활·불사·불굴 후속: 설정이 없으면 권능은 macro op 끝난 뒤, 나머지는 행동 정산 ① */
-  const scheduleSurvival = (u: UnitState, kind: SurvivalKind, emit: () => void) => {
+  const scheduleSurvival = (u: UnitState, kind: SurvivalKind, emitRaw: () => void) => {
+    // 부활·불사·불굴로 살아날 예정인 영웅은 전멸 판정에서 살아 있는 것으로 본다 (마지막 1명 부활, 사용자 2026-12-07)
+    const emit = kind === "authority" ? emitRaw : markPendingRevival(u, emitRaw);
     const t = u.spec.survivalTiming?.[kind] ?? SURVIVAL_DEFAULT_TIMING[kind];
     if (t) runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
     // 부활 실행·불사·불굴 처리 = 행동 정산 ① (그때까지 사망 상태: 젠이츠 2스로 처치 → 부활해도 같은 스킬 방깎 안 걸림)
@@ -709,7 +722,7 @@ export function runNvsNBattle(params: {
     if (actionBatch.length === 0) return;
     const batch = actionBatch;
     actionBatch = [];
-    if (!units.some((u) => u.alive && u.spec.side === "ally") || !units.some((u) => u.alive && u.spec.side === "enemy")) return; // 전투 끝
+    if (!sideStanding("ally") || !sideStanding("enemy")) return; // 전투 끝 (부활·불사·불굴 대기 중이면 아직 안 끝남)
     const spd = new Map<UnitState, number>();
     const speedOf = (u?: UnitState) => {
       if (!u) return 0;
@@ -1451,7 +1464,7 @@ export function runNvsNBattle(params: {
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
       const emitInd = activateIndomitable(target);
-      pushActionIrq(1, emitInd, target, `${target.spec.name} 불굴`);
+      pushActionIrq(1, markPendingRevival(target, emitInd), target, `${target.spec.name} 불굴`);
       queueDeathSettle(target);
       return;
     }
@@ -6033,6 +6046,9 @@ export function runNvsNBattle(params: {
   const isBattleOver = (): boolean => {
     const allyAlive = getAliveSide("ally").length;
     const enemyAlive = getAliveSide("enemy").length;
+    // 부활·불사·불굴 처리가 아직 남은 편은 전멸이 아님 (보통은 정산 ① 에서 이미 살아나 있음)
+    const revivalPending = (allyAlive === 0 && sideStanding("ally")) || (enemyAlive === 0 && sideStanding("enemy"));
+    if (revivalPending && elapsedSec < tuning.timeoutSec && turn < tuning.maxTurns) return false;
     if (allyAlive === 0 && enemyAlive === 0) {
       resultOutcome.winner = "draw";
       resultOutcome.reason = "wipeout";
