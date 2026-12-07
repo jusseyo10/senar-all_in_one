@@ -1975,14 +1975,20 @@ function parseDamageAndEffectsFromText(
         }
         compiledSpec.microOps = activeOps;
         compiledSpec.effectDetails = effectDetailsOfOps(rawOps);
-        // DB 스킬 효과 제목 추출 (중복 제거, 순서 유지, 영웅 이름 하드코딩 없음)
+        // DB 스킬 효과 제목 추출 (중복 제거, 순서 유지, 영웅 이름 하드코딩 없음, 내부 엔진 op 제외)
         {
           const titles: string[] = [];
           const seen = new Set<string>();
           const pushTitle = (rawTitle?: string | null) => {
             if (!rawTitle) return;
-            const cleaned = rawTitle.replace(/^[-•·↳\s]+/, "").trim();
+            const cleaned = rawTitle
+              .replace(/^[-•·↳\s]+/, "")
+              .replace(/^\[(.*)\]$/, "$1")
+              .trim();
             if (!cleaned) return;
+            // 내부 엔진 op 이름(영문/snake_case/camelCase) 및 시전 전제조건 문구 제외
+            if (/[a-zA-Z_]/.test(cleaned)) return;
+            if (/(?:있어야\s*사용|사용\s*가능)/.test(cleaned)) return;
             if (/^(?:피해|데미지|물리\s*피해|마법\s*피해|추가\s*피해|효과)$/.test(cleaned)) return;
             if (!seen.has(cleaned)) {
               seen.add(cleaned);
@@ -1990,6 +1996,8 @@ function parseDamageAndEffectsFromText(
             }
           };
           for (const op of activeOps) {
+            // 내부 엔진 흐름 op (예: passive_trigger: callSkill) 제외
+            if (op.opKind === "passive_trigger") continue;
             if (op.opKind === "damage" || op.opKind === "conditional_bonus_damage") {
               if (op.payload?.piercing) pushTitle("관통");
               if (op.payload?.ignoreDefensePct && op.payload.ignoreDefensePct > 0) pushTitle("방어 무시");
@@ -2014,8 +2022,12 @@ function parseDamageAndEffectsFromText(
     const seen = new Set<string>();
     const pushTitle = (t?: string) => {
       if (!t) return;
-      const cleaned = t.replace(/^[-•·↳\s]+/, "").trim();
-      if (cleaned && !seen.has(cleaned)) {
+      const cleaned = t
+        .replace(/^[-•·↳\s]+/, "")
+        .replace(/^\[(.*)\]$/, "$1")
+        .trim();
+      if (!cleaned || /[a-zA-Z_]/.test(cleaned) || /(?:있어야\s*사용|사용\s*가능)/.test(cleaned)) return;
+      if (!seen.has(cleaned)) {
         seen.add(cleaned);
         titles.push(cleaned);
       }

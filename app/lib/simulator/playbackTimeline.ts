@@ -52,7 +52,7 @@ export interface PlaybackTimeline {
   scheduledDotHotPopups: ScheduledDotHotPopup[];
 }
 
-export const POPUP_LIFETIME_SEC = 0.6;
+export const POPUP_LIFETIME_SEC = 2.0;
 export const POPUP_UNIT_STAGGER_SEC = 0.6;
 export const SKILL_CUTIN_DURATION_SEC = 3.0;
 
