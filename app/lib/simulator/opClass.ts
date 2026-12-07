@@ -22,7 +22,7 @@ export const OP_CLASS_LABEL: Record<OpClass, string> = {
 export const OP_CLASS_BY_KIND: Record<string, OpClass> = {
   awakening_gauge: "resource",
   passive_trigger: "action",
-  // 쿨타임 감소·초기화(cd_shift)는 자원 후보지만 인게임 시점 미확인 → 상태(지금 동작) 유지. 확인되면 여기만 "resource" 로
+  // 쿨타임 감소·초기화(cd_shift) = 상태 (사용자 2026-12-07 인게임: 여포 부활 시 쿨 초기화가 윤건 연속 발동보다 먼저)
 };
 
 /** 이름으로만 구분되는 손 op(custom/resource_stack '각성 게이지 증가 +N') 도 자원 */
