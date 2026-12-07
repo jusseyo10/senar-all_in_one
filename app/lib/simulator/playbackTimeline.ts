@@ -20,14 +20,40 @@ export interface TimelineSegment {
   log: BattleEventLog;
 }
 
+export interface ScheduledHitPopup {
+  id: string;
+  unitId: string;
+  stepIdx: number;
+  hitIndex: number;
+  totalHits: number;
+  breakdown: DamageBreakdown;
+  spawnSec: number;
+  lifetimeSec: number;
+}
+
+export interface ScheduledDotHotPopup {
+  id: string;
+  unitId: string;
+  stepIdx: number;
+  kind: "dot" | "hot" | "heal";
+  label: string;
+  amountNum?: number;
+  amountText: string;
+  spawnSec: number;
+  lifetimeSec: number;
+}
+
 export interface PlaybackTimeline {
   segments: TimelineSegment[];
   totalDurationSec: number;
   markers: TimelineMarker[];
   stepTimeSec: Map<number, number>;
+  scheduledHitPopups: ScheduledHitPopup[];
+  scheduledDotHotPopups: ScheduledDotHotPopup[];
 }
 
-export const POPUP_LIFETIME_SEC = 2.0;
+export const POPUP_LIFETIME_SEC = 0.6;
+export const POPUP_UNIT_STAGGER_SEC = 0.6;
 export const SKILL_CUTIN_DURATION_SEC = 3.0;
 
 export interface DotHotPopup {
@@ -305,11 +331,174 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     }
   }
 
+  // Pass 3: Pre-compute unified per-unit de-overlapped popup schedule
+  // (all HitPopups + DoT/HoT/direct-heal popups for the same unitId spaced by >= POPUP_UNIT_STAGGER_SEC = 0.6s)
+  type PopupCandidate =
+    | {
+        type: "hit";
+        unitId: string;
+        stepIdx: number;
+        baseSpawnSec: number;
+        subOrder: number;
+        id: string;
+        hitIndex: number;
+        totalHits: number;
+        breakdown: DamageBreakdown;
+      }
+    | {
+        type: "dotHot";
+        unitId: string;
+        stepIdx: number;
+        baseSpawnSec: number;
+        subOrder: number;
+        id: string;
+        kind: "dot" | "hot" | "heal";
+        label: string;
+        amountNum?: number;
+        amountText: string;
+      };
+
+  const candidatesByUnit = new Map<string, PopupCandidate[]>();
+  const addCandidate = (c: PopupCandidate) => {
+    const list = candidatesByUnit.get(c.unitId);
+    if (list) list.push(c);
+    else candidatesByUnit.set(c.unitId, [c]);
+  };
+
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+
+    // 1. Per-hit damage popups
+    if (s.log.breakdowns && s.log.breakdowns.length > 0) {
+      const byUnit = new Map<string, DamageBreakdown[]>();
+      for (const bd of s.log.breakdowns) {
+        const uid = resolveDefenderUnitId(s.log, bd.defenderName);
+        if (!uid) continue;
+        const list = byUnit.get(uid);
+        if (list) list.push(bd);
+        else byUnit.set(uid, [bd]);
+      }
+
+      const impactStartSec = computeImpactStartSec(s);
+      for (const [uid, unitHits] of byUnit) {
+        const totalHits = unitHits.length;
+        for (let hitIndex = 0; hitIndex < totalHits; hitIndex++) {
+          addCandidate({
+            type: "hit",
+            unitId: uid,
+            stepIdx: s.log.stepIdx,
+            baseSpawnSec: impactStartSec + hitIndex * POPUP_UNIT_STAGGER_SEC,
+            subOrder: hitIndex,
+            id: `${s.log.stepIdx}-hit-${uid}-${hitIndex}`,
+            hitIndex,
+            totalHits,
+            breakdown: unitHits[hitIndex],
+          });
+        }
+      }
+    }
+
+    // 2. DoT / HoT popups
+    if (s.log.kind === "dot" || s.log.kind === "hot") {
+      const parsed = parseDotHotPopup(s.log, 0);
+      if (parsed) {
+        addCandidate({
+          type: "dotHot",
+          unitId: parsed.unitId,
+          stepIdx: s.log.stepIdx,
+          baseSpawnSec: s.endSec,
+          subOrder: 500,
+          id: parsed.id,
+          kind: parsed.kind,
+          label: parsed.label,
+          amountNum: parsed.amountNum,
+          amountText: parsed.amountText,
+        });
+      }
+      continue;
+    }
+
+    // 3. Direct heals (positive HP delta for already-alive units)
+    if (s.log.kind !== "init" && i > 0) {
+      const impactStartSec = computeImpactStartSec(s);
+      const prevSnapLog = segments[i - 1].log;
+      const prevSnapById = new Map(prevSnapLog.snapshot.map((u) => [u.unitId, u]));
+      for (const currU of s.log.snapshot) {
+        const prevU = prevSnapById.get(currU.unitId);
+        if (!prevU || !prevU.alive || !currU.alive) continue;
+        const hpDelta = Math.round(currU.hp - prevU.hp);
+        if (hpDelta > 0) {
+          addCandidate({
+            type: "dotHot",
+            unitId: currU.unitId,
+            stepIdx: s.log.stepIdx,
+            baseSpawnSec: impactStartSec,
+            subOrder: 1000,
+            id: `${s.log.stepIdx}-heal-${currU.unitId}`,
+            kind: "heal",
+            label: s.log.title.replace(/^↳*\s*/, ""),
+            amountNum: hpDelta,
+            amountText: `+${hpDelta}`,
+          });
+        }
+      }
+    }
+  }
+
+  const scheduledHitPopups: ScheduledHitPopup[] = [];
+  const scheduledDotHotPopups: ScheduledDotHotPopup[] = [];
+
+  for (const list of candidatesByUnit.values()) {
+    list.sort(
+      (a, b) =>
+        a.baseSpawnSec - b.baseSpawnSec ||
+        a.stepIdx - b.stepIdx ||
+        a.subOrder - b.subOrder,
+    );
+    let prevSpawnSec = -Infinity;
+    for (const c of list) {
+      const spawnSec =
+        Math.round(Math.max(c.baseSpawnSec, prevSpawnSec + POPUP_UNIT_STAGGER_SEC) * 1000) / 1000;
+      prevSpawnSec = spawnSec;
+      if (c.type === "hit") {
+        scheduledHitPopups.push({
+          id: c.id,
+          unitId: c.unitId,
+          stepIdx: c.stepIdx,
+          hitIndex: c.hitIndex,
+          totalHits: c.totalHits,
+          breakdown: c.breakdown,
+          spawnSec,
+          lifetimeSec: POPUP_LIFETIME_SEC,
+        });
+      } else {
+        scheduledDotHotPopups.push({
+          id: c.id,
+          unitId: c.unitId,
+          stepIdx: c.stepIdx,
+          kind: c.kind,
+          label: c.label,
+          amountNum: c.amountNum,
+          amountText: c.amountText,
+          spawnSec,
+          lifetimeSec: POPUP_LIFETIME_SEC,
+        });
+      }
+    }
+  }
+
+  scheduledHitPopups.sort(
+    (a, b) => a.spawnSec - b.spawnSec || a.stepIdx - b.stepIdx || a.hitIndex - b.hitIndex,
+  );
+  scheduledDotHotPopups.sort((a, b) => a.spawnSec - b.spawnSec || a.stepIdx - b.stepIdx);
+
   return {
     segments,
     totalDurationSec: Math.max(0.1, cursor),
     markers,
     stepTimeSec,
+    scheduledHitPopups,
+    scheduledDotHotPopups,
   };
 }
 
@@ -419,95 +608,42 @@ export function sampleTimelineAt(
     };
   });
 
-  // Collect recent Hit + DoT / HoT / direct-heal popups within 2.0s game-time lifetime
-  // (at least 1.0 real second visible even at 2x playback speed; multi-hit staggered 1.0s game time = 0.5s@2x)
-  const MAX_MULTI_HIT_SPAN_SEC = 2.0;
+  // Filter pre-computed per-unit de-overlapped Hit & DoT/HoT/Heal popups (0.6s game time = 0.3s @ 2x)
   const recentHitPopups: HitPopup[] = [];
-  const recentDotHotPopups: DotHotPopup[] = [];
-  for (let i = activeIndex; i >= 0; i--) {
-    const s = segments[i];
-    const ageFromEnd = playheadSec - s.endSec;
-    if (ageFromEnd > POPUP_LIFETIME_SEC + MAX_MULTI_HIT_SPAN_SEC) break;
-
-    // 1. Per-hit damage popups with 1.0s game-time stagger (0.5s real time at 2x speed)
-    if (s.log.breakdowns && s.log.breakdowns.length > 0) {
-      const byUnit = new Map<string, DamageBreakdown[]>();
-      for (const bd of s.log.breakdowns) {
-        const uid = resolveDefenderUnitId(s.log, bd.defenderName);
-        if (!uid) continue;
-        const list = byUnit.get(uid);
-        if (list) list.push(bd);
-        else byUnit.set(uid, [bd]);
-      }
-
-      const impactStartSec = computeImpactStartSec(s);
-      for (const [uid, unitHits] of byUnit) {
-        const totalHits = unitHits.length;
-        const hitStepSec =
-          totalHits <= 1
-            ? 0
-            : Math.min(1.0, MAX_MULTI_HIT_SPAN_SEC / Math.max(1, totalHits - 1));
-
-        for (let hitIndex = 0; hitIndex < totalHits; hitIndex++) {
-          const spawnSec = impactStartSec + hitIndex * hitStepSec;
-          const ageSec = playheadSec - spawnSec;
-          if (ageSec >= -0.001 && ageSec <= POPUP_LIFETIME_SEC) {
-            recentHitPopups.push({
-              id: `${s.log.stepIdx}-hit-${uid}-${hitIndex}`,
-              unitId: uid,
-              stepIdx: s.log.stepIdx,
-              hitIndex,
-              totalHits,
-              breakdown: unitHits[hitIndex],
-              ageSec: Math.max(0, ageSec),
-              lifetimeSec: POPUP_LIFETIME_SEC,
-            });
-          }
-        }
-      }
-    }
-
-    if (ageFromEnd > POPUP_LIFETIME_SEC) continue;
-
-    // 2. DoT / HoT popups
-    if (s.log.kind === "dot" || s.log.kind === "hot") {
-      if (ageFromEnd >= -0.05 || i === activeIndex) {
-        const popup = parseDotHotPopup(s.log, Math.max(0, ageFromEnd));
-        if (popup) recentDotHotPopups.push(popup);
-      }
-      continue;
-    }
-
-    // 3. Direct heals from skill / passive / pre_passive / basic / survival etc.:
-    // Detect positive HP delta between previous and current snapshot for units that were already alive (not just revived)
-    if (s.log.kind !== "init" && i > 0) {
-      const spawnSec = computeImpactStartSec(s);
-      const healAgeSec = playheadSec - spawnSec;
-      if (healAgeSec >= -0.001 && healAgeSec <= POPUP_LIFETIME_SEC) {
-        const prevSnapLog = segments[i - 1].log;
-        const prevSnapById = new Map(prevSnapLog.snapshot.map((u) => [u.unitId, u]));
-        for (const currU of s.log.snapshot) {
-          const prevU = prevSnapById.get(currU.unitId);
-          if (!prevU || !prevU.alive || !currU.alive) continue;
-          const hpDelta = Math.round(currU.hp - prevU.hp);
-          if (hpDelta > 0) {
-            recentDotHotPopups.push({
-              id: `${s.log.stepIdx}-heal-${currU.unitId}`,
-              unitId: currU.unitId,
-              kind: "heal",
-              label: s.log.title.replace(/^↳*\s*/, ""),
-              amountNum: hpDelta,
-              amountText: `+${hpDelta}`,
-              ageSec: Math.max(0, healAgeSec),
-              lifetimeSec: POPUP_LIFETIME_SEC,
-            });
-          }
-        }
-      }
+  for (const p of timeline.scheduledHitPopups) {
+    const ageSec = playheadSec - p.spawnSec;
+    if (ageSec < -0.0005) break;
+    if (ageSec < p.lifetimeSec - 0.0005) {
+      recentHitPopups.push({
+        id: p.id,
+        unitId: p.unitId,
+        stepIdx: p.stepIdx,
+        hitIndex: p.hitIndex,
+        totalHits: p.totalHits,
+        breakdown: p.breakdown,
+        ageSec: Math.max(0, ageSec),
+        lifetimeSec: p.lifetimeSec,
+      });
     }
   }
 
-  recentHitPopups.sort((a, b) => a.stepIdx - b.stepIdx || a.hitIndex - b.hitIndex);
+  const recentDotHotPopups: DotHotPopup[] = [];
+  for (const p of timeline.scheduledDotHotPopups) {
+    const ageSec = playheadSec - p.spawnSec;
+    if (ageSec < -0.0005) break;
+    if (ageSec < p.lifetimeSec - 0.0005) {
+      recentDotHotPopups.push({
+        id: p.id,
+        unitId: p.unitId,
+        kind: p.kind,
+        label: p.label,
+        amountNum: p.amountNum,
+        amountText: p.amountText,
+        ageSec: Math.max(0, ageSec),
+        lifetimeSec: p.lifetimeSec,
+      });
+    }
+  }
 
   const basicTurnQueue: string[] =
     currLog.basicTurnQueue !== undefined
