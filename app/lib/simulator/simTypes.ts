@@ -1188,6 +1188,8 @@ export interface EffectGrantOpts {
   labelOf?: (grantLabel: string) => string;
   /** 부여한 버프·디버프를 해제 불가로 (악성 채무 변환 중첩) */
   undispellable?: boolean;
+  /** 실행할 부여 목록을 직접 줌 (표식 발동: 보유자 몫만 골라서). 없으면 사전의 holder 부여 전체 */
+  grants?: import("./effectSubOps").EffectSubOp[];
 }
 
 export interface HookRuntime {

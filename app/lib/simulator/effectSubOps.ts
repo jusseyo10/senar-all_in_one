@@ -44,10 +44,13 @@ export interface EffectSubOp {
   /** action: 상한 ('무효화 [피격 1회] 증가 (최대 6회)') */
   maxSlot?: string;
   max?: number;
-  /** action heal: 시전자 공격력 기준 */
-  basis?: "phys_atk" | "magic_atk" | "atk";
-  /** grant: 받는 쪽 (효과 보유자 기준) = 공격자 / 보유자 자신 / 보유자와 같은 팀 */
-  to?: "attacker" | "holder" | "holder_team";
+  /** action heal: 시전자 공격력 기준 / grant '추가 피해': 피해 기준 (atk = 효과를 건 시전자 공격력, target_max_hp = 보유자 최대 생명력) */
+  basis?: "phys_atk" | "magic_atk" | "atk" | "target_max_hp";
+  /** grant '추가 피해': 상한 = 시전자 공격력의 N% ('생명력 비례 피해는 시전자 공격력의 350% 제한') */
+  capSlot?: string;
+  cap?: number;
+  /** grant: 받는 쪽 (효과 보유자 기준) = 공격자 / 보유자 자신 / 보유자와 같은 팀 / 효과를 건 시전자(표식 '자신: …') */
+  to?: "attacker" | "holder" | "holder_team" | "source";
   /** grant: 본체 규칙의 어느 순간 (화면용 글) */
   when?: string;
   /** grant: 부여 효과가 스탯이면 엔진 스탯 키 (방어력 감소 = def_pct) */
@@ -106,6 +109,7 @@ const GRANT_SLOT_KEYS = [
   ["stackSlot", "stacks"],
   ["maxStackSlot", "maxStacks"],
   ["countSlot", "count"],
+  ["capSlot", "cap"],
 ] as const;
 
 /** mechanic 의 부여 자리표시를 grant sub-op 로 옮긴다 (값 포함). 이미 grant 가 있으면 그대로 */
@@ -444,11 +448,16 @@ export function subOpText(o: EffectSubOp): string {
     return `${rowTag}${o.label}${v}${o.max !== undefined ? ` (최대 ${o.max})` : ""}`;
   }
   if (o.kind === "grant") {
-    const who = o.to === "attacker" ? "공격자에게" : o.to === "holder_team" ? `같은 팀${o.count !== undefined ? ` ${o.count}명` : ""}에게` : "보유자에게";
+    const who = o.to === "attacker" ? "공격자에게" : o.to === "source" ? "건 시전자에게" : o.to === "holder_team" ? `같은 팀${o.count !== undefined ? ` ${o.count}명` : ""}에게` : "보유자에게";
     const v = o.value !== undefined ? ` ${o.stat && o.value > 0 ? "+" : ""}${o.value}${o.unit ?? (o.stat ? "%" : "")}` : "";
     const st = o.stacks !== undefined ? ` ${o.stacks}중첩${o.maxStacks !== undefined ? ` [최대 ${o.maxStacks}중첩]` : ""}` : "";
     const t = o.turns !== undefined ? ` [${o.turns}턴]` : "";
     const ch = o.chance !== undefined && o.chance < 100 ? ` [${o.chance}% 확률]` : "";
+    if (o.key === "추가 피해") {
+      const base = o.basis === "target_max_hp" ? "보유자 최대 생명력" : "시전자 공격력";
+      const capT = o.cap !== undefined ? ` (시전자 공격력 ${o.cap}% 제한)` : "";
+      return `${o.when ? `${o.when} → ` : ""}${who} ${o.label}: ${base} ${o.value ?? "N"}%${capT}`;
+    }
     return `${o.when ? `${o.when} → ` : ""}${who} ${o.label}${v}${st}${t}${ch} 부여`;
   }
   if (o.kind === "stat" && (o.row || o.turns !== undefined)) {
@@ -553,6 +562,19 @@ export function dictGrants(effect: string, detail?: EffectDetail | null): Effect
     }
     return r as unknown as EffectSubOp;
   });
+}
+
+/**
+ * 중첩이 N 이 되는 순간 발동하는 효과 ([표식: …], 사용자 규칙 2026-12-05): 본체 규칙 = 발동 중첩 수(mechanic value_1),
+ * 발동 때 하는 일 = 하위 부여(grant) 목록 (to holder = 표식 보유자, to source = 표식을 건 시전자). 사전에 부여가 없으면 null
+ */
+export function dictStackTrigger(effect: string): { triggerStacks: number; grants: EffectSubOp[] } | null {
+  const e = getEffectEntry(effect);
+  const grants = (e?.rec?.subOps || []).filter((o) => o.kind === "grant");
+  const mech = e?.rec?.subOps?.find((o) => o.kind === "mechanic");
+  const n = mech?.params?.find((p) => p.slot === "value_1")?.value;
+  if (!e) return null;
+  return { triggerStacks: n && n > 0 ? n : 2, grants };
 }
 
 export function dictMechanicParams(effect: string, detail?: EffectDetail | null): Record<string, number> {

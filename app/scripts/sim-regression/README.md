@@ -37,4 +37,4 @@
 
 ## 기준값 갱신
 DB(SQL)나 규칙을 *일부러* 바꾼 뒤에는 `npm run sim:save` 로 새 기준값을 저장해 같이 커밋한다. 기준값 머리줄에 커밋·SQL·엔진 해시가 적혀 있음.
-지금 기준값: PR 11(claude/project-thread-mzh7gs 4a69493) 기준. PR 7·11 이 main 에 들어가면 main 에서 다시 저장.
+지금 기준값: main bbfc1eb(PR 16 이름 하드코딩→DB) + PR 15(전멸 판정·HP N% 이하 macro 끝·사망 시 대기 항목 제거·보호막 덮어쓰기, 2026-12-07) 기준.

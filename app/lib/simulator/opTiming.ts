@@ -311,6 +311,8 @@ export function listOpTimingItems(
         ? ["enqueue", "6 EQ (발동 시 아래 효과 부여)"]
         : code === "on_authority"
           ? ["after_macro", "3 macro 끝 (권능 후속)"]
+          : code === "self_hp_below"
+            ? ["after_macro", "3 macro 끝 (HP N% 이하, 권능 후속보다 먼저)"]
           : survivalSelf
             ? ["instant", "살아나는 순간 같이 (자기 효과)"]
             : declare

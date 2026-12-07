@@ -126,7 +126,7 @@ export default function EffectSubOpsEditor({
                   <td className="py-1 pr-2 pl-3 font-semibold">└ 부여</td>
                   <td className="py-1 pr-2">
                     {o.when ? <span className="text-slate-700">{o.when} → </span> : null}
-                    {o.to === "attacker" ? "공격자에게 " : o.to === "holder_team" ? "같은 팀에게 " : "보유자에게 "}
+                    {o.to === "attacker" ? "공격자에게 " : o.to === "source" ? "건 시전자에게 " : o.to === "holder_team" ? "같은 팀에게 " : "보유자에게 "}
                     <b>{o.label}</b>
                   </td>
                   <td className="py-1 pr-2">{[o.slot, o.turnsSlot, o.chanceSlot, o.stackSlot, o.countSlot].filter(Boolean).join(" · ") || "-"}</td>
