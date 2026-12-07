@@ -59,7 +59,7 @@ export function installGauge(ctx: BattleContext): void {
         }
       }
     };
-    ctx.pushEnqueueOp(cancelOnCdInc, target.spec.unitId, `${target.spec.name} 예약 취소 (쿨증)`);
+    ctx.queue.pushEnqueueOp(cancelOnCdInc, target.spec.unitId, `${target.spec.name} 예약 취소 (쿨증)`);
   };
 
   /** 각성 패시브로 건 [상시] 효과를 모두 걷고, 로그용 요약을 돌려준다 (같은 효과는 한 번만) */
@@ -148,7 +148,7 @@ export function installGauge(ctx: BattleContext): void {
         }
         // 모든 아군 회복·디버프 해제는 그 행동과 거기서 생긴 반응(부활·청천벽력 등)이 끝난 뒤 = EQ (사용자 2026-12-06)
         if (awSkill.healCoeff || awSkill.dispelAllyDebuffCount > 0) {
-          ctx.pushEnqueueOp(() => {
+          ctx.queue.pushEnqueueOp(() => {
             if (!target.alive) return;
             const allies = ctx.units.filter((u) => u.alive && u.spec.side === target.spec.side);
             const healAmt = awSkill.healCoeff ? Math.round(computeUnitCombatSnapshot(target).atk * awSkill.healCoeff) : 0;

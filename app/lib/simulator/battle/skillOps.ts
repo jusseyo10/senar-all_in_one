@@ -831,11 +831,11 @@ export function installSkillOps(ctx: BattleContext): void {
           const breakdowns: DamageBreakdown[] = [];
           const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
           const prevNotes = ctx.activeEffectNotes;
-          const prevStack = ctx.activeStackQueue;
+          const prevStack = ctx.queue.activeStackQueue;
           const prevExtras = ctx.activeCounterEligibleExtras;
           const prevHitTrack = ctx.activeHitTrack;
           ctx.activeEffectNotes = notes;
-          ctx.activeStackQueue = stackQueue;
+          ctx.queue.activeStackQueue = stackQueue;
           const endTransfer = ctx.beginTransferDefer(caster);
           ctx.activeCounterEligibleExtras = counterEligibleExtras;
           ctx.activeHitTrack = hitTrack;
@@ -1067,7 +1067,7 @@ export function installSkillOps(ctx: BattleContext): void {
           );
 
           ctx.activeEffectNotes = prevNotes;
-          ctx.activeStackQueue = prevStack;
+          ctx.queue.activeStackQueue = prevStack;
           endTransfer();
           ctx.activeCounterEligibleExtras = prevExtras;
           ctx.activeHitTrack = prevHitTrack;
@@ -1079,12 +1079,12 @@ export function installSkillOps(ctx: BattleContext): void {
             if (a.unit.spec.slot !== b.unit.spec.slot) return a.unit.spec.slot - b.unit.spec.slot;
             return ctx.sideOrder.indexOf(a.unit.spec.side) - ctx.sideOrder.indexOf(b.unit.spec.side);
           });
-          const prevStackSource = ctx.activeQueueSource;
-          ctx.activeQueueSource = "interrupt";
+          const prevStackSource = ctx.queue.activeQueueSource;
+          ctx.queue.activeQueueSource = "interrupt";
           for (const item of stackQueue) {
             item.run();
           }
-          ctx.activeQueueSource = prevStackSource;
+          ctx.queue.activeQueueSource = prevStackSource;
         },
       });
     }
@@ -1106,9 +1106,9 @@ export function installSkillOps(ctx: BattleContext): void {
           const breakdowns: DamageBreakdown[] = [];
           const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
           const prevNotes = ctx.activeEffectNotes;
-          const prevStack = ctx.activeStackQueue;
+          const prevStack = ctx.queue.activeStackQueue;
           ctx.activeEffectNotes = notes;
-          ctx.activeStackQueue = stackQueue;
+          ctx.queue.activeStackQueue = stackQueue;
           const endTransfer = ctx.beginTransferDefer(caster);
           const casterSnap = computeUnitCombatSnapshot(caster);
           const splashSkill: CompiledSkillSpec = { ...skill, mainMacroId: splash.macroGroupId };
@@ -1178,7 +1178,7 @@ export function installSkillOps(ctx: BattleContext): void {
             notes
           );
           ctx.activeEffectNotes = prevNotes;
-          ctx.activeStackQueue = prevStack;
+          ctx.queue.activeStackQueue = prevStack;
           endTransfer();
           stackQueue.sort((a, b) => {
             const sa = computeUnitCombatSnapshot(a.unit).speed;
@@ -1507,15 +1507,15 @@ export function installSkillOps(ctx: BattleContext): void {
         ensureInit();
         // 발동 시점 검토: 이 macro op / 이 스킬 전체가 끝난 뒤 실행할 일을 모은다
         const macroEndQ: Array<() => void> = [];
-        ctx.currentMacroEnd = macroEndQ;
-        ctx.currentSkillEnd = skillEndQ;
+        ctx.queue.currentMacroEnd = macroEndQ;
+        ctx.queue.currentSkillEnd = skillEndQ;
         for (const item of grp.items) {
           item.spec.runPart([]);
           for (const intr of item.interrupts) {
             const needDispel =
               intr.spec.perDispelledBuff || intr.op.condition.includes("해제한 버프");
             if (needDispel && totalDispelled <= 0) continue;
-            ctx.pushInterruptOp(
+            ctx.queue.pushInterruptOp(
               () => {
                 if (!caster.alive) return;
                 intr.spec.runPart([]);
@@ -1529,13 +1529,13 @@ export function installSkillOps(ctx: BattleContext): void {
           finalizePostHooks();
         }
         const isLast = idx === macroGroups.length - 1;
-        ctx.pushInterruptOp(
+        ctx.queue.pushInterruptOp(
           () => {
             while (macroEndQ.length) macroEndQ.shift()!(); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
-            if (ctx.currentMacroEnd === macroEndQ) ctx.currentMacroEnd = null;
+            if (ctx.queue.currentMacroEnd === macroEndQ) ctx.queue.currentMacroEnd = null;
             if (isLast) {
               while (skillEndQ.length) skillEndQ.shift()!();
-              if (ctx.currentSkillEnd === skillEndQ) ctx.currentSkillEnd = null;
+              if (ctx.queue.currentSkillEnd === skillEndQ) ctx.queue.currentSkillEnd = null;
             }
           },
           caster.spec.unitId,

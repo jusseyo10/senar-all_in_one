@@ -40,6 +40,36 @@ export type TransferTally = (u: UnitState, how: "방호" | "링크", from: strin
 export type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void;
 
 /**
+ * 큐 객체 (D 2c): 끼어들기(IRQ)·적재(EQ)·행동 정산 묶음(①②③)·macro/스킬 끝 대기열과 그 함수들을 한곳에.
+ * 함수 본체는 battle/queue.ts. ctx.queue.<이름> 으로 쓴다 (예전 ctx.<이름> 과 같은 값·같은 순서).
+ */
+export interface BattleQueue {
+  actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }>;
+  actionSeq: number;
+  activeInterruptQueue: Array<() => void> | null;
+  activePostQueue: Array<() => void> | null;
+  activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null;
+  activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null;
+  activeQueuePhase: BattleEventLog["queuePhase"];
+  activeQueueSource: BattleEventLog["queueSource"];
+  queueDepth: number;
+  opRanAction: boolean;
+  activeStackQueue: Array<{ unit: UnitState; run: () => void }> | null;
+  currentMacroEnd: Array<() => void> | null;
+  currentSkillEnd: Array<() => void> | null;
+  SCOPE_EQ: true;
+  runAtTiming: (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => void;
+  dropIfOwnerDied: (fn: () => void, ownerUnitId?: string, label?: string) => (() => void);
+  pushInterruptOp: (fnRaw: () => void, ownerUnitId?: string, label?: string) => void;
+  pushEnqueueOp: (fnRaw: () => void, ownerUnitId?: string, label?: string) => void;
+  pushActionIrq: (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string, revive?: SurvivalKind) => void;
+  queueDeathSettle: (dead: UnitState) => void;
+  flushActionBatch: (queue: BattleQueueOp[]) => void;
+  runSingleTurnQueue: (initialOps: BattleQueueOp[]) => void;
+  runTurnDeque: (initialAction: () => void, _onBeforePostActions?: () => void, actor?: UnitState) => void;
+}
+
+/**
  * 전투 상황 상자 (D 1단계): runNvsNBattle 안에서 여러 내부 함수가 같이 읽고 바꾸던 변수들.
  * 예전엔 함수 안 let 변수였고, 지금은 ctx.<이름> 으로 읽고 쓴다. 값·순서는 그대로(동작 변화 없음).
  */
@@ -50,25 +80,12 @@ export interface BattleContext {
   stepIdx: number;
   logExtraDepth: number;
   logPhasePrefix: string;
-  actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }>;
-  actionSeq: number;
   phaseSeq: number;
   reactionDepth: number;
   activeEffectNotes: BattleEffectNote[] | null;
-  activeStackQueue: Array<{ unit: UnitState; run: () => void }> | null;
-  currentMacroEnd: Array<() => void> | null;
-  currentSkillEnd: Array<() => void> | null;
-  activeInterruptQueue: Array<() => void> | null;
-  activePostQueue: Array<() => void> | null;
   activeTurnCounteredSides: Set<SimSide> | null;
   activeCounterEligibleExtras: Set<string> | null;
   activeHitTrack: HitTrack | null;
-  activeQueuePhase: BattleEventLog["queuePhase"];
-  activeQueueSource: BattleEventLog["queueSource"];
-  activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null;
-  activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null;
-  queueDepth: number;
-  opRanAction: boolean;
   activeTransferDefer: TransferFn[] | null;
   transferBypass: Set<UnitState> | null;
   elapseHook: ((dtSec: number) => void) | null;
@@ -105,7 +122,6 @@ export interface BattleContext {
   transferBackflow: (holder: UnitState, mods: FifoModifier[], why: string) => void;
   detailOfUnit: (src: UnitState | null | undefined, effect: string) => EffectDetail | null;
   applyEffectGrants: (effect: string, holder: UnitState, opts: EffectGrantOpts) => string[] | null;
-  runAtTiming: (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => void;
   pendingRevival: Set<UnitState>;
   markPendingRevival: (u: UnitState, fn: () => void) => () => void;
   sideStanding: (side: SimSide) => boolean;
@@ -113,18 +129,9 @@ export interface BattleContext {
   scheduleSurvival: (u: UnitState, kind: SurvivalKind, emitRaw: () => void) => void;
   effectOpsRegistry: Record<string, EffectMicroOp[]>;
   getEffectOpsForEvent: (effectName: string, event: EffectTriggerEvent) => EffectMicroOp[];
-  dropIfOwnerDied: (fn: () => void, ownerUnitId?: string, label?: string) => (() => void);
-  pushInterruptOp: (fnRaw: () => void, ownerUnitId?: string, label?: string) => void;
-  pushEnqueueOp: (fnRaw: () => void, ownerUnitId?: string, label?: string) => void;
   cancelReservedForUnitIfCCed: (u: UnitState) => void;
   cancelReservedIfCCed: () => void;
   resetOnRevival: (u: UnitState) => void;
-  pushActionIrq: (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string, revive?: SurvivalKind) => void;
-  queueDeathSettle: (dead: UnitState) => void;
-  flushActionBatch: (queue: BattleQueueOp[]) => void;
-  SCOPE_EQ: true;
-  runSingleTurnQueue: (initialOps: BattleQueueOp[]) => void;
-  runTurnDeque: (initialAction: () => void, _onBeforePostActions?: () => void, actor?: UnitState) => void;
   pushLog: (kind: BattleEventLog["kind"], title: string, detail: string, actor?: UnitState, breakdowns?: DamageBreakdown[], effectNotes?: BattleEffectNote[]) => void;
   getAliveSide: (side: SimSide) => UnitState[];
   checkSurvivorCamouflageStrip: (side: SimSide) => void;
@@ -209,4 +216,6 @@ export interface BattleContext {
   refillBasicQueue: () => void;
   resultOutcome: { winner: SimSide | "draw"; reason: "wipeout" | "timeout" };
   isBattleOver: () => boolean;
+  /** 큐 객체 (D 2c): 끼어들기·적재·행동 정산 상태와 큐 함수 */
+  queue: BattleQueue;
 }

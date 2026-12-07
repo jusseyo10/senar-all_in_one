@@ -3,8 +3,9 @@
 import { computeDotTick, computeHealValue, computeUnitCombatSnapshot, isUnitCrowdControlled } from "../formulas";
 import { onFifoModifierExpired } from "../heroHooks";
 import { CompiledSkillSpec, FifoModifier, SimSide, UnitState } from "../simTypes";
-import { canCastSkill, syncUnitMaxHp } from "./unitState";
+
 import type { BattleContext, BattleQueueOp } from "./context";
+import { canCastSkill, syncUnitMaxHp } from "./unitState";
 
 export function installTurn(ctx: BattleContext): void {
 
@@ -318,7 +319,7 @@ export function installTurn(ctx: BattleContext): void {
         );
       }
       const pushPostInterrupt = (fn: () => void, label: string) => {
-        ctx.pushInterruptOp(fn, actor.spec.unitId, label);
+        ctx.queue.pushInterruptOp(fn, actor.spec.unitId, label);
       };
       for (const em of expiredMods) {
         if (em.stat === "instant_death") {
@@ -358,12 +359,12 @@ export function installTurn(ctx: BattleContext): void {
       }
     }
 
-    const basicActionId = ++ctx.actionSeq;
+    const basicActionId = ++ctx.queue.actionSeq;
     for (let i = basicActionStart; i < stage0Ops.length; i++) stage0Ops[i].actionId = basicActionId;
     // 평타 턴 = 행동 + 그로 적재된 것(추가타·반격·자원 변화 등) 전부 → 턴 종료 (사용자 2026-12-07).
     // 스킬·평타는 턴 종류만 다르고 같은 구조, 평타 턴만 턴 시작·종료가 있음
-    ctx.runSingleTurnQueue(stage0Ops);
-    ctx.runSingleTurnQueue([
+    ctx.queue.runSingleTurnQueue(stage0Ops);
+    ctx.queue.runSingleTurnQueue([
       {
         source: "stage0",
         label: `${actor.spec.name} 턴 종료`,
@@ -424,5 +425,40 @@ export function installTurn(ctx: BattleContext): void {
       return true;
     }
     return false;
+  };
+
+
+  ctx.cancelReservedForUnitIfCCed = (u: UnitState) => {
+    if (!u.alive || !isUnitCrowdControlled(u)) return;
+    const ccs = u.fifoMods
+      .filter((m) => m.kind === "cc")
+      .map((m) => m.label)
+      .join(", ");
+    const ownedSkillIds = new Set<string>([
+      ...u.spec.activeSkills.map((s) => s.skillId),
+      ...(u.spec.awakeningSkill ? [u.spec.awakeningSkill.skillId] : []),
+    ]);
+    const q = ctx.pendingReserved[u.spec.side];
+    for (let qi = q.length - 1; qi >= 0; qi--) {
+      if (ownedSkillIds.has(q[qi])) {
+        const removedId = q.splice(qi, 1)[0];
+        const skName =
+          u.spec.awakeningSkill?.skillId === removedId
+            ? u.spec.awakeningSkill.name
+            : u.spec.activeSkills.find((s) => s.skillId === removedId)?.name ?? removedId;
+        ctx.pushLog(
+          "reserve_cancel",
+          `${u.spec.name} 예약 취소`,
+          `[${skName}] ${ccs} 상태로 예약 해제`,
+          u
+        );
+      }
+    }
+  };
+
+  ctx.cancelReservedIfCCed = () => {
+    for (const u of ctx.units) {
+      ctx.cancelReservedForUnitIfCCed(u);
+    }
   };
 }

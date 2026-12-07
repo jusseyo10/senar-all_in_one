@@ -289,7 +289,7 @@ export function installMods(ctx: BattleContext): void {
       ctx.syncUnitImmortalityAndImmunity(target);
       if (tpl.kind === "cc" && isUnitCrowdControlled(target)) {
         const task = () => ctx.cancelReservedForUnitIfCCed(target);
-        ctx.pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
+        ctx.queue.pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
       }
       if (tpl.kind === "cc") ctx.watch?.emit({ type: "self_cc", unit: target });
       return true;
@@ -321,7 +321,7 @@ export function installMods(ctx: BattleContext): void {
     }
     if (tpl.kind === "cc" && isUnitCrowdControlled(target)) {
       const task = () => ctx.cancelReservedForUnitIfCCed(target);
-      ctx.pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
+      ctx.queue.pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
     }
     if (tpl.kind === "cc") ctx.watch?.emit({ type: "self_cc", unit: target });
     return true;

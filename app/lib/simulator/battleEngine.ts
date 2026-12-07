@@ -12,7 +12,7 @@ import {
 } from "./simTypes";
 import { registerEffectDictionary } from "./effectSubOps";
 import { buildSnapshot, makeUnitState } from "./battle/unitState";
-import type { BattleContext, BattleQueueOp } from "./battle/context";
+import type { BattleContext, BattleQueue, BattleQueueOp } from "./battle/context";
 import { installEffectRules } from "./battle/effectRules";
 import { installQueue } from "./battle/queue";
 import { installLog } from "./battle/log";
@@ -41,6 +41,7 @@ export function runNvsNBattle(params: {
 }): BattleResult {
   const ctx = {} as BattleContext;
   ctx.params = params;
+  ctx.queue = {} as BattleQueue;
   // 기능별 파일의 함수를 ctx 에 등록 (함수 만들기만 하고 실행은 안 함 → 순서 무관)
   installEffectRules(ctx);
   installQueue(ctx);
@@ -106,32 +107,32 @@ export function runNvsNBattle(params: {
    * (아군·적군 사망 시, HP N% 이하 등). 같은 칸은 속공 높은 순 → 진형 순. 묶음에서 나온 일도 각자 하나의 행동이라
    * 거기서 생긴 반응(파생 IRQ)은 다시 맨 위로. 'N회 발동/적중당할 시'·반격·엄호·협공·'발동 시 아래 효과'는 EQ(맨 뒤).
    */
-  ctx.actionBatch = [];
-  ctx.actionSeq = 0;
+  ctx.queue.actionBatch = [];
+  ctx.queue.actionSeq = 0;
   /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
   ctx.phaseSeq = 0;
   ctx.reactionDepth = 0;
 
   ctx.activeEffectNotes = null;
-  ctx.activeStackQueue = null;
+  ctx.queue.activeStackQueue = null;
   // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
-  ctx.currentMacroEnd = null;
-  ctx.currentSkillEnd = null;
-  ctx.activeInterruptQueue = null;
-  ctx.activePostQueue = null;
+  ctx.queue.currentMacroEnd = null;
+  ctx.queue.currentSkillEnd = null;
+  ctx.queue.activeInterruptQueue = null;
+  ctx.queue.activePostQueue = null;
   ctx.activeTurnCounteredSides = null;
   ctx.activeCounterEligibleExtras = null;
   /** 이번 행동의 적중 기록: 방호로 피해가 옮겨간 방호자(면역으로 0이어도), 피해를 실제로 받은 대상(보호막 포함) */
   ctx.activeHitTrack = null;
-  ctx.activeQueuePhase = "init";
+  ctx.queue.activeQueuePhase = "init";
 
 
-  ctx.activeQueueSource = "stage0";
-  ctx.activeInterruptTagged = null;
-  ctx.activeEnqueueTagged = null;
+  ctx.queue.activeQueueSource = "stage0";
+  ctx.queue.activeInterruptTagged = null;
+  ctx.queue.activeEnqueueTagged = null;
 
-  ctx.queueDepth = 0;
-  ctx.opRanAction = false;
+  ctx.queue.queueDepth = 0;
+  ctx.queue.opRanAction = false;
 
   /**
    * 방호·링크 전이 피해 정산 (사용자 2026-12-07): 피해 op 하나의 직접 타격이 모두 끝난 뒤, 그 macro op 끝 큐에서
@@ -164,14 +165,14 @@ export function runNvsNBattle(params: {
     cleanseCC: ctx.cleanseCC,
     triggerFreeSkill: ctx.triggerFreeSkill,
     enqueueInterrupt: (fn, ownerUnitId, label) => {
-      ctx.pushInterruptOp(fn, ownerUnitId, label);
+      ctx.queue.pushInterruptOp(fn, ownerUnitId, label);
     },
     enqueuePostAction: (fn, ownerUnitId, label) => {
-      ctx.pushEnqueueOp(fn, ownerUnitId, label);
+      ctx.queue.pushEnqueueOp(fn, ownerUnitId, label);
     },
     pushActionIrq: (tier, fn, ownerUnitId, label) => {
       const u = ownerUnitId ? ctx.units.find((x) => x.spec.unitId === ownerUnitId) : undefined;
-      ctx.pushActionIrq(tier, fn, u, label ?? "반응");
+      ctx.queue.pushActionIrq(tier, fn, u, label ?? "반응");
     },
     pushLog: (kind, title, detail, actor) => ctx.pushLog(kind, title, detail, actor),
     addEffectNote: (kind, text) => {
@@ -183,7 +184,7 @@ export function runNvsNBattle(params: {
     getTurn: () => ctx.turn,
     getPhase: () => ctx.phaseSeq,
     dispelAllyDebuffs: ctx.dispelAllyDebuffs,
-    runAtTiming: ctx.runAtTiming,
+    runAtTiming: ctx.queue.runAtTiming,
   });
 
   // =========================================================
@@ -458,7 +459,7 @@ export function runNvsNBattle(params: {
       },
     },
   ];
-  ctx.runSingleTurnQueue(ctx.initQueueOps);
+  ctx.queue.runSingleTurnQueue(ctx.initQueueOps);
 
   // =========================================================
   // Skill picker: Reservation FIFO (auto-cancel uncastable) -> AI Fallback
@@ -544,9 +545,9 @@ export function runNvsNBattle(params: {
           };
         }
       }
-      const skillActionId = ++ctx.actionSeq; // 스킬 선언 + 스킬 op 전체가 한 행동
+      const skillActionId = ++ctx.queue.actionSeq; // 스킬 선언 + 스킬 op 전체가 한 행동
       for (const o of skillStage0Ops) o.actionId = skillActionId;
-      ctx.runSingleTurnQueue(skillStage0Ops);
+      ctx.queue.runSingleTurnQueue(skillStage0Ops);
       if (skillChoice.skill.slot === "awakening" && !skillChoice.skill.isAwakeningPassive) {
         ctx.teamAwakeningLockSkillTurns[ctx.nextSkillSide] = 2;
       } else {

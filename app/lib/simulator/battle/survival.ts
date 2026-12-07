@@ -2,9 +2,12 @@
 // 함수는 전부 ctx(전투 상황 상자)에 등록되고, 서로 ctx.<이름> 으로 부른다. 내용은 옮기기 전과 같음.
 import { computeHealValue, computeUnitCombatSnapshot } from "../formulas";
 import { onSurvivalTriggeredHeroHook } from "../heroHooks";
-import { CompiledSkillSpec, SimAttackType, UnitState } from "../simTypes";
-import { modSeq, syncUnitMaxHp } from "./unitState";
+import { SURVIVAL_DEFAULT_TIMING } from "../opTiming";
+import type { SurvivalKind } from "../opTiming";
+import { CompiledSkillSpec, SimAttackType, SimSide, UnitState } from "../simTypes";
+
 import type { BattleContext } from "./context";
+import { modSeq, syncUnitMaxHp } from "./unitState";
 
 export function installSurvival(ctx: BattleContext): void {
 
@@ -134,11 +137,11 @@ export function installSurvival(ctx: BattleContext): void {
   };
   /** 자원 변화 등록: 턴 큐 안이면 적재(EQ) 맨 뒤, 밖이면 바로. 죽은 영웅 것도 지우지 않음(나중에 스킬 부활해도 반영) */
   ctx.enqueueResourceChange = (fn: () => void, label: string) => {
-    if (!ctx.queueDepth) {
+    if (!ctx.queue.queueDepth) {
       fn();
       return;
     }
-    ctx.pushEnqueueOp(fn, undefined, label);
+    ctx.queue.pushEnqueueOp(fn, undefined, label);
   };
   ctx.applyDeathAwakeningLoss = (u: UnitState) => {
     const aw = u.spec.awakeningSkill;
@@ -250,8 +253,8 @@ export function installSurvival(ctx: BattleContext): void {
       ctx.pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || ctx.SELF_DEATH_ON_IMMORTALITY_END) ctx.emitSelfDeath(target);
       const emitInd = ctx.activateIndomitable(target);
-      ctx.pushActionIrq(1, ctx.markPendingRevival(target, emitInd), target, `${target.spec.name} 불굴`, "indomitable");
-      ctx.queueDeathSettle(target);
+      ctx.queue.pushActionIrq(1, ctx.markPendingRevival(target, emitInd), target, `${target.spec.name} 불굴`, "indomitable");
+      ctx.queue.queueDeathSettle(target);
       return;
     }
     target.hp = 0;
@@ -271,9 +274,51 @@ export function installSurvival(ctx: BattleContext): void {
       ctx.checkSurvivorCamouflageStrip(target.spec.side);
       if (target.transformBuff) ctx.setTransform(target, null); // 사망 시 교체 해제
       if (!immortalityEnd || ctx.SELF_DEATH_ON_IMMORTALITY_END) ctx.watch?.emit({ type: "death", unit: target, scope: "self" });
-      ctx.queueDeathSettle(target);
+      ctx.queue.queueDeathSettle(target);
     };
-    if (ctx.activeStackQueue) ctx.activeStackQueue.push({ unit: target, run: emit });
+    if (ctx.queue.activeStackQueue) ctx.queue.activeStackQueue.push({ unit: target, run: emit });
     else emit();
+  };
+
+  /** 부활·불사·불굴 처리를 기다리는 영웅 (사망 상태지만 곧 살아남) */
+  ctx.pendingRevival = new Set<UnitState>();
+  ctx.markPendingRevival = (u: UnitState, fn: () => void) => {
+    ctx.pendingRevival.add(u);
+    return () => {
+      ctx.pendingRevival.delete(u);
+      fn();
+    };
+  };
+  /** 전멸 판정용: 살아 있거나 부활·불사·불굴 대기 중인 영웅이 있는 편인가 */
+  ctx.sideStanding = (side: SimSide) => ctx.units.some((u) => u.spec.side === side && (u.alive || ctx.pendingRevival.has(u)));
+  ctx.SURVIVAL_NAME = { revive: "부활", immortality: "불사", indomitable: "불굴", authority: "권능" };
+  /** 권능·부활·불사·불굴 후속: 설정이 없으면 권능은 macro op 끝난 뒤, 나머지는 행동 정산 ① */
+  ctx.scheduleSurvival = (u: UnitState, kind: SurvivalKind, emitRaw: () => void) => {
+    // 부활·불사·불굴로 살아날 예정인 영웅은 전멸 판정에서 살아 있는 것으로 본다 (마지막 1명 부활, 사용자 2026-12-07)
+    const emit = kind === "authority" ? emitRaw : ctx.markPendingRevival(u, emitRaw);
+    const t = u.spec.survivalTiming?.[kind] ?? SURVIVAL_DEFAULT_TIMING[kind];
+    if (t) ctx.queue.runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
+    // 부활 실행·불사·불굴 처리 = 행동 정산 ① (그때까지 사망 상태: 젠이츠 2스로 처치 → 부활해도 같은 스킬 방깎 안 걸림)
+    else ctx.queue.pushActionIrq(1, emit, u, `${u.spec.name} ${ctx.SURVIVAL_NAME[kind] ?? kind}`, kind);
+    // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ③ 에서 (부활 실행 뒤 따로 세지 않음)
+    if (kind !== "authority") ctx.queue.queueDeathSettle(u);
+  };
+
+  /**
+   * 사망 후 부활(부활·불사·불굴, 아군 부활 스킬) 때 초기화 (사용자 2026-12-06: 부활 = 패시브 다시 훑기).
+   * - 고유 효과 중첩(귀면·사냥술·독 축적 등)은 0. 패시브에 적힌 [상시] 고유 효과(탄지로 6초월 내비치는 세계)는 유지
+   * - 엔진 누적 카운터(customCounters)는 0. 편성 판정·방호 배정·성진우 레벨은 유지
+   * - 감시표 카운터(N회 발동·N명 사망 등)는 유지 (사용자 2026-12-07: 바엘 사망 수는 부활 뒤에도 이어짐)
+   * - '(전투당 1회)' 사용 기록은 유지
+   */
+  ctx.resetOnRevival = (u: UnitState) => {
+    const passiveKeys = new Set(u.spec.passivePermanentMods.map((m) => m.key));
+    u.permanentMods = u.permanentMods.filter((m) => !m.groupKey.startsWith("custom_") || passiveKeys.has(m.key));
+    const kept: Record<string, number> = {};
+    for (const [ck, cv] of Object.entries(u.customCounters)) {
+      if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") kept[ck] = cv;
+    }
+    u.customCounters = kept;
+    ctx.watch?.resetCounters(u);
   };
 }

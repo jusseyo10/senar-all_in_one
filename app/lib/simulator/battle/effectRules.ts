@@ -4,7 +4,8 @@ import { computeStatusSuccessPct, computeUnitCombatSnapshot } from "../formulas"
 import { type EffectGrantOpts } from "../heroHooks";
 import { dictMechanicParams, dictGrants } from "../effectSubOps";
 import { detailFor, type EffectDetail } from "../effectDetail";
-import { CompiledModifierTemplate, FifoModifier, UnitState } from "../simTypes";
+import { CompiledModifierTemplate, EffectMicroOp, EffectTriggerEvent, FifoModifier, UnitState } from "../simTypes";
+
 import type { BattleContext } from "./context";
 
 export function installEffectRules(ctx: BattleContext): void {
@@ -176,5 +177,16 @@ export function installEffectRules(ctx: BattleContext): void {
       }
     }
     return notes;
+  };
+
+
+  ctx.effectOpsRegistry = {
+    ...(ctx.params.enemyTeam.effectOpsByName || {}),
+    ...(ctx.params.allyTeam.effectOpsByName || {}),
+  };
+  ctx.getEffectOpsForEvent = (effectName: string, event: EffectTriggerEvent): EffectMicroOp[] => {
+    const list = ctx.effectOpsRegistry[effectName];
+    if (!list || list.length === 0) return [];
+    return list.filter((op) => op.triggerEvent === event);
   };
 }

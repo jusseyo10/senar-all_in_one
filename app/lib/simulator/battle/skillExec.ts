@@ -184,20 +184,20 @@ export function installSkillExec(ctx: BattleContext): void {
     const effectNotes: BattleEffectNote[] = [];
     const prevEffectNotes = ctx.activeEffectNotes;
     // 발동 시점 검토: 반격·연속 발동·추격은 macro op 하나짜리로 보고 끝에서 macro 끝·스킬 끝 효과를 함께 실행
-    const prevMacroEnd = ctx.currentMacroEnd;
-    const prevSkillEnd = ctx.currentSkillEnd;
+    const prevMacroEnd = ctx.queue.currentMacroEnd;
+    const prevSkillEnd = ctx.queue.currentSkillEnd;
     const exMacroEnd: Array<() => void> = [];
     const exSkillEnd: Array<() => void> = [];
-    ctx.currentMacroEnd = exMacroEnd;
-    ctx.currentSkillEnd = exSkillEnd;
+    ctx.queue.currentMacroEnd = exMacroEnd;
+    ctx.queue.currentSkillEnd = exSkillEnd;
     const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
-    const prevStackQueue = ctx.activeStackQueue;
+    const prevStackQueue = ctx.queue.activeStackQueue;
     const counterEligibleExtras = new Set<string>();
     const prevCounterExtras = ctx.activeCounterEligibleExtras;
     const hitTrack: HitTrack = { guards: new Set(), damaged: new Set(), counterRolled: new Set() };
     const prevHitTrack = ctx.activeHitTrack;
     ctx.activeEffectNotes = effectNotes;
-    ctx.activeStackQueue = stackQueue;
+    ctx.queue.activeStackQueue = stackQueue;
     const endTransfer = ctx.beginTransferDefer(caster);
     ctx.activeCounterEligibleExtras = counterEligibleExtras;
     ctx.activeHitTrack = hitTrack;
@@ -844,7 +844,7 @@ export function installSkillExec(ctx: BattleContext): void {
       effectNotes
     );
     ctx.activeEffectNotes = prevEffectNotes;
-    ctx.activeStackQueue = prevStackQueue;
+    ctx.queue.activeStackQueue = prevStackQueue;
     endTransfer();
     ctx.activeCounterEligibleExtras = prevCounterExtras;
     ctx.activeHitTrack = prevHitTrack;
@@ -857,12 +857,12 @@ export function installSkillExec(ctx: BattleContext): void {
       if (a.unit.spec.slot !== b.unit.spec.slot) return a.unit.spec.slot - b.unit.spec.slot;
       return ctx.sideOrder.indexOf(a.unit.spec.side) - ctx.sideOrder.indexOf(b.unit.spec.side);
     });
-    const prevStackSource = ctx.activeQueueSource;
-    ctx.activeQueueSource = "interrupt";
+    const prevStackSource = ctx.queue.activeQueueSource;
+    ctx.queue.activeQueueSource = "interrupt";
     for (const item of stackQueue) {
       item.run();
     }
-    ctx.activeQueueSource = prevStackSource;
+    ctx.queue.activeQueueSource = prevStackSource;
 
     // Hero post-skill hooks (kill CD reset, 관우/루시 해제 후 지속회복, 밀리아 고정피해, 윤건 70% 연속 발동 등)
     onSkillResolvedHeroHook(ctx.hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
@@ -879,8 +879,8 @@ export function installSkillExec(ctx: BattleContext): void {
     }
     while (exMacroEnd.length) exMacroEnd.shift()!();
     while (exSkillEnd.length) exSkillEnd.shift()!();
-    ctx.currentMacroEnd = prevMacroEnd;
-    ctx.currentSkillEnd = prevSkillEnd;
+    ctx.queue.currentMacroEnd = prevMacroEnd;
+    ctx.queue.currentSkillEnd = prevSkillEnd;
 
     // 반격 판정은 적중 순간 (judgeCounterOnStrike, 사용자 2026-12-07)
   };
@@ -898,7 +898,7 @@ export function installSkillExec(ctx: BattleContext): void {
     powerScale = 1.0,
     forcedSingleTarget?: UnitState
   ) => {
-    if (reasonTag) ctx.opRanAction = true;
+    if (reasonTag) ctx.queue.opRanAction = true;
     if (!reasonTag || !caster.alive) {
       ctx.executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
       return;

@@ -267,7 +267,7 @@ export function installDamage(ctx: BattleContext): void {
         });
         ctx.pushLog("passive_proc", `${caster.spec.name} 방호·링크 피해 정산`, parts.join(" / "), caster, undefined, notes);
       };
-      if (ctx.currentMacroEnd) ctx.currentMacroEnd.push(settle);
+      if (ctx.queue.currentMacroEnd) ctx.queue.currentMacroEnd.push(settle);
       else settle();
     };
   };
@@ -682,9 +682,9 @@ export function installDamage(ctx: BattleContext): void {
         ctx.checkSurvivorCamouflageStrip(defender.spec.side);
         if (defender.transformBuff) ctx.setTransform(defender, null); // 사망 시 교체 해제
         ctx.watch?.emit({ type: "death", unit: defender, scope: "self" });
-        ctx.queueDeathSettle(defender);
+        ctx.queue.queueDeathSettle(defender);
       };
-      if (ctx.activeStackQueue) ctx.activeStackQueue.push({ unit: defender, run: emit });
+      if (ctx.queue.activeStackQueue) ctx.queue.activeStackQueue.push({ unit: defender, run: emit });
       else emit();
       return { shieldAbsorbed, hpLoss: prevHp, survivalTriggered: "사망" };
     }
