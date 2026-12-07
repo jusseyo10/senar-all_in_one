@@ -1,6 +1,6 @@
 # 구 엔진 (D 전 보관본) — 고치지 말고 비교용으로만
 
-- 무엇: `lib/simulator` 를 D(전투 엔진 나누기) 시작 직전에 그대로 복사한 것. main 22b9c93 (PR 7·11·12 merge 직후), git 태그 `engine-pre-D`.
+- 무엇: `lib/simulator` 를 D(전투 엔진 나누기) 시작 직전에 그대로 복사한 것. main 22b9c93 (PR 7·11·12 merge 직후). (git 에서 꺼낼 땐 `git show 22b9c93:app/lib/simulator/…`)
 - 왜: D 는 결과가 한 글자도 바뀌면 안 되는 정리 작업이라, 정답(sim:check 기준값)을 언제든 이 구 엔진으로 다시 만들 수 있게 둔다.
 - 앱(Next)·tsc 는 이 폴더를 쓰지 않는다 (tsconfig exclude). `npm run sim:legacy` 와 `--engine legacy` 만 사용.
 
