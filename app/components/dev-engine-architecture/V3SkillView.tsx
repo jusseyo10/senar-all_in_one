@@ -10,9 +10,10 @@ import React, { useMemo } from "react";
 import { decodeComponentsToMicroOps, type DecodeIssue, type DecodeLine } from "@/lib/simulator/componentOpsDecoder";
 import { formatPayloadSummary, OP_KIND_META } from "@/lib/simulator/microOpsV2";
 import type { EditableMicroOp, MicroOpPayload } from "@/lib/simulator/simTypes";
-import { WATCH_TRIGGERS, customEffectStats } from "@/lib/simulator/opWatch";
+import { WATCH_TRIGGERS, customEffectStatsFromRaw } from "@/lib/simulator/opWatch";
 import { engineHandlesLine, type EngineSkillView } from "./engineCompiled";
-import { KIND_COLOR, SkillText, SLOT_LABEL, TargetIcon, TRIGGER_LABEL, getCatalogEffects, type SkillView } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
+import { KIND_COLOR, SkillText, TargetIcon } from "@/components/skill-ops-shared/SkillText";
+import { SLOT_LABEL, TRIGGER_LABEL, getCatalogEffects, type SkillView } from "@/components/dev-skill-ops/heroViews";
 
 const ADD_BG = "#e4efff";
 const ADD_BD = "#9dbcf2";
@@ -96,7 +97,7 @@ const STAT_KO: Record<string, string> = {
 function customStatsText(op: EditableMicroOp, raw?: string): string {
   const p = op.payload || {};
   if ((op.opKind !== "custom" && op.opKind !== "resource_stack") || !raw || !p.effectName) return "";
-  const stats = customEffectStats(raw, p.effectName, true, 6);
+  const stats = customEffectStatsFromRaw(raw, p.effectName, true, 6);
   if (!stats.length) return "";
   const per = p.maxStacks || p.stacksPerApply ? " (1중첩당)" : "";
   const dur = p.durationType === "turn" && p.durationValue ? ` (${p.durationValue}턴)` : p.durationType === "always" ? " [상시]" : "";
