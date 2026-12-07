@@ -593,7 +593,7 @@ export function runNvsNBattle(params: {
   let activeTurnCounteredSides: Set<SimSide> | null = null;
   let activeCounterEligibleExtras: Set<string> | null = null;
   /** 이번 행동의 적중 기록: 방호로 피해가 옮겨간 방호자(면역으로 0이어도), 피해를 실제로 받은 대상(보호막 포함) */
-  type HitTrack = { guards: Set<UnitState>; damaged: Set<UnitState> };
+  type HitTrack = { guards: Set<UnitState>; damaged: Set<UnitState>; counterRolled?: Set<SimSide> };
   let activeHitTrack: HitTrack | null = null;
   let activeQueuePhase: BattleEventLog["queuePhase"] = "init";
 
@@ -2939,7 +2939,7 @@ export function runNvsNBattle(params: {
     const wasAliveMap = new Map<string, boolean>();
     const prevDeathCountMap = new Map<string, number>();
     const counterEligibleExtras = new Set<string>();
-    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set() };
+    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set(), counterRolled: new Set() };
     const dispelledByTarget = new Map<string, number>();
     const allyDispelledByTarget = new Map<string, number>();
     const skillEndQ: Array<() => void> = [];
@@ -3097,29 +3097,7 @@ export function runNvsNBattle(params: {
           }, mate.spec.unitId, `${mate.spec.name} 협공`);
         }
       }
-      const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
-      if (
-        !reasonTag && // 반격은 일반 행동만 부름 (연속 발동·조건 발동·반응 공격은 X, 사용자 2026-12-06)
-        hasAttackPortion &&
-        !activeTurnCounteredSides?.has(defenderSide) &&
-        (hitTargets.length > 0 || counterEligibleExtras.size > 0)
-      ) {
-        const extraUnits = Array.from(counterEligibleExtras)
-          .map((uid) => units.find((u) => u.spec.unitId === uid))
-          .filter((u): u is UnitState => Boolean(u && u.alive));
-        const counterUnit = pickCounterattacker(hookRt, caster, [...hitTargets, ...extraUnits]);
-        if (counterUnit && counterUnit.alive && caster.alive) {
-          activeTurnCounteredSides?.add(counterUnit.spec.side);
-          const cu = counterUnit;
-          hookRt.enqueuePostAction(() => {
-            if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
-              executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
-              // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
-              gainAwakening(cu, tuning.basicGaugeGain, true);
-            }
-          }, cu.spec.unitId, `${cu.spec.name} 반격`);
-        }
-      }
+      // 반격 판정은 적중 순간 (judgeCounterOnStrike, 사용자 2026-12-07)
       opts?.onAfterComplete?.();
     };
 
@@ -3741,6 +3719,7 @@ export function runNvsNBattle(params: {
                 });
                 rawHitDmg = single.damage;
                 singleMiss = single.isMiss;
+                if (!single.isMiss) judgeCounterOnStrike(caster, target, reasonTag);
                 if (single.isBlock) emitBlock(target, caster, reasonTag, hookCond.forcePenetrate);
                 baseBd = single.breakdown;
               }
@@ -3956,6 +3935,7 @@ export function runNvsNBattle(params: {
                 precomputedMiss: miss,
                 aoeTargetCount: rowTargets.length,
               });
+              if (!single.isMiss) judgeCounterOnStrike(caster, target, reasonTag);
               if (single.isBlock) emitBlock(target, caster, reasonTag, splash.piercing);
               const bd = applyDamageToTargetWithSurvival(caster, target, single.damage, splash.piercing, false, single.breakdown, false);
               if (bd) {
@@ -4405,6 +4385,31 @@ export function runNvsNBattle(params: {
     if (!penetrate && hasDamageImmunity(target, caster.spec.attackType)) return;
     watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
   };
+  /**
+   * 반격 판정 (사용자 2026-12-07): 반격 보유자의 아군 누구든 '적중'되는 순간(그 행동의 첫 적중), 그 행동에서 편마다 한 번 판정.
+   * 성공하면 그 자리에서 적재(EQ)에 등록 → 같은 타격의 막기 반응(아리스)보다 앞 (아군 리·아리스 vs 상대 아리스 반응: 리 반격 → 아리스).
+   * 보유자 본인이 안 맞아도 됨. 반응 공격도 반격을 부름. 조건 발동(적중 없음)·반격 자체는 X, 연속 발동은 판단 불가 → 예전대로 X.
+   * 편당 차례(큐 한 번) 1회.
+   */
+  const judgeCounterOnStrike = (caster: UnitState, target: UnitState, reasonTag: string | undefined) => {
+    if (reasonTag === "passive" || reasonTag === "chain" || reasonTag === "counter") return;
+    const side = target.spec.side;
+    if (side === caster.spec.side || !activeTurnCounteredSides || activeTurnCounteredSides.has(side)) return;
+    const rolled = activeHitTrack?.counterRolled;
+    if (!rolled || rolled.has(side)) return;
+    rolled.add(side);
+    if (!caster.alive) return;
+    const cu = pickCounterattacker(hookRt, caster, units.filter((u) => u.alive && u.spec.side === side));
+    if (!cu) return;
+    activeTurnCounteredSides.add(side);
+    hookRt.enqueuePostAction(() => {
+      if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
+        executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
+        // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
+        gainAwakening(cu, tuning.basicGaugeGain, true);
+      }
+    }, cu.spec.unitId, `${cu.spec.name} 반격`);
+  };
   const declareAttack = (u: UnitState, basic: boolean, active: boolean) => {
     watch?.emit({ type: "self_action", unit: u, basic, active });
   };
@@ -4502,7 +4507,7 @@ export function runNvsNBattle(params: {
     const prevStackQueue = activeStackQueue;
     const counterEligibleExtras = new Set<string>();
     const prevCounterExtras = activeCounterEligibleExtras;
-    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set() };
+    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set(), counterRolled: new Set() };
     const prevHitTrack = activeHitTrack;
     activeEffectNotes = effectNotes;
     activeStackQueue = stackQueue;
@@ -4912,6 +4917,7 @@ export function runNvsNBattle(params: {
             });
             rawHitDmg = single.damage;
             singleMiss = single.isMiss;
+            if (!single.isMiss) judgeCounterOnStrike(caster, target, reasonTag);
             if (single.isBlock) emitBlock(target, caster, reasonTag, hookCond.forcePenetrate);
             baseBd = single.breakdown;
           }
@@ -5186,29 +5192,7 @@ export function runNvsNBattle(params: {
     currentMacroEnd = prevMacroEnd;
     currentSkillEnd = prevSkillEnd;
 
-    const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
-    if (
-      !reasonTag && // 반격은 일반 행동만 부름 (연속 발동·조건 발동·반응 공격은 X, 사용자 2026-12-06)
-      hasAttackPortion &&
-      !activeTurnCounteredSides?.has(defenderSide) &&
-      (hitTargets.length > 0 || counterEligibleExtras.size > 0)
-    ) {
-      const extraUnits = Array.from(counterEligibleExtras)
-        .map((uid) => units.find((u) => u.spec.unitId === uid))
-        .filter((u): u is UnitState => Boolean(u && u.alive));
-      const counterUnit = pickCounterattacker(hookRt, caster, [...hitTargets, ...extraUnits]);
-      if (counterUnit && counterUnit.alive && caster.alive) {
-        activeTurnCounteredSides?.add(counterUnit.spec.side);
-        const cu = counterUnit;
-        hookRt.enqueuePostAction(() => {
-          if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
-            executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
-            // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
-            gainAwakening(cu, tuning.basicGaugeGain, true);
-          }
-        }, cu.spec.unitId, `${cu.spec.name} 반격`);
-      }
-    }
+    // 반격 판정은 적중 순간 (judgeCounterOnStrike, 사용자 2026-12-07)
   };
 
   /**
