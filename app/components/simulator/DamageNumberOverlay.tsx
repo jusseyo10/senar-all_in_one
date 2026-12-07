@@ -197,10 +197,10 @@ function OutlinedGameNumber({
 }) {
   return (
     <span className={`relative inline-block font-black italic tabular-nums leading-none tracking-tight ${sizeClass}`}>
-      {/* Bottom thick dark outline & drop shadow */}
+      {/* Bottom thick dark outline & drop shadow (generous right padding prevents italic bg-clip-text clipping) */}
       <span
         aria-hidden="true"
-        className="select-none"
+        className="inline-block select-none pl-1.5 pr-3.5 py-0.5"
         style={{
           color: "#0b0d14",
           WebkitTextStroke: "5.5px #0b0d14",
@@ -209,9 +209,9 @@ function OutlinedGameNumber({
       >
         {text}
       </span>
-      {/* Top crisp gradient fill */}
+      {/* Top crisp gradient fill with identical padding so italic right overhang is NEVER blackened */}
       <span
-        className="absolute inset-0 select-none bg-clip-text text-transparent"
+        className="absolute inset-0 inline-block select-none pl-1.5 pr-3.5 py-0.5 bg-clip-text text-transparent"
         style={{
           backgroundImage: gradientCss,
         }}
@@ -222,7 +222,7 @@ function OutlinedGameNumber({
   );
 }
 
-function computeFloatMotion(ageSec: number, lifetimeSec: number, risePx: number) {
+function computeFloatMotion(ageSec: number, lifetimeSec: number) {
   const safeLife = Math.max(0.2, lifetimeSec);
   const t = clamp01(ageSec / safeLife);
   // Quick punch-in scale [0..0.14], then steady 1.0
@@ -232,11 +232,11 @@ function computeFloatMotion(ageSec: number, lifetimeSec: number, risePx: number)
       : t < 0.15
         ? 1.1 - ((t - 0.07) / 0.08) * 0.1
         : 1;
-  // Gentle nearly-linear ease-out so 0.6s-staggered popups stay ~32-38px apart over 2.0s without colliding
-  const glide = t * 0.7 + (1 - (1 - t) * (1 - t)) * 0.3;
-  const translateY = -(glide * risePx);
-  // Stay 100% opaque until 72% of lifetime, then fade smoothly to 0
-  const opacity = t < 0.72 ? 1 : clamp01(1 - (t - 0.72) / 0.28);
+  // Fixed start (+14px over HP bar/head) -> destination (-42px, total 56px) with strong ease-out deceleration near top
+  const ease = 1 - Math.pow(1 - t, 3.2);
+  const translateY = 14 - ease * 56;
+  // Stay 100% opaque until 65% of lifetime, then fade smoothly to 0 near max height
+  const opacity = t < 0.65 ? 1 : clamp01(1 - (t - 0.65) / 0.35);
   return { translateY, scale, opacity };
 }
 
@@ -273,8 +273,8 @@ function renderFloatingHit(hit: FloatingDamageHit) {
     sizeClass = "text-3xl lg:text-4xl";
   }
 
-  // All multi-hit numbers rise smoothly upward from the EXACT same (0, 0) origin (0 -> -104px over 2.0s)
-  const { translateY, scale, opacity } = computeFloatMotion(hit.ageSec, hit.lifetimeSec, 104);
+  // Fixed start (+14px) -> destination (-42px) with strong ease-out deceleration and fade near top
+  const { translateY, scale, opacity } = computeFloatMotion(hit.ageSec, hit.lifetimeSec);
 
   return (
     <div
@@ -332,7 +332,7 @@ export default function DamageNumberOverlay({
         const text = isHeal
           ? `+${Math.max(0, Math.round(p.amount))}`
           : `${Math.max(0, Math.round(p.amount))}`;
-        const { translateY, scale, opacity } = computeFloatMotion(p.ageSec, p.lifetimeSec, 104);
+        const { translateY, scale, opacity } = computeFloatMotion(p.ageSec, p.lifetimeSec);
         return (
           <div
             key={p.id}
