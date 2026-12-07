@@ -22,6 +22,7 @@ import type {
   WatchTriggerCode,
 } from "./simTypes";
 import type { HookRuntime, OpTiming } from "./simTypes";
+import { OP_CLASS_DEFAULT_TIMING, type OpClass } from "./opClass";
 import { computeUnitCombatSnapshot } from "./formulas";
 import { dictEffectPlan, dictEffectStats, dictMechanicParams, getEffectEntry } from "./effectSubOps";
 import { detailFor, extractEffectDetails, parseDelayedBody, type EffectDetail } from "./effectDetail";
@@ -450,7 +451,11 @@ export function createWatchTable(rt: WatchRuntime) {
       else if (g.queueType === "Interrupt") {
         // '자신 사망 시' = 죽는 순간 → ① (부활 실행·연속 발동보다 먼저, 사용자 2026-12-06 시노부 극독)
         const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" || g.trigger === "self_death" ? 1 : 3;
-        rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
+        // 판정 순서(docs/ENGINE_RESOLUTION_ORDER.md, 사용자 2026-12-07): 반응(③) 블록에서 조건이 채워진 '행동'(스킬 호출) 은
+        // 그 순간 적재에 등록 → 앞 블록들이 등록한 자원(사망 −10%·불굴 +40 등) 뒤에 실행 (태오 '적군 4명 사망 시' 흑익만월참)
+        if (tier === 3 && watchGroupClass(g) === "action" && OP_CLASS_DEFAULT_TIMING.action === "enqueue")
+          rt.enqueuePostAction(runChecked, st.owner.spec.unitId, g.label);
+        else rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
       }
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
   };
@@ -879,4 +884,9 @@ export function createWatchTable(rt: WatchRuntime) {
   };
 
   return { emit, resetCounters, size: states.length };
+}
+
+/** 감시 묶음의 종류: 다른 스킬을 통째로 부르면 행동, 아니면 상태 (자원 op 는 실행할 때 따로 적재) */
+export function watchGroupClass(g: Pick<CompiledWatchGroup, "callSkill">): OpClass {
+  return g.callSkill ? "action" : "state";
 }

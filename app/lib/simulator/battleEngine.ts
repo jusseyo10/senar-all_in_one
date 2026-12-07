@@ -740,7 +740,7 @@ export function runNvsNBattle(params: {
   };
 
   let queueDepth = 0;
-  const runSingleTurnQueue = (initialOps: BattleQueueOp[], opts?: { deferGaugeSettle?: boolean }) => {
+  const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
     queueDepth++;
     const prevCounterSides = activeTurnCounteredSides;
     activeTurnCounteredSides = new Set<SimSide>();
@@ -819,8 +819,6 @@ export function runNvsNBattle(params: {
 
     activeTurnCounteredSides = prevCounterSides;
     queueDepth--;
-    // 사망 각성 게이지 감소는 이 차례의 행동이 전부 끝난 뒤 (인게임 관찰, 사용자 2026-12-07)
-    if (queueDepth === 0 && !opts?.deferGaugeSettle) flushDeathAwakeningLoss();
     cancelReservedIfCCed();
     activeQueuePhase = prevPhase;
     activeQueueSource = prevSource;
@@ -1316,13 +1314,14 @@ export function runNvsNBattle(params: {
     if (backflows.length) transferBackflow(u, backflows, "사망");
   };
   /**
-   * 사망 시 각성 게이지 10% 감소 (부활·불사·불굴로 살아나는 사망 포함, 사용자 2026-12-07).
-   * 감소량 = 사망 순간 게이지의 10%(내림). 실제로 빼는 시점은 그 차례의 큐가 다 끝난 뒤(추가타·EQ 까지 끝, 턴 종료 전):
-   * 인게임에서 윤건 평타로 죽은 아리스가 부활해 '부활 시' 효과까지 받은 뒤에도 게이지가 그대로였고, 윤건 추가타가 나간 뒤에 줄었음.
-   * 그 전까지 각성 패시브(아리스)도 켜진 채. 빠진 뒤 게이지가 비용 밑이면 그 자리에서 꺼짐
+   * 각성 게이지 = '자원'(opClass.ts). 자원 변화는 생긴 순간 적재(EQ)에 등록되고 등록 순서대로 실행 (판정 순서 설계
+   * docs/ENGINE_RESOLUTION_ORDER.md, 사용자 2026-12-07). 상한·패시브 판정은 실행할 때 그 자리에서.
+   *  - 사망 −10%: 사망 판정 순간 등록, 양 = 그 순간 게이지의 10%(내림). 부활·불사·불굴로 살아나는 사망 포함, 권능은 사망 아님
+   *  - 효과 증감(부활·불사·불굴 발동 시 증가, 피격·사망 반응 증가, 이브·루디 감소·강탈): 효과가 발동하는 순간 등록
+   * 사례: 윤건 'N회 발동' 추가타(선언 때 등록) → 아리스 −10%(사망 때 등록) / 동영 −10% → 불굴 +40 → 태오 '4명 사망 시' 스킬(반응 블록 등록)
+   *       / 파이 −10% → 부활 +180 (가득)
    */
-  const pendingDeathAwakeningLoss = new Map<UnitState, number>();
-  const applyDeathAwakeningLossNow = (u: UnitState, amount: number) => {
+  const applyAwakeningLossNow = (u: UnitState, amount: number) => {
     const aw = u.spec.awakeningSkill;
     if (!aw || u.awakeningUsed || amount <= 0) return;
     u.awakeningGauge = Math.max(0, Math.min(aw.awakeningCost, u.awakeningGauge - amount));
@@ -1332,74 +1331,43 @@ export function runNvsNBattle(params: {
       pushLog("skill", `${u.spec.name} 각성 패시브 종료`, `사망으로 게이지 감소 → [${aw.name}] 비활성화${removed ? ` · [상시] 효과 해제: ${removed}` : ""}`, u);
     }
   };
+  /** 자원 변화 등록: 턴 큐 안이면 적재(EQ) 맨 뒤, 밖이면 바로. 죽은 영웅 것도 지우지 않음(나중에 스킬 부활해도 반영) */
+  const enqueueResourceChange = (fn: () => void, label: string) => {
+    if (!queueDepth) {
+      fn();
+      return;
+    }
+    pushEnqueueOp(fn, undefined, label);
+  };
   const applyDeathAwakeningLoss = (u: UnitState) => {
     const aw = u.spec.awakeningSkill;
     if (!aw || u.awakeningUsed || u.awakeningGauge <= 0) return;
     const amount = Math.floor(u.awakeningGauge * 0.1);
     if (amount <= 0) return;
-    if (!queueDepth) {
-      applyDeathAwakeningLossNow(u, amount);
-      return;
-    }
-    pendingDeathAwakeningLoss.set(u, (pendingDeathAwakeningLoss.get(u) ?? 0) + amount);
+    enqueueResourceChange(() => {
+      if (!u.spec.awakeningSkill || u.awakeningUsed) return;
+      const before = u.awakeningGauge;
+      const after = Math.max(0, before - amount);
+      pushLog("survival", `${u.spec.name} 사망 각성 게이지 감소`, `사망 시 10% 감소 −${amount}: ${Math.round(before)} → ${Math.round(after)}`, u);
+      applyAwakeningLossNow(u, amount);
+    }, `${u.spec.name} 사망 각성 게이지 −${amount}`);
   };
-  const logDeathAwakeningLoss = (u: UnitState, amount: number, when: string) => {
-    if (!u.spec.awakeningSkill || u.awakeningUsed) return;
-    const before = u.awakeningGauge;
-    const after = Math.max(0, Math.min(u.spec.awakeningSkill.awakeningCost, before - amount));
-    pushLog("survival", `${u.spec.name} 사망 각성 게이지 감소`, `사망 시 10% 감소: ${Math.round(before)} → ${Math.round(after)} (${when})`, u);
-    applyDeathAwakeningLossNow(u, amount);
-  };
-  /**
-   * 효과(패시브·스킬 op)로 바뀌는 각성 게이지도 차례 끝 '게이지 정산' 으로 (사용자 2026-12-07, op 종류 규칙·영웅 이름 분기 없음):
-   * 부활·불사·불굴 발동 시 증가(파이·동영·오르카), 피격 증가(아리스·기유), 사망 반응 증가(하연·델론즈·녹스), 이브·루디 감소·강탈 등.
-   * 같은 순간의 다른 효과(아리스 지룡 10중첩 등)는 제 시점 그대로. 정산 순서 = 사망 감소 → 효과 증감(일어난 순서) → 각자 상한.
-   * 전투 시스템 증가(스킬 +45 선언 때, 기본 공격 +15 공격 뒤)는 따로 그 자리에서
-   */
-  type GaugeChange = { u: UnitState; amount: number; label: string; stealTo?: UnitState };
-  const pendingGaugeChanges: GaugeChange[] = [];
-  const applyGaugeChangeNow = (c: GaugeChange) => {
-    if (!c.u.spec.awakeningSkill || c.u.awakeningUsed) return 0;
-    const before = c.u.awakeningGauge;
-    gainAwakening(c.u, c.amount);
-    const diff = c.u.awakeningGauge - before;
-    let stealNote = "";
-    if (c.stealTo && diff < 0) {
-      const b = c.stealTo.awakeningGauge;
-      gainAwakening(c.stealTo, -diff);
-      stealNote = ` · ${c.stealTo.spec.name} ${Math.round(b)} → ${Math.round(c.stealTo.awakeningGauge)} (강탈)`;
-    }
-    return { before, after: c.u.awakeningGauge, stealNote };
-  };
-  /** 효과로 인한 각성 게이지 증감: 큐 안이면 차례 끝 정산에 적재, 큐 밖이면 바로 */
+  /** 효과로 인한 각성 게이지 증감 (자원): 발동 순간 적재에 등록. 강탈은 실행 때 실제로 뺀 만큼 시전자에게 */
   const queueEffectGaugeChange = (u: UnitState, amount: number, label: string, stealTo?: UnitState) => {
     if (!amount) return;
-    const c: GaugeChange = { u, amount, label, stealTo };
-    if (!queueDepth) {
-      applyGaugeChangeNow(c);
-      return;
-    }
-    pendingGaugeChanges.push(c);
-  };
-  const flushDeathAwakeningLoss = () => {
-    if (pendingDeathAwakeningLoss.size > 0) {
-      const list = [...pendingDeathAwakeningLoss];
-      pendingDeathAwakeningLoss.clear();
-      for (const [u, amount] of list) logDeathAwakeningLoss(u, amount, "차례 끝 게이지 정산");
-    }
-    if (pendingGaugeChanges.length > 0) {
-      const list = pendingGaugeChanges.splice(0);
-      for (const c of list) {
-        const r = applyGaugeChangeNow(c);
-        if (!r) continue;
-        pushLog(
-          "passive_proc",
-          `${c.u.spec.name} 각성 게이지 ${c.amount > 0 ? "증가" : "감소"}`,
-          `${c.label} ${c.amount > 0 ? "+" : ""}${c.amount}: ${Math.round(r.before)} → ${Math.round(r.after)}${r.stealNote} (차례 끝 게이지 정산)`,
-          c.u
-        );
+    enqueueResourceChange(() => {
+      if (!u.spec.awakeningSkill || u.awakeningUsed) return;
+      const before = u.awakeningGauge;
+      gainAwakening(u, amount);
+      const diff = u.awakeningGauge - before;
+      let stealNote = "";
+      if (stealTo && diff < 0) {
+        const b = stealTo.awakeningGauge;
+        gainAwakening(stealTo, -diff);
+        stealNote = ` · ${stealTo.spec.name} ${Math.round(b)} → ${Math.round(stealTo.awakeningGauge)} (강탈)`;
       }
-    }
+      pushLog("passive_proc", `${u.spec.name} 각성 게이지 ${amount > 0 ? "증가" : "감소"}`, `${label} ${amount > 0 ? "+" : ""}${amount}: ${Math.round(before)} → ${Math.round(u.awakeningGauge)}${stealNote}`, u);
+    }, `${u.spec.name} 각성 게이지 ${amount > 0 ? "+" : ""}${amount}`);
   };
   /** '자신 사망 시' 효과는 죽는 순간 (살아나는 사망 포함): 정산 ① 에서 부활·연속 발동보다 먼저 (사용자 2026-12-06, 시노부 극독) */
   /**
@@ -1795,11 +1763,9 @@ export function runNvsNBattle(params: {
     if (!target.alive || !target.spec.awakeningSkill || target.awakeningUsed) return;
     const awSkill = target.spec.awakeningSkill;
     if (target.awakeningPassiveActive && isNaturalGain) return;
-    // 사망 감소가 차례 끝에 빠질 예정이면, 그 양만큼은 상한을 넘겨 둠 → 차례 끝에 감소 먼저 빼고 상한 적용 (파이 부활 +180, 사용자 2026-12-07)
-    const cap = awSkill.awakeningCost + (pendingDeathAwakeningLoss.get(target) ?? 0);
     target.awakeningGauge = Math.max(
       0,
-      Math.min(cap, target.awakeningGauge + amount)
+      Math.min(awSkill.awakeningCost, target.awakeningGauge + amount)
     );
     if (
       awSkill.isAwakeningPassive &&
@@ -3562,12 +3528,12 @@ export function runNvsNBattle(params: {
       microSpecs.push({
         suffix: `-${effName}`,
         runPart: (notes) => {
-          // 실제 증감은 차례 끝 게이지 정산 (사용자 2026-12-07). 강탈은 그때 실제로 뺀 만큼 시전자에게
+          // 자원(각성 게이지): 적중 순간 적재에 등록, 실행 때 증감 (사용자 2026-12-07). 강탈은 그때 실제로 뺀 만큼 시전자에게
           for (const target of orderedEnemyTargets) {
             if (!target.alive || !target.spec.awakeningSkill || target.awakeningUsed) continue;
             if (!checkHitTableForOp(target).hit) continue;
             queueEffectGaugeChange(target, -drain.amount, `${caster.spec.name} ${effName}`, drain.steal ? caster : undefined);
-            notes.push({ kind: "debuff", text: `${target.spec.name}: ${effName} ${drain.amount} (차례 끝 게이지 정산)` });
+            notes.push({ kind: "debuff", text: `${target.spec.name}: ${effName} ${drain.amount} (적재)` });
           }
           pushLog(kindLog, `${baseTitle} -${effName}`, notes.length > 0 ? notes.map((n) => n.text).join(" / ") : "줄일 각성 게이지 없음", caster, undefined, notes);
         },
@@ -5314,7 +5280,7 @@ export function runNvsNBattle(params: {
     applyDirectFixedDamage,
     reduceCooldowns,
     increaseCooldowns,
-    // 패시브·스킬 op 의 각성 게이지 증감 = 차례 끝 게이지 정산 (사용자 2026-12-07)
+    // 패시브·스킬 op 의 각성 게이지 증감 = 자원 → 발동 순간 적재에 등록 (opClass.ts, 사용자 2026-12-07)
     gainAwakening: (target: UnitState, amount: number, label?: string) => queueEffectGaugeChange(target, amount, label ?? "효과"),
     cleanseCC,
     triggerFreeSkill,
@@ -6038,9 +6004,9 @@ export function runNvsNBattle(params: {
 
     const basicActionId = ++actionSeq;
     for (let i = basicActionStart; i < stage0Ops.length; i++) stage0Ops[i].actionId = basicActionId;
-    // 평타 턴 = 행동 + 그 행동으로 적재된 것(추가타·반격 등) 전부 → 턴 종료 → 게이지 정산 (사용자 2026-12-07).
+    // 평타 턴 = 행동 + 그로 적재된 것(추가타·반격·자원 변화 등) 전부 → 턴 종료 (사용자 2026-12-07).
     // 스킬·평타는 턴 종류만 다르고 같은 구조, 평타 턴만 턴 시작·종료가 있음
-    runSingleTurnQueue(stage0Ops, { deferGaugeSettle: true });
+    runSingleTurnQueue(stage0Ops);
     runSingleTurnQueue([
       {
         source: "stage0",
