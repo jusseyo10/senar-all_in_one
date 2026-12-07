@@ -191,6 +191,8 @@ function compare(before, after, beforeLabel, afterLabel) {
   console.log(`\n❌ 다름: ${diffs.length}/${after.rows.length}판 (승자 바뀜 ${winnerChanged}판)`);
   console.log(`   달라진 칸: ${Object.entries(byField).map(([k, v]) => `${k} ${v}`).join(", ")}`);
   console.log("   (spec=컴파일된 팀 값, log=로그 줄·사진, result=최종 사진·통계)");
+  // 로그까지 달라진 판을 먼저 (컴파일 값만 달라진 판은 뒤로)
+  diffs.sort((x, y) => Number(x.fields.includes("log") ? 0 : 1) - Number(y.fields.includes("log") ? 0 : 1));
   for (const d of diffs.slice(0, 10)) {
     if (!d.b) { console.log(`   - ${d.key}: ${d.fields[0]}`); continue; }
     const ch = d.fields.filter((f) => !["spec", "log", "result"].includes(f)).map((f) => `${f} ${d.b[f]}→${d.a[f]}`);
