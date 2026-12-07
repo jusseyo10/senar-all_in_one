@@ -322,6 +322,7 @@ const extraMigrations = [
   { marker: ".seeded-v83", file: "0061_fill_op_gaps_c5.sql", msg: "op 빈칸(루디 링크·녹스 즉사 턴·쥬다스 회복 불가·편성 조건 효과 적중 시)을 채웁니다 (v83)..." },
   { marker: ".seeded-v84", file: "0062_op_only_fields.sql", msg: "엔진이 op 만 읽도록 op 칸(초월 쿨타임·중첩 소모·쿨 감소 대상 등)을 채웁니다 (v84)..." },
   { marker: ".seeded-v85", file: "0063_op_effect_details.sql", msg: "스킬 부가효과 상세 수치를 op 칸(payload.detail)으로 옮깁니다 (v85)..." },
+  { marker: ".seeded-v86", file: "0064_name_hardcode_to_db.sql", msg: "표식 발동 효과·루시 신내림 사용 조건·펫 응원 키를 DB 로 옮깁니다 (v86)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);

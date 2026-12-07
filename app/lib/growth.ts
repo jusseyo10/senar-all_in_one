@@ -215,7 +215,8 @@ export interface PetItem {
   cheer_target: string;
   cheer_text: string;
   cheer_stats: Record<string, number>;
-  skill_levels?: Record<string, { text: string; stats: Record<string, number> }>;
+  /** turns: 전투 시작 시 턴제 버프로 거는 응원 키 → 지속 턴 (제오 모든 공격력 증가 3턴). 없으면 상시 */
+  skill_levels?: Record<string, { text: string; stats: Record<string, number>; turns?: Record<string, number> }>;
   skill_enh_text?: string;
   skill_enh_status?: string;
   notes: string;

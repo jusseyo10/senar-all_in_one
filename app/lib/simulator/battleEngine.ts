@@ -28,7 +28,7 @@ import { isUndispellableMod } from "./dispelRules";
 import { unitHasStatus } from "./targetStatus";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 import { evalBonusDamage } from "./bonusDamage";
-import { dictMechanicParams, dictGrants } from "./effectSubOps";
+import { dictMechanicParams, dictGrants, dictStackTrigger } from "./effectSubOps";
 import { detailFor, type EffectDetail } from "./effectDetail";
 import { SeededRng } from "./prng";
 import {
@@ -492,7 +492,7 @@ export function runNvsNBattle(params: {
     return null;
   };
   const applyEffectGrants = (effect: string, holder: UnitState, opts: EffectGrantOpts): string[] | null => {
-    const gs = dictGrants(effect, opts.detail).filter((g) => g.to === "holder");
+    const gs = opts.grants ?? dictGrants(effect, opts.detail).filter((g) => g.to === "holder");
     if (!gs.length) return null;
     const src = units.find((u) => u.spec.unitId === opts.sourceUnitId) ?? null;
     const notes: string[] = [];
@@ -517,6 +517,15 @@ export function runNvsNBattle(params: {
       } else if (g.key === "턴제 버프 감소") {
         reduceEnemyBuffTurns(holder, value, src);
         notes.push(`턴제 버프 감소 ${value}턴`);
+      } else if (g.key === "추가 피해") {
+        // 표식 등 '시전자 공격력의 N%만큼 추가 고정 피해' / '대상 최대 생명력의 N%만큼 추가 피해 (시전자 공격력의 M% 제한)'
+        if (!src || !src.alive || value <= 0) continue;
+        const sSnap = statusSrcSnap(src);
+        let dmg = g.basis === "target_max_hp" ? holder.maxHp * (value / 100) : sSnap.atk * (value / 100);
+        if (g.cap !== undefined) dmg = Math.min(dmg, sSnap.atk * (g.cap / 100));
+        dmg = Math.floor(dmg);
+        applyDirectFixedDamage(src, holder, dmg, labelOf(g.label));
+        notes.push(`${g.label} ${dmg.toLocaleString()}`);
       } else if (g.key === "쿨타임 증가") {
         increaseCooldowns(holder, value);
         notes.push(`쿨타임 +${value}초`);
@@ -931,43 +940,48 @@ export function runNvsNBattle(params: {
     syncUnitMaxHp(target);
   };
 
-  /** 표식 2중첩 발동 효과 (원문 부가효과 상세내용) */
+  /**
+   * 표식 발동 효과 (원문 부가효과 상세내용): 효과 사전 '[표식: X]' 의 하위 부여(grant)를 그대로 실행 (영웅·효과 이름 분기 없음).
+   *  - to holder(표식 보유자): 턴제 버프 감소 등은 applyEffectGrants, '추가 피해'는 시전자가 살아 있을 때만
+   *  - to source(표식을 건 시전자, 원문 '자신:'): 턴 있으면 턴제 버프, 턴 없이 [최대 N중첩]이면 상시 중첩 버프 (사망 전까지 유지)
+   */
   const runMarkEffect = (name: string, src: UnitState | null, target: UnitState) => {
     if (!target.alive) return;
-    const srcSnap = src ? statusSrcSnap(src) : null;
-    if (name === "실타래") {
-      // 대상: 턴제 버프 감소 1턴, 시전자 공격력 20% 추가 고정 피해 / 자신: 마법 공격력 15% 증가 1중첩 [최대 8중첩]
-      reduceEnemyBuffTurns(target, 1, src);
-      if (src && src.alive && srcSnap) {
-        const fixed = Math.floor(srcSnap.atk * 0.2);
-        applyDirectFixedDamage(src, target, fixed, "실타래 추가 고정 피해");
-        const n = Math.min(8, (src.customCounters["baal_thread_stacks"] || 0) + 1);
-        src.customCounters["baal_thread_stacks"] = n;
-        src.permanentMods = src.permanentMods.filter((m) => m.key !== "baal_thread_matk");
-        addPermMod(src, { key: "baal_thread_matk", groupKey: "passive_stack_baal_thread", label: `실타래 마법 공격력 증가 (${n}중첩)`, kind: "buff", stat: "magic_atk_pct", value: 15 * n });
-        pushLog("passive_proc", `${src.spec.name} [표식: 실타래] 발동`, `${target.spec.name}: 턴제 버프 1턴 감소 + 고정 피해 ${fixed.toLocaleString()}, 마법 공격력 증가 ${n}중첩`, src);
-      }
-    } else if (name === "방천화극의 분노") {
-      // 대상: 최대 생명력 16% 추가 피해 (시전자 공격력 350% 제한) / 자신: 약점 공격 피해량 28% 증가 [5턴]
-      if (src && src.alive && srcSnap) {
-        const dmg = Math.floor(Math.min(target.maxHp * 0.16, srcSnap.atk * 3.5));
-        applyDirectFixedDamage(src, target, dmg, "방천화극의 분노 추가 피해");
-        addFifoMod(src, src.spec.unitId, { key: "lubu_mark_weak_dmg", label: "약점 공격 피해량 증가", kind: "buff", stat: "weak_dmg_up_pct", value: 28, turns: 5, baseChance: 100 });
-        pushLog("passive_proc", `${src.spec.name} [표식: 방천화극의 분노] 발동`, `${target.spec.name}: 추가 피해 ${dmg.toLocaleString()} / 자신 약점 공격 피해량 28% (5턴)`, src);
-      }
-    } else if (name === "에네르게이아의 포화") {
-      // 대상: 턴제 버프 감소 1턴 / 자신: 물리 피해량 증가(10%) 1중첩 [최대 5중첩]
-      reduceEnemyBuffTurns(target, 1, src);
-      if (src && src.alive) {
-        const n = Math.min(5, (src.customCounters["palanus_mark_stacks"] || 0) + 1);
-        src.customCounters["palanus_mark_stacks"] = n;
-        src.permanentMods = src.permanentMods.filter((m) => m.key !== "palanus_mark_pdmg");
-        addPermMod(src, { key: "palanus_mark_pdmg", groupKey: "passive_stack_palanus_mark", label: `물리 피해량 증가 (${n}중첩)`, kind: "buff", stat: "phys_dmg_up_pct", value: 10 * n });
-        pushLog("passive_proc", `${src.spec.name} [표식: 에네르게이아의 포화] 발동`, `${target.spec.name}: 턴제 버프 1턴 감소 / 자신 물리 피해량 증가 ${n}중첩`, src);
-      }
-    } else {
-      pushLog("passive_proc", `[표식: ${name}] 2중첩`, `${target.spec.name}: 발동 효과가 엔진에 아직 없음`, src ?? undefined);
+    const effect = `[표식: ${name}]`;
+    const spec = dictStackTrigger(effect);
+    if (!spec?.grants.length) {
+      pushLog("passive_proc", `[표식: ${name}] ${spec?.triggerStacks ?? 2}중첩`, `${target.spec.name}: 효과 사전에 발동 효과(하위 부여)가 없음`, src ?? undefined);
+      return;
     }
+    const srcAlive = !!src && src.alive;
+    const notes: string[] = [];
+    const holderNotes = applyEffectGrants(effect, target, {
+      sourceUnitId: src?.spec.unitId ?? "",
+      grants: spec.grants.filter((g) => g.to === "holder" && (srcAlive || g.key !== "추가 피해")),
+      labelOf: (l) => `${name} ${l}`,
+    });
+    if (holderNotes?.length) notes.push(`${target.spec.name}: ${holderNotes.join(" + ")}`);
+    if (src && srcAlive) {
+      const selfNotes: string[] = [];
+      for (const g of spec.grants) {
+        if (g.to !== "source" || !g.stat) continue;
+        const value = g.value ?? 0;
+        if (!value) continue;
+        const key = `mark_src_${name}_${g.stat}`;
+        if (g.turns !== undefined) {
+          addFifoMod(src, src.spec.unitId, { key, label: g.label, kind: "buff", stat: g.stat, value, turns: g.turns, baseChance: 100 });
+          selfNotes.push(`${g.label} ${value}% (${g.turns}턴)`);
+        } else {
+          const n = Math.min(g.maxStacks ?? 1, (src.customCounters[key] || 0) + (g.stacks ?? 1));
+          src.customCounters[key] = n;
+          src.permanentMods = src.permanentMods.filter((m) => m.key !== key);
+          addPermMod(src, { key, groupKey: `passive_stack_${key}`, label: `${g.label} (${n}중첩)`, kind: "buff", stat: g.stat, value: value * n });
+          selfNotes.push(`${g.label} ${n}중첩`);
+        }
+      }
+      if (selfNotes.length) notes.push(`자신 ${selfNotes.join(" + ")}`);
+    }
+    if (notes.length) pushLog("passive_proc", `${src?.spec.name ?? ""} [표식: ${name}] 발동`.trim(), notes.join(" / "), src ?? undefined);
   };
 
   const addFifoMod = (
@@ -1002,7 +1016,8 @@ export function runNvsNBattle(params: {
     // 2중첩이 되는 순간 표식 효과 발동, 이후 2중첩 대상에게 다시 부여에 성공하면 중첩은 그대로 두고 효과만 다시 발동.
     // 해제 불가·만료 없음, 사망하면 사라짐(사망 시 fifoMods 비움). 효과는 원문 부가효과 상세 (runMarkEffect)
     if (tpl.stat === "mark") {
-      const maxSt = 2;
+      // 발동 중첩 수 = 효과 사전 '[표식: X]' 본체 규칙 value_1 (없으면 2)
+      const maxSt = dictStackTrigger(`[${tpl.label}]`)?.triggerStacks ?? 2;
       const cur = target.fifoMods.find((m) => m.key === tpl.key);
       if (!cur) {
         target.fifoMods.push({
