@@ -739,7 +739,9 @@ export function runNvsNBattle(params: {
     );
   };
 
+  let queueDepth = 0;
   const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
+    queueDepth++;
     const prevCounterSides = activeTurnCounteredSides;
     activeTurnCounteredSides = new Set<SimSide>();
     const prevPhase = activeQueuePhase;
@@ -816,6 +818,9 @@ export function runNvsNBattle(params: {
     }
 
     activeTurnCounteredSides = prevCounterSides;
+    queueDepth--;
+    // 사망 각성 게이지 감소는 이 차례의 행동이 전부 끝난 뒤 (인게임 관찰, 사용자 2026-12-07)
+    if (queueDepth === 0) flushDeathAwakeningLoss();
     cancelReservedIfCCed();
     activeQueuePhase = prevPhase;
     activeQueueSource = prevSource;
@@ -1311,18 +1316,43 @@ export function runNvsNBattle(params: {
     if (backflows.length) transferBackflow(u, backflows, "사망");
   };
   /**
-   * 사망 시 각성 게이지 10% 감소: 사망하는 순간 바로 (부활·불사·불굴로 살아나는 사망 포함, 사용자 2026-12-07).
-   * 살아날 때는 이미 줄어든 상태여야 함. 예전엔 진짜 사망 때만 줄고 부활·불사·불굴 때는 안 줄었음.
-   * 각성 패시브(아리스)가 켜져 있다가 게이지가 비용 밑으로 내려가면 그 자리에서 꺼짐
+   * 사망 시 각성 게이지 10% 감소 (부활·불사·불굴로 살아나는 사망 포함, 사용자 2026-12-07).
+   * 감소량 = 사망 순간 게이지의 10%(내림). 실제로 빼는 시점은 그 차례의 큐가 다 끝난 뒤(추가타·EQ 까지 끝, 턴 종료 전):
+   * 인게임에서 윤건 평타로 죽은 아리스가 부활해 '부활 시' 효과까지 받은 뒤에도 게이지가 그대로였고, 윤건 추가타가 나간 뒤에 줄었음.
+   * 그 전까지 각성 패시브(아리스)도 켜진 채. 빠진 뒤 게이지가 비용 밑이면 그 자리에서 꺼짐
    */
-  const applyDeathAwakeningLoss = (u: UnitState) => {
+  const pendingDeathAwakeningLoss = new Map<UnitState, number>();
+  const applyDeathAwakeningLossNow = (u: UnitState, amount: number) => {
     const aw = u.spec.awakeningSkill;
-    if (!aw || u.awakeningUsed || u.awakeningGauge <= 0) return;
-    u.awakeningGauge = Math.max(0, u.awakeningGauge - Math.floor(u.awakeningGauge * 0.1));
+    if (!aw || u.awakeningUsed || amount <= 0) return;
+    u.awakeningGauge = Math.max(0, u.awakeningGauge - amount);
     if (u.awakeningPassiveActive && u.awakeningGauge < aw.awakeningCost) {
       u.awakeningPassiveActive = false;
       const removed = removeAwakeningPassiveMods(u);
       pushLog("skill", `${u.spec.name} 각성 패시브 종료`, `사망으로 게이지 감소 → [${aw.name}] 비활성화${removed ? ` · [상시] 효과 해제: ${removed}` : ""}`, u);
+    }
+  };
+  const applyDeathAwakeningLoss = (u: UnitState) => {
+    const aw = u.spec.awakeningSkill;
+    if (!aw || u.awakeningUsed || u.awakeningGauge <= 0) return;
+    const amount = Math.floor(u.awakeningGauge * 0.1);
+    if (amount <= 0) return;
+    if (!queueDepth) {
+      applyDeathAwakeningLossNow(u, amount);
+      return;
+    }
+    pendingDeathAwakeningLoss.set(u, (pendingDeathAwakeningLoss.get(u) ?? 0) + amount);
+  };
+  const flushDeathAwakeningLoss = () => {
+    if (pendingDeathAwakeningLoss.size === 0) return;
+    const list = [...pendingDeathAwakeningLoss];
+    pendingDeathAwakeningLoss.clear();
+    for (const [u, amount] of list) {
+      if (!u.spec.awakeningSkill || u.awakeningUsed) continue;
+      const before = u.awakeningGauge;
+      const after = Math.max(0, before - amount);
+      pushLog("survival", `${u.spec.name} 사망 각성 게이지 감소`, `사망 시 10% 감소: ${Math.round(before)} → ${Math.round(after)} (차례 끝에 적용)`, u);
+      applyDeathAwakeningLossNow(u, amount);
     }
   };
   /** '자신 사망 시' 효과는 죽는 순간 (살아나는 사망 포함): 정산 ① 에서 부활·연속 발동보다 먼저 (사용자 2026-12-06, 시노부 극독) */
