@@ -595,7 +595,7 @@ export function runNvsNBattle(params: {
   let activeTurnCounteredSides: Set<SimSide> | null = null;
   let activeCounterEligibleExtras: Set<string> | null = null;
   /** 이번 행동의 적중 기록: 방호로 피해가 옮겨간 방호자(면역으로 0이어도), 피해를 실제로 받은 대상(보호막 포함) */
-  type HitTrack = { guards: Set<UnitState>; damaged: Set<UnitState> };
+  type HitTrack = { guards: Set<UnitState>; damaged: Set<UnitState>; counterRolled?: Set<SimSide> };
   let activeHitTrack: HitTrack | null = null;
   let activeQueuePhase: BattleEventLog["queuePhase"] = "init";
 
@@ -741,7 +741,9 @@ export function runNvsNBattle(params: {
     );
   };
 
+  let queueDepth = 0;
   const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
+    queueDepth++;
     const prevCounterSides = activeTurnCounteredSides;
     activeTurnCounteredSides = new Set<SimSide>();
     const prevPhase = activeQueuePhase;
@@ -818,6 +820,7 @@ export function runNvsNBattle(params: {
     }
 
     activeTurnCounteredSides = prevCounterSides;
+    queueDepth--;
     cancelReservedIfCCed();
     activeQueuePhase = prevPhase;
     activeQueueSource = prevSource;
@@ -1312,6 +1315,62 @@ export function runNvsNBattle(params: {
     syncUnitImmortalityAndImmunity(u);
     if (backflows.length) transferBackflow(u, backflows, "사망");
   };
+  /**
+   * 각성 게이지 = '자원'(opClass.ts). 자원 변화는 생긴 순간 적재(EQ)에 등록되고 등록 순서대로 실행 (판정 순서 설계
+   * docs/ENGINE_RESOLUTION_ORDER.md, 사용자 2026-12-07). 상한·패시브 판정은 실행할 때 그 자리에서.
+   *  - 사망 −10%: 사망 판정 순간 등록, 양 = 그 순간 게이지의 10%(내림). 부활·불사·불굴로 살아나는 사망 포함, 권능은 사망 아님
+   *  - 효과 증감(부활·불사·불굴 발동 시 증가, 피격·사망 반응 증가, 이브·루디 감소·강탈): 효과가 발동하는 순간 등록
+   * 사례: 윤건 'N회 발동' 추가타(선언 때 등록) → 아리스 −10%(사망 때 등록) / 동영 −10% → 불굴 +40 → 태오 '4명 사망 시' 스킬(반응 블록 등록)
+   *       / 파이 −10% → 부활 +180 (가득)
+   */
+  const applyAwakeningLossNow = (u: UnitState, amount: number) => {
+    const aw = u.spec.awakeningSkill;
+    if (!aw || u.awakeningUsed || amount <= 0) return;
+    u.awakeningGauge = Math.max(0, Math.min(aw.awakeningCost, u.awakeningGauge - amount));
+    if (u.awakeningPassiveActive && u.awakeningGauge < aw.awakeningCost) {
+      u.awakeningPassiveActive = false;
+      const removed = removeAwakeningPassiveMods(u);
+      pushLog("skill", `${u.spec.name} 각성 패시브 종료`, `사망으로 게이지 감소 → [${aw.name}] 비활성화${removed ? ` · [상시] 효과 해제: ${removed}` : ""}`, u);
+    }
+  };
+  /** 자원 변화 등록: 턴 큐 안이면 적재(EQ) 맨 뒤, 밖이면 바로. 죽은 영웅 것도 지우지 않음(나중에 스킬 부활해도 반영) */
+  const enqueueResourceChange = (fn: () => void, label: string) => {
+    if (!queueDepth) {
+      fn();
+      return;
+    }
+    pushEnqueueOp(fn, undefined, label);
+  };
+  const applyDeathAwakeningLoss = (u: UnitState) => {
+    const aw = u.spec.awakeningSkill;
+    if (!aw || u.awakeningUsed || u.awakeningGauge <= 0) return;
+    const amount = Math.floor(u.awakeningGauge * 0.1);
+    if (amount <= 0) return;
+    enqueueResourceChange(() => {
+      if (!u.spec.awakeningSkill || u.awakeningUsed) return;
+      const before = u.awakeningGauge;
+      const after = Math.max(0, before - amount);
+      pushLog("survival", `${u.spec.name} 사망 각성 게이지 감소`, `사망 시 10% 감소 −${amount}: ${Math.round(before)} → ${Math.round(after)}`, u);
+      applyAwakeningLossNow(u, amount);
+    }, `${u.spec.name} 사망 각성 게이지 −${amount}`);
+  };
+  /** 효과로 인한 각성 게이지 증감 (자원): 발동 순간 적재에 등록. 강탈은 실행 때 실제로 뺀 만큼 시전자에게 */
+  const queueEffectGaugeChange = (u: UnitState, amount: number, label: string, stealTo?: UnitState) => {
+    if (!amount) return;
+    enqueueResourceChange(() => {
+      if (!u.spec.awakeningSkill || u.awakeningUsed) return;
+      const before = u.awakeningGauge;
+      gainAwakening(u, amount);
+      const diff = u.awakeningGauge - before;
+      let stealNote = "";
+      if (stealTo && diff < 0) {
+        const b = stealTo.awakeningGauge;
+        gainAwakening(stealTo, -diff);
+        stealNote = ` · ${stealTo.spec.name} ${Math.round(b)} → ${Math.round(stealTo.awakeningGauge)} (강탈)`;
+      }
+      pushLog("passive_proc", `${u.spec.name} 각성 게이지 ${amount > 0 ? "증가" : "감소"}`, `${label} ${amount > 0 ? "+" : ""}${amount}: ${Math.round(before)} → ${Math.round(u.awakeningGauge)}${stealNote}`, u);
+    }, `${u.spec.name} 각성 게이지 ${amount > 0 ? "+" : ""}${amount}`);
+  };
   /** '자신 사망 시' 효과는 죽는 순간 (살아나는 사망 포함): 정산 ① 에서 부활·연속 발동보다 먼저 (사용자 2026-12-06, 시노부 극독) */
   /**
    * 불사가 만료·해제로 끝나 다시 죽을 때도 '자신 사망 시' 효과를 또 발동할지 (사용자 인게임 실험 대기, 2026-12-06).
@@ -1357,7 +1416,7 @@ export function runNvsNBattle(params: {
     if (!rev || flag._reviveExtrasUsed) return;
     flag._reviveExtrasUsed = true;
     if (rev.nullifyHits) u.nullifyHitsRemaining = Math.max(u.nullifyHitsRemaining, rev.nullifyHits);
-    if (rev.awGaugeGain) gainAwakening(u, rev.awGaugeGain);
+    if (rev.awGaugeGain) queueEffectGaugeChange(u, rev.awGaugeGain, "부활 시 각성 게이지 증가");
     if (rev.camouflageTurns) {
       addFifoMod(u, u.spec.unitId, {
         key: "revive_camouflage",
@@ -1388,6 +1447,7 @@ export function runNvsNBattle(params: {
     ) {
       target.immortalityTurnsRemaining = 0;
       wipeOnDeath(target);
+      applyDeathAwakeningLoss(target);
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
       const emitInd = activateIndomitable(target);
@@ -1405,6 +1465,7 @@ export function runNvsNBattle(params: {
     const deadBackflows = target.fifoMods.filter((m) => m.stat === "mana_backflow");
     target.fifoMods = [];
     if (deadBackflows.length) transferBackflow(target, deadBackflows, "사망");
+    applyDeathAwakeningLoss(target);
     if (killer) killer.kills += 1;
     const emit = () => {
       pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
@@ -2397,6 +2458,7 @@ export function runNvsNBattle(params: {
         defender.alive = false;
         defender.hp = 0;
         wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
+        applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = () => {
           // 변신 등 교체 상태는 [상시]여도 사망 후 부활하면 초기화 (델론즈, 사용자 2026-12-06)
@@ -2435,6 +2497,7 @@ export function runNvsNBattle(params: {
           defender.alive = false;
           defender.hp = 0;
           wipeOnDeath(defender);
+          applyDeathAwakeningLoss(defender);
           emitSelfDeath(defender);
           const emit = () => {
             if (defender.transformBuff) setTransform(defender, null); // 불사도 사망 후 부활 → 변신 초기화
@@ -2464,6 +2527,7 @@ export function runNvsNBattle(params: {
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
         wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
+        applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = activateIndomitable(defender);
         scheduleSurvival(defender, "indomitable", emit);
@@ -2479,20 +2543,7 @@ export function runNvsNBattle(params: {
       const deadBackflows = defender.fifoMods.filter((m) => m.stat === "mana_backflow");
       defender.fifoMods = [];
       if (deadBackflows.length) transferBackflow(defender, deadBackflows, "사망");
-      if (defender.spec.awakeningSkill && !defender.awakeningUsed && defender.awakeningGauge > 0) {
-        defender.awakeningGauge = Math.max(
-          0,
-          defender.awakeningGauge - Math.floor(defender.awakeningGauge * 0.1)
-        );
-        if (
-          defender.awakeningPassiveActive &&
-          defender.awakeningGauge < defender.spec.awakeningSkill.awakeningCost
-        ) {
-          defender.awakeningPassiveActive = false;
-          const removed = removeAwakeningPassiveMods(defender);
-          pushLog("skill", `${defender.spec.name} 각성 패시브 종료`, `사망으로 게이지 감소 → [${defender.spec.awakeningSkill.name}] 비활성화${removed ? ` · [상시] 효과 해제: ${removed}` : ""}`, defender);
-        }
-      }
+      applyDeathAwakeningLoss(defender);
       if (attacker) {
         attacker.totalDamageDealt += prevHp;
         attacker.kills += 1;
@@ -2890,7 +2941,7 @@ export function runNvsNBattle(params: {
     const wasAliveMap = new Map<string, boolean>();
     const prevDeathCountMap = new Map<string, number>();
     const counterEligibleExtras = new Set<string>();
-    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set() };
+    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set(), counterRolled: new Set() };
     const dispelledByTarget = new Map<string, number>();
     const allyDispelledByTarget = new Map<string, number>();
     const skillEndQ: Array<() => void> = [];
@@ -3021,7 +3072,7 @@ export function runNvsNBattle(params: {
               const coverTarget = rng.pick(alivePool);
               pushLog("passive_proc", `${caster.spec.name} [엄호]`, `${mate.spec.name} 이(가) ${coverTarget.spec.name} 을(를) 기본 공격`, caster);
               executeSkill(mate, mate.spec.basicSkill, "counter", "엄호", 1.0, coverTarget);
-              // 엄호·협공도 완전한 기본 공격 → 각성 게이지 +15 (반격과 같게, 사용자 2026-12-05)
+              // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
               gainAwakening(mate, tuning.basicGaugeGain, true);
             }, mate.spec.unitId, `${caster.spec.name} 엄호 → ${mate.spec.name}`);
           }
@@ -3043,34 +3094,12 @@ export function runNvsNBattle(params: {
             const tgt = rng.pick(alive);
             pushLog("passive_proc", `${mate.spec.name} [협공]`, `${caster.spec.name} 기본 공격 → ${tgt.spec.name}`, mate);
             executeSkill(mate, mate.spec.coopSkill!, "counter", "협공", 1.0, tgt);
-              // 엄호·협공도 완전한 기본 공격 → 각성 게이지 +15 (반격과 같게, 사용자 2026-12-05)
-              gainAwakening(mate, tuning.basicGaugeGain, true);
+            // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
+            gainAwakening(mate, tuning.basicGaugeGain, true);
           }, mate.spec.unitId, `${mate.spec.name} 협공`);
         }
       }
-      const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
-      if (
-        !reasonTag && // 반격은 일반 행동만 부름 (연속 발동·조건 발동·반응 공격은 X, 사용자 2026-12-06)
-        hasAttackPortion &&
-        !activeTurnCounteredSides?.has(defenderSide) &&
-        (hitTargets.length > 0 || counterEligibleExtras.size > 0)
-      ) {
-        const extraUnits = Array.from(counterEligibleExtras)
-          .map((uid) => units.find((u) => u.spec.unitId === uid))
-          .filter((u): u is UnitState => Boolean(u && u.alive));
-        const counterUnit = pickCounterattacker(hookRt, caster, [...hitTargets, ...extraUnits]);
-        if (counterUnit && counterUnit.alive && caster.alive) {
-          activeTurnCounteredSides?.add(counterUnit.spec.side);
-          const cu = counterUnit;
-          hookRt.enqueuePostAction(() => {
-            if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
-              executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
-              // 반격도 기본 공격 → 각성 게이지 +15 (사용자 확인 2026-12-05)
-              gainAwakening(cu, tuning.basicGaugeGain, true);
-            }
-          }, cu.spec.unitId, `${cu.spec.name} 반격`);
-        }
-      }
+      // 반격 판정은 적중 순간 (judgeCounterOnStrike, 사용자 2026-12-07)
       opts?.onAfterComplete?.();
     };
 
@@ -3479,20 +3508,12 @@ export function runNvsNBattle(params: {
       microSpecs.push({
         suffix: `-${effName}`,
         runPart: (notes) => {
-          let stolen = 0;
+          // 자원(각성 게이지): 적중 순간 적재에 등록, 실행 때 증감 (사용자 2026-12-07). 강탈은 그때 실제로 뺀 만큼 시전자에게
           for (const target of orderedEnemyTargets) {
             if (!target.alive || !target.spec.awakeningSkill || target.awakeningUsed) continue;
             if (!checkHitTableForOp(target).hit) continue;
-            const before = target.awakeningGauge;
-            gainAwakening(target, -drain.amount);
-            const diff = before - target.awakeningGauge;
-            stolen += diff;
-            if (diff > 0) notes.push({ kind: "debuff", text: `${target.spec.name}: 각성 게이지 ${before}→${target.awakeningGauge}` });
-          }
-          if (drain.steal && stolen > 0) {
-            const b = caster.awakeningGauge;
-            gainAwakening(caster, stolen);
-            notes.push({ kind: "buff", text: `${caster.spec.name}: 각성 게이지 ${b}→${caster.awakeningGauge} (강탈)` });
+            queueEffectGaugeChange(target, -drain.amount, `${caster.spec.name} ${effName}`, drain.steal ? caster : undefined);
+            notes.push({ kind: "debuff", text: `${target.spec.name}: ${effName} ${drain.amount} (적재)` });
           }
           pushLog(kindLog, `${baseTitle} -${effName}`, notes.length > 0 ? notes.map((n) => n.text).join(" / ") : "줄일 각성 게이지 없음", caster, undefined, notes);
         },
@@ -3700,6 +3721,7 @@ export function runNvsNBattle(params: {
                 });
                 rawHitDmg = single.damage;
                 singleMiss = single.isMiss;
+                if (!single.isMiss) judgeCounterOnStrike(caster, target, reasonTag);
                 if (single.isBlock) emitBlock(target, caster, reasonTag, hookCond.forcePenetrate);
                 baseBd = single.breakdown;
               }
@@ -3915,6 +3937,7 @@ export function runNvsNBattle(params: {
                 precomputedMiss: miss,
                 aoeTargetCount: rowTargets.length,
               });
+              if (!single.isMiss) judgeCounterOnStrike(caster, target, reasonTag);
               if (single.isBlock) emitBlock(target, caster, reasonTag, splash.piercing);
               const bd = applyDamageToTargetWithSurvival(caster, target, single.damage, splash.piercing, false, single.breakdown, false);
               if (bd) {
@@ -4364,6 +4387,31 @@ export function runNvsNBattle(params: {
     if (!penetrate && hasDamageImmunity(target, caster.spec.attackType)) return;
     watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
   };
+  /**
+   * 반격 판정 (사용자 2026-12-07): 반격 보유자의 아군 누구든 '적중'되는 순간(그 행동의 첫 적중), 그 행동에서 편마다 한 번 판정.
+   * 성공하면 그 자리에서 적재(EQ)에 등록 → 같은 타격의 막기 반응(아리스)보다 앞 (아군 리·아리스 vs 상대 아리스 반응: 리 반격 → 아리스).
+   * 보유자 본인이 안 맞아도 됨. 반응 공격도 반격을 부름. 조건 발동(적중 없음)·반격 자체는 X, 연속 발동은 판단 불가 → 예전대로 X.
+   * 편당 차례(큐 한 번) 1회.
+   */
+  const judgeCounterOnStrike = (caster: UnitState, target: UnitState, reasonTag: string | undefined) => {
+    if (reasonTag === "passive" || reasonTag === "chain" || reasonTag === "counter") return;
+    const side = target.spec.side;
+    if (side === caster.spec.side || !activeTurnCounteredSides || activeTurnCounteredSides.has(side)) return;
+    const rolled = activeHitTrack?.counterRolled;
+    if (!rolled || rolled.has(side)) return;
+    rolled.add(side);
+    if (!caster.alive) return;
+    const cu = pickCounterattacker(hookRt, caster, units.filter((u) => u.alive && u.spec.side === side));
+    if (!cu) return;
+    activeTurnCounteredSides.add(side);
+    hookRt.enqueuePostAction(() => {
+      if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
+        executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
+        // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
+        gainAwakening(cu, tuning.basicGaugeGain, true);
+      }
+    }, cu.spec.unitId, `${cu.spec.name} 반격`);
+  };
   const declareAttack = (u: UnitState, basic: boolean, active: boolean) => {
     watch?.emit({ type: "self_action", unit: u, basic, active });
   };
@@ -4461,7 +4509,7 @@ export function runNvsNBattle(params: {
     const prevStackQueue = activeStackQueue;
     const counterEligibleExtras = new Set<string>();
     const prevCounterExtras = activeCounterEligibleExtras;
-    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set() };
+    const hitTrack: HitTrack = { guards: new Set(), damaged: new Set(), counterRolled: new Set() };
     const prevHitTrack = activeHitTrack;
     activeEffectNotes = effectNotes;
     activeStackQueue = stackQueue;
@@ -4871,6 +4919,7 @@ export function runNvsNBattle(params: {
             });
             rawHitDmg = single.damage;
             singleMiss = single.isMiss;
+            if (!single.isMiss) judgeCounterOnStrike(caster, target, reasonTag);
             if (single.isBlock) emitBlock(target, caster, reasonTag, hookCond.forcePenetrate);
             baseBd = single.breakdown;
           }
@@ -5145,29 +5194,7 @@ export function runNvsNBattle(params: {
     currentMacroEnd = prevMacroEnd;
     currentSkillEnd = prevSkillEnd;
 
-    const defenderSide: SimSide = caster.spec.side === "ally" ? "enemy" : "ally";
-    if (
-      !reasonTag && // 반격은 일반 행동만 부름 (연속 발동·조건 발동·반응 공격은 X, 사용자 2026-12-06)
-      hasAttackPortion &&
-      !activeTurnCounteredSides?.has(defenderSide) &&
-      (hitTargets.length > 0 || counterEligibleExtras.size > 0)
-    ) {
-      const extraUnits = Array.from(counterEligibleExtras)
-        .map((uid) => units.find((u) => u.spec.unitId === uid))
-        .filter((u): u is UnitState => Boolean(u && u.alive));
-      const counterUnit = pickCounterattacker(hookRt, caster, [...hitTargets, ...extraUnits]);
-      if (counterUnit && counterUnit.alive && caster.alive) {
-        activeTurnCounteredSides?.add(counterUnit.spec.side);
-        const cu = counterUnit;
-        hookRt.enqueuePostAction(() => {
-          if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
-            executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
-            // 반격도 기본 공격 → 각성 게이지 +15 (사용자 확인 2026-12-05)
-            gainAwakening(cu, tuning.basicGaugeGain, true);
-          }
-        }, cu.spec.unitId, `${cu.spec.name} 반격`);
-      }
-    }
+    // 반격 판정은 적중 순간 (judgeCounterOnStrike, 사용자 2026-12-07)
   };
 
   /**
@@ -5239,7 +5266,8 @@ export function runNvsNBattle(params: {
     applyDirectFixedDamage,
     reduceCooldowns,
     increaseCooldowns,
-    gainAwakening,
+    // 패시브·스킬 op 의 각성 게이지 증감 = 자원 → 발동 순간 적재에 등록 (opClass.ts, 사용자 2026-12-07)
+    gainAwakening: (target: UnitState, amount: number, label?: string) => queueEffectGaugeChange(target, amount, label ?? "효과"),
     cleanseCC,
     triggerFreeSkill,
     enqueueInterrupt: (fn, ownerUnitId, label) => {
@@ -5732,6 +5760,7 @@ export function runNvsNBattle(params: {
 
     const stage0Ops: BattleQueueOp[] = [];
     let ccSkipped = false;
+    let turnEndDue = false;
 
     // 1. Stage 0: 지속 회복(HoT) -> 고통 감내 -> DoT (버프 쌓인 순서대로 개별 op 적재; 도트 사망 시 후속 op 자동 클리어)
     for (const mod of [...actor.fifoMods]) {
@@ -5848,7 +5877,8 @@ export function runNvsNBattle(params: {
           elapseCooldowns(tuning.dtSkipSec);
           ccSkipped = true;
           pushLog("cc_skip", `[행동] ${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
-          finishPersonalTurnTick();
+          // 기절 등으로 건너뛰어도 평타 턴은 강제로 진행 → 턴 종료(+15·턴 감소)는 그대로 (사용자 2026-12-07)
+          turnEndDue = true;
         } else {
           pushLog("declare", `[행동] ${actor.spec.name} 기본 공격 선언`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, actor);
           declareAttack(actor, true, false);
@@ -5943,9 +5973,8 @@ export function runNvsNBattle(params: {
       ...buildSkillMicroOps(actor, actor.spec.basicSkill, {
         shouldSkip: () => ccSkipped,
         onAfterComplete: () => {
-          gainAwakening(actor, tuning.basicGaugeGain, true);
           elapseCooldowns(tuning.dtBasicSec);
-          finishPersonalTurnTick();
+          turnEndDue = true;
         },
       })
     );
@@ -5962,7 +5991,21 @@ export function runNvsNBattle(params: {
 
     const basicActionId = ++actionSeq;
     for (let i = basicActionStart; i < stage0Ops.length; i++) stage0Ops[i].actionId = basicActionId;
+    // 평타 턴 = 행동 + 그로 적재된 것(추가타·반격·자원 변화 등) 전부 → 턴 종료 (사용자 2026-12-07).
+    // 스킬·평타는 턴 종류만 다르고 같은 구조, 평타 턴만 턴 시작·종료가 있음
     runSingleTurnQueue(stage0Ops);
+    runSingleTurnQueue([
+      {
+        source: "stage0",
+        label: `${actor.spec.name} 턴 종료`,
+        run: () => {
+          if (!turnEndDue) return;
+          // 기본 공격(평타 턴) 각성 게이지 +15 = 턴 종료 때 (아리스 포함, 기절로 건너뛴 평타 턴도)
+          gainAwakening(actor, tuning.basicGaugeGain, true);
+          finishPersonalTurnTick();
+        },
+      },
+    ]);
   };
 
   // =========================================================
@@ -6040,8 +6083,8 @@ export function runNvsNBattle(params: {
       let skillDeclareBlocked = false;
       // 각성 패시브 영웅(아리스): 스킬로 오르는 각성 게이지는 스킬 선언 시점 → 그 스킬부터 각성 효과(방어 무시 40%) 적용.
       // 기본 공격 게이지와 다른 영웅은 그대로 턴 끝 (사용자 2026-12-06)
-      const gaugeAtDeclare = scSkill.slot !== "awakening" && Boolean(scCaster.spec.awakeningSkill?.isAwakeningPassive);
-      let gaugeGainedAtDeclare = false;
+      // 스킬 +45 는 모든 영웅 선언 때 (사용자 2026-12-07, 예전엔 아리스만 선언·나머지 차례 끝)
+      const gaugeAtDeclare = scSkill.slot !== "awakening";
       const skillStage0Ops: BattleQueueOp[] = [
         {
           source: "stage0",
@@ -6053,10 +6096,7 @@ export function runNvsNBattle(params: {
               return;
             }
             pushLog("declare", `[행동] ${scCaster.spec.name} 스킬 선언 [${scSkill.name}]`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, scCaster);
-            if (gaugeAtDeclare) {
-              gaugeGainedAtDeclare = true;
-              gainAwakening(scCaster, tuning.skillGaugeGain, true);
-            }
+            if (gaugeAtDeclare) gainAwakening(scCaster, tuning.skillGaugeGain, true);
             declareAttack(scCaster, false, scSkill.slot === "skill1" || scSkill.slot === "skill2" || scSkill.slot === "awakening");
             if (
               scCaster.spec.nullifyOnDeclare &&
@@ -6099,9 +6139,6 @@ export function runNvsNBattle(params: {
       } else {
         if (teamAwakeningLockSkillTurns[nextSkillSide] > 0) {
           teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
-        }
-        if (skillChoice.skill.slot !== "awakening" && !gaugeGainedAtDeclare) {
-          gainAwakening(skillChoice.caster, tuning.skillGaugeGain, true);
         }
       }
       elapseCooldowns(tuning.dtSkillSec);
