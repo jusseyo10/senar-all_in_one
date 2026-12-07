@@ -5,7 +5,6 @@ import { TargetSelectorKind, UnitState } from "../simTypes";
 import type { BattleContext } from "./context";
 
 export function installTargeting(ctx: BattleContext): void {
-
   /** 강자 주시·전뢰의 표식: 시전자 unitId → 표식 대상 (전투 동안 고정) */
   ctx.focusMarkTarget = new Map<string, UnitState>();
   ctx.selectTargets = (

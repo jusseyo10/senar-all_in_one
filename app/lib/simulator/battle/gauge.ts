@@ -6,7 +6,6 @@ import { CompiledSkillSpec, UnitState } from "../simTypes";
 import type { BattleContext } from "./context";
 
 export function installGauge(ctx: BattleContext): void {
-
   /** 쿨타임 감소 대상 '자신' / '자신 + 공격력이 가장 높은 아군' / '자신 + 아군 후열 N명' */
   ctx.cdScopeTargets = (caster: UnitState, skill: CompiledSkillSpec): UnitState[] => {
     const out = [caster];

@@ -8,7 +8,6 @@ import { syncUnitMaxHp } from "./unitState";
 import type { BattleContext } from "./context";
 
 export function installDispel(ctx: BattleContext): void {
-
   ctx.handleSpecialDebuffEnd = (
     target: UnitState,
     m: FifoModifier,

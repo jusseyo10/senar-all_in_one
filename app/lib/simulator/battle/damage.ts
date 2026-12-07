@@ -7,7 +7,6 @@ import { modSeq } from "./unitState";
 import type { BattleContext, TransferFn, TransferTally } from "./context";
 
 export function installDamage(ctx: BattleContext): void {
-
   ctx.triggerOnDirectDamageReceived = (
     attacker: UnitState | null,
     receiver: UnitState,

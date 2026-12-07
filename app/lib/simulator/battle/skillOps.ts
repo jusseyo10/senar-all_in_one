@@ -26,7 +26,6 @@ import {
 import type { BattleContext, BattleQueueOp, HitTrack } from "./context";
 
 export function installSkillOps(ctx: BattleContext): void {
-
   // 패시브 Enqueue 카운터 op (자신이 N회 적중당할 시 등). 스킬 실행 경로 두 곳(buildSkillMicroOps·executeSkill)이 같이 쓴다
   ctx.buildSkillMicroOps = (
     caster: UnitState,

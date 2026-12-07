@@ -27,13 +27,44 @@ flowchart LR
 | 파일 | 줄 수 | 쉽게 말하면 |
 |---|---|---|
 | `compiler.ts` | 1,700 | DB의 영웅/장비/펫/스킬 설명 글을 읽어 **전투용 숫자 카드**로 바꿈 |
-| `battleEngine.ts` | 3,340 | **전투 1판 진행자**. 턴 순서, 스킬 선택, 타격, 버프, 생존기, 사망, 승패 |
+| `battleEngine.ts` | 267 | **전투 1판 입구** `runNvsNBattle`: 전투 상황 상자(ctx) 만들기 → 기능별 파일 함수 등록 → 개전 큐 → 턴 반복 → 결과. 실제 처리는 아래 `battle/` 폴더 (D 2단계, 2026-12-07) |
 | `formulas.ts` | 544 | **계산식 모음**. 최종 스탯, 피해량, 도트, 회복, 보호막, 상태이상 성공률 |
 | `heroHooks.ts` | 1,093 | **영웅별 특수 패시브** (선란 귀면, 여포 추가타, 라드그리드 방호 등 영웅 이름으로 직접 처리) |
 | `monteCarlo.ts` | 144 | **N회 반복 돌리고 통계 내기** |
 | `prng.ts` | 48 | **주사위**. 시드 고정 난수 생성기 |
 | `simTypes.ts` / `types.ts` | 560 / 334 | 데이터 모양 정의, 기본 설정값, 진형 표 |
 | `engine.ts` | 736 | **실전 리플레이 검증 전용** 옛 계산기 (실제 시뮬레이터 화면에서는 안 씀, 6절 참고) |
+
+### 전투 엔진 `battle/` 폴더 (D 2단계, 2026-12-07)
+
+예전 `battleEngine.ts` 한 파일(6,450줄, 그중 `runNvsNBattle` 하나가 5,800줄)을 기능별 파일로 나눴습니다. **계산은 한 글자도 안 바뀜**(425판 고정 시드 로그·상태 사진 해시가 구 엔진과 같음, `npm run sim:legacy`).
+
+- 모든 상태와 함수는 **전투 상황 상자** `ctx`(`battle/context.ts` 의 `BattleContext`) 에 들어 있습니다. 파일마다 `installX(ctx)` 가 자기 함수를 `ctx.<이름>` 으로 등록하고, 서로 `ctx.<이름>` 으로 부릅니다.
+- 큐(끼어들기·적재·행동 정산 묶음·macro/스킬 끝 대기열)는 **큐 객체** `ctx.queue`(`BattleQueue`) 하나로 모았습니다.
+- 공개 이름은 그대로: `runNvsNBattle`, `canCastSkill`(둘 다 `battleEngine.ts` 에서 import). 로그·상태 사진 모양(`simTypes.ts`)도 그대로.
+
+| 파일 | 줄 수 | 하는 일 |
+|---|---|---|
+| `battle/context.ts` | 221 | 전투 상황 상자 `BattleContext`·큐 객체 `BattleQueue` 타입 |
+| `battle/unitState.ts` | 299 | 영웅 전투 상태 만들기, 상태 사진(snapshot), `canCastSkill` |
+| `battle/battleStart.ts` | 248 | 개전 큐 (전투 시작 시 발동·시작 버프·첫 턴) |
+| `battle/turnLoop.ts` | 129 | 턴 반복 (스킬 턴 → 기본 공격 턴, 끝날 때까지) |
+| `battle/turn.ts` | 463 | 스킬 고르기, 쿨타임 경과, 개인 턴, 기본 공격 순서, 종료 판정, CC 시 예약 취소 |
+| `battle/queue.ts` | 250 | 큐 함수: 끼어들기·적재 넣기, 행동 정산 ①②③, 턴 큐 실행 |
+| `battle/skillExec.ts` | 943 | 스킬 실행 (선언·적중 사건·막기·반격 판정·스킬 본문) |
+| `battle/skillOps.ts` | 1,546 | 스킬 op(Micro-Ops) → 실행 단계 만들기 (3단계에서 op 처리기 표로 나눌 예정) |
+| `battle/targeting.ts` | 177 | 대상 고르기 |
+| `battle/damage.ts` | 710 | 피해·방호·링크·고통 분담, 생존 판정 |
+| `battle/survival.ts` | 323 | 불사·불굴·부활·권능, 사망 처리, 사망 시 각성 게이지 |
+| `battle/mods.ts` | 328 | 버프·디버프([상시]·턴제) 붙이기, 표식 |
+| `battle/dispel.ts` | 177 | 해제, 특수 디버프 종료, 버프 턴 감소 |
+| `battle/recovery.ts` | 60 | 회복·보호막 |
+| `battle/gauge.ts` | 170 | 쿨타임·각성 게이지 |
+| `battle/counters.ts` | 97 | 결정·채무 같은 카운터 효과 |
+| `battle/effectRules.ts` | 192 | 효과 사전 규칙 도우미 (사전 수치·우위·하위 부여·상태이상 적중·마력 역류·효과 op 표) |
+| `battle/transform.ts` | 85 | 변신 |
+| `battle/pets.ts` | 72 | 펫·진형·오라 (전투 시작) |
+| `battle/log.ts` | 67 | 전투 로그 줄 기록 |
 
 ---
 

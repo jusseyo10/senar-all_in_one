@@ -5,7 +5,6 @@ import { FORMATION_TABLE } from "../types";
 import type { BattleContext } from "./context";
 
 export function installPets(ctx: BattleContext): void {
-
   // 0-A. Permanent passives / pet cheers / team auras (1 -> 5)
   ctx.applyTeamPetAndAuras = (team: CompiledTeamSpec) => {
     const teamUnits = ctx.units.filter((u) => u.spec.side === team.side);

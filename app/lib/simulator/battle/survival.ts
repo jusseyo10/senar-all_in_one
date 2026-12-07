@@ -10,7 +10,6 @@ import type { BattleContext } from "./context";
 import { modSeq, syncUnitMaxHp } from "./unitState";
 
 export function installSurvival(ctx: BattleContext): void {
-
   ctx.syncUnitImmortalityAndImmunity = (u: UnitState) => {
     u.allDamageImmuneTurns = u.fifoMods
       .filter((m) => m.stat === "all_immunity")

@@ -7,7 +7,6 @@ import { modSeq, syncUnitMaxHp } from "./unitState";
 import type { BattleContext } from "./context";
 
 export function installMods(ctx: BattleContext): void {
-
   ctx.addPermMod = (target: UnitState, mod: PermanentModifier) => {
     if (target.permanentMods.some((m) => m.key === mod.key)) return;
     // 마법 공격 영웅에게 물리 공격력 버프(양수) 미적용, 물리 공격 영웅에게 마법 공격력 버프(양수) 미적용

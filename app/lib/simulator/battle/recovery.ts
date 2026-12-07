@@ -5,7 +5,6 @@ import { UnitState } from "../simTypes";
 import type { BattleContext } from "./context";
 
 export function installRecovery(ctx: BattleContext): void {
-
   ctx.applyHeal = (
     caster: UnitState,
     target: UnitState,

@@ -5,7 +5,6 @@ import { FifoModifier, UnitState } from "../simTypes";
 import type { BattleContext } from "./context";
 
 export function installCounters(ctx: BattleContext): void {
-
   ctx.decrementCrystalCounters = (target: UnitState, count: number, depth = 0) => {
     if (!target.alive || count <= 0 || depth > 12) return;
     const popped: FifoModifier[] = [];

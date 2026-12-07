@@ -8,7 +8,6 @@ import type { BattleContext, BattleQueueOp } from "./context";
 import { canCastSkill, syncUnitMaxHp } from "./unitState";
 
 export function installTurn(ctx: BattleContext): void {
-
   ctx.pickSkillForSide = (side: SimSide): { caster: UnitState; skill: CompiledSkillSpec } | null => {
     ctx.syncTransforms();
     const queue = ctx.pendingReserved[side];

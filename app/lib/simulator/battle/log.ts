@@ -5,7 +5,6 @@ import { buildSnapshot } from "./unitState";
 import type { BattleContext } from "./context";
 
 export function installLog(ctx: BattleContext): void {
-
   ctx.pushLog = (
     kind: BattleEventLog["kind"],
     title: string,
