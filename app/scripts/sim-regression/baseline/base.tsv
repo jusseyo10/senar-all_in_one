@@ -1,4 +1,4 @@
-# commit=a7ef47e+수정중 date=2026-12-07T19:53:35.463Z node=v22.23.5 sql=87c5a37a987f catalog=2b9b04fd35dc engine=ec9a4dd4fb1a opts={"mixed":300,"five":100,"debug":true}
+# commit=edec7f9+수정중 date=2026-12-07T19:55:58.645Z node=v22.23.5 sql=87c5a37a987f catalog=2b9b04fd35dc engine=ec9a4dd4fb1a(구 엔진) opts={"mixed":300,"five":100,"debug":true}
 key	set	ally	enemy	seed	units	winner	reason	turns	sec	lines	spec	log	result
 mix-0	섞음	serab_gw_cnt_40_1#0	serab_gw_cnt_19_1#0	1000	3:3	ally	wipeout	12	86.1	165	f7d8eff8f9d8	8429fcb9eec7	3efacc887330
 mix-1	섞음	serab_gw_cnt_38_3#0	serab_gw_def_45#0	1001	3:3	ally	wipeout	20	117.4	206	108c8c614db5	fbcd3707169b	520668a3862f
