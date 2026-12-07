@@ -40,12 +40,8 @@ function hasFieldAura(u: InterpolatedUnitState): boolean {
   return u.alive && Boolean(u.fieldBadges && u.fieldBadges.length > 0);
 }
 
-function hasCrimsonBarrier(u: InterpolatedUnitState): boolean {
-  if (!u.alive) return false;
-  if (u.indomitableHits > 0) return true;
-  if (u.fifoBadges.some((b) => /생명력\s*고정|불굴/.test(b.label))) return true;
-  if ((u.permanentBadges ?? []).some((b) => /생명력\s*고정|불굴/.test(b.label))) return true;
-  return false;
+function isIndomitableActive(u: InterpolatedUnitState): boolean {
+  return u.alive && u.indomitableHits > 0;
 }
 
 /** 불사 (Immortality): Bold high-contrast spinning fiery red-orange ground ring aura + rising ember wisps */
@@ -407,7 +403,7 @@ export default function BattleStage25D({
           : "drop-shadow(0 6px 10px rgba(15,23,42,0.42))";
 
     const showImmortalityAura = u.alive && u.immortalityTurns > 0;
-    const showIndomitableSphere = hasCrimsonBarrier(u);
+    const showIndomitableSphere = isIndomitableActive(u);
     const showEmeraldAura = hasFieldAura(u);
 
     const specialTags: Array<{ label: string; color: string }> = [];
