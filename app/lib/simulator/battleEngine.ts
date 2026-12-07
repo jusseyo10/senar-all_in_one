@@ -1343,16 +1343,26 @@ export function runNvsNBattle(params: {
     }
     pendingDeathAwakeningLoss.set(u, (pendingDeathAwakeningLoss.get(u) ?? 0) + amount);
   };
+  /** 이 영웅의 미뤄 둔 사망 감소를 지금 적용 (부활 시 게이지 증가처럼 감소 뒤에 와야 하는 효과 직전) */
+  const settleDeathAwakeningLoss = (u: UnitState) => {
+    const amount = pendingDeathAwakeningLoss.get(u);
+    if (amount === undefined) return;
+    pendingDeathAwakeningLoss.delete(u);
+    logDeathAwakeningLoss(u, amount, "부활 시 게이지 증가 전에 적용");
+  };
+  const logDeathAwakeningLoss = (u: UnitState, amount: number, when: string) => {
+    if (!u.spec.awakeningSkill || u.awakeningUsed) return;
+    const before = u.awakeningGauge;
+    const after = Math.max(0, before - amount);
+    pushLog("survival", `${u.spec.name} 사망 각성 게이지 감소`, `사망 시 10% 감소: ${Math.round(before)} → ${Math.round(after)} (${when})`, u);
+    applyDeathAwakeningLossNow(u, amount);
+  };
   const flushDeathAwakeningLoss = () => {
     if (pendingDeathAwakeningLoss.size === 0) return;
     const list = [...pendingDeathAwakeningLoss];
     pendingDeathAwakeningLoss.clear();
     for (const [u, amount] of list) {
-      if (!u.spec.awakeningSkill || u.awakeningUsed) continue;
-      const before = u.awakeningGauge;
-      const after = Math.max(0, before - amount);
-      pushLog("survival", `${u.spec.name} 사망 각성 게이지 감소`, `사망 시 10% 감소: ${Math.round(before)} → ${Math.round(after)} (차례 끝에 적용)`, u);
-      applyDeathAwakeningLossNow(u, amount);
+      logDeathAwakeningLoss(u, amount, "차례 끝에 적용");
     }
   };
   /** '자신 사망 시' 효과는 죽는 순간 (살아나는 사망 포함): 정산 ① 에서 부활·연속 발동보다 먼저 (사용자 2026-12-06, 시노부 극독) */
@@ -1400,7 +1410,11 @@ export function runNvsNBattle(params: {
     if (!rev || flag._reviveExtrasUsed) return;
     flag._reviveExtrasUsed = true;
     if (rev.nullifyHits) u.nullifyHitsRemaining = Math.max(u.nullifyHitsRemaining, rev.nullifyHits);
-    if (rev.awGaugeGain) gainAwakening(u, rev.awGaugeGain);
+    if (rev.awGaugeGain) {
+      // 사망 10% 감소(죽기 직전 게이지 기준)가 먼저, 그 뒤에 '부활 발동 시 각성 게이지 증가' (파이 180, 사용자 2026-12-07)
+      settleDeathAwakeningLoss(u);
+      gainAwakening(u, rev.awGaugeGain);
+    }
     if (rev.camouflageTurns) {
       addFifoMod(u, u.spec.unitId, {
         key: "revive_camouflage",
