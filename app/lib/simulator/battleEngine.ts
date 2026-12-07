@@ -567,7 +567,7 @@ export function runNvsNBattle(params: {
    * 거기서 생긴 반응(파생 IRQ)은 다시 맨 위로. 'N회 발동/적중당할 시'·반격·엄호·협공·'발동 시 아래 효과'는 EQ(맨 뒤).
    */
   type ActionIrqTier = 1 | 2 | 3;
-  let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string }> = [];
+  let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }> = [];
   let actionSeq = 0;
   /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
   let phaseSeq = 0;
@@ -589,13 +589,26 @@ export function runNvsNBattle(params: {
       pushActionIrq(Number(t.slice(-1)) as ActionIrqTier, fn, owner, label);
     } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ
   };
+  /** 부활·불사·불굴 처리를 기다리는 영웅 (사망 상태지만 곧 살아남) */
+  const pendingRevival = new Set<UnitState>();
+  const markPendingRevival = (u: UnitState, fn: () => void) => {
+    pendingRevival.add(u);
+    return () => {
+      pendingRevival.delete(u);
+      fn();
+    };
+  };
+  /** 전멸 판정용: 살아 있거나 부활·불사·불굴 대기 중인 영웅이 있는 편인가 */
+  const sideStanding = (side: SimSide) => units.some((u) => u.spec.side === side && (u.alive || pendingRevival.has(u)));
   const SURVIVAL_NAME: Partial<Record<SurvivalKind, string>> = { revive: "부활", immortality: "불사", indomitable: "불굴", authority: "권능" };
   /** 권능·부활·불사·불굴 후속: 설정이 없으면 권능은 macro op 끝난 뒤, 나머지는 행동 정산 ① */
-  const scheduleSurvival = (u: UnitState, kind: SurvivalKind, emit: () => void) => {
+  const scheduleSurvival = (u: UnitState, kind: SurvivalKind, emitRaw: () => void) => {
+    // 부활·불사·불굴로 살아날 예정인 영웅은 전멸 판정에서 살아 있는 것으로 본다 (마지막 1명 부활, 사용자 2026-12-07)
+    const emit = kind === "authority" ? emitRaw : markPendingRevival(u, emitRaw);
     const t = u.spec.survivalTiming?.[kind] ?? SURVIVAL_DEFAULT_TIMING[kind];
     if (t) runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
     // 부활 실행·불사·불굴 처리 = 행동 정산 ① (그때까지 사망 상태: 젠이츠 2스로 처치 → 부활해도 같은 스킬 방깎 안 걸림)
-    else pushActionIrq(1, emit, u, `${u.spec.name} ${SURVIVAL_NAME[kind] ?? kind}`);
+    else pushActionIrq(1, emit, u, `${u.spec.name} ${SURVIVAL_NAME[kind] ?? kind}`, kind);
     // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ③ 에서 (부활 실행 뒤 따로 세지 않음)
     if (kind !== "authority") queueDeathSettle(u);
   };
@@ -618,13 +631,33 @@ export function runNvsNBattle(params: {
     return list.filter((op) => op.triggerEvent === event);
   };
 
-  const pushInterruptOp = (fn: () => void, ownerUnitId?: string, label?: string) => {
+  /**
+   * 사망하면 그 영웅이 걸어 둔 대기 항목은 큐에서 빠짐 (사용자 규칙 2026-12-07).
+   * 넣을 때의 사망 횟수를 기억해 두고, 꺼낼 때 그사이 한 번이라도 죽었으면(부활했어도) 실행하지 않음.
+   * 죽은 뒤에 넣은 항목(부활 처리·자신 사망 시·사망 반응)은 사망 횟수가 같아 그대로 실행
+   */
+  const dropIfOwnerDied = (fn: () => void, ownerUnitId?: string, label?: string): (() => void) => {
+    const owner = ownerUnitId ? units.find((u) => u.spec.unitId === ownerUnitId) : undefined;
+    if (!owner) return fn;
+    const life = owner.deathCount;
+    return () => {
+      if (owner.deathCount !== life) {
+        pushLog("passive_proc", `${owner.spec.name} 대기 항목 제거`, `${label ?? "대기 op"}: 대기 중 사망 → 큐에서 제거`, owner);
+        return;
+      }
+      fn();
+    };
+  };
+
+  const pushInterruptOp = (fnRaw: () => void, ownerUnitId?: string, label?: string) => {
+    const fn = dropIfOwnerDied(fnRaw, ownerUnitId, label);
     if (activeInterruptTagged) activeInterruptTagged.push({ fn, ownerUnitId, label });
     else if (activeInterruptQueue) activeInterruptQueue.push(fn);
     else fn();
   };
 
-  const pushEnqueueOp = (fn: () => void, ownerUnitId?: string, label?: string) => {
+  const pushEnqueueOp = (fnRaw: () => void, ownerUnitId?: string, label?: string) => {
+    const fn = dropIfOwnerDied(fnRaw, ownerUnitId, label);
     if (activeEnqueueTagged) activeEnqueueTagged.push({ fn, ownerUnitId, label });
     else if (activePostQueue) activePostQueue.push(fn);
     else fn();
@@ -671,6 +704,8 @@ export function runNvsNBattle(params: {
     run: () => void;
     /** 같은 행동에 속한 op 끼리 같은 번호 (행동 정산 시점 판정) */
     actionId?: number;
+    /** 행동 하나의 적재 묶음 표시(끝나면 이 목록을 큐 앞에) */
+    scopeEq?: BattleQueueOp[];
   }
 
   let activeQueueSource: BattleEventLog["queueSource"] = "stage0";
@@ -680,7 +715,8 @@ export function runNvsNBattle(params: {
   /**
    * 사망 후 부활(부활·불사·불굴, 아군 부활 스킬) 때 초기화 (사용자 2026-12-06: 부활 = 패시브 다시 훑기).
    * - 고유 효과 중첩(귀면·사냥술·독 축적 등)은 0. 패시브에 적힌 [상시] 고유 효과(탄지로 6초월 내비치는 세계)는 유지
-   * - 누적 카운터(N회 발동·N회 적중당할 시 등 감시표 횟수 포함)는 0. 편성 판정·방호 배정·성진우 레벨은 유지
+   * - 엔진 누적 카운터(customCounters)는 0. 편성 판정·방호 배정·성진우 레벨은 유지
+   * - 감시표 카운터(N회 발동·N명 사망 등)는 유지 (사용자 2026-12-07: 바엘 사망 수는 부활 뒤에도 이어짐)
    * - '(전투당 1회)' 사용 기록은 유지
    */
   const resetOnRevival = (u: UnitState) => {
@@ -694,12 +730,14 @@ export function runNvsNBattle(params: {
     watch?.resetCounters(u);
   };
   /** 지금 행동의 정산 묶음에 넣는다 (큐 밖이면 바로 실행) */
-  const pushActionIrq = (tier: ActionIrqTier, fn: () => void, unit: UnitState | undefined, label: string) => {
+  const pushActionIrq = (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string, revive?: SurvivalKind) => {
+    // ② 공격 쪽 후속(연속 발동 등)은 대기 중 시전자가 죽으면 제거. ①(생존 후속)·③(사망 반응 등)은 죽어서 생기는 일이라 그대로
+    const fn = tier === 2 && unit ? dropIfOwnerDied(fnRaw, unit.spec.unitId, label) : fnRaw;
     if (!activeInterruptTagged && !activeInterruptQueue) {
       fn();
       return;
     }
-    actionBatch.push({ tier, unit, run: fn, label });
+    actionBatch.push({ tier, unit, run: fn, label, revive });
   };
   /** 사망(부활·불사·불굴로 살아난 것 포함)에 대한 다른 영웅의 '사망 시' 반응 = 행동 정산 ③ */
   const queueDeathSettle = (dead: UnitState) => {
@@ -718,7 +756,7 @@ export function runNvsNBattle(params: {
     if (actionBatch.length === 0) return;
     const batch = actionBatch;
     actionBatch = [];
-    if (!units.some((u) => u.alive && u.spec.side === "ally") || !units.some((u) => u.alive && u.spec.side === "enemy")) return; // 전투 끝
+    if (!sideStanding("ally") || !sideStanding("enemy")) return; // 전투 끝 (부활·불사·불굴 대기 중이면 아직 안 끝남)
     const spd = new Map<UnitState, number>();
     const speedOf = (u?: UnitState) => {
       if (!u) return 0;
@@ -739,6 +777,25 @@ export function runNvsNBattle(params: {
       if (dx !== dy) return dx - dy;
       return x.i - y.i;
     });
+    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07, 인게임 관찰).
+    // 살아나기 항목끼리만 자리를 바꾸고 다른 ① 항목(자신 사망 시 등)의 자리는 그대로
+    const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 0, immortality: 1, indomitable: 2 };
+    const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.revive && REVIVE_RANK[k.b.revive] !== undefined ? i : -1)).filter((i) => i >= 0);
+    if (slots.length > 1) {
+      const items = slots.map((i) => keyed[i]).sort((x, y) => {
+        const rx = REVIVE_RANK[x.b.revive!]!;
+        const ry = REVIVE_RANK[y.b.revive!]!;
+        if (rx !== ry) return rx - ry;
+        const px = x.b.unit?.spec.slot ?? 99;
+        const py = y.b.unit?.spec.slot ?? 99;
+        if (px !== py) return px - py;
+        const dx = x.b.unit ? sideOrder.indexOf(x.b.unit.spec.side) : 9;
+        const dy = y.b.unit ? sideOrder.indexOf(y.b.unit.spec.side) : 9;
+        if (dx !== dy) return dx - dy;
+        return x.i - y.i;
+      });
+      slots.forEach((pos, j) => (keyed[pos] = items[j]));
+    }
     const tierName = ["", "①", "②", "③"];
     pushLog(
       "passive_proc",
@@ -751,6 +808,13 @@ export function runNvsNBattle(params: {
   };
 
   let queueDepth = 0;
+  let opRanAction = false;
+  /**
+   * 행동마다 자기 적재 (사용자 2026-12-07): 정산(①②③)이나 끼어들기에서 나간 추가 행동(연속 발동, '부활 시' 청천벽력 같은 사건형 조건 발동)이
+   * 등록한 적재는 그 행동 가지(행동 + 그 정산)가 끝나면 바로 처리하고 바깥 정산으로 돌아감 (청천벽력 처치 → 태오 → 윤건 연속 발동).
+   * 적재에서 나간 행동(추가타·태오·반격)의 적재는 차례 적재 줄 끝 그대로 (동영 −10% → 불굴 +40 → 태오)
+   */
+  const SCOPE_EQ = true;
   const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
     queueDepth++;
     const prevCounterSides = activeTurnCounteredSides;
@@ -759,10 +823,19 @@ export function runNvsNBattle(params: {
     const prevSource = activeQueueSource;
     const queue: BattleQueueOp[] = [...initialOps];
     let guard = 0;
+    // 끼어든 행동의 적재 묶음 (행동마다 자기 적재, SCOPE_EQ)
+    const eqScopes: BattleQueueOp[][] = [];
 
     while (queue.length > 0 && guard < 200) {
       guard++;
       const op: BattleQueueOp = queue.shift()!;
+      if (op.scopeEq) {
+        eqScopes.pop();
+        if (op.scopeEq.length) queue.unshift(...op.scopeEq);
+        continue;
+      }
+      const freshIrq = op.source === "interrupt" && op.actionId === undefined;
+      const remainingBefore = queue.length;
       // 행동 번호: 같은 행동(자기 차례 선언 + 그 스킬 op 들, 그 안에서 생긴 끼어들기)은 같은 번호. 없으면 이 op 하나가 한 행동
       if (op.actionId === undefined) op.actionId = ++actionSeq;
       const endActionIfDone = () => {
@@ -794,7 +867,9 @@ export function runNvsNBattle(params: {
       activeQueueSource = op.source;
       activeQueuePhase = op.source === "enqueue" ? "post" : "combat";
 
+      opRanAction = false;
       op.run();
+      const scoped = SCOPE_EQ && freshIrq && opRanAction;
 
       activeInterruptQueue = prevInt;
       activePostQueue = prevPost;
@@ -812,8 +887,16 @@ export function runNvsNBattle(params: {
       ];
 
       if (intOps.length > 0) queue.unshift(...intOps);
-      if (enqOps.length > 0) queue.push(...enqOps);
+      if (enqOps.length > 0 && !scoped) {
+        if (eqScopes.length) eqScopes[eqScopes.length - 1].push(...enqOps);
+        else queue.push(...enqOps);
+      }
       endActionIfDone();
+      if (scoped) {
+        const list = [...enqOps];
+        eqScopes.push(list);
+        queue.splice(queue.length - remainingBefore, 0, { source: "enqueue", label: `[적재] ${op.label ?? "추가 행동"}`, run: () => {}, scopeEq: list });
+      }
 
       if (captureSnapshots && logs.length > startLogIdx) {
         const trace = {
@@ -1466,7 +1549,7 @@ export function runNvsNBattle(params: {
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
       const emitInd = activateIndomitable(target);
-      pushActionIrq(1, emitInd, target, `${target.spec.name} 불굴`);
+      pushActionIrq(1, markPendingRevival(target, emitInd), target, `${target.spec.name} 불굴`, "indomitable");
       queueDeathSettle(target);
       return;
     }
@@ -1527,10 +1610,12 @@ export function runNvsNBattle(params: {
     const shieldDown = Math.min(100, Math.abs(sumUnitStatModsPair(target, "shield_down_pct", "shield_down_pct")));
     if (shieldDown > 0) amount = Math.floor(amount * (1 - shieldDown / 100));
     if (amount <= 0) return;
-    // Higher shield overwrites lower shield; lower shield ignored
-    if (amount >= target.shield) {
+    // 보호막은 하나 (사용자 규칙 2026-12-07): 새 보호막이 '현재 남은 수치'보다 높을 때만 수치·턴·해제 속성(해제 불가/가능)을 전부 덮어씀.
+    // 해제 불가 권능 보호막이라도 남은 수치가 더 낮으면 해제 가능 보호막으로 바뀜. 같거나 낮으면 무시
+    if (amount > target.shield) {
       target.shield = amount;
       target.shieldMax = amount;
+      target.fifoMods = target.fifoMods.filter((m) => m.key !== "active_shield");
       addFifoMod(target, sourceUnitId, {
         key: "active_shield",
         label,
@@ -2173,6 +2258,71 @@ export function runNvsNBattle(params: {
    * direct-damage reception status triggers (오라/감전/빙결/빙극/수정결정), 고통 감내 accumulation,
    * shield, lethal survival priority (권능 -> 부활 -> 불사 -> 불굴), and death processing.
    */
+  /** HP 가 줄어든 순간: 'HP N% 이하' 감시에 바로 알림 (사용자 2026-12-07, 예전엔 행동 끝에만 확인) */
+  const hpDropped = (u: UnitState) => {
+    if (u.alive) watch?.emit({ type: "hp_check", unit: u });
+  };
+
+  /**
+   * 방호·링크 전이 피해 정산 (사용자 2026-12-07): 피해 op 하나의 직접 타격이 모두 끝난 뒤, 그 macro op 끝 큐에서
+   * (권능 후속·HP N% 이하 반응 다음에) 타수 순서대로 넣는다. 권능의 '같은 공격 남은 피해로 사망 X' 는 직접 타격만 → 전이 피해는
+   * 권능 보호막을 깎고 넘치면 사망(부활·불사·불굴로 이어짐). 정산 중에 새로 터진 권능은 정산 안의 다음 전이 피해를 막음
+   */
+  type TransferTally = (u: UnitState, how: "방호" | "링크", from: string, r: { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string }) => void;
+  type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void;
+  let activeTransferDefer: TransferFn[] | null = null;
+  /** 정산 시작 전에 이미 권능으로 버티던 영웅: 전이 피해는 권능 보호(권능 유지)를 받지 않음 */
+  let transferBypass: Set<UnitState> | null = null;
+  const runTransfer = (fn: TransferFn, painBatch?: Map<string, number>) => {
+    if (activeTransferDefer) activeTransferDefer.push(fn);
+    else fn(painBatch ?? new Map(), () => {});
+  };
+  /** 피해 op 시작에 부르고, 직접 타격이 끝나면 돌려받은 함수를 부른다 (전이 피해를 macro 끝에 정산으로 올림) */
+  const beginTransferDefer = (caster: UnitState) => {
+    const prev = activeTransferDefer;
+    const list: TransferFn[] = [];
+    activeTransferDefer = list;
+    return () => {
+      activeTransferDefer = prev;
+      if (list.length === 0) return;
+      const settle = () => {
+        const notes: BattleEffectNote[] = [];
+        const prevNotes = activeEffectNotes;
+        const prevBypass = transferBypass;
+        activeEffectNotes = notes;
+        transferBypass = new Set(units.filter((u) => u.customCounters["authority_action_guard"]));
+        const pb = new Map<string, number>();
+        const sums = new Map<string, { unit: UnitState; life: number; how: string; from: Set<string>; dmg: number; shield: number; blocked: number; surv: string[] }>();
+        const lifeAtStart = new Map(units.map((u) => [u, u.deathCount] as const));
+        const tally: TransferTally = (u, how, from, r) => {
+          const k = `${u.spec.unitId}|${how}`;
+          const e = sums.get(k) ?? { unit: u, life: lifeAtStart.get(u) ?? u.deathCount, how, from: new Set<string>(), dmg: 0, shield: 0, blocked: 0, surv: [] };
+          e.from.add(from);
+          e.dmg += r.hpLoss;
+          e.shield += r.shieldAbsorbed;
+          if (r.blocked && e.unit.alive) e.blocked += 1;
+          if (r.survivalTriggered && !e.surv.includes(r.survivalTriggered)) e.surv.push(r.survivalTriggered);
+          sums.set(k, e);
+        };
+        for (const fn of list) fn(pb, tally);
+        flushPainBatch(caster, pb);
+        transferBypass = prevBypass;
+        activeEffectNotes = prevNotes;
+        const parts = [...sums.values()].map((e) => {
+          const bits = [`${e.dmg.toLocaleString()}`];
+          if (e.shield > 0) bits.push(`보호막 ${e.shield.toLocaleString()}`);
+          if (e.blocked > 0) bits.push(`막힘 ${e.blocked}회`);
+          if (e.surv.length) bits.push(e.surv.join("·"));
+          if (e.unit.deathCount !== e.life) bits.push("사망");
+          return `${e.unit.spec.name} ${bits.join(", ")} (${e.how}: ${[...e.from].join("·")})`;
+        });
+        pushLog("passive_proc", `${caster.spec.name} 방호·링크 피해 정산`, parts.join(" / "), caster, undefined, notes);
+      };
+      if (currentMacroEnd) currentMacroEnd.push(settle);
+      else settle();
+    };
+  };
+
   const applyDamageToTargetWithSurvival = (
     attacker: UnitState | null,
     defender: UnitState,
@@ -2263,41 +2413,37 @@ export function runNvsNBattle(params: {
       triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
     }
 
-    // 3. Guard (방호) or Link (링크) shared damage SECOND -> then reactions (링크·방호로 인한 오라/감전/빙극 등)
+    // 3. Guard (방호) or Link (링크) 전이 피해: 이번 공격의 직접 타격이 모두 끝난 뒤 따로 정산 (사용자 2026-12-07)
+    //    → 권능은 직접 타격의 남은 피해만 막고, 권능 보호막이 먼저 생긴 뒤 전이 피해가 들어감 (넘치면 사망)
+    //    타수마다 적중·피격 판정은 그대로 (정산 때 타수 순서대로 하나씩)
     if (guardian && guardTakeRaw > 0) {
       // 방호로 받은 피해 = 방호자에게 별도 적중 (면역으로 0이어도, 인게임 라드그리드 '아군 N회 적중' 카운터, 사용자 2026-12-06)
       activeHitTrack?.guards.add(guardian);
-      const gRes = applyHitOrBufferPain(
-        attacker,
-        guardian,
-        guardDmg,
-        false,
-        false,
-        isFixedDamage,
-        painBatch
-      );
-      if (gRes.survivalTriggered && guardian.alive) {
-        activeEffectNotes?.push({
-          kind: "survival",
-          text: `${guardian.spec.name}: 방호 중 ${gRes.survivalTriggered}`,
-        });
-      }
-      if (!gRes.blocked) {
-        activeCounterEligibleExtras?.add(guardian.spec.unitId);
-        if (guardian.alive) {
+      const guardedName = defender.spec.name;
+      runTransfer((pb, tally) => {
+        const gRes = applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb);
+        tally(guardian, "방호", guardedName, gRes);
+        if (gRes.survivalTriggered && guardian.alive) {
+          activeEffectNotes?.push({
+            kind: "survival",
+            text: `${guardian.spec.name}: 방호 중 ${gRes.survivalTriggered}`,
+          });
+        }
+        if (!gRes.blocked && guardian.alive) {
           triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss + gRes.shieldAbsorbed, false);
         }
-      }
+      }, painBatch);
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
+      const fromName = defender.spec.name;
       for (const ally of alliesWithLink) {
         if (ally.spec.unitId !== defender.spec.unitId) {
-          const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, painBatch);
-          if (!lRes.blocked) {
-            activeCounterEligibleExtras?.add(ally.spec.unitId);
-            if (ally.alive) {
+          runTransfer((pb, tally) => {
+            const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
+            tally(ally, "링크", fromName, lRes);
+            if (!lRes.blocked && ally.alive) {
               triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss + lRes.shieldAbsorbed, false);
             }
-          }
+          }, painBatch);
         }
       }
     }
@@ -2398,8 +2544,9 @@ export function runNvsNBattle(params: {
 
     if (wouldDie) {
       // Authority action guard: 권능이 이번 스킬 타격 중 이미 발동했다면, 해당 스킬의 남은 타격 데미지로는 사망하지 않음
-      if (!isExecution && defender.customCounters["authority_action_guard"]) {
+      if (!isExecution && defender.customCounters["authority_action_guard"] && !transferBypass?.has(defender)) {
         defender.hp = 1;
+        hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
@@ -2410,6 +2557,7 @@ export function runNvsNBattle(params: {
       // Check 불사 active already (Execution pierces immortality)
       if (!isExecution && defender.immortalityTurnsRemaining > 0) {
         defender.hp = 1;
+        hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
@@ -2420,6 +2568,7 @@ export function runNvsNBattle(params: {
       // Check 불굴 if not yet depleted (Execution pierces indomitable)
       if (!isExecution && defender.indomitableHitsRemaining > 0) {
         defender.hp = 1;
+        hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
@@ -2436,6 +2585,7 @@ export function runNvsNBattle(params: {
         defender.authorityAvailable = false;
         defender.customCounters["authority_action_guard"] = 1;
         defender.hp = 1;
+        hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
@@ -2446,13 +2596,27 @@ export function runNvsNBattle(params: {
         const snap = computeUnitCombatSnapshot(defender);
         // 원문에 '권능 발동 시 … 보호막' 이 없으면 보호막 없음. 반지 권능 = 반지 설명 수치·[해제 불가], 발동 시점 전투 공격력 기준
         const shieldVal = auth.shieldAtkRatio > 0 ? Math.max(100, Math.floor(snap.atk * auth.shieldAtkRatio)) : 0;
+        const lifeAtAuthority = defender.deathCount;
         const emit = () => {
           defender.customCounters["authority_action_guard"] = 0;
+          // 권능으로 버틴 뒤 같은 macro op 에서 처형 등으로 사망: 권능은 쓴 것으로 두고 보호막·'권능 발동 시' 효과는 없음 (사망 = 대기 항목 제거)
+          if (!defender.alive || defender.deathCount !== lifeAtAuthority) {
+            pushLog("survival", `${defender.spec.name} 권능 발동`, "생명력 1로 버텼으나 같은 공격에서 사망 → 보호막·권능 발동 시 효과 없음", defender);
+            return;
+          }
+          const before = defender.shield;
           if (shieldVal > 0) applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막", Boolean(auth.shieldUndispellable));
+          const got = defender.shield > before;
           pushLog(
             "survival",
             `${defender.spec.name} 권능 발동!`,
-            shieldVal > 0 ? `생명력 1로 생존 + 보호막 ${shieldVal.toLocaleString()} 획득` : "생명력 1로 생존",
+            shieldVal <= 0
+              ? "생명력 1로 생존"
+              : got
+                ? `생명력 1로 생존 + 보호막 ${defender.shield.toLocaleString()} 획득`
+                : before >= shieldVal
+                  ? `생명력 1로 생존 (보호막 ${shieldVal.toLocaleString()} 은 현재 남은 보호막 ${before.toLocaleString()} 이하라 적용 안 됨)`
+                  : `생명력 1로 생존 (보호막 ${shieldVal.toLocaleString()} 적용 안 됨: 버프 차단 등)`,
             defender
           );
           onSurvivalTriggeredHeroHook(hookRt, defender, "authority");
@@ -2578,6 +2742,7 @@ export function runNvsNBattle(params: {
 
     // Normal non-lethal HP loss
     defender.hp -= remaining;
+    hpDropped(defender);
     if (attacker) attacker.totalDamageDealt += remaining;
     defender.totalDamageTaken += remaining;
     checkSleepWakeup(remaining);
@@ -3591,6 +3756,7 @@ export function runNvsNBattle(params: {
               if (ct.hp > convertedHp) {
                 const prevHp = ct.hp;
                 ct.hp = convertedHp;
+                hpDropped(ct);
                 notes.push({
                   kind: "survival",
                   text: `[생명력 전환 ${conv.targetPct}%] ${ct.spec.name}: HP ${prevHp.toLocaleString()} → ${ct.hp.toLocaleString()}`,
@@ -3652,6 +3818,7 @@ export function runNvsNBattle(params: {
           const prevHitTrack = activeHitTrack;
           activeEffectNotes = notes;
           activeStackQueue = stackQueue;
+          const endTransfer = beginTransferDefer(caster);
           activeCounterEligibleExtras = counterEligibleExtras;
           activeHitTrack = hitTrack;
 
@@ -3883,6 +4050,7 @@ export function runNvsNBattle(params: {
 
           activeEffectNotes = prevNotes;
           activeStackQueue = prevStack;
+          endTransfer();
           activeCounterEligibleExtras = prevExtras;
           activeHitTrack = prevHitTrack;
 
@@ -3923,6 +4091,7 @@ export function runNvsNBattle(params: {
           const prevStack = activeStackQueue;
           activeEffectNotes = notes;
           activeStackQueue = stackQueue;
+          const endTransfer = beginTransferDefer(caster);
           const casterSnap = computeUnitCombatSnapshot(caster);
           const splashSkill: CompiledSkillSpec = { ...skill, mainMacroId: splash.macroGroupId };
           const wasAlive = new Map(rowTargets.map((t) => [t.spec.unitId, t.alive] as const));
@@ -3992,6 +4161,7 @@ export function runNvsNBattle(params: {
           );
           activeEffectNotes = prevNotes;
           activeStackQueue = prevStack;
+          endTransfer();
           stackQueue.sort((a, b) => {
             const sa = computeUnitCombatSnapshot(a.unit).speed;
             const sb = computeUnitCombatSnapshot(b.unit).speed;
@@ -4528,6 +4698,7 @@ export function runNvsNBattle(params: {
     const prevHitTrack = activeHitTrack;
     activeEffectNotes = effectNotes;
     activeStackQueue = stackQueue;
+    const endTransfer = beginTransferDefer(caster);
     activeCounterEligibleExtras = counterEligibleExtras;
     activeHitTrack = hitTrack;
     let totalDispelled = 0;
@@ -4835,6 +5006,7 @@ export function runNvsNBattle(params: {
           if (ct.hp > convertedHp) {
             const prevHp = ct.hp;
             ct.hp = convertedHp;
+                hpDropped(ct);
             effectNotes.push({
               kind: "survival",
               text: `[생명력 전환 ${conv.targetPct}%] ${ct.spec.name}: HP ${prevHp.toLocaleString()} → ${ct.hp.toLocaleString()}`,
@@ -5173,6 +5345,7 @@ export function runNvsNBattle(params: {
     );
     activeEffectNotes = prevEffectNotes;
     activeStackQueue = prevStackQueue;
+    endTransfer();
     activeCounterEligibleExtras = prevCounterExtras;
     activeHitTrack = prevHitTrack;
 
@@ -5225,6 +5398,7 @@ export function runNvsNBattle(params: {
     powerScale = 1.0,
     forcedSingleTarget?: UnitState
   ) => {
+    if (reasonTag) opRanAction = true;
     if (!reasonTag || !caster.alive) {
       executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
       return;
@@ -6048,6 +6222,9 @@ export function runNvsNBattle(params: {
   const isBattleOver = (): boolean => {
     const allyAlive = getAliveSide("ally").length;
     const enemyAlive = getAliveSide("enemy").length;
+    // 부활·불사·불굴 처리가 아직 남은 편은 전멸이 아님 (보통은 정산 ① 에서 이미 살아나 있음)
+    const revivalPending = (allyAlive === 0 && sideStanding("ally")) || (enemyAlive === 0 && sideStanding("enemy"));
+    if (revivalPending && elapsedSec < tuning.timeoutSec && turn < tuning.maxTurns) return false;
     if (allyAlive === 0 && enemyAlive === 0) {
       resultOutcome.winner = "draw";
       resultOutcome.reason = "wipeout";
