@@ -96,14 +96,16 @@ export function installSkillOps(ctx: BattleContext): void {
       skill.reduceInstantDeathTurns ||
       (!hasAttackPortion &&
         (skill.dispelEnemyBuffCount > 0 || skill.reduceEnemyBuffTurns > 0));
-
-    // Shared runtime context across this skill's micro-ops
-    let initialized = false;
-    let casterSnap = computeUnitCombatSnapshot(caster);
-    let actionIsWeak = false;
-    let isSingleTargetSkill = skill.targetKind.startsWith("single_enemy");
-    let targets: UnitState[] = [];
-    let orderedEnemyTargets: UnitState[] = [];
+    // 이 스킬 실행 동안 바뀌는 값 (D 3a: 예전 let 변수)
+    const r = {
+      initialized: false,
+      casterSnap: computeUnitCombatSnapshot(caster),
+      actionIsWeak: false,
+      isSingleTargetSkill: skill.targetKind.startsWith("single_enemy"),
+      targets: [] as UnitState[],
+      orderedEnemyTargets: [] as UnitState[],
+      totalDispelled: 0,
+    };
     const hitTargets: UnitState[] = [];
     const killedTargets: UnitState[] = [];
     /** 같은 열 피해(Mac2)·그 처형으로 죽은 적: 연속 발동은 세지만 '해당 피해로 처치 시 쿨 초기화'는 안 셈 */
@@ -142,11 +144,10 @@ export function installSkillOps(ctx: BattleContext): void {
     const dispelledByTarget = new Map<string, number>();
     const allyDispelledByTarget = new Map<string, number>();
     const skillEndQ: Array<() => void> = [];
-    let totalDispelled = 0;
 
     const ensureInit = () => {
-      if (initialized) return;
-      initialized = true;
+      if (r.initialized) return;
+      r.initialized = true;
       if (!reasonTag) {
         if (skill.slot === "awakening") {
           caster.awakeningGauge = 0;
@@ -163,27 +164,27 @@ export function installSkillOps(ctx: BattleContext): void {
           caster.basicCount += 1;
         }
       }
-      casterSnap = computeUnitCombatSnapshot(caster);
-      actionIsWeak =
+      r.casterSnap = computeUnitCombatSnapshot(caster);
+      r.actionIsWeak =
         hasAttackPortion &&
-        (skill.isGuaranteedWeak || ctx.rng.chance(clampPct(casterSnap.weakRate)));
+        (skill.isGuaranteedWeak || ctx.rng.chance(clampPct(r.casterSnap.weakRate)));
       const effectiveTargetKind: TargetSelectorKind =
-        actionIsWeak && skill.targetKind.startsWith("single_enemy")
+        r.actionIsWeak && skill.targetKind.startsWith("single_enemy")
           ? "single_enemy_lowest_hp"
           : skill.targetKind;
-      isSingleTargetSkill = effectiveTargetKind.startsWith("single_enemy");
-      targets =
-        ((reasonTag === "counter" && isSingleTargetSkill) || reasonTag === "passive" || reasonTag === "reaction") && forcedSingleTarget
+      r.isSingleTargetSkill = effectiveTargetKind.startsWith("single_enemy");
+      r.targets =
+        ((reasonTag === "counter" && r.isSingleTargetSkill) || reasonTag === "passive" || reasonTag === "reaction") && forcedSingleTarget
           ? forcedSingleTarget.alive
             ? [forcedSingleTarget]
             : []
           : ctx.selectTargets(caster, effectiveTargetKind, skill.targetCount);
-      orderedEnemyTargets = targets
+      r.orderedEnemyTargets = r.targets
         .filter((t) => t.alive && t.spec.side !== caster.spec.side)
         .sort((a, b) => a.spec.slot - b.spec.slot);
-      hitTable.actionIsWeak = actionIsWeak;
+      hitTable.actionIsWeak = r.actionIsWeak;
       const isBasicOrCounter = skill.slot === "basic" || reasonTag === "counter";
-      for (const t of orderedEnemyTargets) {
+      for (const t of r.orderedEnemyTargets) {
         hitTargets.push(t);
         wasAliveMap.set(t.spec.unitId, t.alive);
         prevDeathCountMap.set(t.spec.unitId, t.deathCount);
@@ -194,12 +195,12 @@ export function installSkillOps(ctx: BattleContext): void {
         const roll = fixedOnly ? { hit: true as const } : rollTargetHitDecision({
           attacker: caster,
           defender: t,
-          atkSnap: casterSnap,
+          atkSnap: r.casterSnap,
           defSnap: tSnap,
           rng: ctx.rng,
           hasAttackPortion,
           isBasicOrCounter,
-          weakRolled: actionIsWeak,
+          weakRolled: r.actionIsWeak,
         });
         hitTable.byTarget.set(t.spec.unitId, {
           unitId: t.spec.unitId,
@@ -238,7 +239,7 @@ export function installSkillOps(ctx: BattleContext): void {
           }, caster.spec.unitId, `${caster.spec.name} 처치 시 부활`);
         }
       }
-      onSkillResolvedHeroHook(ctx.hookRt, caster, skill, hitTargets, killedTargets, totalDispelled, killedTargets.filter((k) => !splashKilled.has(k.spec.unitId)));
+      onSkillResolvedHeroHook(ctx.hookRt, caster, skill, hitTargets, killedTargets, r.totalDispelled, killedTargets.filter((k) => !splashKilled.has(k.spec.unitId)));
       const isActiveSkillCast =
         skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
       // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
@@ -301,12 +302,12 @@ export function installSkillOps(ctx: BattleContext): void {
     };
 
     const runDispelForEnemies = (notes: BattleEffectNote[]) => {
-      for (const target of orderedEnemyTargets) {
+      for (const target of r.orderedEnemyTargets) {
         if (!target.alive) continue;
         if (!checkHitTableForOp(target).hit) continue;
         if (skill.dispelEnemyBuffCount > 0) {
           const dCnt = ctx.dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
-          totalDispelled += dCnt;
+          r.totalDispelled += dCnt;
           if (dCnt > 0) {
             dispelledByTarget.set(target.spec.unitId, (dispelledByTarget.get(target.spec.unitId) || 0) + dCnt);
             notes.push({ kind: "dispel", text: `${target.spec.name}: 버프 ${dCnt}개 해제` });
@@ -338,7 +339,7 @@ export function installSkillOps(ctx: BattleContext): void {
         runPart: (notes) => {
           const prevNotes = ctx.activeEffectNotes;
           ctx.activeEffectNotes = notes;
-          const deadPool = targets.filter((t) => !t.alive);
+          const deadPool = r.targets.filter((t) => !t.alive);
           const count = skill.reviveMaxCount ?? 1;
           const revivedNames: string[] = [];
           const revivedTexts: string[] = [];
@@ -372,13 +373,13 @@ export function installSkillOps(ctx: BattleContext): void {
           ctx.activeEffectNotes = notes;
           const healTargets =
             skill.targetKind.startsWith("ally_") || skill.targetKind === "all_allies" || skill.targetKind === "self"
-              ? targets
+              ? r.targets
               : ctx.getAliveSide(caster.spec.side);
           for (const ht of healTargets) {
             if (!ht.alive) continue;
             const htSnap = computeUnitCombatSnapshot(ht);
             const hVal = computeHealValue({
-              casterSnap,
+              casterSnap: r.casterSnap,
               casterMaxHp: caster.maxHp,
               targetMaxHp: ht.maxHp,
               targetSnap: htSnap,
@@ -411,11 +412,11 @@ export function installSkillOps(ctx: BattleContext): void {
           const prevNotes = ctx.activeEffectNotes;
           ctx.activeEffectNotes = notes;
           const shieldTargets =
-            skill.targetKind === "all_allies" || skill.targetKind === "self" ? targets : [caster];
+            skill.targetKind === "all_allies" || skill.targetKind === "self" ? r.targets : [caster];
           for (const st of shieldTargets) {
             const stSnap = computeUnitCombatSnapshot(st);
             const val = computeShieldValue({
-              casterSnap,
+              casterSnap: r.casterSnap,
               targetSnap: stSnap,
               casterMaxHp: caster.maxHp,
               basis: shieldBasis,
@@ -446,12 +447,12 @@ export function installSkillOps(ctx: BattleContext): void {
           ctx.activeEffectNotes = notes;
           const allyTargets =
             skill.targetKind === "all_allies" || skill.targetKind === "self"
-              ? targets
+              ? r.targets
               : ctx.getAliveSide(caster.spec.side);
           for (const a of allyTargets) {
             if (!a.alive) continue;
             const dCnt = ctx.dispelAllyDebuffs(a, skill.dispelAllyDebuffCount);
-            totalDispelled += dCnt;
+            r.totalDispelled += dCnt;
             if (dCnt > 0) {
               notes.push({ kind: "dispel", text: `${a.spec.name}: 디버프 ${dCnt}개 해제` });
             }
@@ -482,7 +483,7 @@ export function installSkillOps(ctx: BattleContext): void {
           const allyTargets = skill.reduceCdSelfOnly || skill.reduceCdExtra
             ? ctx.cdScopeTargets(caster, skill)
             : skill.targetKind === "all_allies" || skill.targetKind === "self"
-            ? targets
+            ? r.targets
             : ctx.getAliveSide(caster.spec.side);
           for (const a of allyTargets) {
             if (!a.alive) continue;
@@ -520,17 +521,17 @@ export function installSkillOps(ctx: BattleContext): void {
           modTargets = caster.alive ? [caster] : [];
         } else if (app.rowOfMain && app.side === "enemy") {
           // '주 스킬 대상과 동일 열 적군' 효과 = 주 대상과 같은 열(주 대상 제외) (전엔 적 전체에 걸렸음)
-          const main = targets.find((t) => t.spec.side !== caster.spec.side);
+          const main = r.targets.find((t) => t.spec.side !== caster.spec.side);
           modTargets = main ? ctx.getAliveSide(main.spec.side).filter((u) => u.spec.unitId !== main.spec.unitId && u.spec.row === main.spec.row) : [];
         } else if (app.targetOverride && app.targetOverride === skill.targetKind && (app.targetCount ?? 5) === skill.targetCount && app.side === "enemy") {
           // 스킬 대상과 같은 대상 칸이면 고른 주 대상 그대로 (전엔 다시 골라 다른 적에게 걸릴 수 있었음)
-          modTargets = targets.filter((t) => t.spec.side !== caster.spec.side);
+          modTargets = r.targets.filter((t) => t.spec.side !== caster.spec.side);
         } else if (app.targetOverride) {
           modTargets = ctx.selectTargets(caster, app.targetOverride, app.targetCount ?? 5);
         } else if (app.side === "ally") {
           modTargets = ctx.getAliveSide(caster.spec.side);
         } else {
-          modTargets = targets.filter((t) => t.spec.side !== caster.spec.side);
+          modTargets = r.targets.filter((t) => t.spec.side !== caster.spec.side);
         }
         if (app.targetRoles?.length && app.side === "ally")
           modTargets = modTargets.filter((u) => (!app.excludeSelf || u !== caster) && app.targetRoles!.some((r) => u.spec.role.includes(r)));
@@ -559,7 +560,7 @@ export function installSkillOps(ctx: BattleContext): void {
             const isDotCat =
               app.mod.kind === "dot" &&
               ["burn", "flame", "crimson_flame", "nirvana_flame", "bleed", "split_bleed", "poison", "venom", "necrosis"].includes(app.mod.stat);
-            const effPct = computeStatusSuccessPct(app.mod.baseChance, casterSnap, tSnap, isDotCat);
+            const effPct = computeStatusSuccessPct(app.mod.baseChance, r.casterSnap, tSnap, isDotCat);
             const repeatCount = app.mod.perDispelledBuff ? (dispelledByTarget.get(mt.spec.unitId) ?? 0) : 1;
             if (repeatCount <= 0) continue;
             for (let ri = 0; ri < repeatCount; ri++) {
@@ -616,7 +617,7 @@ export function installSkillOps(ctx: BattleContext): void {
             `${baseTitle} ${modSuffix}`,
             notes.length > 0
               ? notes.map((n) => n.text).join(" / ")
-              : `${targets.map((t) => t.spec.name).join(", ")} 대상 ${app.mod.label} 처리`,
+              : `${r.targets.map((t) => t.spec.name).join(", ")} 대상 ${app.mod.label} 처리`,
             caster,
             undefined,
             notes
@@ -631,7 +632,7 @@ export function installSkillOps(ctx: BattleContext): void {
         suffix: "-턴제 디버프 증가",
         tag: "turn_extend",
         runPart: (notes) => {
-          for (const target of orderedEnemyTargets) {
+          for (const target of r.orderedEnemyTargets) {
             if (!target.alive) continue;
             if (!checkHitTableForOp(target).hit) continue;
             let extendedCnt = 0;
@@ -661,7 +662,7 @@ export function installSkillOps(ctx: BattleContext): void {
             `${baseTitle} -턴제 디버프 증가`,
             notes.length > 0
               ? notes.map((n) => n.text).join(" / ")
-              : `${orderedEnemyTargets.map((t) => t.spec.name).join(", ")} 연장할 턴제 디버프 없음`,
+              : `${r.orderedEnemyTargets.map((t) => t.spec.name).join(", ")} 연장할 턴제 디버프 없음`,
             caster,
             undefined,
             notes
@@ -678,7 +679,7 @@ export function installSkillOps(ctx: BattleContext): void {
         tag: "turn_extend",
         runPart: (notes) => {
           const allies =
-            skill.targetKind === "all_allies" || skill.targetKind === "self" ? targets : ctx.getAliveSide(caster.spec.side);
+            skill.targetKind === "all_allies" || skill.targetKind === "self" ? r.targets : ctx.getAliveSide(caster.spec.side);
           for (const a of allies) {
             if (!a.alive) continue;
             let cnt = 0;
@@ -706,7 +707,7 @@ export function installSkillOps(ctx: BattleContext): void {
         suffix: `-${effName}`,
         runPart: (notes) => {
           // 자원(각성 게이지): 적중 순간 적재에 등록, 실행 때 증감 (사용자 2026-12-07). 강탈은 그때 실제로 뺀 만큼 시전자에게
-          for (const target of orderedEnemyTargets) {
+          for (const target of r.orderedEnemyTargets) {
             if (!target.alive || !target.spec.awakeningSkill || target.awakeningUsed) continue;
             if (!checkHitTableForOp(target).hit) continue;
             ctx.queueEffectGaugeChange(target, -drain.amount, `${caster.spec.name} ${effName}`, drain.steal ? caster : undefined);
@@ -760,7 +761,7 @@ export function installSkillOps(ctx: BattleContext): void {
           if (canConvert) {
             const convTargets = conv.targetOverride
               ? ctx.selectTargets(caster, conv.targetOverride, conv.targetCount ?? 1)
-              : targets;
+              : r.targets;
             for (const ct of convTargets) {
               if (!ct.alive || ct.spec.side === caster.spec.side) continue;
               if (conv.requireTargetStat) {
@@ -809,7 +810,7 @@ export function installSkillOps(ctx: BattleContext): void {
               `${baseTitle} -버프 해제`,
               notes.length > 0
                 ? notes.map((n) => n.text).join(" / ")
-                : `${orderedEnemyTargets.map((t) => t.spec.name).join(", ")} 대상 해제 없음`,
+                : `${r.orderedEnemyTargets.map((t) => t.spec.name).join(", ")} 대상 해제 없음`,
               caster,
               undefined,
               notes
@@ -848,13 +849,13 @@ export function installSkillOps(ctx: BattleContext): void {
             skill.targetMaxHpCoeffPerHit === 0;
 
           for (let h = 0; h < skill.hits; h++) {
-            for (const target of orderedEnemyTargets) {
+            for (const target of r.orderedEnemyTargets) {
               if (!target.alive) continue;
               const hitDecision = hitTable.byTarget.get(target.spec.unitId);
               const targetHadCamouflage = target.fifoMods.some((m) => m.stat === "camouflage");
               const hitIsMiss = targetHadCamouflage || (hitDecision ? !hitDecision.hit : false);
               const defSnap = computeUnitCombatSnapshot(target);
-              const hookCond = getPreHitConditionalMult(caster, target, skill, orderedEnemyTargets.length);
+              const hookCond = getPreHitConditionalMult(caster, target, skill, r.orderedEnemyTargets.length);
               const bonus = evalBonusDamage(caster, target, skill, h, ctx.units);
 
               let rawHitDmg = 0;
@@ -867,13 +868,13 @@ export function installSkillOps(ctx: BattleContext): void {
                 baseBd = {
                   attackerName: caster.spec.name,
                   defenderName: target.spec.name,
-                  atk: casterSnap.atk,
+                  atk: r.casterSnap.atk,
                   def: defSnap.def,
                   defIgnorePct: 100,
                   atkCoeff: 0,
                   hpCoeff: 0,
                   defMult: 1,
-                  critDamage: casterSnap.critDamage,
+                  critDamage: r.casterSnap.critDamage,
                   resilience: defSnap.resilience,
                   cbMult: 1,
                   weakMult: 1,
@@ -895,7 +896,7 @@ export function installSkillOps(ctx: BattleContext): void {
                 const single = computeSingleHitDamage({
                   attacker: caster,
                   defender: target,
-                  atkSnap: casterSnap,
+                  atkSnap: r.casterSnap,
                   defSnap,
                   rng: ctx.rng,
                   atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff + bonus.extraAtkCoeff) * powerScale,
@@ -911,12 +912,12 @@ export function installSkillOps(ctx: BattleContext): void {
                   isPenetrate: hookCond.forcePenetrate,
                   isGuaranteedCrit: skill.isGuaranteedCrit,
                   isGuaranteedWeak: skill.isGuaranteedWeak,
-                  weakRolled: actionIsWeak,
+                  weakRolled: r.actionIsWeak,
                   isExecution: skill.isExecution,
                   isMiss: hitIsMiss,
                   precomputedMiss: hitIsMiss,
                   isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-                  aoeTargetCount: orderedEnemyTargets.length,
+                  aoeTargetCount: r.orderedEnemyTargets.length,
                 });
                 rawHitDmg = single.damage;
                 singleMiss = single.isMiss;
@@ -929,7 +930,7 @@ export function installSkillOps(ctx: BattleContext): void {
                 if (
                   !isSkillFixed &&
                   defSnap.hasSuperiority &&
-                  casterSnap.atk < defSnap.atk &&
+                  r.casterSnap.atk < defSnap.atk &&
                   !hitDecision?.superiorityDebuffEnqueued
                 ) {
                   if (hitDecision) hitDecision.superiorityDebuffEnqueued = true;
@@ -957,8 +958,8 @@ export function installSkillOps(ctx: BattleContext): void {
               );
               if (fullBreakdown) {
                 breakdowns.push(fullBreakdown);
-                if (fullBreakdown.finalHpLoss > 0 && caster.alive && casterSnap.lifestealPct > 0) {
-                  const lsHeal = Math.round((fullBreakdown.finalHpLoss * casterSnap.lifestealPct) / 100);
+                if (fullBreakdown.finalHpLoss > 0 && caster.alive && r.casterSnap.lifestealPct > 0) {
+                  const lsHeal = Math.round((fullBreakdown.finalHpLoss * r.casterSnap.lifestealPct) / 100);
                   if (lsHeal > 0) {
                     ctx.applyHeal(caster, caster, lsHeal, "흡혈");
                   }
@@ -1013,7 +1014,7 @@ export function installSkillOps(ctx: BattleContext): void {
             }
           }
 
-          for (const target of orderedEnemyTargets) {
+          for (const target of r.orderedEnemyTargets) {
             target.customCounters["attack_actions_taken"] =
               (target.customCounters["attack_actions_taken"] || 0) + 1;
             if (skill.executionSpec && target.alive && checkHitTableForOp(target).hit) {
@@ -1031,7 +1032,7 @@ export function installSkillOps(ctx: BattleContext): void {
                 if (!et.alive) continue;
                 const prevEtDeath = prevDeathCountMap.get(et.spec.unitId) ?? et.deathCount;
                 const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
-                const atkLim = Math.floor(casterSnap.atk * (ex.atkCapPct / 100));
+                const atkLim = Math.floor(r.casterSnap.atk * (ex.atkCapPct / 100));
                 if (et.hp <= hpLim && et.hp <= atkLim) {
                   const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
                   notes.push({
@@ -1058,8 +1059,8 @@ export function installSkillOps(ctx: BattleContext): void {
             kindLog,
             `${baseTitle} -데미지`,
             totalDmg > 0
-              ? `${targets.map((t) => t.spec.name).join(", ")}에게 총 ${totalDmg.toLocaleString()} 피해`
-              : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
+              ? `${r.targets.map((t) => t.spec.name).join(", ")}에게 총 ${totalDmg.toLocaleString()} 피해`
+              : `${r.targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
             caster,
             breakdowns,
             notes
@@ -1094,11 +1095,11 @@ export function installSkillOps(ctx: BattleContext): void {
 
     // 주 대상과 같은 열 적군 피해 (Mac2): DB 의 두 번째 피해 op 가 이 '-데미지' 를 가져가 macro_2 안 원문 순서(홍염 → 피해)로 실행
     const splash = skill.rowSplash;
-    if (hasAttackPortion && splash && isSingleTargetSkill) {
+    if (hasAttackPortion && splash && r.isSingleTargetSkill) {
       microSpecs.push({
         suffix: "-데미지",
         runPart: (notes) => {
-          const main = orderedEnemyTargets[0];
+          const main = r.orderedEnemyTargets[0];
           if (!main) return;
           const rowTargets = ctx.getAliveSide(main.spec.side).filter((u) => u.spec.unitId !== main.spec.unitId && u.spec.row === main.spec.row);
           if (rowTargets.length === 0) return;
@@ -1209,7 +1210,7 @@ export function installSkillOps(ctx: BattleContext): void {
       microSpecs.push({
         suffix: utilLabel,
         runPart: (notes) => {
-          for (const target of orderedEnemyTargets) {
+          for (const target of r.orderedEnemyTargets) {
             if (target.alive && checkHitTableForOp(target).hit) {
               if (skill.detonateBombs) {
                 const bombs = target.fifoMods.filter((m) => m.stat === "bomb");
@@ -1240,7 +1241,7 @@ export function installSkillOps(ctx: BattleContext): void {
               if (!hasAttackPortion) {
                 if (skill.dispelEnemyBuffCount > 0) {
                   const dCnt = ctx.dispelEnemyBuffs(target, skill.dispelEnemyBuffCount, caster);
-                  totalDispelled += dCnt;
+                  r.totalDispelled += dCnt;
                   if (dCnt > 0) dispelledByTarget.set(target.spec.unitId, (dispelledByTarget.get(target.spec.unitId) || 0) + dCnt);
                 }
                 if (skill.reduceEnemyBuffTurns > 0) {
@@ -1261,7 +1262,7 @@ export function installSkillOps(ctx: BattleContext): void {
             `${baseTitle} ${utilLabel}`,
             notes.length > 0
               ? notes.map((n) => n.text).join(" / ")
-              : `${targets.map((t) => t.spec.name).join(", ")} 대상 처리`,
+              : `${r.targets.map((t) => t.spec.name).join(", ")} 대상 처리`,
             caster,
             undefined,
             notes
@@ -1276,7 +1277,7 @@ export function installSkillOps(ctx: BattleContext): void {
       microSpecs.push({
         suffix: "-출혈 폭발",
         runPart: (notes) => {
-          for (const target of orderedEnemyTargets) {
+          for (const target of r.orderedEnemyTargets) {
             if (!target.alive) continue;
             const bleeds = target.fifoMods.filter((m) => m.stat === "bleed" || m.stat === "split_bleed");
             if (bleeds.length === 0) continue;
@@ -1320,7 +1321,7 @@ export function installSkillOps(ctx: BattleContext): void {
         perDispelledBuff: Boolean(app.mod.perDispelledBuff),
         runPart: (notes) => {
           if (skill.hits >= 2) {
-            for (const target of orderedEnemyTargets) {
+            for (const target of r.orderedEnemyTargets) {
               if (target.alive && checkHitTableForOp(target).hit) {
                 for (const m of target.fifoMods) {
                   if (m.stat === "concussion") {
@@ -1336,7 +1337,7 @@ export function installSkillOps(ctx: BattleContext): void {
             `${baseTitle} ${modSuffix}`,
             notes.length > 0
               ? notes.map((n) => n.text).join(" / ")
-              : `${targets.map((t) => t.spec.name).join(", ")} ${app.mod.label} 적용 없음`,
+              : `${r.targets.map((t) => t.spec.name).join(", ")} ${app.mod.label} 적용 없음`,
             caster,
             undefined,
             notes
@@ -1513,7 +1514,7 @@ export function installSkillOps(ctx: BattleContext): void {
           for (const intr of item.interrupts) {
             const needDispel =
               intr.spec.perDispelledBuff || intr.op.condition.includes("해제한 버프");
-            if (needDispel && totalDispelled <= 0) continue;
+            if (needDispel && r.totalDispelled <= 0) continue;
             ctx.queue.pushInterruptOp(
               () => {
                 if (!caster.alive) return;
