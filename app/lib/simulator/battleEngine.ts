@@ -2477,13 +2477,27 @@ export function runNvsNBattle(params: {
         const snap = computeUnitCombatSnapshot(defender);
         // 원문에 '권능 발동 시 … 보호막' 이 없으면 보호막 없음. 반지 권능 = 반지 설명 수치·[해제 불가], 발동 시점 전투 공격력 기준
         const shieldVal = auth.shieldAtkRatio > 0 ? Math.max(100, Math.floor(snap.atk * auth.shieldAtkRatio)) : 0;
+        const lifeAtAuthority = defender.deathCount;
         const emit = () => {
           defender.customCounters["authority_action_guard"] = 0;
+          // 권능으로 버틴 뒤 같은 macro op 에서 처형 등으로 사망: 권능은 쓴 것으로 두고 보호막·'권능 발동 시' 효과는 없음 (사망 = 대기 항목 제거)
+          if (!defender.alive || defender.deathCount !== lifeAtAuthority) {
+            pushLog("survival", `${defender.spec.name} 권능 발동`, "생명력 1로 버텼으나 같은 공격에서 사망 → 보호막·권능 발동 시 효과 없음", defender);
+            return;
+          }
+          const before = defender.shield;
           if (shieldVal > 0) applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막", Boolean(auth.shieldUndispellable));
+          const got = defender.shield > before;
           pushLog(
             "survival",
             `${defender.spec.name} 권능 발동!`,
-            shieldVal > 0 ? `생명력 1로 생존 + 보호막 ${shieldVal.toLocaleString()} 획득` : "생명력 1로 생존",
+            shieldVal <= 0
+              ? "생명력 1로 생존"
+              : got
+                ? `생명력 1로 생존 + 보호막 ${defender.shield.toLocaleString()} 획득`
+                : before >= shieldVal
+                  ? `생명력 1로 생존 (보호막 ${shieldVal.toLocaleString()} 은 현재 남은 보호막 ${before.toLocaleString()} 이하라 적용 안 됨)`
+                  : `생명력 1로 생존 (보호막 ${shieldVal.toLocaleString()} 적용 안 됨: 버프 차단 등)`,
             defender
           );
           onSurvivalTriggeredHeroHook(hookRt, defender, "authority");
