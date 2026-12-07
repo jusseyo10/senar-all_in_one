@@ -42,6 +42,7 @@ flowchart LR
 - 모든 상태와 함수는 **전투 상황 상자** `ctx`(`battle/context.ts` 의 `BattleContext`) 에 들어 있습니다. 파일마다 `installX(ctx)` 가 자기 함수를 `ctx.<이름>` 으로 등록하고, 서로 `ctx.<이름>` 으로 부릅니다.
 - 큐(끼어들기·적재·행동 정산 묶음·macro/스킬 끝 대기열)는 **큐 객체** `ctx.queue`(`BattleQueue`) 하나로 모았습니다.
 - 스킬 op 처리(D 3단계): 예전 1,546줄 `buildSkillMicroOps` 를 **op 처리기 표**로 바꿨습니다. 새 op 종류 추가 = 처리기 함수 하나(`(r: SkillOpRun) => void`, `r.microSpecs` 에 실행 단계 넣기) + `skillOpTable.ts` 표에 한 줄(+ DB op 와 짝지을 규칙이 필요하면 `SKILL_OP_CLAIM` 에 한 줄). 표 순서를 바꾸면 결과가 달라집니다.
+- 스킬 본문(D 3단계): 끼어든 행동(연속 발동·반격·엄호·협공·조건 발동·막기 반응)이 쓰는 `executeSkillBody`(예전 780줄)도 **처리기 표**로 바꿨습니다. 앞(행동 시간·시전·대상 고르기) → `skillBodyTable.ts` 표 9줄 차례로 → 로그·정산. 새 처리 추가 = `(r: SkillBodyRun) => void` 함수 하나 + 표에 한 줄.
 - 공개 이름은 그대로: `runNvsNBattle`, `canCastSkill`(둘 다 `battleEngine.ts` 에서 import). 로그·상태 사진 모양(`simTypes.ts`)도 그대로.
 
 | 파일 | 줄 수 | 하는 일 |
@@ -52,7 +53,11 @@ flowchart LR
 | `battle/turnLoop.ts` | 129 | 턴 반복 (스킬 턴 → 기본 공격 턴, 끝날 때까지) |
 | `battle/turn.ts` | 463 | 스킬 고르기, 쿨타임 경과, 개인 턴, 기본 공격 순서, 종료 판정, CC 시 예약 취소 |
 | `battle/queue.ts` | 250 | 큐 함수: 끼어들기·적재 넣기, 행동 정산 ①②③, 턴 큐 실행 |
-| `battle/skillExec.ts` | 943 | 스킬 실행 (선언·적중 사건·막기·반격 판정·스킬 본문) |
+| `battle/skillExec.ts` | 154 | 스킬 실행 (선언·적중 사건·막기·반격 판정), 스킬 본문 `executeSkillBody` = 준비 → 처리기 표 → 로그·정산 |
+| `battle/skillBodyTable.ts` | 29 | **스킬 본문 처리기 표** `SKILL_BODY_STEPS`(9줄, 순서 = 실행 순서) |
+| `battle/skillBodyRun.ts` | 403 | 스킬 본문 실행 상태 `SkillBodyRun`, 준비(`beginSkillBody`: 행동 시간·쿨타임/각성·약점 선판정·대상)·효과 묶음 걸기(`applyModGroup`)·로그(`finishSkillBody`)·정산(`settleSkillBody`: 끼인 스택·영웅 훅·적중 방송·macro/스킬 끝) |
+| `battle/skillBodySteps.ts` | 241 | 처리기: 부활·회복·보호막·아군 해제/쿨 감소·피해 없는 적 해제·피해 전 효과·생명력 전환·피해 후 효과 |
+| `battle/skillBodyDamage.ts` | 294 | 처리기: 적 타격(타수 루프·빗나감/우위·흡혈), 타격 뒤 해제·처형·처치 판정 |
 | `battle/skillOps.ts` | 170 | 스킬 하나 → 실행 단계(BattleQueueOp): 실행 상태 만들기 → op 처리기 표 차례로 → DB op 순서·macro 번호로 묶기(해석기) |
 | `battle/skillOpTable.ts` | 74 | **op 처리기 표** `SKILL_OP_HANDLERS`(18줄, 순서 = 실행 단계 기본 순서) + DB op 종류 짝짓기 표 `SKILL_OP_CLAIM` |
 | `battle/skillOpRun.ts` | 523 | 스킬 하나 실행 상태 `SkillOpRun`(대상·적중표·해제 수·처치 목록 등)과 공용 도우미(첫 실행 준비·효과 붙이기·마무리 후속) |
