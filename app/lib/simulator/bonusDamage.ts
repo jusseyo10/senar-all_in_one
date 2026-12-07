@@ -9,7 +9,7 @@
  */
 import type { CompiledSkillSpec, EditableMicroOp, UnitState } from "./simTypes";
 import { computeUnitCombatSnapshot } from "./formulas";
-import { countTargetStatuses } from "./targetStatus";
+import { countTargetStatuses, hasBurnStatus } from "./targetStatus";
 
 export interface BonusDamageResult {
   extraAtkCoeff: number;
@@ -22,7 +22,7 @@ export interface BonusDamageResult {
 const ZERO: BonusDamageResult = { extraAtkCoeff: 0, extraDefCoeff: 0, extraTargetMaxHpCoeff: 0, onCritAtkCoeff: 0, onWeakAtkCoeff: 0 };
 
 function hasStatus(u: UnitState, name: string): boolean {
-  if (name === "화상") return u.fifoMods.some((m) => m.stat === "burn" || m.stat === "flame" || m.label.includes("화상"));
+  if (name === "화상") return hasBurnStatus(u);
   return u.fifoMods.some((m) => m.label.includes(name)) || u.permanentMods.some((m) => m.label.includes(name));
 }
 

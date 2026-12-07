@@ -1,3 +1,5 @@
+import type { EffectDetail } from "./effectDetail";
+
 /**
  * 효과 사전 sub-op (사용자 결정 2026-12-05)
  *
@@ -501,13 +503,22 @@ export function getEffectEntry(effect: string): DictEntry | undefined {
  * 효과 사전으로 그 효과의 스탯 sub-op 값을 구한다 (스킬 상세 > 사전 기본값).
  * 사전에 없거나 스탯 sub-op 가 없으면 null (호출한 쪽이 예전 방식으로 읽음).
  */
-export function dictEffectStats(effect: string, skillRaw: string | null | undefined): Array<{ stat: string; value: number; from: "skill" | "dict" }> | null {
+export function dictEffectStats(effect: string, detail: EffectDetail | null | undefined): Array<{ stat: string; value: number; from: "skill" | "dict" }> | null {
   const e = getEffectEntry(effect);
   if (!e?.rec?.subOps?.some((o) => o.kind === "stat")) return null;
-  const para = detailParagraph(skillRaw, effect);
-  // 스킬 상세가 있는데 사전 문형과 다르게 쓰여 있으면(예: '20% 자신/23% 아군 전열') 사전 기본값 대신 예전 방식으로 읽음
-  if (para && !readSlotValues(e.template, para) && new RegExp(PH.source).test(e.template)) return null;
-  return resolveStatSubOps(e.rec, e.template, para);
+  // 스킬 상세가 있는데 사전 문형과 다르게 쓰여 있으면(예: '20% 자신/23% 아군 전열') 사전 기본값 대신 상세 스탯(detail.stats)
+  if (detail?.slotsMismatch) return null;
+  return statSubOpsWithSlots(e.rec, detail?.slots ?? null);
+}
+/** 효과 사전 스탯 sub-op + 자리표시 값 (스킬 상세 > 사전 기본값) */
+function statSubOpsWithSlots(rec: EffectSubOpsRecord, vals: Record<string, number> | null): Array<{ stat: string; value: number; from: "skill" | "dict" }> {
+  const out: Array<{ stat: string; value: number; from: "skill" | "dict" }> = [];
+  for (const o of rec.subOps) {
+    if (o.kind !== "stat") continue;
+    if (o.slot && vals && vals[o.slot] !== undefined) out.push({ stat: o.key, value: (o.sign ?? 1) * vals[o.slot], from: "skill" });
+    else if (o.value !== undefined) out.push({ stat: o.key, value: o.value, from: "dict" });
+  }
+  return out;
 }
 
 /** 엔진 규칙 sub-op 의 수치 (스킬 상세 > 사전 기본값). 자리표시 이름 → 값 */
@@ -528,11 +539,11 @@ export const ENGINE_READS_MECH_PARAMS: Record<string, string[]> = {
 };
 
 /** 효과의 하위 부여 목록 (값 = 그 스킬 상세 > 사전). 엔진이 부여를 이 목록대로 실행 */
-export function dictGrants(effect: string, skillRaw?: string | null): EffectSubOp[] {
+export function dictGrants(effect: string, detail?: EffectDetail | null): EffectSubOp[] {
   const e = getEffectEntry(effect);
   const grants = (e?.rec?.subOps || []).filter((o) => o.kind === "grant");
   if (!grants.length || !e) return grants;
-  const fromSkill = readSlotValues(e.template, detailParagraph(skillRaw, effect));
+  const fromSkill = detail?.slots ?? null;
   if (!fromSkill) return grants;
   return grants.map((g) => {
     const r = { ...g } as unknown as Record<string, unknown>;
@@ -544,7 +555,7 @@ export function dictGrants(effect: string, skillRaw?: string | null): EffectSubO
   });
 }
 
-export function dictMechanicParams(effect: string, skillRaw?: string | null): Record<string, number> {
+export function dictMechanicParams(effect: string, detail?: EffectDetail | null): Record<string, number> {
   const e = getEffectEntry(effect);
   const out: Record<string, number> = {};
   const mech = e?.rec?.subOps?.find((o) => o.kind === "mechanic");
@@ -558,7 +569,7 @@ export function dictMechanicParams(effect: string, skillRaw?: string | null): Re
       if (slot && v !== undefined && out[slot] === undefined) out[slot] = vk === "value" ? Math.abs(v) : v;
     }
   }
-  const fromSkill = e ? readSlotValues(e.template, detailParagraph(skillRaw, effect)) : null;
+  const fromSkill = e ? detail?.slots ?? null : null;
   if (fromSkill) for (const [k, v] of Object.entries(fromSkill)) if (k in out || !mech) out[k] = v;
   return out;
 }
@@ -571,12 +582,12 @@ export interface EffectPlan {
  * 효과를 걸 때 할 일 전체 (위치별 스탯·자체 턴·부여 순간 동작). 사전에 동작(action)·위치·자체 턴 sub-op 가 없으면 null
  * (그런 효과는 customEffectStats 의 중첩 스탯 경로를 그대로 씀). 값: 스킬 상세 > 사전 기본값
  */
-export function dictEffectPlan(effect: string, skillRaw: string | null | undefined): EffectPlan | null {
+export function dictEffectPlan(effect: string, detail: EffectDetail | null | undefined): EffectPlan | null {
   const e = getEffectEntry(effect);
   const subs = e?.rec?.subOps ?? [];
   // 하위 부여(grant)는 본체 규칙이 발동할 때 쓰는 것이라 부여 순간 계획에 넣지 않음
   if (!subs.some((o) => o.kind !== "grant" && (o.kind === "action" || o.row || o.turns !== undefined || o.turnsSlot))) return null;
-  const vals = readSlotValues(e!.template, detailParagraph(skillRaw, effect)) ?? {};
+  const vals = detail?.slots ?? {};
   const pick = (slot: string | undefined, dflt: number | undefined) => (slot && vals[slot] !== undefined ? vals[slot] : dflt);
   const plan: EffectPlan = { stats: [], actions: [] };
   for (const o of subs) {

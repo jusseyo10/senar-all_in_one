@@ -21,9 +21,11 @@ import type {
   UnitState,
   WatchTriggerCode,
 } from "./simTypes";
-import type { HookRuntime } from "./heroHooks";
+import type { HookRuntime, OpTiming } from "./simTypes";
+import { OP_CLASS_DEFAULT_TIMING, type OpClass } from "./opClass";
 import { computeUnitCombatSnapshot } from "./formulas";
 import { dictEffectPlan, dictEffectStats, dictMechanicParams, getEffectEntry } from "./effectSubOps";
+import { detailFor, extractEffectDetails, parseDelayedBody, type EffectDetail } from "./effectDetail";
 
 /** 방호로 넘어간 피해 = 방호자의 별도 적중 1회 ('아군 N회 적중' 카운터). [잠정] 인게임 관찰(사용자 2026-12-06, 추가 확인 예정): 리 방호 중 전체기 1번 = 2회 */
 const GUARD_HIT_COUNTS_AS_ALLY_HIT = true;
@@ -136,9 +138,11 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
   if (code === "on_authority" && op.opKind === "shield" && op.targetSide === "self") return "권능 보호막(survival.authority)";
   if (code === "on_revive") {
     // 부활 자체·부활 시 생명력·무효화·위장·각성 게이지: survival.revive 가 처리
+    // 아군 대상(칼 헤론 6초월 '아군(공격형) 자신 부활 시 무효화')은 감시표 directOps 로
+    const selfOnly = !op.targetSide || op.targetSide === "self";
     if (op.opKind === "revive") return "부활(survival.revive)";
-    if (op.opKind === "survival" && /피해 무효화|위장/.test(name)) return "부활 시 무효화·위장(survival.revive)";
-    if (op.opKind === "awakening_gauge") return "부활 시 각성 게이지(survival.revive)";
+    if (selfOnly && op.opKind === "survival" && /피해 무효화|위장/.test(name)) return "부활 시 무효화·위장(survival.revive)";
+    if (selfOnly && op.opKind === "awakening_gauge") return "부활 시 각성 게이지(survival.revive)";
   }
   // 불굴 발동 시 회복: survival.indomitable.healAtkCoeff 가 처리
   if (code === "on_indomitable" && op.opKind === "heal" && heroName === "동영") return "불굴 회복(survival.indomitable)";
@@ -205,8 +209,10 @@ export type WatchEvent =
 
 export interface WatchRuntime extends HookRuntime {
   /** 포털에서 고른 발동 시점에 실행 (battleEngine.runAtTiming) */
-  runAtTiming?: (timing: import("./opTiming").OpTiming | string, fn: () => void, owner: UnitState, label: string) => void;
+  runAtTiming?: (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => void;
   getTurn: () => number;
+  /** 지금 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (getTurn 은 스킬 턴과 첫 기본 공격 턴이 같은 번호라 따로) */
+  getPhase?: () => number;
   dispelAllyDebuffs: (target: UnitState, count: number) => number;
 }
 
@@ -217,6 +223,8 @@ interface WatchState {
   firedBattle: number;
   roundIdx: number;
   firedRound: number;
+  phaseIdx: number;
+  firedPhase: number;
   altCount?: number;
   /** 스킬 호출이 행동 제어로 취소되어 대기 중: 다음 같은 사건 때 발동 (바엘·태오 확인, 선란은 추정, 사용자 2026-12-06) */
   pending?: boolean;
@@ -225,132 +233,36 @@ interface WatchState {
 
 
 
-/* ---------------- 영웅 고유 효과: 부가효과 상세내용 글 → 스탯 ---------------- */
-const DETAIL_STATS: Array<[RegExp, string, number]> = [
-  [/주는\s*마법\s*피해량이\s*(\d+(?:\.\d+)?)%\s*증가/, "magic_dmg_up_pct", 1],
-  [/주는\s*물리\s*피해량이\s*(\d+(?:\.\d+)?)%\s*증가/, "phys_dmg_up_pct", 1],
-  [/주는\s*피해량이\s*(\d+(?:\.\d+)?)%\s*증가/, "dmg_up_pct", 1],
-  [/받는\s*물리\s*피해(?:량)?가?이?\s*(\d+(?:\.\d+)?)%\s*감소/, "phys_vuln_pct", -1],
-  [/받는\s*물리\s*피해(?:량)?가?이?\s*(\d+(?:\.\d+)?)%\s*증가/, "phys_vuln_pct", 1],
-  [/받는\s*마법\s*피해(?:량)?가?이?\s*(\d+(?:\.\d+)?)%\s*증가/, "magic_vuln_pct", 1],
-  [/받는\s*피해량이\s*(\d+(?:\.\d+)?)%\s*감소/, "dr_pct", 1],
-  [/마법\s*공격력이\s*(\d+(?:\.\d+)?)%\s*증가/, "magic_atk_pct", 1],
-  [/물리\s*공격력이\s*(\d+(?:\.\d+)?)%\s*증가/, "phys_atk_pct", 1],
-  [/치명타\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/, "crit_rate_pct", 1],
-  [/치명타\s*피해가\s*(\d+(?:\.\d+)?)%\s*증가/, "crit_dmg_pct", 1],
-  [/(?<![가-힣])방어력이\s*(\d+(?:\.\d+)?)%\s*증가/, "def_pct", 1],
-  [/효과\s*저항이\s*(\d+(?:\.\d+)?)%\s*증가/, "effect_resist_pct", 1],
-  [/방어력을\s*(\d+(?:\.\d+)?)%\s*무시/, "def_ignore_pct", 1],
-  [/약점\s*공격\s*확률이\s*(\d+(?:\.\d+)?)%\s*증가/, "weak_rate_pct", 1],
-  // 용이무모 '단, 마법 공격력이 7% 감소합니다' (같은 스탯의 증가가 앞에 없을 때만)
-  [/마법\s*공격력이\s*(\d+(?:\.\d+)?)%\s*감소/, "magic_atk_pct", -1],
-  [/물리\s*공격력이\s*(\d+(?:\.\d+)?)%\s*감소/, "phys_atk_pct", -1],
-  // 내비치는 세계 '자신의 모든 공격에 관통 효과가 적용' (수치 없음 = 1)
-  [/모든\s*공격에\s*관통\s*효과가\s*적용/, "always_penetrate", 1],
-];
-/** 스킬 원문의 '부가효과 상세내용' 에서 효과 이름 단락을 찾아 스탯 목록으로 */
-const UPGRADE_WORDS: Array<[RegExp, string]> = [
-  [/물리\s*피해량\s*증가/, "phys_dmg_up_pct"],
-  [/마법\s*피해량\s*증가/, "magic_dmg_up_pct"],
-  [/피해량\s*증가/, "dmg_up_pct"],
-  [/치명타\s*확률\s*증가/, "crit_rate_pct"],
-  [/효과\s*저항\s*증가/, "effect_resist_pct"],
-  [/물리\s*공격력\s*증가/, "phys_atk_pct"],
-  [/마법\s*공격력\s*증가/, "magic_atk_pct"],
-  [/물리\s*취약/, "phys_vuln_pct"],
-  [/마법\s*취약/, "magic_vuln_pct"],
-];
-/** '스킬 강화 효과 - 효과 상승 : 물리 피해량 증가 13%' 가 중첩 효과의 1중첩 수치를 올림 (스니퍼 사냥술 11 → 13) */
-function applyEnhanceUpgrade(raw: string, effect: string, out: Array<{ stat: string; value: number }>, enhanced: boolean, transcendence: number) {
-  let inEnh = false;
-  for (const ln of raw.split(/\r?\n/)) {
-    if (/^스킬\s*강화\s*효과/.test(ln)) { inEnh = enhanced; continue; }
-    const tm = ln.match(/^(\d+)초월\s*효과/);
-    if (tm) { inEnh = Number(tm[1]) <= transcendence; continue; }
-    if (/^부가\s*효과\s*상세/.test(ln)) break;
-    if (!inEnh) continue;
-    const m = ln.match(/효과\s*상승\s*:\s*(.+?)\s*(?:효과\s*)?(\d+(?:\.\d+)?)%/);
-    if (!m) continue;
-    const br = m[1].match(/\[([^\]]+)\]/);
-    if (br && br[1].replace(/\s+/g, "") !== effect.replace(/\s+/g, "")) continue;
-    const hit = UPGRADE_WORDS.find(([re]) => re.test(m[1]));
-    const o = hit && out.find((x) => x.stat === hit[1]);
-    if (o) o.value = Math.sign(o.value || 1) * Number(m[2]);
+/* ---------------- 영웅 고유 효과: 상세 칸(op payload.detail) → 스탯 ---------------- */
+/** 고유 효과 1중첩 스탯 = 효과 사전 sub-op(자리표시 값: 스킬 상세 > 사전) 또는 상세 스탯, 강화·초월 '효과 상승' 반영 */
+export function customEffectStats(detail: EffectDetail | null | undefined, effect: string, enhanced = false, transcendence = 0): Array<{ stat: string; value: number }> {
+  const fromDict = dictEffectStats(effect, detail);
+  const out = fromDict && fromDict.length ? fromDict.map(({ stat, value }) => ({ stat, value })) : (detail?.stats ?? []).map((x) => ({ ...x }));
+  for (const u of detail?.upgrades ?? []) {
+    if (u.enh ? !enhanced : (u.t ?? 99) > transcendence) continue;
+    const o = out.find((x) => x.stat === u.stat);
+    if (o) o.value = Math.sign(o.value || 1) * u.value;
   }
-}
-export function customEffectStats(raw: string | null | undefined, effect: string, enhanced = false, transcendence = 0): Array<{ stat: string; value: number }> {
-  const txt = String(raw || "");
-  // 효과 사전 sub-op 가 있으면 그것으로 (값: 그 스킬 상세 > 사전 기본값), 강화·초월 '효과 상승' 은 아래에서 같이 반영
-  const fromDict = dictEffectStats(effect, txt);
-  if (fromDict && fromDict.length) {
-    const out = fromDict.map(({ stat, value }) => ({ stat, value }));
-    applyEnhanceUpgrade(txt, effect, out, enhanced, transcendence);
-    return out;
-  }
-  const at = txt.search(/부가\s*효과\s*상세/);
-  if (at < 0) return [];
-  const lines = txt.slice(at).split(/\r?\n/);
-  const i = lines.findIndex((l) => l.replace(/^-\s*/, "").replace(/\(중첩\)/, "").trim() === effect);
-  if (i < 0) return [];
-  const body: string[] = [];
-  for (let k = i + 1; k < lines.length && !/^-\s*/.test(lines[k]); k++) body.push(lines[k]);
-  // '주는 마법 피해량이 8% 치명타 확률이 10% 증가합니다' 처럼 한 문장에 둘 → 앞 수치에도 '증가/감소' 붙임
-  const tail = body.join(" ").match(/(증가|감소)합니다/);
-  const text = tail ? body.join(" ").replace(/(\d+(?:\.\d+)?)%\s*,?\s+(?!증가|감소)(?=[가-힣])/g, `$1% ${tail[1]}, `) : body.join(" ");
-  const out: Array<{ stat: string; value: number }> = [];
-  for (const [re, stat, sign] of DETAIL_STATS) {
-    const m = text.match(re);
-    if (m && !out.some((o) => o.stat === stat)) out.push({ stat, value: sign * Number(m[1] ?? 1) });
-  }
-  applyEnhanceUpgrade(txt, effect, out, enhanced, transcendence);
   return out;
+}
+/** 원문 글로 바로 (화면용: Dev 엔진 구조 탭) */
+export function customEffectStatsFromRaw(raw: string | null | undefined, effect: string, enhanced = false, transcendence = 0) {
+  return customEffectStats(detailFor(extractEffectDetails(raw, statOfEffect), effect), effect, enhanced, transcendence);
 }
 /** 지연 버프: 상세 'N턴이 지나 버프가 만료되면, 모든 피해 무효화 [피격 3회]와 물리 공격력 증가 25% 2턴을 획득' → 후속 효과 */
 export function delayedFollowUp(
-  raw: string | null | undefined,
+  detail: EffectDetail | null | undefined,
   effect: string,
   allowDict = true
 ): { nullify: number; mods: Array<{ label: string; stat: string; value: number; turns: number }> } | null {
-  const txt = String(raw || "");
-  const at = txt.search(/부가\s*효과\s*상세/);
-  const lines = at < 0 ? [] : txt.slice(at).split(/\r?\n/);
-  const i = lines.findIndex((l) => l.replace(/^-\s*/, "").trim() === effect);
-  // 그 효과의 설명만 (다음 '- 효과 이름' 줄 전까지). 전엔 뒤 효과(지연 버프) 설명까지 읽어 내비치는 세계가 지연 버프로 잘못 걸렸음
-  const nextHead = i < 0 ? -1 : lines.findIndex((l, k) => k > i && /^-\s*\S/.test(l.trim()));
-  let body = i < 0 ? "" : lines.slice(i + 1, nextHead > i ? nextHead : undefined).join(" ");
+  if (detail?.delayed) return detail.delayed;
   // 스킬 상세에 설명이 없으면 효과 사전 문형 + 엔진 규칙 수치로 (2026-12-06): 사전에서 고친 값이 엔진에 반영
-  if (!/버프가\s*만료되면/.test(body)) {
-    if (allowDict && (!/버프가\s*만료되면/.test(txt) || i < 0)) {
-      const e = getEffectEntry(effect);
-      const vals = dictMechanicParams(effect);
-      if (!e?.template || !Object.keys(vals).length) return null;
-      body = e.template.replace(/\{\{\s*([a-z_]+\d*)\s*\}\}/g, (_m, k: string) => (vals[k] !== undefined ? String(vals[k]) : "0"));
-    }
-  }
-  const m = body.match(/\d+턴이\s*지나\s*버프가\s*만료되면\s*,?\s*(.+?)을?를?\s*획득/);
-  if (!m) return null;
-  const nul = m[1].match(/무효화\s*\[?피격\s*(\d+)회/);
-  const mods: Array<{ label: string; stat: string; value: number; turns: number }> = [];
-  for (const part of m[1].split(/와|과|,/)) {
-    const sm = part.match(/([가-힣 ]+?)\s*(\d+(?:\.\d+)?)%\s*(\d+)턴/);
-    const st = sm && statOfEffect(sm[1].trim());
-    if (sm && st) mods.push({ label: sm[1].trim(), stat: st.stat, value: Number(sm[2]), turns: Number(sm[3]) });
-  }
-  return { nullify: nul ? Number(nul[1]) : 0, mods };
-}
-/** '운명의 실을 3개 보유할 시 … 모든 피해 무효화 [피격 N회]' 같은 모아서 터지는 효과 */
-function customCollectRule(raw: string | null | undefined, effect: string): { need: number; nullify: number; cleanseCc: boolean } | null {
-  const txt = String(raw || "");
-  const at = txt.search(/부가\s*효과\s*상세/);
-  if (at < 0) return null;
-  const lines = txt.slice(at).split(/\r?\n/);
-  const i = lines.findIndex((l) => l.replace(/^-\s*/, "").replace(/\(중첩\)/, "").trim() === effect);
-  if (i < 0) return null;
-  const body = lines.slice(i + 1, i + 4).join(" ");
-  const m = body.match(/(\d+)\s*개\s*보유할\s*시/);
-  const n = body.match(/무효화\s*\[?피격\s*(\d+)회/);
-  if (!m) return null;
-  return { need: Number(m[1]), nullify: n ? Number(n[1]) : 0, cleanseCc: /행동\s*제어\s*해제/.test(body) };
+  if (!allowDict) return null;
+  const e = getEffectEntry(effect);
+  const vals = dictMechanicParams(effect);
+  if (!e?.template || !Object.keys(vals).length) return null;
+  const body = e.template.replace(/\{\{\s*([a-z_]+\d*)\s*\}\}/g, (_m, k: string) => (vals[k] !== undefined ? String(vals[k]) : "0"));
+  return parseDelayedBody(body, statOfEffect) ?? null;
 }
 
 const hasSelfStatus = (u: UnitState, name: string) => {
@@ -363,15 +275,15 @@ export function createWatchTable(rt: WatchRuntime) {
   for (const u of rt.units) {
     for (const g of u.spec.watchGroups ?? []) {
       // '모든 아군 — 자신이 행동 제어에 걸릴 시' 는 이브(소유자)가 걸릴 때 아군 전체 해제, 전투당 1회도 이브 기준 (사용자 확인 2026-12-05)
-      states.push({ owner: u, group: g, count: 0, firedBattle: 0, roundIdx: -1, firedRound: 0 });
+      states.push({ owner: u, group: g, count: 0, firedBattle: 0, roundIdx: -1, firedRound: 0, phaseIdx: -1, firedPhase: 0 });
     }
   }
 
   const roleOk = (st: WatchState) => {
     const c = st.group.macroCondition;
     if (!c || c.type !== "ally_role_min" || !c.role) return true;
-    const roleShort = c.role.replace(/형$/, "");
-    return (st.owner.customCounters[`start_role_${roleShort}`] ?? 0) >= (c.minCount ?? 3);
+    const roles = c.roles?.length ? c.roles : [c.role];
+    return roles.every((r) => (st.owner.customCounters[`start_role_${r.replace(/형$/, "")}`] ?? 0) >= (c.minCount ?? 3));
   };
 
   const matches = (st: WatchState, ev: WatchEvent): boolean => {
@@ -383,9 +295,11 @@ export function createWatchTable(rt: WatchRuntime) {
       case "revive":
         return t === "on_revive" && ev.unit === o;
       case "immortal":
-        return (t === "on_immortal" || (t === "on_revive" && Boolean(st.group.alsoOnImmortal))) && ev.unit === o;
+        // 불사 = 사망 후 생명력 1 고정으로 부활 → '자신 부활 시' 도 발동 (아일린 청천벽력, 사용자 2026-12-06)
+        return (t === "on_immortal" || (t === "on_revive" && !st.group.reviveOnly)) && ev.unit === o;
       case "indomitable":
-        return t === "on_indomitable" && ev.unit === o;
+        // 불굴 상태로 부활도 '부활' → '자신 부활 시' 발동, '불굴 발동 시' 는 불굴 때만 (사용자 2026-12-06)
+        return (t === "on_indomitable" || (t === "on_revive" && !st.group.reviveOnly)) && ev.unit === o;
       case "self_cc":
         return t === "on_self_cc" && ev.unit === o;
       case "dispel":
@@ -411,16 +325,16 @@ export function createWatchTable(rt: WatchRuntime) {
       case "battle_start":
         return t === "self_battle_start";
       case "block":
-        // '상대 공격에 적중당해 막기 성공' (사용자 2026-12-06): 적중이 없는 조건 발동 공격(passive)은 X,
-        // 막기 반응으로 나간 공격을 막아도 다시 반응 X (되받기 방지, 막기 판정 자체는 됨)
-        return t === "on_block_count" && ev.unit === o && ev.attackerTag !== "passive" && ev.attackerTag !== "reaction";
+        // '상대 공격에 적중당해 막기 성공' (사용자 2026-12-06·07): 적중이 없는 조건 발동 공격(passive, 윤건 추가타 등)은 X.
+        // 막기 반응 공격(reaction)은 적중 O → 상대 아리스가 막으면 반응함. 되받기 연쇄는 '턴당 1회'(maxPerTurn)로 끊김
+        return t === "on_block_count" && ev.unit === o && ev.attackerTag !== "passive";
       case "stack":
         return false; // emit 에서 따로 처리
       case "hit_action":
         if (t === "self_hit_received_count") {
           // '한번의 스킬에 한개만 획득 (적의 한번의 공격 이후 발생한 연쇄적 효과로 인한 피격 시 추가로 획득하지 않습니다)' (운명의 실):
           // 적의 연속 발동 공격에 맞아도 얻지 않음
-          if (ev.tag === "chain" && /한\s*번의\s*스킬에\s*한\s*개만/.test(st.group.raw || "")) return false;
+          if (ev.tag === "chain" && Object.values(st.group.details ?? {}).some((d) => d.onePerSkill)) return false;
           return ev.attacker.spec.side !== o.spec.side && ev.hitUnits.includes(o);
         }
         // 아군이 적의 공격에 N회 적중: 자신 제외, 한 행동이 아군 여러 명을 맞혀도 1회 (사용자 규칙 2026-12-05)
@@ -485,6 +399,12 @@ export function createWatchTable(rt: WatchRuntime) {
         st.firedRound = 0;
       }
       if (g.maxPerRound && st.firedRound >= g.maxPerRound) continue;
+      const phase = rt.getPhase ? rt.getPhase() : turn;
+      if (st.phaseIdx !== phase) {
+        st.phaseIdx = phase;
+        st.firedPhase = 0;
+      }
+      if (g.maxPerTurn && st.firedPhase >= g.maxPerTurn) continue;
       if (!force) {
         st.count += ev.type === "hit_action" && st.group.trigger === "ally_hit_received_count" ? allyHitWeight(st.owner, ev) : 1;
         if (st.count < g.need) continue;
@@ -494,6 +414,7 @@ export function createWatchTable(rt: WatchRuntime) {
       }
       st.firedBattle += 1;
       st.firedRound += 1;
+      st.firedPhase += 1;
       schedule(st, ev);
     }
   };
@@ -539,8 +460,14 @@ export function createWatchTable(rt: WatchRuntime) {
       // '자신이 N회 적중당할 시' 도 별개 enqueue (스킬 전체 끝난 뒤 → enqueue 로 합침, 사용자 2026-12-05)
       // 끼어들기 = 행동 정산 묶음 (사용자 2026-12-06): ① 생존 후속(부활·불사·불굴 시, CC 걸릴 시) ③ 그 밖의 상태 변화 반응
       else if (g.queueType === "Interrupt") {
-        const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" ? 1 : 3;
-        rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
+        // '자신 사망 시' = 죽는 순간 → ① (부활 실행·연속 발동보다 먼저, 사용자 2026-12-06 시노부 극독)
+        const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" || g.trigger === "self_death" ? 1 : 3;
+        // 판정 순서(docs/ENGINE_RESOLUTION_ORDER.md, 사용자 2026-12-07): 반응(③) 블록에서 조건이 채워진 '행동'(스킬 호출) 은
+        // 그 순간 적재에 등록 → 앞 블록들이 등록한 자원(사망 −10%·불굴 +40 등) 뒤에 실행 (태오 '적군 4명 사망 시' 흑익만월참)
+        // 기준 = 카운터로 채워지는 행동만 (사용자 2026-12-07: 태오·바엘 = 카운터, 아일린 '부활 시' = 사건 → 끼어들기 그대로)
+        if (tier === 3 && isCounterGroup(g) && watchGroupClass(g) === "action" && OP_CLASS_DEFAULT_TIMING.action === "enqueue")
+          rt.enqueuePostAction(runChecked, st.owner.spec.unitId, g.label);
+        else rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
       }
       else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
   };
@@ -603,14 +530,12 @@ export function createWatchTable(rt: WatchRuntime) {
     const turns = p.durationValue ?? 2;
     const label = `${g.heroName} ${g.label}`;
     // 레벨업(중첩, 성진우): 레벨 1당 모든 공격력 3% (사용자 단순화 2026-12-05), 사망·부활해도 유지
-    const lvM = (op.coeffOrValue || "").match(/(\d+)\s*레벨\s*증가(?:.*?최대\s*(\d+)\s*레벨)?/);
-    if (lvM && (op.opKind === "custom" || op.opKind === "resource_stack")) {
-      const raw = g.raw || "";
-      // 최대 레벨 = op 칸(초월 variant 반영) > 원문. '[레벨업] 최대 40레벨'은 2초월 줄 (전엔 6초월부터로 읽었음)
-      const capUp = owner.spec.transcendence >= 2 ? Number((raw.match(/\[레벨업\]\s*최대\s*(\d+)\s*레벨/) || [])[1] ?? 0) : 0;
-      const cap = (p as { maxStacks?: number }).maxStacks ?? Math.max(capUp, Number(lvM[2] ?? 30));
+    if (name === "레벨업" && (op.opKind === "custom" || op.opKind === "resource_stack")) {
+      // 레벨 수·최대 레벨 = op 칸 (2초월 '[레벨업] 최대 40레벨' 은 op 변형)
+      const pl = p as { amount?: number; maxStacks?: number };
+      const cap = pl.maxStacks ?? 30;
       const prev = owner.customCounters["level_up"] ?? 0;
-      const next = Math.min(cap, prev + Number(lvM[1]));
+      const next = Math.min(cap, prev + Number(pl.amount ?? 1));
       if (next === prev) return;
       owner.customCounters["level_up"] = next;
       owner.permanentMods = owner.permanentMods.filter((m) => m.key !== "level_up");
@@ -621,7 +546,7 @@ export function createWatchTable(rt: WatchRuntime) {
     switch (op.opKind) {
       case "awakening_gauge": {
         const amt = Number(p.amount ?? p.value ?? 0);
-        if (/각성\s*게이지/.test(name) && amt) for (const t of targets) rt.gainAwakening(t, amt);
+        if (/각성\s*게이지/.test(name) && amt) for (const t of targets) rt.gainAwakening(t, amt, label);
         return;
       }
       case "cd_shift": {
@@ -688,7 +613,7 @@ export function createWatchTable(rt: WatchRuntime) {
             rt.addFifoMod(t, owner.spec.unitId, { key: "hp_lock", label: "생명력 고정", kind: "buff", stat: "hp_lock", value: 1, turns, baseChance: 100 });
           } else if (/^링크$/.test(name)) {
             // 링크 감소율 = 부가효과 상세 '균등하게 분배하여 N%만큼 감소' (루디 각성 20%, 아킬라)
-            const lv = Number((String(g.raw || "").match(/링크[^\n]*\n[^\n]*?(\d+(?:\.\d+)?)%만큼\s*감소/) || [])[1] ?? 20);
+            const lv = detailFor(g.details, "링크")?.linkPct ?? 20;
             rt.addFifoMod(t, owner.spec.unitId, { key: "link", label: "링크", kind: "buff", stat: "link", value: lv, turns, baseChance: 100 });
           } else if (/우위/.test(name) && /(\d+)\s*턴\s*증가/.test(op.coeffOrValue || "")) {
             // '우위 1턴 증가, 우위 미보유 시 우위 1턴 (본래 턴 초과 불가)' (선란 스킬 2회)
@@ -755,7 +680,7 @@ export function createWatchTable(rt: WatchRuntime) {
         // 손으로 만든 '각성 게이지 증가 +N' (custom op, 델론즈 각성): resource_stack 과 같게
         if (/각성\s*게이지/.test(name)) {
           const amt = Number(p.amount ?? p.value ?? 0);
-          if (amt) for (const t of targets) rt.gainAwakening(t, amt);
+          if (amt) for (const t of targets) rt.gainAwakening(t, amt, label);
           rt.pushLog("passive_proc", label, `${name} +${amt}`, owner);
           return;
         }
@@ -763,7 +688,8 @@ export function createWatchTable(rt: WatchRuntime) {
         const bracket = [...op.coeffOrValue.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]).find((b) => !/최대|확률|턴|지속|피격|상시|중첩/.test(b));
         const effName2 = (p.effectName || bracket || name).replace(/\s*\d+\s*(?:중첩|레벨).*$/, "").trim();
         // 효과 사전에 위치별 효과·자체 턴·부여 순간 동작이 있는 효과 (불공정 계약·최후의 심판): 사전 sub-op 대로
-        const plan = dictEffectPlan(effName2, g.raw);
+        const det = detailFor(g.details, effName2);
+        const plan = dictEffectPlan(effName2, det);
         if (plan) {
           const opTurns = p.durationType === "turn" && p.durationValue ? Number(p.durationValue) : turns;
           for (const t of targets) {
@@ -801,7 +727,7 @@ export function createWatchTable(rt: WatchRuntime) {
           rt.pushLog("passive_proc", label, `${effName2}: 이미 [상시] 보유 (초월 효과 변경)`, owner);
           return;
         }
-        const collect = customCollectRule(g.raw, effName2);
+        const collect = det?.collect;
         if (collect) {
           // 모아서 터지는 효과 (운명의 실·마력 고치, 사용자 2026-12-06): 획득 = 적중당할 시 감시(1회 카운터),
           // 보유 = 해제 가능한 턴제 버프(중첩, 새로 얻으면 턴 갱신). 만료·버프 해제·사망으로 사라지면 그만큼 다시 모아야 함.
@@ -822,7 +748,7 @@ export function createWatchTable(rt: WatchRuntime) {
               // 소모 시 부여 = 효과 사전 하위 부여 (무효화·행동 제어 해제, 무효화 수치는 op 칸(초월) > 스킬 상세 > 사전)
               const done = rt.applyEffectGrants(effName2, t, {
                 sourceUnitId: owner.spec.unitId,
-                skillRaw: g.raw,
+                detail: det,
                 nullify: "add",
                 override: pp.burstNullify !== undefined ? { "피해 무효화": { value: pp.burstNullify } } : undefined,
               });
@@ -845,13 +771,13 @@ export function createWatchTable(rt: WatchRuntime) {
           return;
         }
         // 지연 버프 (상세 'N턴이 지나 버프가 만료되면, X를 획득'): 만료 시 후속 효과는 heroHooks.onFifoModifierExpired 가 상세를 읽어 실행
-        if (delayedFollowUp(g.raw, effName2)) {
+        if (delayedFollowUp(det, effName2)) {
           for (const t of targets)
             rt.addFifoMod(t, owner.spec.unitId, { key: `delayed_${effName2}`, label: effName2, kind: "buff", stat: "delayed_buff", value: 1, turns, baseChance: 100 });
           rt.pushLog("passive_proc", label, `${targets.map((t) => t.spec.name).join(", ")} ${effName2} (${turns}턴 뒤 후속 효과)`, owner);
           return;
         }
-        const stats = customEffectStats(g.raw, effName2, owner.spec.skillEnhanced !== false, owner.spec.transcendence);
+        const stats = customEffectStats(det, effName2, owner.spec.skillEnhanced !== false, owner.spec.transcendence);
         if (stats.length) {
           const stackM = op.coeffOrValue.match(/(\d+)\s*(?:회\s*)?중첩(?!\])/);
           const maxM = op.coeffOrValue.match(/최대\s*(\d+)\s*중첩/);
@@ -901,6 +827,20 @@ export function createWatchTable(rt: WatchRuntime) {
 
   const runGroup = (owner: UnitState, g: CompiledWatchGroup, forcedEnemy?: UnitState): "cc_cancel" | void => {
     if (!owner.alive && g.trigger !== "self_death") return;
+    // '자신 사망 시' 는 죽은 순간의 효과라 시전자가 쓰러져 있어도 실행 (시노부 극독, 사용자 2026-12-06):
+    // 실행하는 동안만 살아 있는 것으로 두고 끝나면 되돌림 (부활·불사는 그 뒤 정산 ① 에서)
+    if (!owner.alive) {
+      owner.alive = true;
+      try {
+        return runGroupBody(owner, g, forcedEnemy);
+      } finally {
+        owner.alive = false;
+      }
+    }
+    return runGroupBody(owner, g, forcedEnemy);
+  };
+
+  const runGroupBody = (owner: UnitState, g: CompiledWatchGroup, forcedEnemy?: UnitState): "cc_cancel" | void => {
     rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "조건 충족 → 발동", owner);
     // 생명력 교환이 있는 묶음은 교환 대상에게 나머지 효과(회복 불가·버프 차단)를 같이 건다
     const swapOp = g.directOps.find((o) => o.opKind === "hp_swap");
@@ -956,4 +896,14 @@ export function createWatchTable(rt: WatchRuntime) {
   };
 
   return { emit, resetCounters, size: states.length };
+}
+
+/** 카운터(N회·N명·N중첩 셈)를 채워야 발동하는 묶음인지. 사건 하나로 바로 발동(부활 시·사망 시 등)하면 false */
+export function isCounterGroup(g: Pick<CompiledWatchGroup, "need" | "altSkillNeed">): boolean {
+  return (g.need ?? 1) > 1 || !!g.altSkillNeed;
+}
+
+/** 감시 묶음의 종류: 다른 스킬을 통째로 부르면 행동, 아니면 상태 (자원 op 는 실행할 때 따로 적재) */
+export function watchGroupClass(g: Pick<CompiledWatchGroup, "callSkill">): OpClass {
+  return g.callSkill ? "action" : "state";
 }

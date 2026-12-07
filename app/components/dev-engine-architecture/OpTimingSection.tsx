@@ -6,7 +6,7 @@
  * 저장: /api/op-timing (portal_meta op_timing_v1, seed/op-timing.seed.json). 시뮬레이터 엔진이 같은 값을 읽는다.
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { SkillText } from "@/components/dev-skill-ops/DevSkillOpsWorkspace";
+import { SkillText } from "@/components/skill-ops-shared/SkillText";
 import { ACTION_STAGES, OP_TIMINGS, OP_TIMING_LABEL, type OpTiming, type OpTimingItem } from "@/lib/simulator/opTiming";
 
 const GROUP_LABEL: Record<OpTimingItem["group"], string> = {

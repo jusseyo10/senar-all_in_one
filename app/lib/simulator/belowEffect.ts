@@ -18,7 +18,18 @@ export function belowEffectLines(raw: string | null | undefined): string[] {
 
 export function isBelowEffectOp(
   rawOrLines: string | string[] | null | undefined,
-  op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">
+  op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType"> & { payload?: EditableMicroOp["payload"] }
+): boolean {
+  if (!EVENT_TRIGGERS.test(String(op.triggerType || "")) || op.triggerType === "on_battle_start") return false;
+  // op 칸만 본다 (C 5단계 마무리, 0062 payload.belowEffect). 원문 머리줄 판정(belowEffectLines)은 SQL 만들 때만 씀
+  void rawOrLines;
+  return Boolean(op.payload?.belowEffect);
+}
+
+/** 원문 머리줄 판정 (분해기가 op 를 만들 때만, 엔진은 payload.belowEffect) */
+export function isBelowEffectOpText(
+  rawOrLines: string | string[] | null | undefined,
+  op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType"> & { payload?: EditableMicroOp["payload"] }
 ): boolean {
   if (!EVENT_TRIGGERS.test(String(op.triggerType || "")) || op.triggerType === "on_battle_start") return false;
   const lines = Array.isArray(rawOrLines) ? rawOrLines : belowEffectLines(rawOrLines);

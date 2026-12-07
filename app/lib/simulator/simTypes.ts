@@ -1,5 +1,6 @@
 import type { GuideTeamConfig } from "../guideCatalog";
 import type { AccessoryItem, GearSetItem, PetItem } from "../growth";
+import type { SeededRng } from "./prng";
 
 export type SimSide = "ally" | "enemy";
 export type SimFormationKey = "protection" | "balance" | "basic" | "attack";
@@ -286,6 +287,10 @@ export interface CompiledSkillSpec {
   reviveMaxCount?: number;
   reviveWithAuthority?: boolean;
   reviveWithImmortalityTurns?: number;
+  /** 불사 부활 대상 형 (클레미스 각성기: 공격·마법). 없으면 전부 */
+  reviveImmortalRoles?: string[];
+  /** 살아난 아군에게만 거는 행동 제어 면역 턴 (클레미스 각성기) */
+  reviveCcImmuneTurns?: number;
   reviveOnKill?: {
     hpRatio: number;
     count: number;
@@ -293,6 +298,16 @@ export interface CompiledSkillSpec {
     nullifyHits?: number;
     requireAllyRoleAtStart?: { role: string; minCount: number };
   };
+  /** 각성 패시브가 켜진 동안 자기 턴마다 줄어드는 각성 게이지 (아리스 '[각성 게이지 감소] : 25') */
+  awakeningPassiveDecay?: number;
+  /** 해당 스킬로 적군 처치 시 자신에게 보호막 (크리스 '해당 스킬로 적군 처치 시 물리 공격력의 135%만큼 보호막 [3턴 지속]') */
+  shieldOnKill?: { basis: "caster_atk" | "caster_max_hp" | "caster_def"; coeff: number; turns: number };
+  /** op custom '폭탄 폭파' (콜트): 적중 대상의 폭탄 즉시 폭파 */
+  /** 이 스킬 op 들의 효과 상세 칸 (효과 이름 → 수치, op payload.detail 모음) */
+  effectDetails?: Record<string, import("./effectDetail").EffectDetail>;
+  detonateBombs?: boolean;
+  /** op custom '즉사 턴 감소' (아킬라): 적중 대상 즉사 남은 턴 1 감소, 0 이면 사망 */
+  reduceInstantDeathTurns?: boolean;
   shieldBasis?: "caster_atk" | "caster_max_hp" | "caster_def";
   shieldCoeff?: number;
   shieldTurns?: number;
@@ -342,7 +357,8 @@ export interface CompiledSkillSpec {
 }
 
 export interface CompiledSurvivalSpec {
-  authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number };
+  /** shieldUndispellable: 권능 보호막 [해제 불가] (권능 반지 설명) */
+  authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number; shieldUndispellable?: boolean };
   revive?: { hpRatio: number; awGaugeGain?: number; nullifyHits?: number; camouflageTurns?: number };
   immortality?: { turns: number; fromRingOnly?: boolean };
   indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number; /** 적군 사망 시 불굴 피격 횟수 증가 (탄지로 상세 1회, 2초월 2회) */ gainOnEnemyDeath?: number };
@@ -435,9 +451,9 @@ export interface CompiledUnitSpec {
   /** 감시표(CAM) 항목: 트리거로 발동하는 op 묶음 (opWatch.ts) */
   watchGroups?: CompiledWatchGroup[];
   /** 포털에서 고른 권능·부활·불사·불굴 후속 시점 */
-  survivalTiming?: Partial<Record<import("./opTiming").SurvivalKind, import("./opTiming").OpTiming>>;
+  survivalTiming?: Partial<Record<SurvivalKind, OpTiming>>;
   /** 포털에서 고른 횟수 발동(자신 N회 적중당할 시 등) 시점. 키 = countTimingKey */
-  countTiming?: Record<string, import("./opTiming").OpTiming>;
+  countTiming?: Record<string, OpTiming>;
   passiveTeamAuras: Array<{
     target:
       | "all_allies"
@@ -445,8 +461,11 @@ export interface CompiledUnitSpec {
       | "allies_front"
       | "allies_back"
       | "enemies_atk_mag"
-      | "enemies_def_sup_uni";
+      | "enemies_def_sup_uni"
+      /** 전투 시작 시 공격력이 가장 높은 아군 topCount 명 (헤브니아·데이지 상시) */
+      | "allies_highest_atk";
     mod: CompiledModifierTemplate;
+    topCount?: number;
     /** 머리줄 '아군(자신, 방어형, 지원형)': 이 형 아군만 (+ includeSelf 면 자신도) */
     allyRoles?: string[];
     includeSelf?: boolean;
@@ -648,7 +667,12 @@ export interface UnitMiniSnapshot {
     kind: FifoModifier["kind"];
     turns: number;
     stacks: number;
+    /** 버프 해제·디버프 해제로 안 지워짐 (16절 규칙·[해제 불가]·중첩 버프·피해 면역·무효화) */
     undispellable?: boolean;
+    /** 중첩형 (최대 중첩 2 이상) */
+    stackable?: boolean;
+    /** 턴 감소(턴제 버프 감소 등)도 안 받음 */
+    turnReduceImmune?: boolean;
   }>;
   cooldowns: Array<{
     skillName: string;
@@ -860,6 +884,8 @@ export interface MicroOpPayload {
   critDmgBonusPct?: number;
   /** '대상의 현재 생명력에 비례해 최대 N%만큼 피해량 증가' (피해 op): 타격마다 피해 × (1 + N% × 대상 현재 HP 비율) */
   hpRatioUpMaxPct?: number;
+  /** 피해 대상이 1명 줄어들 때마다 N% 피해량 증가 (여포, C 4단계) */
+  perFewerTargetPct?: number;
   /** 위 증가의 대상 상태 조건 ('대상이 [물리 취약] 보유 시', 이브 각성기) */
   hpRatioUpReq?: string;
   /** 모아서 터지는 고유 중첩(운명의 실·마력 고치) 터질 때 무효화 횟수 (없으면 원문 부가효과 상세) */
@@ -900,6 +926,43 @@ export interface MicroOpPayload {
   stacksPerApply?: number;
   stackRefreshMode?: "refresh_all" | "per_instance";
   requireTargetStatus?: string;
+  /** requireTargetStatus 의 최소 중첩 (팔라누스 '[표식] 2중첩 이상일 경우') */
+  requireTargetMinStacks?: number;
+  /** 초월 '쿨타임 감소 : 스킬 쿨타임 N초' = 이 스킬 쿨타임이 N초 (C 5단계 마무리, 0062) */
+  setCooldownSec?: number;
+  /** 무한의 탑·시련의 탑에서만 (벨리카) → 전투 시뮬레이터(PVP)는 건너뜀 */
+  pveOnly?: boolean;
+  /** 아군 쿨타임 감소가 자신도 포함 ('자신, 공격력이 가장 높은 아군'·'자신, 아군 후열 2명') */
+  includeSelf?: boolean;
+  /** 중첩 소모 추가 피해: 소모할 고유 효과·개수 (스니퍼 사냥술·에스파다 마력 정화·카르마 인고·프레이야 신성) */
+  consumeEffect?: string;
+  consumeCount?: number;
+  /** 추가 피해가 각 공격마다 (카르마 인고) */
+  everyHit?: boolean;
+  /** 출혈 폭발 최대 개수 (비담) */
+  maxCount?: number;
+  /** '대상이 보유한 디버프(버프) 1개당 N% 피해량 증가 [최대 K개]' (세인) */
+  perTargetStatusKind?: "debuff" | "buff";
+  perTargetStatusPct?: number;
+  perTargetStatusCap?: number;
+  /** 각성 패시브 각성 게이지 감소 (턴마다) */
+  awakeningPassiveDecay?: number;
+  /** '대상의 공격력이 자신의 공격력보다 낮을 경우' (미스트 즉사). 엔진은 아직 이 조건을 보지 않음(원문 경로와 같음) */
+  atkBelowCaster?: boolean;
+  /** '각 공격마다' 거는 효과 (타격마다 판정) */
+  perHit?: boolean;
+  /** '~시 아래 효과 부여' 머리줄 밑 효과 (별개 enqueue 묶음) */
+  belowEffect?: boolean;
+  /** 표식 대상 고정 (카일 강자 주시·칼 헤론 전뢰의 표식): 공격력이 가장 높은 적 1명, 전투 동안 고정 */
+  /** '해제한 버프 개수만큼'(buff)·'해제한 디버프 1개당'(debuff): 해제한 수만큼 반복 부여 */
+  perDispelled?: "buff" | "debuff";
+  focusMark?: boolean;
+  /** 표식 대상에게 거는 상시 디버프 */
+  focusStats?: Array<{ stat: string; value: number; label: string }>;
+  /** 이 영웅의 모든 단일 적군 공격이 표식 대상을 우선 (카일) */
+  preferAll?: boolean;
+  /** 시전 조건 (관우 '아군에게 해제 가능한 디버프가 있어야 사용 가능') */
+  castPrecondition?: "ally_has_removable_debuff";
   // heal / shield / revive / dispel / shift payload
   basis?: MicroOpScalingBasis;
   amount?: number;
@@ -927,6 +990,8 @@ export interface MacroStartCondition {
   type: "none" | "ally_role_min";
   role?: "공격형" | "마법형" | "방어형" | "지원형" | "만능형";
   minCount?: number;
+  /** 여러 형이 각각 minCount 명 이상 (팔라누스 '방어형, 지원형 영웅이 각각 1명 이상', 0061) */
+  roles?: Array<"공격형" | "마법형" | "방어형" | "지원형" | "만능형">;
 }
 
 export interface EditableMicroOp {
@@ -950,8 +1015,15 @@ export interface EditableMicroOp {
   triggerParam?: string;
   maxPerBattle?: number;
   maxPerRound?: number;
+  /** '턴당 N회 발동': 턴 = 스킬 턴·기본 공격 턴 하나하나 (자기 턴이 아니어도) */
+  maxPerTurn?: number;
   payload?: MicroOpPayload;
   variants?: MicroOpVariant[];
+  /**
+   * 스킬 강화 전 값 (스킬 강화 '효과 상승·확률 상승·턴 상승' 이 바꾼 칸의 원래 값).
+   * 스킬 강화 OFF 면 엔진이 이 값으로 되돌려 쓴다. 강화로 바뀐 칸이 없으면 비어 있음 (C 1.5단계, 2026-12-06)
+   */
+  upgradeBase?: Partial<Pick<EditableMicroOp, "name" | "target" | "targetSide" | "targetSelector" | "targetCount" | "chancePct" | "maxPerBattle" | "payload">>;
 }
 
 export interface HeroSkillMicroOpsOverride {
@@ -1017,6 +1089,8 @@ export type WatchTriggerCode =
 /** 트리거 하나에 묶인 op 들 (같은 스킬·같은 조건 머리줄) */
 export interface CompiledWatchGroup {
   id: string;
+  /** 원래 스킬 op 들의 효과 상세 칸 (효과 이름 → 수치) */
+  details?: Record<string, import("./effectDetail").EffectDetail>;
   heroName: string;
   skillName: string;
   /** 화면·로그용 조건 글 (예: "권능 발동 시") */
@@ -1026,9 +1100,11 @@ export interface CompiledWatchGroup {
   need: number;
   maxPerBattle?: number;
   maxPerRound?: number;
+  /** 턴(스킬 턴·기본 공격 턴 하나하나, 남의 턴 포함)당 발동 상한. '막기 성공 시' 기본 1 (사용자 규칙 2026-12-07) */
+  maxPerTurn?: number;
   queueType: "Interrupt" | "Enqueue";
   /** 포털에서 고른 발동 시점 (없으면 queueType 기본 동작) */
-  timing?: import("./opTiming").OpTiming;
+  timing?: OpTiming;
   macroCondition?: MacroStartCondition;
   /** 적에게 거는 피해·상태이상은 합성 스킬로 기존 스킬 파이프라인에서 실행 */
   skill?: CompiledSkillSpec;
@@ -1051,6 +1127,8 @@ export interface CompiledWatchGroup {
   selfStatus?: string;
   /** on_revive 묶음이 불사 발동에도 반응 (아일린 '자신 부활 시 [청천벽력·진] 발동') */
   alsoOnImmortal?: boolean;
+  /** 원문 '부활 시 X'(자신 없음) = 진짜 부활 때만, 불사·불굴로 살아날 땐 X (선란 우위) */
+  reviveOnly?: boolean;
   /** 각성 패시브 스킬의 op: 각성 패시브가 켜져 있을 때만 (아리스 위태로운 공존) */
   requireAwakeningPassive?: boolean;
 }
@@ -1066,3 +1144,85 @@ export interface GuardSpec {
   /** 'N명' 머리줄 = 무작위, 형 필터 머리줄 = 진형 번호 순 */
   random: boolean;
 }
+
+/**
+ * 발동 시점 값 (설명·라벨·변환은 opTiming.ts). 타입만 여기 둬서 simTypes 가 opTiming 을 가져오지 않게 함
+ */
+export type OpTiming = "instant" | "after_macro" | "settle_1" | "settle_2" | "settle_3" | "enqueue";
+export type SurvivalKind = "authority" | "revive" | "immortality" | "indomitable";
+
+/* 영웅 후크·감시표가 쓰는 전투 실행 함수 묶음 (heroHooks.ts·opWatch.ts 공용, 예전엔 heroHooks.ts 에 있었음) */
+/** 효과 사전 하위 부여(grant) 공통 실행 옵션 (사용자 2026-12-06 '본체 규칙 + 하위 부여') */
+export interface EffectGrantOpts {
+  sourceUnitId: string;
+  /** 시전자 스킬 상세 칸(op payload.detail): 상세 수치가 사전 기본값보다 우선 */
+  detail?: import("./effectDetail").EffectDetail | null;
+  /** 확률 판정: status = 효과 적중·저항 반영(항상 굴림), raw = 확률 그대로(100% 면 굴리지 않음) */
+  roll?: "status" | "raw";
+  /** 피해 무효화: max = 남은 횟수와 큰 쪽, add = 더함 */
+  nullify?: "max" | "add";
+  /** 칸 덮어쓰기 (op 칸·초월 값이 사전·상세보다 우선): 부여 key → 값 */
+  override?: Record<string, { value?: number; turns?: number }>;
+  /** 붙일 버프·디버프 key·이름 (같은 효과 갱신 규칙이 key 로 묶임) */
+  keyOf?: (grantKey: string, stat: string) => string;
+  labelOf?: (grantLabel: string) => string;
+  /** 부여한 버프·디버프를 해제 불가로 (악성 채무 변환 중첩) */
+  undispellable?: boolean;
+}
+
+export interface HookRuntime {
+  /** 상태이상 부여: 시전자 효과 적중 vs 대상 효과 저항으로 굴린 뒤 붙임 (시전자 사망 시 장비·펫·진형 스탯) */
+  applyStatusMod: (src: UnitState, target: UnitState, tpl: CompiledModifierTemplate) => boolean;
+  /** 효과 사전 하위 부여 실행 (holder 대상). 반환 = 로그용 글 목록, 사전에 부여가 없으면 null */
+  applyEffectGrants: (effect: string, holder: UnitState, opts: EffectGrantOpts) => string[] | null;
+  units: UnitState[];
+  rng: SeededRng;
+  turn: number;
+  elapsedSec: number;
+  addFifoMod: (
+    target: UnitState,
+    sourceUnitId: string,
+    tpl: CompiledModifierTemplate
+  ) => boolean;
+  addPermMod: (target: UnitState, mod: PermanentModifier) => void;
+  applyHeal: (caster: UnitState, target: UnitState, amount: number, label: string) => number;
+  applyShield: (
+    target: UnitState,
+    amount: number,
+    turns: number,
+    sourceUnitId: string,
+    label: string
+  ) => void;
+  applyDirectFixedDamage: (
+    attacker: UnitState,
+    defender: UnitState,
+    amount: number,
+    label: string,
+    isPenetrate?: boolean
+  ) => number;
+  reduceCooldowns: (target: UnitState, sec: number) => void;
+  increaseCooldowns: (target: UnitState, sec: number) => void;
+  gainAwakening: (target: UnitState, amount: number, label?: string) => void;
+  cleanseCC: (target: UnitState, maxCount?: number) => number;
+  triggerFreeSkill: (
+    caster: UnitState,
+    skill: CompiledSkillSpec,
+    reason: "chain" | "counter" | "passive" | "reaction",
+    label: string,
+    powerScale?: number,
+    /** 이 적 한 명에게만 (막기 성공 시 공격자 등) */
+    forcedTarget?: UnitState
+  ) => void;
+  enqueueInterrupt: (fn: () => void, ownerUnitId?: string, label?: string) => void;
+  enqueuePostAction: (fn: () => void, ownerUnitId?: string, label?: string) => void;
+  /** 행동 정산 묶음에 넣기 (①생존 후속 ②공격 쪽 후속 ③상태 변화 반응), 지금 행동이 끝난 직후 큐 맨 앞 */
+  pushActionIrq: (tier: 1 | 2 | 3, fn: () => void, ownerUnitId?: string, label?: string) => void;
+  pushLog: (
+    kind: BattleEventLog["kind"],
+    title: string,
+    detail: string,
+    actor?: UnitState
+  ) => void;
+  addEffectNote?: (kind: BattleEffectNote["kind"], text: string) => void;
+}
+

@@ -11,8 +11,13 @@ export interface StatusReq {
 
 const norm = (s: string) => s.replace(/^표식\s*:\s*/, "").replace(/\s+/g, " ").trim();
 
+/** '화상' 상태: 이름이 아니라 burn·flame 스탯으로도 본다 (화상 계열 효과 이름이 여러 가지라서) */
+export function hasBurnStatus(u: UnitState): boolean {
+  return u.fifoMods.some((m) => m.stat === "burn" || m.stat === "flame" || m.label.includes("화상"));
+}
+
 export function unitHasStatus(u: UnitState, name: string, minStacks = 1): boolean {
-  if (name === "화상") return u.fifoMods.some((m) => m.stat === "burn" || m.stat === "flame" || m.label.includes("화상"));
+  if (name === "화상") return hasBurnStatus(u);
   const n = norm(name);
   const hit = (label: string) => {
     const l = norm(label);

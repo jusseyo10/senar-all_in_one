@@ -1,6 +1,7 @@
 import { unitHasStatus, countTargetStatuses } from "./targetStatus";
-import { computeUnitCombatSnapshot } from "./formulas";
+import { computeUnitCombatSnapshot, computeShieldValue } from "./formulas";
 import { delayedFollowUp } from "./opWatch";
+import { detailFor } from "./effectDetail";
 import type { SeededRng } from "./prng";
 import type {
   BattleEffectNote,
@@ -8,83 +9,13 @@ import type {
   CompiledModifierTemplate,
   CompiledSkillSpec,
   FifoModifier,
+  HookRuntime,
   PermanentModifier,
   UnitState,
 } from "./simTypes";
 
-/** 효과 사전 하위 부여(grant) 공통 실행 옵션 (사용자 2026-12-06 '본체 규칙 + 하위 부여') */
-export interface EffectGrantOpts {
-  sourceUnitId: string;
-  /** 시전자 스킬 원문: 부가효과 상세 수치가 사전 기본값보다 우선 */
-  skillRaw?: string | null;
-  /** 확률 판정: status = 효과 적중·저항 반영(항상 굴림), raw = 확률 그대로(100% 면 굴리지 않음) */
-  roll?: "status" | "raw";
-  /** 피해 무효화: max = 남은 횟수와 큰 쪽, add = 더함 */
-  nullify?: "max" | "add";
-  /** 칸 덮어쓰기 (op 칸·초월 값이 사전·상세보다 우선): 부여 key → 값 */
-  override?: Record<string, { value?: number; turns?: number }>;
-  /** 붙일 버프·디버프 key·이름 (같은 효과 갱신 규칙이 key 로 묶임) */
-  keyOf?: (grantKey: string, stat: string) => string;
-  labelOf?: (grantLabel: string) => string;
-  /** 부여한 버프·디버프를 해제 불가로 (악성 채무 변환 중첩) */
-  undispellable?: boolean;
-}
-
-export interface HookRuntime {
-  /** 상태이상 부여: 시전자 효과 적중 vs 대상 효과 저항으로 굴린 뒤 붙임 (시전자 사망 시 장비·펫·진형 스탯) */
-  applyStatusMod: (src: UnitState, target: UnitState, tpl: CompiledModifierTemplate) => boolean;
-  /** 효과 사전 하위 부여 실행 (holder 대상). 반환 = 로그용 글 목록, 사전에 부여가 없으면 null */
-  applyEffectGrants: (effect: string, holder: UnitState, opts: EffectGrantOpts) => string[] | null;
-  units: UnitState[];
-  rng: SeededRng;
-  turn: number;
-  elapsedSec: number;
-  addFifoMod: (
-    target: UnitState,
-    sourceUnitId: string,
-    tpl: CompiledModifierTemplate
-  ) => boolean;
-  addPermMod: (target: UnitState, mod: PermanentModifier) => void;
-  applyHeal: (caster: UnitState, target: UnitState, amount: number, label: string) => number;
-  applyShield: (
-    target: UnitState,
-    amount: number,
-    turns: number,
-    sourceUnitId: string,
-    label: string
-  ) => void;
-  applyDirectFixedDamage: (
-    attacker: UnitState,
-    defender: UnitState,
-    amount: number,
-    label: string,
-    isPenetrate?: boolean
-  ) => number;
-  reduceCooldowns: (target: UnitState, sec: number) => void;
-  increaseCooldowns: (target: UnitState, sec: number) => void;
-  gainAwakening: (target: UnitState, amount: number) => void;
-  cleanseCC: (target: UnitState, maxCount?: number) => number;
-  triggerFreeSkill: (
-    caster: UnitState,
-    skill: CompiledSkillSpec,
-    reason: "chain" | "counter" | "passive" | "reaction",
-    label: string,
-    powerScale?: number,
-    /** 이 적 한 명에게만 (막기 성공 시 공격자 등) */
-    forcedTarget?: UnitState
-  ) => void;
-  enqueueInterrupt: (fn: () => void, ownerUnitId?: string, label?: string) => void;
-  enqueuePostAction: (fn: () => void, ownerUnitId?: string, label?: string) => void;
-  /** 행동 정산 묶음에 넣기 (①생존 후속 ②공격 쪽 후속 ③상태 변화 반응), 지금 행동이 끝난 직후 큐 맨 앞 */
-  pushActionIrq: (tier: 1 | 2 | 3, fn: () => void, ownerUnitId?: string, label?: string) => void;
-  pushLog: (
-    kind: BattleEventLog["kind"],
-    title: string,
-    detail: string,
-    actor?: UnitState
-  ) => void;
-  addEffectNote?: (kind: BattleEffectNote["kind"], text: string) => void;
-}
+// 예전 위치 호환: 타입 정의는 simTypes.ts 로 옮김 (순환 참조 정리)
+export type { EffectGrantOpts, HookRuntime } from "./simTypes";
 
 function getAllies(rt: HookRuntime, unit: UnitState, aliveOnly = true): UnitState[] {
   return rt.units.filter(
@@ -120,14 +51,14 @@ export function onFifoModifierExpired(
     // 후속 효과 = 시전자 스킬 원문 부가효과 상세 (탄지로 지연 버프: 무효화 3회 + 물리 공격력 증가 25% 2턴)
     const src = rt.units.find((u) => u.spec.unitId === mod.sourceUnitId);
     const name = mod.label.replace(/\s*\(.*$/, "").trim() || "지연 버프";
-    const raws = src
-      ? [src.spec.passiveSkill, src.spec.awakeningSkill, src.spec.basicSkill, ...src.spec.activeSkills].map((k) => k?.rawExcerpt)
+    const dets = src
+      ? [src.spec.passiveSkill, src.spec.awakeningSkill, src.spec.basicSkill, ...src.spec.activeSkills].map((k) => detailFor(k?.effectDetails, name))
       : [];
-    // 후속 효과 = 효과 사전 하위 부여 (스킬 상세 수치 우선, 2026-12-06 '본체 규칙 + 하위 부여'). 사전에 부여가 없으면 예전 상세 읽기
-    const detailRaw = raws.find((r) => delayedFollowUp(r, name, false)) ?? null;
+    // 후속 효과 = 효과 사전 하위 부여 (스킬 상세 수치 우선, 2026-12-06 '본체 규칙 + 하위 부여'). 사전에 부여가 없으면 상세 칸
+    const detail = dets.find((d) => d?.delayed) ?? null;
     const done = rt.applyEffectGrants(name, unit, {
       sourceUnitId: mod.sourceUnitId,
-      skillRaw: detailRaw,
+      detail,
       nullify: "max",
       keyOf: (_k, stat) => `delayed_${stat}`,
       labelOf: (l) => `${name} ${l}`,
@@ -137,7 +68,7 @@ export function onFifoModifierExpired(
       return;
     }
     // 스킬 상세 먼저, 없으면 효과 사전 (2026-12-06)
-    const fu = raws.map((r) => delayedFollowUp(r, name, false)).find(Boolean) ?? delayedFollowUp(null, name, true);
+    const fu = dets.map((d) => delayedFollowUp(d, name, false)).find(Boolean) ?? delayedFollowUp(null, name, true);
     if (!fu) return;
     if (fu.nullify) unit.nullifyHitsRemaining = Math.max(unit.nullifyHitsRemaining, fu.nullify);
     for (const fm of fu.mods)
@@ -152,12 +83,12 @@ export function onFifoModifierExpired(
   if (mod.stat === "guardian_spirit" || mod.key.includes("guardian_spirit") || mod.label.includes("수호령")) {
     // 만료 시 부여 = 효과 사전 하위 부여 (모든 피해 면역·행동 제어 면역)
     const src = rt.units.find((u) => u.spec.unitId === mod.sourceUnitId);
-    const srcRaw = src
-      ? [src.spec.passiveSkill, src.spec.awakeningSkill, src.spec.basicSkill, ...src.spec.activeSkills].map((k) => k?.rawExcerpt).find((r) => r && /부가\s*효과\s*상세[\s\S]*-\s*수호령/.test(r)) ?? null
+    const srcDet = src
+      ? [src.spec.passiveSkill, src.spec.awakeningSkill, src.spec.basicSkill, ...src.spec.activeSkills].map((k) => detailFor(k?.effectDetails, "수호령")).find(Boolean) ?? null
       : null;
     const done = rt.applyEffectGrants("수호령", unit, {
       sourceUnitId: mod.sourceUnitId,
-      skillRaw: srcRaw,
+      detail: srcDet,
       keyOf: (_k, stat) => (stat === "all_immunity" ? "guardian_spirit_all_imm" : stat === "cc_immunity" ? "guardian_spirit_cc_imm" : `guardian_spirit_${stat}`),
       labelOf: (l) => `수호령 ${l}`,
     });
@@ -271,9 +202,16 @@ export function onSkillResolvedHeroHook(
   const mainKilled = mainKilledTargets ?? killedTargets;
 
   // 1. 직접 공격 대상 처치 시 스킬 쿨타임 초기화 (탄지로 원무일섬, 파이 염룡의 연주, 란드그리드, 린, 차해인 등)
-  if (mainKilled.length > 0 && (skill.resetCdOnKill || skill.rawExcerpt.includes("적군 사망 시 스킬 쿨타임 초기화"))) {
+  if (mainKilled.length > 0 && skill.resetCdOnKill) {
     caster.cooldowns[skill.skillId] = 0;
     rt.pushLog("skill", `${name} 처치 쿨초`, `[${skill.name}] 직접 대상 처치로 쿨타임 초기화`, caster);
+  }
+
+  // 1-0. 해당 스킬로 적군 처치 시 자신 보호막 (크리스, op shieldOnKill)
+  if (killedTargets.length > 0 && skill.shieldOnKill && caster.alive) {
+    const snap = computeUnitCombatSnapshot(caster);
+    const v = computeShieldValue({ casterSnap: snap, targetSnap: snap, casterMaxHp: caster.maxHp, basis: skill.shieldOnKill.basis, coeff: skill.shieldOnKill.coeff });
+    rt.applyShield(caster, v, skill.shieldOnKill.turns, caster.spec.unitId, `${skill.name} 처치 보호막`);
   }
 
   // 1-A. 직접 피해로 처치 시 이 스킬 쿨타임 N초 감소 (차해인 검무 60초). 초기화가 있으면 그쪽이 먼저

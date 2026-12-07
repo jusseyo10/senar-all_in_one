@@ -7,7 +7,11 @@
   },
   "scripts": {
     "dev": "vinext dev",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "sim:save": "node --no-warnings scripts/sim-regression/sim-regression.mjs save",
+    "sim:check": "node --no-warnings scripts/sim-regression/sim-regression.mjs check",
+    "sim:vs": "node --no-warnings scripts/sim-regression/sim-regression.mjs vs",
+    "sim:all": "npm run sim:check && node scripts/verify-nvn-sim.mjs && node scripts/verify-replays.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",

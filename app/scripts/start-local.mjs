@@ -314,6 +314,14 @@ const extraMigrations = [
   { marker: ".seeded-v74", file: "0053_fix_serab_gear_set_ids.sql", msg: "세랩 길드전 덱의 기본 장비 세트 번호를 이름에 맞게 바로잡습니다(추적자·수문장, v74)..." },
   { marker: ".seeded-v76", file: "0054_seed_hero_gear_presets.sql", msg: "우선 최적화 28인 영웅 추천 장비 프리셋(hero_gear_presets_v1, v76)을 넣습니다..." },
   { marker: ".seeded-v77", file: "0055_fill_judas_6star_raw.sql", msg: "쥬다스 6성 스킬 원문(v77)을 채웁니다..." },
+  { marker: ".seeded-v78", file: "0056_micro_ops_upgrade_base.sql", msg: "Micro-Op 에 스킬 강화 전 값(v78)을 붙입니다 (스킬 강화 OFF 계산용)..." },
+  { marker: ".seeded-v79", file: "0057_micro_ops_upgrade_base_fix.sql", msg: "강화 전 값이 빠진 Micro-Op 2개(레이·라니아, v79)를 채웁니다..." },
+  { marker: ".seeded-v80", file: "0058_fix_lee_counter_ops.sql", msg: "리 각성 반격 시 물리 공격력 감소·혼란 op(v80)를 바로잡습니다..." },
+  { marker: ".seeded-v81", file: "0059_fill_empty_ops.sql", msg: "빈 Micro-Op 칸(리나·돼오·쥬다스 6성, v81)을 채웁니다..." },
+  { marker: ".seeded-v82", file: "0060_fix_hevnia_passive_awakening.sql", msg: "헤브니아 패시브·각성기 원문·op 를 인게임 기준으로 고칩니다 (v82)..." },
+  { marker: ".seeded-v83", file: "0061_fill_op_gaps_c5.sql", msg: "op 빈칸(루디 링크·녹스 즉사 턴·쥬다스 회복 불가·편성 조건 효과 적중 시)을 채웁니다 (v83)..." },
+  { marker: ".seeded-v84", file: "0062_op_only_fields.sql", msg: "엔진이 op 만 읽도록 op 칸(초월 쿨타임·중첩 소모·쿨 감소 대상 등)을 채웁니다 (v84)..." },
+  { marker: ".seeded-v85", file: "0063_op_effect_details.sql", msg: "스킬 부가효과 상세 수치를 op 칸(payload.detail)으로 옮깁니다 (v85)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);

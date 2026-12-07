@@ -9,8 +9,8 @@
  *  2) 조건 발동 묶음(감시표): 권능 발동 시 아래 효과 부여, 아군 사망 시 등                     키 = 스킬id|triggerParam[|macroCondition]
  *  3) 횟수 발동: 자신이 적의 공격 N회 적중당할 시 등 (패시브 Enqueue 카운터 op)               키 = 스킬id|triggerType:N
  */
-import type { EditableMicroOp } from "./simTypes";
-import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
+import type { EditableMicroOp, OpTiming, SurvivalKind } from "./simTypes";
+import { isBelowEffectOp } from "./belowEffect";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 
 /**
@@ -23,7 +23,7 @@ import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watc
  *  - enqueue     6 EQ (차례 전체 IRQ 가 빈 뒤, 덱 맨 뒤)
  * 예전 값(interrupt·after_damage·after_skill)은 normalizeOpTiming 으로 새 값으로 읽는다.
  */
-export type OpTiming = "instant" | "after_macro" | "settle_1" | "settle_2" | "settle_3" | "enqueue";
+export type { OpTiming };
 type LegacyOpTiming = "interrupt" | "after_damage" | "after_skill";
 
 export const OP_TIMINGS: OpTiming[] = ["instant", "after_macro", "settle_1", "settle_2", "settle_3", "enqueue"];
@@ -73,8 +73,8 @@ export function stageOfTiming(t: OpTiming, declareEvent = false): number {
   return 4;
 }
 
-export const SURVIVAL_KINDS = ["authority", "revive", "immortality", "indomitable"] as const;
-export type SurvivalKind = (typeof SURVIVAL_KINDS)[number];
+export const SURVIVAL_KINDS = ["authority", "revive", "immortality", "indomitable"] as const satisfies readonly SurvivalKind[];
+export type { SurvivalKind };
 export const SURVIVAL_LABEL: Record<SurvivalKind, string> = {
   authority: "권능 발동 후속 (보호막·영웅 후속)",
   revive: "부활 후속",
@@ -110,13 +110,13 @@ export function opTimingKeyOf(skillId: string, op: EditableMicroOp, raw?: string
 export const SURVIVAL_DEFAULT_TIMING: Partial<Record<SurvivalKind, OpTiming>> = { authority: "after_macro" };
 
 /** 묶음 안에 '~시 아래 효과 부여' 머리줄 밑의 op 가 있는지 */
-export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">>): boolean {
-  const lines = belowEffectLines(raw);
-  return lines.length > 0 && ops.some((o) => isBelowEffectOp(lines, o));
+export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType" | "payload">>): boolean {
+  void raw;
+  return ops.some((o) => Boolean(o.payload?.belowEffect));
 }
 
 /** 감시 묶음 키: 같은 발동 조건이라도 '아래 효과 부여' 머리줄 밑 op 는 따로 묶는다 (시점이 다름) */
-export const watchGroupSuffix = (raw: string | null | undefined, op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType">) =>
+export const watchGroupSuffix = (raw: string | null | undefined, op: Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType" | "payload">) =>
   isBelowEffectOp(raw, op) ? "|아래 효과" : "";
 
 /** 조건 글 'A · B' 의 마지막 칸 (괄호 안 '청천벽력·진' 의 · 은 나누지 않음) */

@@ -12,7 +12,7 @@
  * 엔진에 아직 없는 트리거(아군 피격 N회, 권능 발동 시 등)는 triggerType "condition" + triggerParam 코드로 남기고
  * issues 에 "엔진에 없는 트리거" 로 적는다.
  */
-import { belowEffectLines, isBelowEffectOp } from "./belowEffect";
+import { belowEffectLines, isBelowEffectOpText } from "./belowEffect";
 import { macroGroupsByTarget } from "./microOpsV2";
 import type {
   EditableMicroOp,
@@ -210,6 +210,7 @@ interface Trig {
   triggerParam?: string;
   maxPerBattle?: number;
   maxPerRound?: number;
+  maxPerTurn?: number;
   macroCondition?: MacroStartCondition;
   requireTargetStatus?: string;
   targetFilterAdd?: string;
@@ -223,6 +224,7 @@ const ROLE = "(공격형|마법형|방어형|지원형|만능형)";
 const TRIGGER_RULES: Rule[] = [
   { re: /전투\s*당\s*(\d+)회\s*발동/, apply: (m, t) => (t.maxPerBattle = Number(m[1])) },
   { re: /라운드\s*당\s*(\d+)회\s*발동/, apply: (m, t) => (t.maxPerRound = Number(m[1])) },
+  { re: /(?<![0-9가-힣])턴\s*당\s*(\d+)회\s*발동/, apply: (m, t) => (t.maxPerTurn = Number(m[1])) },
   {
     re: new RegExp(`${ROLE}\\s*(?:영웅이?\\s*)?(\\d+)명\\s*이상\\s*(?:편성|있을)`),
     apply: (m, t) => (t.macroCondition = { type: "ally_role_min", role: m[1] as MacroStartCondition["role"], minCount: Number(m[2]) }),
@@ -599,6 +601,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       ...(t.triggerParam ? { triggerParam: t.triggerParam } : {}),
       ...(t.maxPerBattle ? { maxPerBattle: t.maxPerBattle } : {}),
       ...(t.maxPerRound ? { maxPerRound: t.maxPerRound } : {}),
+      ...(t.maxPerTurn ? { maxPerTurn: t.maxPerTurn } : {}),
       payload,
     };
   };
@@ -1476,7 +1479,18 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       return;
     }
     if (level === 0) {
-      // 강화는 항상 적용: 값을 바로 덮는다
+      // 강화는 항상 적용: 값을 바로 덮는다. 덮기 전 값은 upgradeBase 에 남겨 스킬 강화 OFF 때 엔진이 되돌려 쓴다
+      if (!target.upgradeBase)
+        target.upgradeBase = {
+          name: target.name,
+          target: target.target,
+          targetSide: target.targetSide,
+          targetSelector: target.targetSelector,
+          targetCount: target.targetCount,
+          chancePct: target.chancePct,
+          maxPerBattle: target.maxPerBattle,
+          payload: target.payload ? JSON.parse(JSON.stringify(target.payload)) : undefined,
+        };
       if (v.chancePct !== undefined) target.chancePct = v.chancePct;
       if (v.maxPerBattle !== undefined) target.maxPerBattle = v.maxPerBattle;
       if (v.name) target.name = v.name;
@@ -1518,7 +1532,12 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
   // '~시 아래 효과 부여' 머리줄 밑 op 는 별개 enqueue (사용자 규칙 2026-12-05). 생명력 고정·행동 제어 면역도 마찬가지
   {
     const below = belowEffectLines(raw);
-    if (below.length) for (const op of ops) if (op.queueType === "Interrupt" && isBelowEffectOp(below, op)) op.queueType = "Enqueue";
+    if (below.length)
+      for (const op of ops)
+        if (isBelowEffectOpText(below, op)) {
+          op.payload = { ...(op.payload ?? {}), belowEffect: true };
+          if (op.queueType === "Interrupt") op.queueType = "Enqueue";
+        }
   }
   // 액티브 스킬 '적군 사망 시 스킬 쿨타임 초기화' (탄지로 2스) = 이 스킬로 처치 시 (엔진 규칙: 직접 대상 처치, 차해인 검무와 같은 op 형태, 사용자 2026-12-06)
   if (!isPassive)
