@@ -230,6 +230,11 @@ interface WatchState {
   pending?: boolean;
   /** 'HP N% 이하' 가 큐에 들어가 실행을 기다리는 중 (전투당 횟수는 실행할 때 씀) */
   hpQueued?: boolean;
+  /**
+   * 카운터 묶음(N회·N명)이 큐에 들어가 있을 때 그때의 주인 사망 횟수. 주인이 죽으면(부활해도) 큐에서 빠지므로
+   * deathCount 가 달라지면 '큐에 없음' (사용자 2026-12-07: 카운터는 실행 성공 때 감산, 큐에 없으면 다시 넣음)
+   */
+  queuedLife?: number;
 }
 
 
@@ -357,11 +362,40 @@ export function createWatchTable(rt: WatchRuntime) {
     return direct + guard;
   };
 
+  /** 카운터를 채워야 발동하는 묶음 (HP N% 이하 제외) */
+  const counterHeld = (g: CompiledWatchGroup) => isCounterGroup(g) && g.trigger !== "self_hp_below";
+  const isQueued = (st: WatchState) => st.queuedLife !== undefined && st.queuedLife === st.owner.deathCount;
+  /** 역할·각성 패시브·자기 상태·전투당/라운드당/턴당 횟수 확인 (라운드·턴 번호도 맞춤) */
+  const canFire = (st: WatchState) => {
+    const g = st.group;
+    if (!roleOk(st)) return false;
+    if (g.requireAwakeningPassive && !st.owner.awakeningPassiveActive) return false;
+    if (g.selfStatus && !hasSelfStatus(st.owner, g.selfStatus)) return false;
+    const turn = rt.getTurn();
+    if (st.roundIdx !== turn) {
+      st.roundIdx = turn;
+      st.firedRound = 0;
+    }
+    const phase = rt.getPhase ? rt.getPhase() : turn;
+    if (st.phaseIdx !== phase) {
+      st.phaseIdx = phase;
+      st.firedPhase = 0;
+    }
+    if (g.maxPerBattle && st.firedBattle >= g.maxPerBattle) return false;
+    if (g.maxPerRound && st.firedRound >= g.maxPerRound) return false;
+    if (g.maxPerTurn && st.firedPhase >= g.maxPerTurn) return false;
+    return true;
+  };
   const hpBelow = new Map<WatchState, boolean>();
   const emit = (ev: WatchEvent) => {
     for (const st of states) {
       let force = false;
       if (st.group.trigger !== "self_death" && !st.owner.alive) continue;
+      // 카운터가 채워져 있는데 큐에 없으면(대기 중 사망으로 빠짐·행동 제어로 취소) 감시표를 훑을 때마다 다시 넣음
+      if (counterHeld(st.group) && !isQueued(st) && st.count >= st.group.need && !st.owner.fifoMods.some((m) => m.kind === "cc") && canFire(st)) {
+        st.queuedLife = st.owner.deathCount;
+        schedule(st, ev, true);
+      }
       // 대기 중인 스킬 호출: 다음 같은 사건(선란 '[귀면] 중첩' 은 다음 적중당함 = 인게임 툴팁 '발동되지 않은 효과는 다시 조건을 만족할 경우 정상 발동') 때 행동 제어가 풀려 있으면 발동
       if (
         st.pending &&
@@ -413,6 +447,13 @@ export function createWatchTable(rt: WatchRuntime) {
         if (st.count < g.need) continue;
         // '[변신] 상태에서 …': 횟수는 그 상태가 아닐 때도 계속 세고, 발동만 그 상태일 때 (원문 'ㄴ 변신 전에도 카운트')
         if (g.selfStatus && !hasSelfStatus(st.owner, g.selfStatus)) continue;
+        // 카운터 묶음: 감산·횟수 사용은 실행에 성공했을 때 (schedule). 이미 큐에 있으면 셈만
+        if (counterHeld(g)) {
+          if (isQueued(st)) continue;
+          st.queuedLife = st.owner.deathCount;
+          schedule(st, ev, true);
+          continue;
+        }
         st.count -= g.need;
       }
       // 'HP N% 이하' (사용자 2026-12-07): 내려가는 순간 큐에 넣고, 전투당·라운드당 횟수는 실제로 실행할 때 씀
@@ -431,7 +472,8 @@ export function createWatchTable(rt: WatchRuntime) {
   };
 
   /** 감시 묶음 실행을 시점에 맞춰 건다 */
-  const schedule = (st: WatchState, ev: WatchEvent) => {
+  /** viaCounter = 카운터가 채워져 넣은 것 (실행 성공 때 감산·횟수 사용) */
+  const schedule = (st: WatchState, ev: WatchEvent, viaCounter = false) => {
       const g = st.group;
       const blockedAttacker = ev.type === "block" ? ev.attacker : undefined;
       // 사망하면 그 영웅이 걸어 둔 대기 항목은 전부 무효 (사용자 규칙 2026-12-07). '자신 사망 시' 는 죽어서 생기는 일이라 예외.
@@ -447,6 +489,26 @@ export function createWatchTable(rt: WatchRuntime) {
         rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "대기 중 사망 → 큐에서 제거 (횟수 안 씀)", st.owner);
       };
       const run = () => {
+        if (viaCounter) {
+          // 카운터 묶음 (사용자 2026-12-07): 실행 때 다시 확인하고, 실행에 성공하면 그때 카운터 감산·횟수 사용
+          if (!canFire(st) || st.count < g.need) {
+            st.queuedLife = undefined;
+            return;
+          }
+          // 실행 중(큐 자리 유지)에 생기는 사건으로 다시 넣지 않게 먼저 빼 두고, 취소되면 돌려놓음
+          st.count -= g.need;
+          const res = runGroup(st.owner, g, blockedAttacker);
+          st.queuedLife = undefined;
+          if (res === "cc_cancel") {
+            st.count += g.need;
+            rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "행동 제어 상태라 취소 → 카운터 유지, 풀리면 다시 발동", st.owner);
+            return;
+          }
+          st.firedBattle += 1;
+          st.firedRound += 1;
+          st.firedPhase += 1;
+          return;
+        }
         if (runGroup(st.owner, g, blockedAttacker) === "cc_cancel") {
           // 행동 제어로 스킬 호출 취소 → 횟수는 쓴 채로 대기, 다음 같은 사건 때 발동
           st.pending = true;
@@ -486,6 +548,11 @@ export function createWatchTable(rt: WatchRuntime) {
             }
           : () => {
               if (diedSince()) {
+                if (viaCounter) {
+                  st.queuedLife = undefined;
+                  rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "대기 중 사망 → 큐에서 제거 (카운터 유지, 살아나면 다시 넣음)", st.owner);
+                  return;
+                }
                 dropForDeath(true);
                 return;
               }
@@ -941,8 +1008,8 @@ export function createWatchTable(rt: WatchRuntime) {
   const resetCounters = (u: UnitState) => {
     for (const st of states) {
       if (st.owner !== u) continue;
-      st.count = 0;
-      st.altCount = 0;
+      // 감시 카운터(N회·N명)는 부활해도 이어짐 (사용자 2026-12-07: 바엘 적군 사망 수, 윤건 모든 공격 2회). 큐 자리만 비움
+      st.queuedLife = undefined;
       hpBelow.set(st, false);
       st.hpQueued = false;
     }
