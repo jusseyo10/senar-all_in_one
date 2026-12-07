@@ -342,6 +342,60 @@ export function canCastSkill(
   return { ok: true };
 }
 
+// D 1단계: runNvsNBattle 안에 있던 타입 (BattleContext 에서 씀)
+type ActionIrqTier = 1 | 2 | 3;
+type HitTrack = { guards: Set<UnitState>; damaged: Set<UnitState>; counterRolled?: Set<SimSide> };
+interface BattleQueueOp {
+  source: "stage0" | "declare" | "interrupt" | "enqueue";
+  label?: string;
+  ownerUnitId?: string;
+  run: () => void;
+  /** 같은 행동에 속한 op 끼리 같은 번호 (행동 정산 시점 판정) */
+  actionId?: number;
+  /** 행동 하나의 적재 묶음 표시(끝나면 이 목록을 큐 앞에) */
+  scopeEq?: BattleQueueOp[];
+}
+type TransferTally = (u: UnitState, how: "방호" | "링크", from: string, r: { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string }) => void;
+type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void;
+
+/**
+ * 전투 상황 상자 (D 1단계): runNvsNBattle 안에서 여러 내부 함수가 같이 읽고 바꾸던 변수들.
+ * 예전엔 함수 안 let 변수였고, 지금은 ctx.<이름> 으로 읽고 쓴다. 값·순서는 그대로(동작 변화 없음).
+ */
+interface BattleContext {
+  turn: number;
+  watch: ReturnType<typeof createWatchTable> | null;
+  elapsedSec: number;
+  stepIdx: number;
+  logExtraDepth: number;
+  logPhasePrefix: string;
+  actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }>;
+  actionSeq: number;
+  phaseSeq: number;
+  reactionDepth: number;
+  activeEffectNotes: BattleEffectNote[] | null;
+  activeStackQueue: Array<{ unit: UnitState; run: () => void }> | null;
+  currentMacroEnd: Array<() => void> | null;
+  currentSkillEnd: Array<() => void> | null;
+  activeInterruptQueue: Array<() => void> | null;
+  activePostQueue: Array<() => void> | null;
+  activeTurnCounteredSides: Set<SimSide> | null;
+  activeCounterEligibleExtras: Set<string> | null;
+  activeHitTrack: HitTrack | null;
+  activeQueuePhase: BattleEventLog["queuePhase"];
+  activeQueueSource: BattleEventLog["queueSource"];
+  activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null;
+  activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null;
+  queueDepth: number;
+  opRanAction: boolean;
+  activeTransferDefer: TransferFn[] | null;
+  transferBypass: Set<UnitState> | null;
+  elapseHook: ((dtSec: number) => void) | null;
+  firstSkillSide: SimSide;
+  nextSkillSide: SimSide;
+  basicQueue: string[];
+}
+
 export function runNvsNBattle(params: {
   allyTeam: CompiledTeamSpec;
   enemyTeam: CompiledTeamSpec;
@@ -349,6 +403,7 @@ export function runNvsNBattle(params: {
   tuning?: Partial<SimTuningConfig>;
   captureSnapshots?: boolean;
 }): BattleResult {
+  const ctx = {} as BattleContext;
   // 효과 사전: 팀 스펙에 실려 온 것으로 등록 (컴파일과 다른 번들·워커에서 돌 때도 같게)
   const dictList = [...(params.allyTeam.effectDict ?? []), ...(params.enemyTeam.effectDict ?? [])];
   if (dictList.length) registerEffectDictionary(dictList);
@@ -382,7 +437,7 @@ export function runNvsNBattle(params: {
   };
 
   const logs: BattleEventLog[] = [];
-  let turn = 0;
+  ctx.turn = 0;
   /** 효과 사전 엔진 규칙 수치 (사전에 없으면 기본값). 사전 수치를 포털 효과 탭에서 고치면 엔진에 반영 */
   const mechCache = new Map<string, Record<string, number>>();
   const mp = (effect: string, slot: string, def: number): number => {
@@ -553,12 +608,12 @@ export function runNvsNBattle(params: {
     return notes;
   };
   // 감시표(CAM): hookRt 를 만든 뒤 채운다. 사건 지점에서 watch?.emit(...) 으로 알린다
-  let watch: ReturnType<typeof createWatchTable> | null = null;
-  let elapsedSec = 0;
-  let stepIdx = 0;
+  ctx.watch = null;
+  ctx.elapsedSec = 0;
+  ctx.stepIdx = 0;
   /** 로그 표시용: 추가 행동(엄호·반격·연속 발동 등) 안쪽 깊이, 차례 단계 머리말 */
-  let logExtraDepth = 0;
-  let logPhasePrefix = "";
+  ctx.logExtraDepth = 0;
+  ctx.logPhasePrefix = "";
   /**
    * 행동 정산 (사용자 규칙 2026-12-06): 한 행동(자기 차례 기본 공격·스킬, 연속 발동·조건 발동·추가타·반격 등 끼어든 행동 하나하나)
    * 중에 생긴 반응은 바로 하지 않고 이 묶음에 모았다가, 그 행동이 끝난 직후 한꺼번에 큐 맨 앞(IRQ)에 올린다.
@@ -566,24 +621,23 @@ export function runNvsNBattle(params: {
    * (아군·적군 사망 시, HP N% 이하 등). 같은 칸은 속공 높은 순 → 진형 순. 묶음에서 나온 일도 각자 하나의 행동이라
    * 거기서 생긴 반응(파생 IRQ)은 다시 맨 위로. 'N회 발동/적중당할 시'·반격·엄호·협공·'발동 시 아래 효과'는 EQ(맨 뒤).
    */
-  type ActionIrqTier = 1 | 2 | 3;
-  let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }> = [];
-  let actionSeq = 0;
+  ctx.actionBatch = [];
+  ctx.actionSeq = 0;
   /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
-  let phaseSeq = 0;
-  let reactionDepth = 0;
+  ctx.phaseSeq = 0;
+  ctx.reactionDepth = 0;
 
-  let activeEffectNotes: BattleEffectNote[] | null = null;
-  let activeStackQueue: Array<{ unit: UnitState; run: () => void }> | null = null;
+  ctx.activeEffectNotes = null;
+  ctx.activeStackQueue = null;
   // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
-  let currentMacroEnd: Array<() => void> | null = null;
-  let currentSkillEnd: Array<() => void> | null = null;
+  ctx.currentMacroEnd = null;
+  ctx.currentSkillEnd = null;
   /** 포털에서 고른 시점에 fn 을 실행한다 (opTiming.ts: 사건 순간 / macro 끝 / 행동 정산 ①②③ / EQ, 예전 값은 변환) */
   const runAtTiming = (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => {
     const t = normalizeOpTiming(timing) ?? "enqueue";
     if (t === "instant") fn();
     else if (t === "after_macro") {
-      if (currentMacroEnd) currentMacroEnd.push(fn);
+      if (ctx.currentMacroEnd) ctx.currentMacroEnd.push(fn);
       else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
     } else if (t === "settle_1" || t === "settle_2" || t === "settle_3") {
       pushActionIrq(Number(t.slice(-1)) as ActionIrqTier, fn, owner, label);
@@ -612,14 +666,13 @@ export function runNvsNBattle(params: {
     // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ③ 에서 (부활 실행 뒤 따로 세지 않음)
     if (kind !== "authority") queueDeathSettle(u);
   };
-  let activeInterruptQueue: Array<() => void> | null = null;
-  let activePostQueue: Array<() => void> | null = null;
-  let activeTurnCounteredSides: Set<SimSide> | null = null;
-  let activeCounterEligibleExtras: Set<string> | null = null;
+  ctx.activeInterruptQueue = null;
+  ctx.activePostQueue = null;
+  ctx.activeTurnCounteredSides = null;
+  ctx.activeCounterEligibleExtras = null;
   /** 이번 행동의 적중 기록: 방호로 피해가 옮겨간 방호자(면역으로 0이어도), 피해를 실제로 받은 대상(보호막 포함) */
-  type HitTrack = { guards: Set<UnitState>; damaged: Set<UnitState>; counterRolled?: Set<SimSide> };
-  let activeHitTrack: HitTrack | null = null;
-  let activeQueuePhase: BattleEventLog["queuePhase"] = "init";
+  ctx.activeHitTrack = null;
+  ctx.activeQueuePhase = "init";
 
   const effectOpsRegistry: Record<string, EffectMicroOp[]> = {
     ...(params.enemyTeam.effectOpsByName || {}),
@@ -651,15 +704,15 @@ export function runNvsNBattle(params: {
 
   const pushInterruptOp = (fnRaw: () => void, ownerUnitId?: string, label?: string) => {
     const fn = dropIfOwnerDied(fnRaw, ownerUnitId, label);
-    if (activeInterruptTagged) activeInterruptTagged.push({ fn, ownerUnitId, label });
-    else if (activeInterruptQueue) activeInterruptQueue.push(fn);
+    if (ctx.activeInterruptTagged) ctx.activeInterruptTagged.push({ fn, ownerUnitId, label });
+    else if (ctx.activeInterruptQueue) ctx.activeInterruptQueue.push(fn);
     else fn();
   };
 
   const pushEnqueueOp = (fnRaw: () => void, ownerUnitId?: string, label?: string) => {
     const fn = dropIfOwnerDied(fnRaw, ownerUnitId, label);
-    if (activeEnqueueTagged) activeEnqueueTagged.push({ fn, ownerUnitId, label });
-    else if (activePostQueue) activePostQueue.push(fn);
+    if (ctx.activeEnqueueTagged) ctx.activeEnqueueTagged.push({ fn, ownerUnitId, label });
+    else if (ctx.activePostQueue) ctx.activePostQueue.push(fn);
     else fn();
   };
 
@@ -697,20 +750,10 @@ export function runNvsNBattle(params: {
     }
   };
 
-  interface BattleQueueOp {
-    source: "stage0" | "declare" | "interrupt" | "enqueue";
-    label?: string;
-    ownerUnitId?: string;
-    run: () => void;
-    /** 같은 행동에 속한 op 끼리 같은 번호 (행동 정산 시점 판정) */
-    actionId?: number;
-    /** 행동 하나의 적재 묶음 표시(끝나면 이 목록을 큐 앞에) */
-    scopeEq?: BattleQueueOp[];
-  }
 
-  let activeQueueSource: BattleEventLog["queueSource"] = "stage0";
-  let activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null = null;
-  let activeEnqueueTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null = null;
+  ctx.activeQueueSource = "stage0";
+  ctx.activeInterruptTagged = null;
+  ctx.activeEnqueueTagged = null;
 
   /**
    * 사망 후 부활(부활·불사·불굴, 아군 부활 스킬) 때 초기화 (사용자 2026-12-06: 부활 = 패시브 다시 훑기).
@@ -727,17 +770,17 @@ export function runNvsNBattle(params: {
       if (ck.startsWith("start_role_") || ck === "guarded_by_slot" || ck === "level_up") kept[ck] = cv;
     }
     u.customCounters = kept;
-    watch?.resetCounters(u);
+    ctx.watch?.resetCounters(u);
   };
   /** 지금 행동의 정산 묶음에 넣는다 (큐 밖이면 바로 실행) */
   const pushActionIrq = (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string, revive?: SurvivalKind) => {
     // ② 공격 쪽 후속(연속 발동 등)은 대기 중 시전자가 죽으면 제거. ①(생존 후속)·③(사망 반응 등)은 죽어서 생기는 일이라 그대로
     const fn = tier === 2 && unit ? dropIfOwnerDied(fnRaw, unit.spec.unitId, label) : fnRaw;
-    if (!activeInterruptTagged && !activeInterruptQueue) {
+    if (!ctx.activeInterruptTagged && !ctx.activeInterruptQueue) {
       fn();
       return;
     }
-    actionBatch.push({ tier, unit, run: fn, label, revive });
+    ctx.actionBatch.push({ tier, unit, run: fn, label, revive });
   };
   /** 사망(부활·불사·불굴로 살아난 것 포함)에 대한 다른 영웅의 '사망 시' 반응 = 행동 정산 ③ */
   const queueDeathSettle = (dead: UnitState) => {
@@ -745,7 +788,7 @@ export function runNvsNBattle(params: {
       3,
       () => {
         onAnyUnitDiedHeroHook(hookRt, dead);
-        watch?.emit({ type: "death", unit: dead, scope: "others" });
+        ctx.watch?.emit({ type: "death", unit: dead, scope: "others" });
       },
       dead,
       `${dead.spec.name} 사망 반응`
@@ -753,9 +796,9 @@ export function runNvsNBattle(params: {
   };
   /** 행동이 끝났으면 모아 둔 반응을 ①②③ 순서로 큐 맨 앞에 올린다 */
   const flushActionBatch = (queue: BattleQueueOp[]) => {
-    if (actionBatch.length === 0) return;
-    const batch = actionBatch;
-    actionBatch = [];
+    if (ctx.actionBatch.length === 0) return;
+    const batch = ctx.actionBatch;
+    ctx.actionBatch = [];
     if (!sideStanding("ally") || !sideStanding("enemy")) return; // 전투 끝 (부활·불사·불굴 대기 중이면 아직 안 끝남)
     const spd = new Map<UnitState, number>();
     const speedOf = (u?: UnitState) => {
@@ -807,8 +850,8 @@ export function runNvsNBattle(params: {
     );
   };
 
-  let queueDepth = 0;
-  let opRanAction = false;
+  ctx.queueDepth = 0;
+  ctx.opRanAction = false;
   /**
    * 행동마다 자기 적재 (사용자 2026-12-07): 정산(①②③)이나 끼어들기에서 나간 추가 행동(연속 발동, '부활 시' 청천벽력 같은 사건형 조건 발동)이
    * 등록한 적재는 그 행동 가지(행동 + 그 정산)가 끝나면 바로 처리하고 바깥 정산으로 돌아감 (청천벽력 처치 → 태오 → 윤건 연속 발동).
@@ -816,11 +859,11 @@ export function runNvsNBattle(params: {
    */
   const SCOPE_EQ = true;
   const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
-    queueDepth++;
-    const prevCounterSides = activeTurnCounteredSides;
-    activeTurnCounteredSides = new Set<SimSide>();
-    const prevPhase = activeQueuePhase;
-    const prevSource = activeQueueSource;
+    ctx.queueDepth++;
+    const prevCounterSides = ctx.activeTurnCounteredSides;
+    ctx.activeTurnCounteredSides = new Set<SimSide>();
+    const prevPhase = ctx.activeQueuePhase;
+    const prevSource = ctx.activeQueueSource;
     const queue: BattleQueueOp[] = [...initialOps];
     let guard = 0;
     // 끼어든 행동의 적재 묶음 (행동마다 자기 적재, SCOPE_EQ)
@@ -837,7 +880,7 @@ export function runNvsNBattle(params: {
       const freshIrq = op.source === "interrupt" && op.actionId === undefined;
       const remainingBefore = queue.length;
       // 행동 번호: 같은 행동(자기 차례 선언 + 그 스킬 op 들, 그 안에서 생긴 끼어들기)은 같은 번호. 없으면 이 op 하나가 한 행동
-      if (op.actionId === undefined) op.actionId = ++actionSeq;
+      if (op.actionId === undefined) op.actionId = ++ctx.actionSeq;
       const endActionIfDone = () => {
         if (queue[0]?.actionId !== op.actionId) flushActionBatch(queue);
       };
@@ -855,26 +898,26 @@ export function runNvsNBattle(params: {
       const enqueues: Array<() => void> = [];
       const taggedInt: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> = [];
       const taggedEnq: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> = [];
-      const prevInt = activeInterruptQueue;
-      const prevPost = activePostQueue;
-      const prevTaggedInt = activeInterruptTagged;
-      const prevTaggedEnq = activeEnqueueTagged;
+      const prevInt = ctx.activeInterruptQueue;
+      const prevPost = ctx.activePostQueue;
+      const prevTaggedInt = ctx.activeInterruptTagged;
+      const prevTaggedEnq = ctx.activeEnqueueTagged;
 
-      activeInterruptQueue = interrupts;
-      activePostQueue = enqueues;
-      activeInterruptTagged = taggedInt;
-      activeEnqueueTagged = taggedEnq;
-      activeQueueSource = op.source;
-      activeQueuePhase = op.source === "enqueue" ? "post" : "combat";
+      ctx.activeInterruptQueue = interrupts;
+      ctx.activePostQueue = enqueues;
+      ctx.activeInterruptTagged = taggedInt;
+      ctx.activeEnqueueTagged = taggedEnq;
+      ctx.activeQueueSource = op.source;
+      ctx.activeQueuePhase = op.source === "enqueue" ? "post" : "combat";
 
-      opRanAction = false;
+      ctx.opRanAction = false;
       op.run();
-      const scoped = SCOPE_EQ && freshIrq && opRanAction;
+      const scoped = SCOPE_EQ && freshIrq && ctx.opRanAction;
 
-      activeInterruptQueue = prevInt;
-      activePostQueue = prevPost;
-      activeInterruptTagged = prevTaggedInt;
-      activeEnqueueTagged = prevTaggedEnq;
+      ctx.activeInterruptQueue = prevInt;
+      ctx.activePostQueue = prevPost;
+      ctx.activeInterruptTagged = prevTaggedInt;
+      ctx.activeEnqueueTagged = prevTaggedEnq;
 
       // untagged interrupts/enqueues (pushed via activeInterruptQueue / activePostQueue)
       const intOps: BattleQueueOp[] = [
@@ -911,11 +954,11 @@ export function runNvsNBattle(params: {
       }
     }
 
-    activeTurnCounteredSides = prevCounterSides;
-    queueDepth--;
+    ctx.activeTurnCounteredSides = prevCounterSides;
+    ctx.queueDepth--;
     cancelReservedIfCCed();
-    activeQueuePhase = prevPhase;
-    activeQueueSource = prevSource;
+    ctx.activeQueuePhase = prevPhase;
+    ctx.activeQueueSource = prevSource;
   };
 
   const runTurnDeque = (
@@ -940,16 +983,16 @@ export function runNvsNBattle(params: {
       // Monte Carlo speed optimization when snapshots are not needed
       return;
     }
-    const depthMark = logExtraDepth > 0 ? `${"↳".repeat(logExtraDepth)} ` : "";
-    const phaseMark = logPhasePrefix && !title.startsWith("[") ? `${logPhasePrefix} ` : "";
+    const depthMark = ctx.logExtraDepth > 0 ? `${"↳".repeat(ctx.logExtraDepth)} ` : "";
+    const phaseMark = ctx.logPhasePrefix && !title.startsWith("[") ? `${ctx.logPhasePrefix} ` : "";
     title = `${depthMark}${phaseMark}${title}`;
     logs.push({
-      stepIdx: stepIdx++,
-      depth: logExtraDepth > 0 ? logExtraDepth : undefined,
-      turn,
-      elapsedSec: Math.round(elapsedSec * 10) / 10,
-      queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
-      queueSource: kind === "init" || kind === "end" || kind === "turn_start" ? "stage0" : activeQueueSource,
+      stepIdx: ctx.stepIdx++,
+      depth: ctx.logExtraDepth > 0 ? ctx.logExtraDepth : undefined,
+      turn: ctx.turn,
+      elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
+      queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : ctx.activeQueuePhase,
+      queueSource: kind === "init" || kind === "end" || kind === "turn_start" ? "stage0" : ctx.activeQueueSource,
       kind,
       actorSide: actor?.spec.side,
       actorName: actor?.spec.name,
@@ -1271,7 +1314,7 @@ export function runNvsNBattle(params: {
         const task = () => cancelReservedForUnitIfCCed(target);
         pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
       }
-      if (tpl.kind === "cc") watch?.emit({ type: "self_cc", unit: target });
+      if (tpl.kind === "cc") ctx.watch?.emit({ type: "self_cc", unit: target });
       return true;
     }
 
@@ -1303,7 +1346,7 @@ export function runNvsNBattle(params: {
       const task = () => cancelReservedForUnitIfCCed(target);
       pushEnqueueOp(task, target.spec.unitId, `${target.spec.name} 예약 취소`);
     }
-    if (tpl.kind === "cc") watch?.emit({ type: "self_cc", unit: target });
+    if (tpl.kind === "cc") ctx.watch?.emit({ type: "self_cc", unit: target });
     return true;
   };
 
@@ -1395,7 +1438,7 @@ export function runNvsNBattle(params: {
             `생명력 1로 부활 (피격 ${defender.indomitableHitsRemaining}회 버팀)${healed.length ? ` · 아군 회복: ${healed.join(", ")}` : ""}`,
             defender
           );
-          watch?.emit({ type: "indomitable", unit: defender });
+          ctx.watch?.emit({ type: "indomitable", unit: defender });
         };
         return emit;
   };
@@ -1433,7 +1476,7 @@ export function runNvsNBattle(params: {
   };
   /** 자원 변화 등록: 턴 큐 안이면 적재(EQ) 맨 뒤, 밖이면 바로. 죽은 영웅 것도 지우지 않음(나중에 스킬 부활해도 반영) */
   const enqueueResourceChange = (fn: () => void, label: string) => {
-    if (!queueDepth) {
+    if (!ctx.queueDepth) {
       fn();
       return;
     }
@@ -1488,11 +1531,11 @@ export function runNvsNBattle(params: {
     if (o.immortalTurns) {
       dead.hp = 1;
       grantImmortalityBuff(dead, o.immortalTurns);
-      watch?.emit({ type: "immortal", unit: dead });
+      ctx.watch?.emit({ type: "immortal", unit: dead });
       return `${dead.spec.name} 불사 상태로 부활 (생명력 1 고정, 불사 ${o.immortalTurns}턴)`;
     }
     dead.hp = Math.max(1, Math.floor(dead.maxHp * o.hpRatio));
-    watch?.emit({ type: "revive", unit: dead });
+    ctx.watch?.emit({ type: "revive", unit: dead });
     return `${dead.spec.name} 생명력 ${Math.round(o.hpRatio * 100)}%로 부활`;
   };
   /** 클레미스 각성기 '부활 시 / 불사 발동 시 행동 제어 면역': 살아난 아군에게만 */
@@ -1527,7 +1570,7 @@ export function runNvsNBattle(params: {
       });
     }
   };
-  const emitSelfDeath = (u: UnitState) => watch?.emit({ type: "death", unit: u, scope: "self" });
+  const emitSelfDeath = (u: UnitState) => ctx.watch?.emit({ type: "death", unit: u, scope: "self" });
 
   const killUnitFromImmortalityLoss = (
     target: UnitState,
@@ -1569,10 +1612,10 @@ export function runNvsNBattle(params: {
       pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
       checkSurvivorCamouflageStrip(target.spec.side);
       if (target.transformBuff) setTransform(target, null); // 사망 시 교체 해제
-      if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) watch?.emit({ type: "death", unit: target, scope: "self" });
+      if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) ctx.watch?.emit({ type: "death", unit: target, scope: "self" });
       queueDeathSettle(target);
     };
-    if (activeStackQueue) activeStackQueue.push({ unit: target, run: emit });
+    if (ctx.activeStackQueue) ctx.activeStackQueue.push({ unit: target, run: emit });
     else emit();
   };
 
@@ -1981,7 +2024,7 @@ export function runNvsNBattle(params: {
       const fixedDmg = cm.crystalFixedDmg ?? 2435;
       // 수정 결정 폭발은 도트/상태이상 고정 피해로 방호·링크·고통감내를 거치지 않음
       const res = applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false);
-      activeEffectNotes?.push({
+      ctx.activeEffectNotes?.push({
         kind: "debuff",
         text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (실피해 ${res.hpLoss.toLocaleString()})`,
       });
@@ -2001,13 +2044,13 @@ export function runNvsNBattle(params: {
           override: { "쿨타임 증가": { value: cdSec } },
         });
         if (done?.length)
-          activeEffectNotes?.push({ kind: "cd", text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cdSec}초` });
+          ctx.activeEffectNotes?.push({ kind: "cd", text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cdSec}초` });
         if (done === null && cdSec > 0 && !target.fifoMods.some((x) => x.stat === "cd_inc_immunity")) {
           const srcSnap = srcUnit ? statusSrcSnap(srcUnit) : null;
           const effPct = srcSnap ? computeStatusSuccessPct(100, srcSnap, computeUnitCombatSnapshot(target)) : 100;
           if (rng.chance(effPct)) {
             increaseCooldowns(target, cdSec);
-            activeEffectNotes?.push({ kind: "cd", text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cdSec}초` });
+            ctx.activeEffectNotes?.push({ kind: "cd", text: `[수정 결정] ${target.spec.name}: 스킬 쿨타임 +${cdSec}초` });
           }
         }
       }
@@ -2073,7 +2116,7 @@ export function runNvsNBattle(params: {
       const auraDmg = Math.max(0, Math.floor(cSnap.atk * ((am.auraFixedAtkPct ?? mp("오라", "percentage_1", 15)) / 100)));
       if (auraDmg > 0) {
         const res = applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false);
-        activeEffectNotes?.push({
+        ctx.activeEffectNotes?.push({
           kind: "debuff",
           text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
         });
@@ -2097,7 +2140,7 @@ export function runNvsNBattle(params: {
       });
       if (hitRes.damage > 0) {
         const res = applyDirectSingleHpDamage(shockCaster, receiver, hitRes.damage, false, false);
-        activeEffectNotes?.push({
+        ctx.activeEffectNotes?.push({
           kind: "debuff",
           text: `[감전 추가 피해] ${receiver.spec.name}: ${hitRes.damage.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
         });
@@ -2119,7 +2162,7 @@ export function runNvsNBattle(params: {
       const gDmg = Math.max(0, Math.min(rawGlacial, capGlacial));
       if (gDmg > 0) {
         const res = applyDirectSingleHpDamage(fCaster, receiver, gDmg, false, false);
-        activeEffectNotes?.push({
+        ctx.activeEffectNotes?.push({
           kind: "debuff",
           text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
         });
@@ -2140,7 +2183,7 @@ export function runNvsNBattle(params: {
       }
       if (bfDmg > 0) {
         const res = applyDirectSingleHpDamage(bfCaster, receiver, bfDmg, true, false);
-        activeEffectNotes?.push({
+        ctx.activeEffectNotes?.push({
           kind: "debuff",
           text: `[마력 역류 피해] ${receiver.spec.name}: ${bfDmg.toLocaleString()} (${backflows.length}개, 실피해 ${res.hpLoss.toLocaleString()})`,
         });
@@ -2158,7 +2201,7 @@ export function runNvsNBattle(params: {
       const fDmg = Math.max(0, Math.min(rawFreeze, capFreeze));
       if (fDmg > 0) {
         const res = applyDirectSingleHpDamage(fCaster, receiver, fDmg, false, false);
-        activeEffectNotes?.push({
+        ctx.activeEffectNotes?.push({
           kind: "debuff",
           text: `[빙결 해제 피해] ${receiver.spec.name}: ${fDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
         });
@@ -2240,7 +2283,7 @@ export function runNvsNBattle(params: {
             maxStacks: 1,
             undispellable: true,
           });
-          activeEffectNotes?.push({
+          ctx.activeEffectNotes?.push({
             kind: "buff",
             text: `[고통 감내] ${u.spec.name}: 합산 피해 ${totalDmg.toLocaleString()} → 즉시 ${immediate.toLocaleString()}, ${pe.turns}턴간 매턴 ${perTurn.toLocaleString()} 분할`,
           });
@@ -2260,7 +2303,7 @@ export function runNvsNBattle(params: {
    */
   /** HP 가 줄어든 순간: 'HP N% 이하' 감시에 바로 알림 (사용자 2026-12-07, 예전엔 행동 끝에만 확인) */
   const hpDropped = (u: UnitState) => {
-    if (u.alive) watch?.emit({ type: "hp_check", unit: u });
+    if (u.alive) ctx.watch?.emit({ type: "hp_check", unit: u });
   };
 
   /**
@@ -2268,29 +2311,27 @@ export function runNvsNBattle(params: {
    * (권능 후속·HP N% 이하 반응 다음에) 타수 순서대로 넣는다. 권능의 '같은 공격 남은 피해로 사망 X' 는 직접 타격만 → 전이 피해는
    * 권능 보호막을 깎고 넘치면 사망(부활·불사·불굴로 이어짐). 정산 중에 새로 터진 권능은 정산 안의 다음 전이 피해를 막음
    */
-  type TransferTally = (u: UnitState, how: "방호" | "링크", from: string, r: { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string }) => void;
-  type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void;
-  let activeTransferDefer: TransferFn[] | null = null;
+  ctx.activeTransferDefer = null;
   /** 정산 시작 전에 이미 권능으로 버티던 영웅: 전이 피해는 권능 보호(권능 유지)를 받지 않음 */
-  let transferBypass: Set<UnitState> | null = null;
+  ctx.transferBypass = null;
   const runTransfer = (fn: TransferFn, painBatch?: Map<string, number>) => {
-    if (activeTransferDefer) activeTransferDefer.push(fn);
+    if (ctx.activeTransferDefer) ctx.activeTransferDefer.push(fn);
     else fn(painBatch ?? new Map(), () => {});
   };
   /** 피해 op 시작에 부르고, 직접 타격이 끝나면 돌려받은 함수를 부른다 (전이 피해를 macro 끝에 정산으로 올림) */
   const beginTransferDefer = (caster: UnitState) => {
-    const prev = activeTransferDefer;
+    const prev = ctx.activeTransferDefer;
     const list: TransferFn[] = [];
-    activeTransferDefer = list;
+    ctx.activeTransferDefer = list;
     return () => {
-      activeTransferDefer = prev;
+      ctx.activeTransferDefer = prev;
       if (list.length === 0) return;
       const settle = () => {
         const notes: BattleEffectNote[] = [];
-        const prevNotes = activeEffectNotes;
-        const prevBypass = transferBypass;
-        activeEffectNotes = notes;
-        transferBypass = new Set(units.filter((u) => u.customCounters["authority_action_guard"]));
+        const prevNotes = ctx.activeEffectNotes;
+        const prevBypass = ctx.transferBypass;
+        ctx.activeEffectNotes = notes;
+        ctx.transferBypass = new Set(units.filter((u) => u.customCounters["authority_action_guard"]));
         const pb = new Map<string, number>();
         const sums = new Map<string, { unit: UnitState; life: number; how: string; from: Set<string>; dmg: number; shield: number; blocked: number; surv: string[] }>();
         const lifeAtStart = new Map(units.map((u) => [u, u.deathCount] as const));
@@ -2306,8 +2347,8 @@ export function runNvsNBattle(params: {
         };
         for (const fn of list) fn(pb, tally);
         flushPainBatch(caster, pb);
-        transferBypass = prevBypass;
-        activeEffectNotes = prevNotes;
+        ctx.transferBypass = prevBypass;
+        ctx.activeEffectNotes = prevNotes;
         const parts = [...sums.values()].map((e) => {
           const bits = [`${e.dmg.toLocaleString()}`];
           if (e.shield > 0) bits.push(`보호막 ${e.shield.toLocaleString()}`);
@@ -2318,7 +2359,7 @@ export function runNvsNBattle(params: {
         });
         pushLog("passive_proc", `${caster.spec.name} 방호·링크 피해 정산`, parts.join(" / "), caster, undefined, notes);
       };
-      if (currentMacroEnd) currentMacroEnd.push(settle);
+      if (ctx.currentMacroEnd) ctx.currentMacroEnd.push(settle);
       else settle();
     };
   };
@@ -2408,7 +2449,7 @@ export function runNvsNBattle(params: {
           })()
         : applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
 
-    if (res.hpLoss + res.shieldAbsorbed > 0) activeHitTrack?.damaged.add(defender);
+    if (res.hpLoss + res.shieldAbsorbed > 0) ctx.activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
       triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
     }
@@ -2418,13 +2459,13 @@ export function runNvsNBattle(params: {
     //    타수마다 적중·피격 판정은 그대로 (정산 때 타수 순서대로 하나씩)
     if (guardian && guardTakeRaw > 0) {
       // 방호로 받은 피해 = 방호자에게 별도 적중 (면역으로 0이어도, 인게임 라드그리드 '아군 N회 적중' 카운터, 사용자 2026-12-06)
-      activeHitTrack?.guards.add(guardian);
+      ctx.activeHitTrack?.guards.add(guardian);
       const guardedName = defender.spec.name;
       runTransfer((pb, tally) => {
         const gRes = applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb);
         tally(guardian, "방호", guardedName, gRes);
         if (gRes.survivalTriggered && guardian.alive) {
-          activeEffectNotes?.push({
+          ctx.activeEffectNotes?.push({
             kind: "survival",
             text: `${guardian.spec.name}: 방호 중 ${gRes.survivalTriggered}`,
           });
@@ -2533,7 +2574,7 @@ export function runNvsNBattle(params: {
         const req = Math.floor(defender.maxHp * (pct / 100));
         const wake = hpLost >= req;
         if (wake) {
-          activeEffectNotes?.push({
+          ctx.activeEffectNotes?.push({
             kind: "dispel",
             text: `[${m.label} 해제] ${defender.spec.name}: 최대 생명력 ${pct}% 이상 피해(${hpLost.toLocaleString()} ≥ ${req.toLocaleString()})로 해제`,
           });
@@ -2544,7 +2585,7 @@ export function runNvsNBattle(params: {
 
     if (wouldDie) {
       // Authority action guard: 권능이 이번 스킬 타격 중 이미 발동했다면, 해당 스킬의 남은 타격 데미지로는 사망하지 않음
-      if (!isExecution && defender.customCounters["authority_action_guard"] && !transferBypass?.has(defender)) {
+      if (!isExecution && defender.customCounters["authority_action_guard"] && !ctx.transferBypass?.has(defender)) {
         defender.hp = 1;
         hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
@@ -2620,7 +2661,7 @@ export function runNvsNBattle(params: {
             defender
           );
           onSurvivalTriggeredHeroHook(hookRt, defender, "authority");
-          watch?.emit({ type: "authority", unit: defender });
+          ctx.watch?.emit({ type: "authority", unit: defender });
         };
         scheduleSurvival(defender, "authority", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "권능" };
@@ -2655,7 +2696,7 @@ export function runNvsNBattle(params: {
             `생명력 ${Math.round(rev.hpRatio * 100)}%로 즉시 부활`,
             defender
           );
-          watch?.emit({ type: "revive", unit: defender });
+          ctx.watch?.emit({ type: "revive", unit: defender });
         };
         scheduleSurvival(defender, "revive", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
@@ -2693,7 +2734,7 @@ export function runNvsNBattle(params: {
               `사망 → 생명력 1 고정 상태로 부활, 불사 [${imm.turns}턴] (만료·해제 시 사망)`,
               defender
             );
-            watch?.emit({ type: "immortal", unit: defender });
+            ctx.watch?.emit({ type: "immortal", unit: defender });
           };
           scheduleSurvival(defender, "immortality", emit);
           return { shieldAbsorbed, hpLoss, survivalTriggered: "불사" };
@@ -2732,10 +2773,10 @@ export function runNvsNBattle(params: {
         pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         checkSurvivorCamouflageStrip(defender.spec.side);
         if (defender.transformBuff) setTransform(defender, null); // 사망 시 교체 해제
-        watch?.emit({ type: "death", unit: defender, scope: "self" });
+        ctx.watch?.emit({ type: "death", unit: defender, scope: "self" });
         queueDeathSettle(defender);
       };
-      if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
+      if (ctx.activeStackQueue) ctx.activeStackQueue.push({ unit: defender, run: emit });
       else emit();
       return { shieldAbsorbed, hpLoss: prevHp, survivalTriggered: "사망" };
     }
@@ -3134,13 +3175,13 @@ export function runNvsNBattle(params: {
         if (skill.slot === "awakening") {
           caster.awakeningGauge = 0;
           caster.awakeningUsed = true;
-          watch?.emit({ type: "skill_cast", unit: caster });
+          ctx.watch?.emit({ type: "skill_cast", unit: caster });
           startTransformOnCast(caster, skill);
         } else if (skill.slot !== "basic") {
           const hastePct = computeUnitCombatSnapshot(caster).hastePct;
           caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
           caster.skillCount += 1;
-          watch?.emit({ type: "skill_cast", unit: caster });
+          ctx.watch?.emit({ type: "skill_cast", unit: caster });
           startTransformOnCast(caster, skill);
         } else {
           caster.basicCount += 1;
@@ -3232,7 +3273,7 @@ export function runNvsNBattle(params: {
 
       // 패시브 자기 행동 N회 발동 op: 감시표(op 공용 실행기)가 실행. 적중당할 시는 위 hit_action 으로
       // 발동 카운터(self_action)는 선언 순간에 보냄 (declareAttack)
-      watch?.emit({ type: "hp_check" });
+      ctx.watch?.emit({ type: "hp_check" });
       // [엄호 N%] (하연, 사용자 확인 2026-12-05): 자신이 기본 공격 시 N% 확률로 아군 1명(무작위, 행동 제어·사망 제외)이
       // 하연이 친 대상 중 1명(무작위)을 기본 공격. 반격처럼 별도 행동(쿨·각성 게이지 영향 없음), 반격·연속 발동으로 한 기본 공격에는 안 나감
       if (!reasonTag && skill.slot === "basic" && hitTargets.length > 0 && caster.alive) {
@@ -3319,8 +3360,8 @@ export function runNvsNBattle(params: {
         suffix: "-부활",
         tag: "revive",
         runPart: (notes) => {
-          const prevNotes = activeEffectNotes;
-          activeEffectNotes = notes;
+          const prevNotes = ctx.activeEffectNotes;
+          ctx.activeEffectNotes = notes;
           const deadPool = targets.filter((t) => !t.alive);
           const count = skill.reviveMaxCount ?? 1;
           const revivedNames: string[] = [];
@@ -3332,7 +3373,7 @@ export function runNvsNBattle(params: {
             revivedTexts.push(txt);
             notes.push({ kind: "heal", text: txt });
           }
-          activeEffectNotes = prevNotes;
+          ctx.activeEffectNotes = prevNotes;
           pushLog(
             kindLog,
             `${baseTitle} -부활`,
@@ -3351,8 +3392,8 @@ export function runNvsNBattle(params: {
       microSpecs.push({
         suffix: "-회복",
         runPart: (notes) => {
-          const prevNotes = activeEffectNotes;
-          activeEffectNotes = notes;
+          const prevNotes = ctx.activeEffectNotes;
+          ctx.activeEffectNotes = notes;
           const healTargets =
             skill.targetKind.startsWith("ally_") || skill.targetKind === "all_allies" || skill.targetKind === "self"
               ? targets
@@ -3370,7 +3411,7 @@ export function runNvsNBattle(params: {
             });
             applyHeal(caster, ht, hVal, skill.name);
           }
-          activeEffectNotes = prevNotes;
+          ctx.activeEffectNotes = prevNotes;
           pushLog(
             kindLog,
             `${baseTitle} -회복`,
@@ -3391,8 +3432,8 @@ export function runNvsNBattle(params: {
       microSpecs.push({
         suffix: "-보호막",
         runPart: (notes) => {
-          const prevNotes = activeEffectNotes;
-          activeEffectNotes = notes;
+          const prevNotes = ctx.activeEffectNotes;
+          ctx.activeEffectNotes = notes;
           const shieldTargets =
             skill.targetKind === "all_allies" || skill.targetKind === "self" ? targets : [caster];
           for (const st of shieldTargets) {
@@ -3406,7 +3447,7 @@ export function runNvsNBattle(params: {
             });
             applyShield(st, val, skill.shieldTurns ?? 2, caster.spec.unitId, `${skill.name} 보호막`);
           }
-          activeEffectNotes = prevNotes;
+          ctx.activeEffectNotes = prevNotes;
           pushLog(
             kindLog,
             `${baseTitle} -보호막`,
@@ -3425,8 +3466,8 @@ export function runNvsNBattle(params: {
       microSpecs.push({
         suffix: "-디버프 해제",
         runPart: (notes) => {
-          const prevNotes = activeEffectNotes;
-          activeEffectNotes = notes;
+          const prevNotes = ctx.activeEffectNotes;
+          ctx.activeEffectNotes = notes;
           const allyTargets =
             skill.targetKind === "all_allies" || skill.targetKind === "self"
               ? targets
@@ -3441,7 +3482,7 @@ export function runNvsNBattle(params: {
             // 해제한 디버프 1개당 지속 회복은 원문 줄(perDispelledDebuff)이 처리 (하연 하드코딩 삭제)
             if (dCnt > 0) allyDispelledByTarget.set(a.spec.unitId, (allyDispelledByTarget.get(a.spec.unitId) ?? 0) + dCnt);
           }
-          activeEffectNotes = prevNotes;
+          ctx.activeEffectNotes = prevNotes;
           pushLog(
             kindLog,
             `${baseTitle} -디버프 해제`,
@@ -3460,8 +3501,8 @@ export function runNvsNBattle(params: {
       microSpecs.push({
         suffix: "-쿨타임 감소",
         runPart: (notes) => {
-          const prevNotes = activeEffectNotes;
-          activeEffectNotes = notes;
+          const prevNotes = ctx.activeEffectNotes;
+          ctx.activeEffectNotes = notes;
           const allyTargets = skill.reduceCdSelfOnly || skill.reduceCdExtra
             ? cdScopeTargets(caster, skill)
             : skill.targetKind === "all_allies" || skill.targetKind === "self"
@@ -3471,7 +3512,7 @@ export function runNvsNBattle(params: {
             if (!a.alive) continue;
             reduceCooldowns(a, skill.reduceAllyCdSec);
           }
-          activeEffectNotes = prevNotes;
+          ctx.activeEffectNotes = prevNotes;
           pushLog(
             kindLog,
             `${baseTitle} -쿨타임 감소`,
@@ -3812,15 +3853,15 @@ export function runNvsNBattle(params: {
         runPart: (notes) => {
           const breakdowns: DamageBreakdown[] = [];
           const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
-          const prevNotes = activeEffectNotes;
-          const prevStack = activeStackQueue;
-          const prevExtras = activeCounterEligibleExtras;
-          const prevHitTrack = activeHitTrack;
-          activeEffectNotes = notes;
-          activeStackQueue = stackQueue;
+          const prevNotes = ctx.activeEffectNotes;
+          const prevStack = ctx.activeStackQueue;
+          const prevExtras = ctx.activeCounterEligibleExtras;
+          const prevHitTrack = ctx.activeHitTrack;
+          ctx.activeEffectNotes = notes;
+          ctx.activeStackQueue = stackQueue;
           const endTransfer = beginTransferDefer(caster);
-          activeCounterEligibleExtras = counterEligibleExtras;
-          activeHitTrack = hitTrack;
+          ctx.activeCounterEligibleExtras = counterEligibleExtras;
+          ctx.activeHitTrack = hitTrack;
 
           const painBatch = new Map<string, number>();
           const isSkillFixed =
@@ -4048,11 +4089,11 @@ export function runNvsNBattle(params: {
             notes
           );
 
-          activeEffectNotes = prevNotes;
-          activeStackQueue = prevStack;
+          ctx.activeEffectNotes = prevNotes;
+          ctx.activeStackQueue = prevStack;
           endTransfer();
-          activeCounterEligibleExtras = prevExtras;
-          activeHitTrack = prevHitTrack;
+          ctx.activeCounterEligibleExtras = prevExtras;
+          ctx.activeHitTrack = prevHitTrack;
 
           stackQueue.sort((a, b) => {
             const sa = computeUnitCombatSnapshot(a.unit).speed;
@@ -4061,12 +4102,12 @@ export function runNvsNBattle(params: {
             if (a.unit.spec.slot !== b.unit.spec.slot) return a.unit.spec.slot - b.unit.spec.slot;
             return sideOrder.indexOf(a.unit.spec.side) - sideOrder.indexOf(b.unit.spec.side);
           });
-          const prevStackSource = activeQueueSource;
-          activeQueueSource = "interrupt";
+          const prevStackSource = ctx.activeQueueSource;
+          ctx.activeQueueSource = "interrupt";
           for (const item of stackQueue) {
             item.run();
           }
-          activeQueueSource = prevStackSource;
+          ctx.activeQueueSource = prevStackSource;
         },
       });
     }
@@ -4087,10 +4128,10 @@ export function runNvsNBattle(params: {
           if (rowTargets.length === 0) return;
           const breakdowns: DamageBreakdown[] = [];
           const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
-          const prevNotes = activeEffectNotes;
-          const prevStack = activeStackQueue;
-          activeEffectNotes = notes;
-          activeStackQueue = stackQueue;
+          const prevNotes = ctx.activeEffectNotes;
+          const prevStack = ctx.activeStackQueue;
+          ctx.activeEffectNotes = notes;
+          ctx.activeStackQueue = stackQueue;
           const endTransfer = beginTransferDefer(caster);
           const casterSnap = computeUnitCombatSnapshot(caster);
           const splashSkill: CompiledSkillSpec = { ...skill, mainMacroId: splash.macroGroupId };
@@ -4159,8 +4200,8 @@ export function runNvsNBattle(params: {
             breakdowns,
             notes
           );
-          activeEffectNotes = prevNotes;
-          activeStackQueue = prevStack;
+          ctx.activeEffectNotes = prevNotes;
+          ctx.activeStackQueue = prevStack;
           endTransfer();
           stackQueue.sort((a, b) => {
             const sa = computeUnitCombatSnapshot(a.unit).speed;
@@ -4489,8 +4530,8 @@ export function runNvsNBattle(params: {
         ensureInit();
         // 발동 시점 검토: 이 macro op / 이 스킬 전체가 끝난 뒤 실행할 일을 모은다
         const macroEndQ: Array<() => void> = [];
-        currentMacroEnd = macroEndQ;
-        currentSkillEnd = skillEndQ;
+        ctx.currentMacroEnd = macroEndQ;
+        ctx.currentSkillEnd = skillEndQ;
         for (const item of grp.items) {
           item.spec.runPart([]);
           for (const intr of item.interrupts) {
@@ -4514,10 +4555,10 @@ export function runNvsNBattle(params: {
         pushInterruptOp(
           () => {
             while (macroEndQ.length) macroEndQ.shift()!(); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
-            if (currentMacroEnd === macroEndQ) currentMacroEnd = null;
+            if (ctx.currentMacroEnd === macroEndQ) ctx.currentMacroEnd = null;
             if (isLast) {
               while (skillEndQ.length) skillEndQ.shift()!();
-              if (currentSkillEnd === skillEndQ) currentSkillEnd = null;
+              if (ctx.currentSkillEnd === skillEndQ) ctx.currentSkillEnd = null;
             }
           },
           caster.spec.unitId,
@@ -4528,7 +4569,7 @@ export function runNvsNBattle(params: {
   };
 
   /** elapseCooldowns 는 아래에서 정의 (개전 큐에서 executeSkill 이 먼저 불릴 수 있어 훅으로 연결) */
-  let elapseHook: ((dtSec: number) => void) | null = null;
+  ctx.elapseHook = null;
   /** 선언 시 무효화 증가(윤건)의 편성 조건: 개전 때 센 같은 편 형 수 (역할 지원 포함) */
   const declareRoleOk = (u: UnitState) => {
     const req = u.spec.nullifyOnDeclare?.requireAllyRole;
@@ -4553,15 +4594,15 @@ export function runNvsNBattle(params: {
     hitTargets: UnitState[],
     track: HitTrack
   ) => {
-    if (!watch) return;
+    if (!ctx.watch) return;
     const guardHits = [...track.guards];
     if (reasonTag !== "passive") {
-      if (hitTargets.length > 0) watch.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets, tag: reasonTag, guardHits });
+      if (hitTargets.length > 0) ctx.watch.emit({ type: "hit_action", attacker: caster, hitUnits: hitTargets, tag: reasonTag, guardHits });
       return;
     }
     if (!skill.hitOnDamage) return;
     const damaged = hitTargets.filter((t) => track.damaged.has(t));
-    if (damaged.length > 0 || guardHits.length > 0) watch.emit({ type: "hit_action", attacker: caster, hitUnits: damaged, tag: "below_effect", guardHits });
+    if (damaged.length > 0 || guardHits.length > 0) ctx.watch.emit({ type: "hit_action", attacker: caster, hitUnits: damaged, tag: "below_effect", guardHits });
   };
   /**
    * 막기 성공 방송. 무효화·(관통 아닌) 면역으로 피해를 안 받으면 막기 판정 자체가 없음 → 막기 반응 X.
@@ -4570,7 +4611,7 @@ export function runNvsNBattle(params: {
   const emitBlock = (target: UnitState, caster: UnitState, reasonTag: string | undefined, penetrate: boolean) => {
     if (target.nullifyHitsRemaining > 0) return;
     if (!penetrate && hasDamageImmunity(target, caster.spec.attackType)) return;
-    watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
+    ctx.watch?.emit({ type: "block", unit: target, attacker: caster, attackerTag: reasonTag });
   };
   /**
    * 반격 판정 (사용자 2026-12-07): 반격 보유자의 아군 누구든 '적중'되는 순간(그 행동의 첫 적중), 그 행동에서 편마다 한 번 판정.
@@ -4581,14 +4622,14 @@ export function runNvsNBattle(params: {
   const judgeCounterOnStrike = (caster: UnitState, target: UnitState, reasonTag: string | undefined) => {
     if (reasonTag === "passive" || reasonTag === "chain" || reasonTag === "counter") return;
     const side = target.spec.side;
-    if (side === caster.spec.side || !activeTurnCounteredSides || activeTurnCounteredSides.has(side)) return;
-    const rolled = activeHitTrack?.counterRolled;
+    if (side === caster.spec.side || !ctx.activeTurnCounteredSides || ctx.activeTurnCounteredSides.has(side)) return;
+    const rolled = ctx.activeHitTrack?.counterRolled;
     if (!rolled || rolled.has(side)) return;
     rolled.add(side);
     if (!caster.alive) return;
     const cu = pickCounterattacker(hookRt, caster, units.filter((u) => u.alive && u.spec.side === side));
     if (!cu) return;
-    activeTurnCounteredSides.add(side);
+    ctx.activeTurnCounteredSides.add(side);
     hookRt.enqueuePostAction(() => {
       if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
         executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
@@ -4598,7 +4639,7 @@ export function runNvsNBattle(params: {
     }, cu.spec.unitId, `${cu.spec.name} 반격`);
   };
   const declareAttack = (u: UnitState, basic: boolean, active: boolean) => {
-    watch?.emit({ type: "self_action", unit: u, basic, active });
+    ctx.watch?.emit({ type: "self_action", unit: u, basic, active });
   };
   const executeSkillBody = (
     caster: UnitState,
@@ -4617,11 +4658,11 @@ export function runNvsNBattle(params: {
       const isRealSkill = skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
       if (reasonTag === "reaction") {
         // 타격 반응 공격(아리스 각성 '막기 성공 시' 피해): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
-        elapseHook?.(tuning.dtBasicSec);
+        ctx.elapseHook?.(tuning.dtBasicSec);
         declareAttack(caster, false, false);
       }
       if (reasonTag === "counter") {
-        elapseHook?.(tuning.dtBasicSec);
+        ctx.elapseHook?.(tuning.dtBasicSec);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언 (윤건 무효화 포함)
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
@@ -4630,20 +4671,20 @@ export function runNvsNBattle(params: {
           pushLog("pre_passive", `${caster.spec.name} 피해 무효화 증가`, `기본 공격 선언 → 피해 무효화 +${nd.basic} (${caster.nullifyHitsRemaining}/${nd.max})`, caster);
         }
       }
-      else if (isRealSkill) elapseHook?.(tuning.dtSkillSec);
+      else if (isRealSkill) ctx.elapseHook?.(tuning.dtSkillSec);
     }
 
     if (!reasonTag) {
       if (skill.slot === "awakening") {
         caster.awakeningGauge = 0;
         caster.awakeningUsed = true;
-        watch?.emit({ type: "skill_cast", unit: caster });
+        ctx.watch?.emit({ type: "skill_cast", unit: caster });
         startTransformOnCast(caster, skill);
       } else if (skill.slot !== "basic") {
         const hastePct = computeUnitCombatSnapshot(caster).hastePct;
         caster.cooldowns[skill.skillId] = Math.max(0, skill.cooldownSec * (1 - hastePct / 100));
         caster.skillCount += 1;
-        watch?.emit({ type: "skill_cast", unit: caster });
+        ctx.watch?.emit({ type: "skill_cast", unit: caster });
         startTransformOnCast(caster, skill);
       } else {
         caster.basicCount += 1;
@@ -4682,25 +4723,25 @@ export function runNvsNBattle(params: {
     const missedTargetIds = new Set<string>();
     const superiorityMissIds = new Set<string>();
     const effectNotes: BattleEffectNote[] = [];
-    const prevEffectNotes = activeEffectNotes;
+    const prevEffectNotes = ctx.activeEffectNotes;
     // 발동 시점 검토: 반격·연속 발동·추격은 macro op 하나짜리로 보고 끝에서 macro 끝·스킬 끝 효과를 함께 실행
-    const prevMacroEnd = currentMacroEnd;
-    const prevSkillEnd = currentSkillEnd;
+    const prevMacroEnd = ctx.currentMacroEnd;
+    const prevSkillEnd = ctx.currentSkillEnd;
     const exMacroEnd: Array<() => void> = [];
     const exSkillEnd: Array<() => void> = [];
-    currentMacroEnd = exMacroEnd;
-    currentSkillEnd = exSkillEnd;
+    ctx.currentMacroEnd = exMacroEnd;
+    ctx.currentSkillEnd = exSkillEnd;
     const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
-    const prevStackQueue = activeStackQueue;
+    const prevStackQueue = ctx.activeStackQueue;
     const counterEligibleExtras = new Set<string>();
-    const prevCounterExtras = activeCounterEligibleExtras;
+    const prevCounterExtras = ctx.activeCounterEligibleExtras;
     const hitTrack: HitTrack = { guards: new Set(), damaged: new Set(), counterRolled: new Set() };
-    const prevHitTrack = activeHitTrack;
-    activeEffectNotes = effectNotes;
-    activeStackQueue = stackQueue;
+    const prevHitTrack = ctx.activeHitTrack;
+    ctx.activeEffectNotes = effectNotes;
+    ctx.activeStackQueue = stackQueue;
     const endTransfer = beginTransferDefer(caster);
-    activeCounterEligibleExtras = counterEligibleExtras;
-    activeHitTrack = hitTrack;
+    ctx.activeCounterEligibleExtras = counterEligibleExtras;
+    ctx.activeHitTrack = hitTrack;
     let totalDispelled = 0;
 
     // 1. Revive dead allies first if this is a revive skill
@@ -5343,11 +5384,11 @@ export function runNvsNBattle(params: {
       breakdowns,
       effectNotes
     );
-    activeEffectNotes = prevEffectNotes;
-    activeStackQueue = prevStackQueue;
+    ctx.activeEffectNotes = prevEffectNotes;
+    ctx.activeStackQueue = prevStackQueue;
     endTransfer();
-    activeCounterEligibleExtras = prevCounterExtras;
-    activeHitTrack = prevHitTrack;
+    ctx.activeCounterEligibleExtras = prevCounterExtras;
+    ctx.activeHitTrack = prevHitTrack;
 
     // 사이에 낀 스택 처리: 동시 발동 패시브(부활/권능/불사/불굴/사망 등)는 1. 속공 내림차순 2. 진형 번호 오름차순으로 처리
     stackQueue.sort((a, b) => {
@@ -5357,12 +5398,12 @@ export function runNvsNBattle(params: {
       if (a.unit.spec.slot !== b.unit.spec.slot) return a.unit.spec.slot - b.unit.spec.slot;
       return sideOrder.indexOf(a.unit.spec.side) - sideOrder.indexOf(b.unit.spec.side);
     });
-    const prevStackSource = activeQueueSource;
-    activeQueueSource = "interrupt";
+    const prevStackSource = ctx.activeQueueSource;
+    ctx.activeQueueSource = "interrupt";
     for (const item of stackQueue) {
       item.run();
     }
-    activeQueueSource = prevStackSource;
+    ctx.activeQueueSource = prevStackSource;
 
     // Hero post-skill hooks (kill CD reset, 관우/루시 해제 후 지속회복, 밀리아 고정피해, 윤건 70% 연속 발동 등)
     onSkillResolvedHeroHook(hookRt, caster, skill, hitTargets, killedTargets, totalDispelled);
@@ -5373,14 +5414,14 @@ export function runNvsNBattle(params: {
     // 완전한 공격 규칙 (사용자 2026-12-05): 조건 발동·스킬 호출(passive) = 적중 카운터 X (피격 판정은 그대로)
       emitHitAction(caster, skill, reasonTag, hitTargets, hitTrack);
     // 발동 카운터(self_action)는 선언 순간에 보냄 (declareAttack)
-    watch?.emit({ type: "hp_check" });
+    ctx.watch?.emit({ type: "hp_check" });
     if (reasonTag !== "passive") {
       onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
     }
     while (exMacroEnd.length) exMacroEnd.shift()!();
     while (exSkillEnd.length) exSkillEnd.shift()!();
-    currentMacroEnd = prevMacroEnd;
-    currentSkillEnd = prevSkillEnd;
+    ctx.currentMacroEnd = prevMacroEnd;
+    ctx.currentSkillEnd = prevSkillEnd;
 
     // 반격 판정은 적중 순간 (judgeCounterOnStrike, 사용자 2026-12-07)
   };
@@ -5398,7 +5439,7 @@ export function runNvsNBattle(params: {
     powerScale = 1.0,
     forcedSingleTarget?: UnitState
   ) => {
-    if (reasonTag) opRanAction = true;
+    if (reasonTag) ctx.opRanAction = true;
     if (!reasonTag || !caster.alive) {
       executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
       return;
@@ -5421,11 +5462,11 @@ export function runNvsNBattle(params: {
       `[${skill.name}] · 자기 차례 아님 (턴 시작·종료 없음)`,
       caster
     );
-    logExtraDepth += 1;
+    ctx.logExtraDepth += 1;
     try {
       executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
     } finally {
-      logExtraDepth -= 1;
+      ctx.logExtraDepth -= 1;
     }
   };
 
@@ -5446,8 +5487,8 @@ export function runNvsNBattle(params: {
     applyStatusMod,
     units,
     rng,
-    turn,
-    elapsedSec,
+    turn: ctx.turn,
+    elapsedSec: ctx.elapsedSec,
     addFifoMod,
     addPermMod,
     applyHeal,
@@ -5471,13 +5512,13 @@ export function runNvsNBattle(params: {
     },
     pushLog: (kind, title, detail, actor) => pushLog(kind, title, detail, actor),
     addEffectNote: (kind, text) => {
-      activeEffectNotes?.push({ kind, text });
+      ctx.activeEffectNotes?.push({ kind, text });
     },
   };
-  watch = createWatchTable({
+  ctx.watch = createWatchTable({
     ...hookRt,
-    getTurn: () => turn,
-    getPhase: () => phaseSeq,
+    getTurn: () => ctx.turn,
+    getPhase: () => ctx.phaseSeq,
     dispelAllyDebuffs,
     runAtTiming,
   });
@@ -5487,15 +5528,15 @@ export function runNvsNBattle(params: {
   // =========================================================
   const allySpeed = params.allyTeam.totalSpeed;
   const enemySpeed = params.enemyTeam.totalSpeed;
-  let firstSkillSide: SimSide;
-  if (allySpeed > enemySpeed) firstSkillSide = "ally";
-  else if (enemySpeed > allySpeed) firstSkillSide = "enemy";
-  else firstSkillSide = rng.chance(50) ? "ally" : "enemy";
+  /* ctx.firstSkillSide 는 아래에서 채움 */
+  if (allySpeed > enemySpeed) ctx.firstSkillSide = "ally";
+  else if (enemySpeed > allySpeed) ctx.firstSkillSide = "enemy";
+  else ctx.firstSkillSide = rng.chance(50) ? "ally" : "enemy";
 
-  const secondSkillSide: SimSide = firstSkillSide === "ally" ? "enemy" : "ally";
+  const secondSkillSide: SimSide = ctx.firstSkillSide === "ally" ? "enemy" : "ally";
   const sideOrder: SimSide[] =
     tuning.sameSlotOrder === "first_turn_team"
-      ? [firstSkillSide, secondSkillSide]
+      ? [ctx.firstSkillSide, secondSkillSide]
       : ["ally", "enemy"];
 
   // 전투 시작 [상시] 패시브 적용 순서는 진형 슬롯 오름차순 -> sideOrder
@@ -5578,7 +5619,7 @@ export function runNvsNBattle(params: {
   pushLog(
     "init",
     "전투 시작",
-    `아군 속공 ${allySpeed} vs 적군 속공 ${enemySpeed} -> 선공: ${firstSkillSide === "ally" ? "아군" : "적군"}`
+    `아군 속공 ${allySpeed} vs 적군 속공 ${enemySpeed} -> 선공: ${ctx.firstSkillSide === "ally" ? "아군" : "적군"}`
   );
 
   const initQueueOps: BattleQueueOp[] = [
@@ -5694,7 +5735,7 @@ export function runNvsNBattle(params: {
       label: "전투 시작 · 전투 시작 시 패시브 적재 (Enqueue)",
       run: () => {
         // 전투 시작 시 영웅 고유 효과 op (독 축적 3중첩 등): 감시표가 실행
-        watch?.emit({ type: "battle_start" });
+        ctx.watch?.emit({ type: "battle_start" });
         // 방호 대상 배정 (패시브 '방호 [상시]', 사용자 규칙): 진형 번호 앞 방호자부터, 이미 방호받는 대상 제외, 자신 제외
         for (const g of [...units].filter((u) => u.spec.guard).sort((a, b) => a.spec.slot - b.spec.slot)) {
           const gs = g.spec.guard!;
@@ -5925,8 +5966,8 @@ export function runNvsNBattle(params: {
   };
 
   const elapseCooldowns = (dtSec: number) => {
-    elapsedSec += dtSec;
-    hookRt.elapsedSec = elapsedSec;
+    ctx.elapsedSec += dtSec;
+    hookRt.elapsedSec = ctx.elapsedSec;
     for (const u of units) {
       // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다
       for (const id of Object.keys(u.cooldowns)) {
@@ -5935,7 +5976,7 @@ export function runNvsNBattle(params: {
     }
   };
 
-  elapseHook = elapseCooldowns;
+  ctx.elapseHook = elapseCooldowns;
 
   const runPersonalTurn = (actor: UnitState) => {
     if (!actor.alive) return;
@@ -6039,12 +6080,12 @@ export function runNvsNBattle(params: {
     for (const op of stage0Ops) {
       const inner = op.run;
       op.run = () => {
-        const prev = logPhasePrefix;
-        logPhasePrefix = "[턴 시작]";
+        const prev = ctx.logPhasePrefix;
+        ctx.logPhasePrefix = "[턴 시작]";
         try {
           inner();
         } finally {
-          logPhasePrefix = prev;
+          ctx.logPhasePrefix = prev;
         }
       };
     }
@@ -6178,7 +6219,7 @@ export function runNvsNBattle(params: {
       }
     }
 
-    const basicActionId = ++actionSeq;
+    const basicActionId = ++ctx.actionSeq;
     for (let i = basicActionStart; i < stage0Ops.length; i++) stage0Ops[i].actionId = basicActionId;
     // 평타 턴 = 행동 + 그로 적재된 것(추가타·반격·자원 변화 등) 전부 → 턴 종료 (사용자 2026-12-07).
     // 스킬·평타는 턴 종류만 다르고 같은 구조, 평타 턴만 턴 시작·종료가 있음
@@ -6200,8 +6241,8 @@ export function runNvsNBattle(params: {
   // =========================================================
   // MAIN LOOP: Skill -> Basic -> Basic (Speed Round-Robin)
   // =========================================================
-  let nextSkillSide: SimSide = firstSkillSide;
-  let basicQueue: string[] = [];
+  ctx.nextSkillSide = ctx.firstSkillSide;
+  ctx.basicQueue = [];
 
   const refillBasicQueue = () => {
     const alive = units.filter((u) => u.alive);
@@ -6211,7 +6252,7 @@ export function runNvsNBattle(params: {
       if (sb !== sa) return sb - sa;
       return rng.next() - 0.5;
     });
-    basicQueue = alive.map((u) => u.spec.unitId);
+    ctx.basicQueue = alive.map((u) => u.spec.unitId);
   };
 
   const resultOutcome: { winner: SimSide | "draw"; reason: "wipeout" | "timeout" } = {
@@ -6224,7 +6265,7 @@ export function runNvsNBattle(params: {
     const enemyAlive = getAliveSide("enemy").length;
     // 부활·불사·불굴 처리가 아직 남은 편은 전멸이 아님 (보통은 정산 ① 에서 이미 살아나 있음)
     const revivalPending = (allyAlive === 0 && sideStanding("ally")) || (enemyAlive === 0 && sideStanding("enemy"));
-    if (revivalPending && elapsedSec < tuning.timeoutSec && turn < tuning.maxTurns) return false;
+    if (revivalPending && ctx.elapsedSec < tuning.timeoutSec && ctx.turn < tuning.maxTurns) return false;
     if (allyAlive === 0 && enemyAlive === 0) {
       resultOutcome.winner = "draw";
       resultOutcome.reason = "wipeout";
@@ -6240,7 +6281,7 @@ export function runNvsNBattle(params: {
       resultOutcome.reason = "wipeout";
       return true;
     }
-    if (elapsedSec >= tuning.timeoutSec || turn >= tuning.maxTurns) {
+    if (ctx.elapsedSec >= tuning.timeoutSec || ctx.turn >= tuning.maxTurns) {
       // Timeout: compare surviving count, then total HP ratio
       if (allyAlive !== enemyAlive) {
         resultOutcome.winner = allyAlive > enemyAlive ? "ally" : "enemy";
@@ -6258,11 +6299,11 @@ export function runNvsNBattle(params: {
   };
 
   while (!isBattleOver()) {
-    hookRt.turn = turn;
-    phaseSeq += 1; // 스킬 턴
+    hookRt.turn = ctx.turn;
+    ctx.phaseSeq += 1; // 스킬 턴
 
     // 1. Team Skill Phase (alternating sides: 선공 -> 후공 -> 선공...)
-    const skillChoice = pickSkillForSide(nextSkillSide);
+    const skillChoice = pickSkillForSide(ctx.nextSkillSide);
     if (skillChoice) {
       pushLog(
         "turn_start",
@@ -6323,25 +6364,25 @@ export function runNvsNBattle(params: {
           };
         }
       }
-      const skillActionId = ++actionSeq; // 스킬 선언 + 스킬 op 전체가 한 행동
+      const skillActionId = ++ctx.actionSeq; // 스킬 선언 + 스킬 op 전체가 한 행동
       for (const o of skillStage0Ops) o.actionId = skillActionId;
       runSingleTurnQueue(skillStage0Ops);
       if (skillChoice.skill.slot === "awakening" && !skillChoice.skill.isAwakeningPassive) {
-        teamAwakeningLockSkillTurns[nextSkillSide] = 2;
+        teamAwakeningLockSkillTurns[ctx.nextSkillSide] = 2;
       } else {
-        if (teamAwakeningLockSkillTurns[nextSkillSide] > 0) {
-          teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
+        if (teamAwakeningLockSkillTurns[ctx.nextSkillSide] > 0) {
+          teamAwakeningLockSkillTurns[ctx.nextSkillSide] -= 1;
         }
       }
       elapseCooldowns(tuning.dtSkillSec);
-      nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
+      ctx.nextSkillSide = ctx.nextSkillSide === "ally" ? "enemy" : "ally";
     } else {
       // 사용 가능한 스킬이 없거나 예약 스킬이 쿨타임 중이면 스킬 턴을 넘기고 글로벌 쿨타임을 진행
-      if (teamAwakeningLockSkillTurns[nextSkillSide] > 0) {
-        teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
+      if (teamAwakeningLockSkillTurns[ctx.nextSkillSide] > 0) {
+        teamAwakeningLockSkillTurns[ctx.nextSkillSide] -= 1;
       }
       elapseCooldowns(tuning.dtSkipSec);
-      nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
+      ctx.nextSkillSide = ctx.nextSkillSide === "ally" ? "enemy" : "ally";
     }
 
     if (isBattleOver()) break;
@@ -6349,15 +6390,15 @@ export function runNvsNBattle(params: {
     // 2. Two Basic Attacks Phase: 1st basic on even turn (e.g. 0턴), 2nd basic on odd turn (e.g. 1턴)
     for (let b = 0; b < 2; b++) {
       if (b === 1) {
-        turn += 1;
-        hookRt.turn = turn;
+        ctx.turn += 1;
+        hookRt.turn = ctx.turn;
       }
       if (isBattleOver()) break;
-      if (basicQueue.length === 0) refillBasicQueue();
+      if (ctx.basicQueue.length === 0) refillBasicQueue();
 
       let nextUnit: UnitState | undefined;
-      while (basicQueue.length > 0) {
-        const uid = basicQueue.shift()!;
+      while (ctx.basicQueue.length > 0) {
+        const uid = ctx.basicQueue.shift()!;
         const found = units.find((u) => u.spec.unitId === uid && u.alive);
         if (found) {
           nextUnit = found;
@@ -6366,31 +6407,31 @@ export function runNvsNBattle(params: {
       }
       if (!nextUnit) {
         refillBasicQueue();
-        const uid = basicQueue.shift();
+        const uid = ctx.basicQueue.shift();
         if (uid) nextUnit = units.find((u) => u.spec.unitId === uid && u.alive);
       }
       if (nextUnit) {
-        phaseSeq += 1; // 기본 공격 턴
+        ctx.phaseSeq += 1; // 기본 공격 턴
         runPersonalTurn(nextUnit);
       }
     }
-    turn += 1;
-    hookRt.turn = turn;
+    ctx.turn += 1;
+    hookRt.turn = ctx.turn;
   }
 
   pushLog(
     "end",
     resultOutcome.winner === "ally" ? "아군 승리" : resultOutcome.winner === "enemy" ? "적군 승리" : "무승부",
-    `${resultOutcome.reason === "wipeout" ? "전멸" : "시간 초과"} (${turn}턴, ${Math.round(elapsedSec)}초)`
+    `${resultOutcome.reason === "wipeout" ? "전멸" : "시간 초과"} (${ctx.turn}턴, ${Math.round(ctx.elapsedSec)}초)`
   );
 
   return {
     seed,
     winner: resultOutcome.winner,
     reason: resultOutcome.reason,
-    firstSkillSide,
-    totalTurns: turn,
-    elapsedSec: Math.round(elapsedSec * 10) / 10,
+    firstSkillSide: ctx.firstSkillSide,
+    totalTurns: ctx.turn,
+    elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
     logs,
     finalSnapshots: buildSnapshot(units, snapshotDispelRules),
     unitStats: units.map((u) => ({
