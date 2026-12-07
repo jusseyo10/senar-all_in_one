@@ -210,6 +210,7 @@ interface Trig {
   triggerParam?: string;
   maxPerBattle?: number;
   maxPerRound?: number;
+  maxPerTurn?: number;
   macroCondition?: MacroStartCondition;
   requireTargetStatus?: string;
   targetFilterAdd?: string;
@@ -223,6 +224,7 @@ const ROLE = "(공격형|마법형|방어형|지원형|만능형)";
 const TRIGGER_RULES: Rule[] = [
   { re: /전투\s*당\s*(\d+)회\s*발동/, apply: (m, t) => (t.maxPerBattle = Number(m[1])) },
   { re: /라운드\s*당\s*(\d+)회\s*발동/, apply: (m, t) => (t.maxPerRound = Number(m[1])) },
+  { re: /(?<![0-9가-힣])턴\s*당\s*(\d+)회\s*발동/, apply: (m, t) => (t.maxPerTurn = Number(m[1])) },
   {
     re: new RegExp(`${ROLE}\\s*(?:영웅이?\\s*)?(\\d+)명\\s*이상\\s*(?:편성|있을)`),
     apply: (m, t) => (t.macroCondition = { type: "ally_role_min", role: m[1] as MacroStartCondition["role"], minCount: Number(m[2]) }),
@@ -599,6 +601,7 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       ...(t.triggerParam ? { triggerParam: t.triggerParam } : {}),
       ...(t.maxPerBattle ? { maxPerBattle: t.maxPerBattle } : {}),
       ...(t.maxPerRound ? { maxPerRound: t.maxPerRound } : {}),
+      ...(t.maxPerTurn ? { maxPerTurn: t.maxPerTurn } : {}),
       payload,
     };
   };

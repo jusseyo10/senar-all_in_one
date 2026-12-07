@@ -560,6 +560,8 @@ export function runNvsNBattle(params: {
   type ActionIrqTier = 1 | 2 | 3;
   let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string }> = [];
   let actionSeq = 0;
+  /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
+  let phaseSeq = 0;
   let reactionDepth = 0;
 
   let activeEffectNotes: BattleEffectNote[] | null = null;
@@ -5258,6 +5260,7 @@ export function runNvsNBattle(params: {
   watch = createWatchTable({
     ...hookRt,
     getTurn: () => turn,
+    getPhase: () => phaseSeq,
     dispelAllyDebuffs,
     runAtTiming,
   });
@@ -6021,6 +6024,7 @@ export function runNvsNBattle(params: {
 
   while (!isBattleOver()) {
     hookRt.turn = turn;
+    phaseSeq += 1; // 스킬 턴
 
     // 1. Team Skill Phase (alternating sides: 선공 -> 후공 -> 선공...)
     const skillChoice = pickSkillForSide(nextSkillSide);
@@ -6137,6 +6141,7 @@ export function runNvsNBattle(params: {
         if (uid) nextUnit = units.find((u) => u.spec.unitId === uid && u.alive);
       }
       if (nextUnit) {
+        phaseSeq += 1; // 기본 공격 턴
         runPersonalTurn(nextUnit);
       }
     }
