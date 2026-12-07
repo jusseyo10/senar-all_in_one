@@ -27,7 +27,7 @@ flowchart LR
 | 파일 | 줄 수 | 쉽게 말하면 |
 |---|---|---|
 | `compiler.ts` | 1,700 | DB의 영웅/장비/펫/스킬 설명 글을 읽어 **전투용 숫자 카드**로 바꿈 |
-| `battleEngine.ts` | 267 | **전투 1판 입구** `runNvsNBattle`: 전투 상황 상자(ctx) 만들기 → 기능별 파일 함수 등록 → 개전 큐 → 턴 반복 → 결과. 실제 처리는 아래 `battle/` 폴더 (D 2단계, 2026-12-07) |
+| `battleEngine.ts` | 10 | **전투 1판 입구** `runNvsNBattle` = `new Battle(params).runToEnd()`. 한 단계씩 돌리는 `Battle` 도 여기서 꺼냄. 실제 처리는 아래 `battle/` 폴더 (D 2~4단계, 2026-12-07) |
 | `formulas.ts` | 544 | **계산식 모음**. 최종 스탯, 피해량, 도트, 회복, 보호막, 상태이상 성공률 |
 | `heroHooks.ts` | 1,093 | **영웅별 특수 패시브** (선란 귀면, 여포 추가타, 라드그리드 방호 등 영웅 이름으로 직접 처리) |
 | `monteCarlo.ts` | 144 | **N회 반복 돌리고 통계 내기** |
@@ -35,7 +35,7 @@ flowchart LR
 | `simTypes.ts` / `types.ts` | 560 / 334 | 데이터 모양 정의, 기본 설정값, 진형 표 |
 | `engine.ts` | 736 | **실전 리플레이 검증 전용** 옛 계산기 (실제 시뮬레이터 화면에서는 안 씀, 6절 참고) |
 
-### 전투 엔진 `battle/` 폴더 (D 2·3단계, 2026-12-07)
+### 전투 엔진 `battle/` 폴더 (D 2~4단계, 2026-12-07)
 
 예전 `battleEngine.ts` 한 파일(6,450줄, 그중 `runNvsNBattle` 하나가 5,800줄)을 기능별 파일로 나눴습니다. **계산은 한 글자도 안 바뀜**(425판 고정 시드 로그·상태 사진 해시가 구 엔진과 같음, `npm run sim:legacy`).
 
@@ -43,14 +43,17 @@ flowchart LR
 - 큐(끼어들기·적재·행동 정산 묶음·macro/스킬 끝 대기열)는 **큐 객체** `ctx.queue`(`BattleQueue`) 하나로 모았습니다.
 - 스킬 op 처리(D 3단계): 예전 1,546줄 `buildSkillMicroOps` 를 **op 처리기 표**로 바꿨습니다. 새 op 종류 추가 = 처리기 함수 하나(`(r: SkillOpRun) => void`, `r.microSpecs` 에 실행 단계 넣기) + `skillOpTable.ts` 표에 한 줄(+ DB op 와 짝지을 규칙이 필요하면 `SKILL_OP_CLAIM` 에 한 줄). 표 순서를 바꾸면 결과가 달라집니다.
 - 스킬 본문(D 3단계): 끼어든 행동(연속 발동·반격·엄호·협공·조건 발동·막기 반응)이 쓰는 `executeSkillBody`(예전 780줄)도 **처리기 표**로 바꿨습니다. 앞(행동 시간·시전·대상 고르기) → `skillBodyTable.ts` 표 9줄 차례로 → 로그·정산. 새 처리 추가 = `(r: SkillBodyRun) => void` 함수 하나 + 표에 한 줄.
+- 한 단계씩 진행(D 4단계): `battle/battle.ts` 의 `Battle`. `new Battle(params)` 는 준비만(유닛·팀 효과·감시표), `step()` 한 번 = **전투 시작(개전 큐) / 스킬 차례 하나 / 기본 공격 차례 하나 / 전투 끝(결과 줄)** 중 하나. 순서는 `start → (skill → basic → basic → 턴+1) 반복 → end`. `step()` 은 `{ kind, turn, newLogs, done }` 을 돌려주고(`newLogs` = 이번 단계에서 새로 생긴 로그 줄, 상태 사진 포함), 끝나면 `result()` 로 예전과 같은 `BattleResult`. `runToEnd()` = 끝까지. 화면에서 한 차례씩 계산하며 보여 주기·나중의 수동 조작(스킬 예약 바꾸기 등)의 바탕. `runNvsNBattle` 은 `runToEnd()` 를 부르는 껍데기라 결과가 같음(`SIM_STEP=1 npm run sim:check` 로 한 단계씩 돌린 425판도 같음 확인).
 - 공개 이름은 그대로: `runNvsNBattle`, `canCastSkill`(둘 다 `battleEngine.ts` 에서 import). 로그·상태 사진 모양(`simTypes.ts`)도 그대로.
+- 순환 의존(madge): `effectDetail.ts ↔ effectSubOps.ts` 1개만 남음. `effectSubOps` 쪽이 `import type` 이라 실행 때는 순환 없음.
 
 | 파일 | 줄 수 | 하는 일 |
 |---|---|---|
 | `battle/context.ts` | 221 | 전투 상황 상자 `BattleContext`·큐 객체 `BattleQueue` 타입 |
 | `battle/unitState.ts` | 299 | 영웅 전투 상태 만들기, 상태 사진(snapshot), `canCastSkill` |
 | `battle/battleStart.ts` | 248 | 개전 큐 (전투 시작 시 발동·시작 버프·첫 턴) |
-| `battle/turnLoop.ts` | 129 | 턴 반복 (스킬 턴 → 기본 공격 턴, 끝날 때까지) |
+| `battle/battle.ts` | 385 | **`Battle` 클래스**: 준비(예전 `runNvsNBattle` 앞부분) · `step()`(반복·턴 번호·끝 확인 순서) · 결과 |
+| `battle/turnLoop.ts` | 119 | 스킬 차례 하나 `runSkillTurn`, 기본 공격 차례 하나 `runBasicTurn` |
 | `battle/turn.ts` | 463 | 스킬 고르기, 쿨타임 경과, 개인 턴, 기본 공격 순서, 종료 판정, CC 시 예약 취소 |
 | `battle/queue.ts` | 250 | 큐 함수: 끼어들기·적재 넣기, 행동 정산 ①②③, 턴 큐 실행 |
 | `battle/skillExec.ts` | 154 | 스킬 실행 (선언·적중 사건·막기·반격 판정), 스킬 본문 `executeSkillBody` = 준비 → 처리기 표 → 로그·정산 |
@@ -930,21 +933,20 @@ APP_STRUCTURE.md 6절에서 찾은 것과 이번에 새로 본 것을 합쳤습�
 - 마력 역류(멜키르, 사용자 확인): 하나하나 자기 지속 턴을 가진 별개 디버프, 최대 7개. 피격 시 하나마다 대상 최대 생명력 12%(6초월 15%), 하나마다 시전자 공격력 90% 상한. 다른 상태이상과 같은 턴 종료에 만료, 만료(턴·턴 감소)·보유자 사망 시 하나마다 같은 팀 3명(6초월 4명, 보유자 제외 = 사용자 확인, 혼자 남으면 전이 없이 사라짐)에게 각자 확률(멜키르 효과 적중 vs 받는 쪽 효과 저항)로 전이, 원래 지속 턴으로 새로 시작. 부여 = 기본 공격·금지된 실험(각 공격마다)·2초월 패시브(모든 공격 3회), 마법형 3명 조건.
 - 상태이상 피해 공통(사용자 확인): 대상 방어력 반영(원래 그랬음). 시전자가 죽으면 피해·상한·적용 확률은 장비(세트·반지 포함 1단계 스탯)·펫·진형만 남긴 스탯으로 (statusSrcSnap: 지속 피해, 폭탄·석화·빙극·빙결 등, 표식, 마력 역류, 부여 확률).
 
-## 부록: 코드 위치 빠른 찾기 (`app/lib/simulator/battleEngine.ts`)
+## 부록: 코드 위치 빠른 찾기 (`app/lib/simulator/battle/`, D 4단계 기준)
 
 | 내용 | 위치 |
 |---|---|
-| 스킬 사용 가능 조건 `canCastSkill` | 243행 |
-| 전투 1판 시작 `runNvsNBattle` | 318행 |
-| 3단계 큐 `runTurnQueues` | 419행 |
-| 턴제 효과 붙이기 규칙 `addFifoMod` | 554행 |
-| 피해 적용·방호·링크 `applyDamageToTargetWithSurvival` | 1369행 |
-| HP 감소·생존기·사망 `applyDirectSingleHpDamage` | 1499행 |
-| 대상 선택 `selectTargets` | 1811행 |
-| 스킬 실행 `executeSkill` | 1949행 |
-| 전투 시작 준비 STAGE 0 | 2765행 |
-| 스킬 고르기 `pickSkillForSide` | 2966행 |
-| 평타 개인 턴 `runPersonalTurn` | 3075행 |
-| 메인 루프 · 승패 판정 | 3245행 |
+| 스킬 사용 가능 조건 `canCastSkill` | `unitState.ts` |
+| 전투 1판 `runNvsNBattle` / 한 단계씩 `Battle.step` | `../battleEngine.ts` / `battle.ts` |
+| 전투 시작 준비 STAGE 0 · 개전 큐 | `battle.ts`(준비·`runStart`) · `battleStart.ts` |
+| 턴 큐 실행 `runSingleTurnQueue` · 행동 정산 | `queue.ts` |
+| 턴제 효과 붙이기 규칙 `addFifoMod` | `mods.ts` |
+| 피해 적용·방호·링크 `applyDamageToTargetWithSurvival` | `damage.ts` |
+| HP 감소·생존기·사망 `applyDirectSingleHpDamage` | `damage.ts` |
+| 대상 선택 `selectTargets` | `targeting.ts` |
+| 스킬 실행 `executeSkill` | `skillExec.ts` |
+| 스킬 고르기 `pickSkillForSide` · 평타 개인 턴 `runPersonalTurn` · 승패 판정 `isBattleOver` | `turn.ts` |
+| 스킬 차례·기본 공격 차례 하나 | `turnLoop.ts` |
 
 기본 설정값은 `simTypes.ts` 의 `DEFAULT_SIM_TUNING`, 피해 공식은 `formulas.ts` 의 `computeSingleHitDamage` 입니다.
