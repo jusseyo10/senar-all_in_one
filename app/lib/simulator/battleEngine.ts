@@ -1325,7 +1325,7 @@ export function runNvsNBattle(params: {
   const applyDeathAwakeningLossNow = (u: UnitState, amount: number) => {
     const aw = u.spec.awakeningSkill;
     if (!aw || u.awakeningUsed || amount <= 0) return;
-    u.awakeningGauge = Math.max(0, u.awakeningGauge - amount);
+    u.awakeningGauge = Math.max(0, Math.min(aw.awakeningCost, u.awakeningGauge - amount));
     if (u.awakeningPassiveActive && u.awakeningGauge < aw.awakeningCost) {
       u.awakeningPassiveActive = false;
       const removed = removeAwakeningPassiveMods(u);
@@ -1343,17 +1343,10 @@ export function runNvsNBattle(params: {
     }
     pendingDeathAwakeningLoss.set(u, (pendingDeathAwakeningLoss.get(u) ?? 0) + amount);
   };
-  /** 이 영웅의 미뤄 둔 사망 감소를 지금 적용 (부활 시 게이지 증가처럼 감소 뒤에 와야 하는 효과 직전) */
-  const settleDeathAwakeningLoss = (u: UnitState) => {
-    const amount = pendingDeathAwakeningLoss.get(u);
-    if (amount === undefined) return;
-    pendingDeathAwakeningLoss.delete(u);
-    logDeathAwakeningLoss(u, amount, "부활 시 게이지 증가 전에 적용");
-  };
   const logDeathAwakeningLoss = (u: UnitState, amount: number, when: string) => {
     if (!u.spec.awakeningSkill || u.awakeningUsed) return;
     const before = u.awakeningGauge;
-    const after = Math.max(0, before - amount);
+    const after = Math.max(0, Math.min(u.spec.awakeningSkill.awakeningCost, before - amount));
     pushLog("survival", `${u.spec.name} 사망 각성 게이지 감소`, `사망 시 10% 감소: ${Math.round(before)} → ${Math.round(after)} (${when})`, u);
     applyDeathAwakeningLossNow(u, amount);
   };
@@ -1410,11 +1403,7 @@ export function runNvsNBattle(params: {
     if (!rev || flag._reviveExtrasUsed) return;
     flag._reviveExtrasUsed = true;
     if (rev.nullifyHits) u.nullifyHitsRemaining = Math.max(u.nullifyHitsRemaining, rev.nullifyHits);
-    if (rev.awGaugeGain) {
-      // 사망 10% 감소(죽기 직전 게이지 기준)가 먼저, 그 뒤에 '부활 발동 시 각성 게이지 증가' (파이 180, 사용자 2026-12-07)
-      settleDeathAwakeningLoss(u);
-      gainAwakening(u, rev.awGaugeGain);
-    }
+    if (rev.awGaugeGain) gainAwakening(u, rev.awGaugeGain);
     if (rev.camouflageTurns) {
       addFifoMod(u, u.spec.unitId, {
         key: "revive_camouflage",
@@ -1763,9 +1752,11 @@ export function runNvsNBattle(params: {
     if (!target.alive || !target.spec.awakeningSkill || target.awakeningUsed) return;
     const awSkill = target.spec.awakeningSkill;
     if (target.awakeningPassiveActive && isNaturalGain) return;
+    // 사망 감소가 차례 끝에 빠질 예정이면, 그 양만큼은 상한을 넘겨 둠 → 차례 끝에 감소 먼저 빼고 상한 적용 (파이 부활 +180, 사용자 2026-12-07)
+    const cap = awSkill.awakeningCost + (pendingDeathAwakeningLoss.get(target) ?? 0);
     target.awakeningGauge = Math.max(
       0,
-      Math.min(awSkill.awakeningCost, target.awakeningGauge + amount)
+      Math.min(cap, target.awakeningGauge + amount)
     );
     if (
       awSkill.isAwakeningPassive &&
@@ -3070,8 +3061,6 @@ export function runNvsNBattle(params: {
               const coverTarget = rng.pick(alivePool);
               pushLog("passive_proc", `${caster.spec.name} [엄호]`, `${mate.spec.name} 이(가) ${coverTarget.spec.name} 을(를) 기본 공격`, caster);
               executeSkill(mate, mate.spec.basicSkill, "counter", "엄호", 1.0, coverTarget);
-              // 엄호·협공도 완전한 기본 공격 → 각성 게이지 +15 (반격과 같게, 사용자 2026-12-05)
-              gainAwakening(mate, tuning.basicGaugeGain, true);
             }, mate.spec.unitId, `${caster.spec.name} 엄호 → ${mate.spec.name}`);
           }
         }
@@ -3092,8 +3081,6 @@ export function runNvsNBattle(params: {
             const tgt = rng.pick(alive);
             pushLog("passive_proc", `${mate.spec.name} [협공]`, `${caster.spec.name} 기본 공격 → ${tgt.spec.name}`, mate);
             executeSkill(mate, mate.spec.coopSkill!, "counter", "협공", 1.0, tgt);
-              // 엄호·협공도 완전한 기본 공격 → 각성 게이지 +15 (반격과 같게, 사용자 2026-12-05)
-              gainAwakening(mate, tuning.basicGaugeGain, true);
           }, mate.spec.unitId, `${mate.spec.name} 협공`);
         }
       }
@@ -3114,8 +3101,6 @@ export function runNvsNBattle(params: {
           hookRt.enqueuePostAction(() => {
             if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
               executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
-              // 반격도 기본 공격 → 각성 게이지 +15 (사용자 확인 2026-12-05)
-              gainAwakening(cu, tuning.basicGaugeGain, true);
             }
           }, cu.spec.unitId, `${cu.spec.name} 반격`);
         }
@@ -4439,6 +4424,8 @@ export function runNvsNBattle(params: {
       if (reasonTag === "counter") {
         elapseHook?.(tuning.dtBasicSec);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언 (윤건 무효화 포함)
+        // 반격·엄호·협공도 완전한 기본 공격 → 각성 게이지 +15 를 선언 때 (사용자 2026-12-05 / 시점 2026-12-07)
+        gainAwakening(caster, tuning.basicGaugeGain, true);
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
         if (nd && nd.basic > 0 && declareRoleOk(caster)) {
@@ -5211,8 +5198,6 @@ export function runNvsNBattle(params: {
         hookRt.enqueuePostAction(() => {
           if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
             executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
-            // 반격도 기본 공격 → 각성 게이지 +15 (사용자 확인 2026-12-05)
-            gainAwakening(cu, tuning.basicGaugeGain, true);
           }
         }, cu.spec.unitId, `${cu.spec.name} 반격`);
       }
@@ -5899,6 +5884,8 @@ export function runNvsNBattle(params: {
           finishPersonalTurnTick();
         } else {
           pushLog("declare", `[행동] ${actor.spec.name} 기본 공격 선언`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, actor);
+          // 전투 시스템 각성 게이지 증가는 모두 선언 때 (기본 공격 +15·스킬 +45, 사용자 2026-12-07)
+          gainAwakening(actor, tuning.basicGaugeGain, true);
           declareAttack(actor, true, false);
           const nd = actor.spec.nullifyOnDeclare;
           if (nd && nd.basic > 0 && declareRoleOk(actor)) {
@@ -5991,7 +5978,6 @@ export function runNvsNBattle(params: {
       ...buildSkillMicroOps(actor, actor.spec.basicSkill, {
         shouldSkip: () => ccSkipped,
         onAfterComplete: () => {
-          gainAwakening(actor, tuning.basicGaugeGain, true);
           elapseCooldowns(tuning.dtBasicSec);
           finishPersonalTurnTick();
         },
@@ -6087,8 +6073,8 @@ export function runNvsNBattle(params: {
       let skillDeclareBlocked = false;
       // 각성 패시브 영웅(아리스): 스킬로 오르는 각성 게이지는 스킬 선언 시점 → 그 스킬부터 각성 효과(방어 무시 40%) 적용.
       // 기본 공격 게이지와 다른 영웅은 그대로 턴 끝 (사용자 2026-12-06)
-      const gaugeAtDeclare = scSkill.slot !== "awakening" && Boolean(scCaster.spec.awakeningSkill?.isAwakeningPassive);
-      let gaugeGainedAtDeclare = false;
+      // 스킬 +45 는 모든 영웅 선언 때 (사용자 2026-12-07, 예전엔 아리스만 선언·나머지 차례 끝)
+      const gaugeAtDeclare = scSkill.slot !== "awakening";
       const skillStage0Ops: BattleQueueOp[] = [
         {
           source: "stage0",
@@ -6100,10 +6086,7 @@ export function runNvsNBattle(params: {
               return;
             }
             pushLog("declare", `[행동] ${scCaster.spec.name} 스킬 선언 [${scSkill.name}]`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, scCaster);
-            if (gaugeAtDeclare) {
-              gaugeGainedAtDeclare = true;
-              gainAwakening(scCaster, tuning.skillGaugeGain, true);
-            }
+            if (gaugeAtDeclare) gainAwakening(scCaster, tuning.skillGaugeGain, true);
             declareAttack(scCaster, false, scSkill.slot === "skill1" || scSkill.slot === "skill2" || scSkill.slot === "awakening");
             if (
               scCaster.spec.nullifyOnDeclare &&
@@ -6146,9 +6129,6 @@ export function runNvsNBattle(params: {
       } else {
         if (teamAwakeningLockSkillTurns[nextSkillSide] > 0) {
           teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
-        }
-        if (skillChoice.skill.slot !== "awakening" && !gaugeGainedAtDeclare) {
-          gainAwakening(skillChoice.caster, tuning.skillGaugeGain, true);
         }
       }
       elapseCooldowns(tuning.dtSkillSec);
