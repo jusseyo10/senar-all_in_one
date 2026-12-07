@@ -1310,6 +1310,21 @@ export function runNvsNBattle(params: {
     syncUnitImmortalityAndImmunity(u);
     if (backflows.length) transferBackflow(u, backflows, "사망");
   };
+  /**
+   * 사망 시 각성 게이지 10% 감소: 사망하는 순간 바로 (부활·불사·불굴로 살아나는 사망 포함, 사용자 2026-12-07).
+   * 살아날 때는 이미 줄어든 상태여야 함. 예전엔 진짜 사망 때만 줄고 부활·불사·불굴 때는 안 줄었음.
+   * 각성 패시브(아리스)가 켜져 있다가 게이지가 비용 밑으로 내려가면 그 자리에서 꺼짐
+   */
+  const applyDeathAwakeningLoss = (u: UnitState) => {
+    const aw = u.spec.awakeningSkill;
+    if (!aw || u.awakeningUsed || u.awakeningGauge <= 0) return;
+    u.awakeningGauge = Math.max(0, u.awakeningGauge - Math.floor(u.awakeningGauge * 0.1));
+    if (u.awakeningPassiveActive && u.awakeningGauge < aw.awakeningCost) {
+      u.awakeningPassiveActive = false;
+      const removed = removeAwakeningPassiveMods(u);
+      pushLog("skill", `${u.spec.name} 각성 패시브 종료`, `사망으로 게이지 감소 → [${aw.name}] 비활성화${removed ? ` · [상시] 효과 해제: ${removed}` : ""}`, u);
+    }
+  };
   /** '자신 사망 시' 효과는 죽는 순간 (살아나는 사망 포함): 정산 ① 에서 부활·연속 발동보다 먼저 (사용자 2026-12-06, 시노부 극독) */
   /**
    * 불사가 만료·해제로 끝나 다시 죽을 때도 '자신 사망 시' 효과를 또 발동할지 (사용자 인게임 실험 대기, 2026-12-06).
@@ -1386,6 +1401,7 @@ export function runNvsNBattle(params: {
     ) {
       target.immortalityTurnsRemaining = 0;
       wipeOnDeath(target);
+      applyDeathAwakeningLoss(target);
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
       const emitInd = activateIndomitable(target);
@@ -1403,6 +1419,7 @@ export function runNvsNBattle(params: {
     const deadBackflows = target.fifoMods.filter((m) => m.stat === "mana_backflow");
     target.fifoMods = [];
     if (deadBackflows.length) transferBackflow(target, deadBackflows, "사망");
+    applyDeathAwakeningLoss(target);
     if (killer) killer.kills += 1;
     const emit = () => {
       pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
@@ -2395,6 +2412,7 @@ export function runNvsNBattle(params: {
         defender.alive = false;
         defender.hp = 0;
         wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
+        applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = () => {
           // 변신 등 교체 상태는 [상시]여도 사망 후 부활하면 초기화 (델론즈, 사용자 2026-12-06)
@@ -2433,6 +2451,7 @@ export function runNvsNBattle(params: {
           defender.alive = false;
           defender.hp = 0;
           wipeOnDeath(defender);
+          applyDeathAwakeningLoss(defender);
           emitSelfDeath(defender);
           const emit = () => {
             if (defender.transformBuff) setTransform(defender, null); // 불사도 사망 후 부활 → 변신 초기화
@@ -2462,6 +2481,7 @@ export function runNvsNBattle(params: {
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
         wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
+        applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = activateIndomitable(defender);
         scheduleSurvival(defender, "indomitable", emit);
@@ -2477,20 +2497,7 @@ export function runNvsNBattle(params: {
       const deadBackflows = defender.fifoMods.filter((m) => m.stat === "mana_backflow");
       defender.fifoMods = [];
       if (deadBackflows.length) transferBackflow(defender, deadBackflows, "사망");
-      if (defender.spec.awakeningSkill && !defender.awakeningUsed && defender.awakeningGauge > 0) {
-        defender.awakeningGauge = Math.max(
-          0,
-          defender.awakeningGauge - Math.floor(defender.awakeningGauge * 0.1)
-        );
-        if (
-          defender.awakeningPassiveActive &&
-          defender.awakeningGauge < defender.spec.awakeningSkill.awakeningCost
-        ) {
-          defender.awakeningPassiveActive = false;
-          const removed = removeAwakeningPassiveMods(defender);
-          pushLog("skill", `${defender.spec.name} 각성 패시브 종료`, `사망으로 게이지 감소 → [${defender.spec.awakeningSkill.name}] 비활성화${removed ? ` · [상시] 효과 해제: ${removed}` : ""}`, defender);
-        }
-      }
+      applyDeathAwakeningLoss(defender);
       if (attacker) {
         attacker.totalDamageDealt += prevHp;
         attacker.kills += 1;
