@@ -740,7 +740,7 @@ export function runNvsNBattle(params: {
   };
 
   let queueDepth = 0;
-  const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
+  const runSingleTurnQueue = (initialOps: BattleQueueOp[], opts?: { deferGaugeSettle?: boolean }) => {
     queueDepth++;
     const prevCounterSides = activeTurnCounteredSides;
     activeTurnCounteredSides = new Set<SimSide>();
@@ -820,7 +820,7 @@ export function runNvsNBattle(params: {
     activeTurnCounteredSides = prevCounterSides;
     queueDepth--;
     // 사망 각성 게이지 감소는 이 차례의 행동이 전부 끝난 뒤 (인게임 관찰, 사용자 2026-12-07)
-    if (queueDepth === 0) flushDeathAwakeningLoss();
+    if (queueDepth === 0 && !opts?.deferGaugeSettle) flushDeathAwakeningLoss();
     cancelReservedIfCCed();
     activeQueuePhase = prevPhase;
     activeQueueSource = prevSource;
@@ -5807,6 +5807,7 @@ export function runNvsNBattle(params: {
 
     const stage0Ops: BattleQueueOp[] = [];
     let ccSkipped = false;
+    let turnEndDue = false;
 
     // 1. Stage 0: 지속 회복(HoT) -> 고통 감내 -> DoT (버프 쌓인 순서대로 개별 op 적재; 도트 사망 시 후속 op 자동 클리어)
     for (const mod of [...actor.fifoMods]) {
@@ -5923,9 +5924,8 @@ export function runNvsNBattle(params: {
           elapseCooldowns(tuning.dtSkipSec);
           ccSkipped = true;
           pushLog("cc_skip", `[행동] ${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
-          // 기절 등으로 기본 공격 차례를 건너뛰어도 각성 게이지 +15 (사용자 2026-12-07)
-          gainAwakening(actor, tuning.basicGaugeGain, true);
-          finishPersonalTurnTick();
+          // 기절 등으로 건너뛰어도 평타 턴은 강제로 진행 → 턴 종료(+15·턴 감소)는 그대로 (사용자 2026-12-07)
+          turnEndDue = true;
         } else {
           pushLog("declare", `[행동] ${actor.spec.name} 기본 공격 선언`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, actor);
           declareAttack(actor, true, false);
@@ -6020,10 +6020,8 @@ export function runNvsNBattle(params: {
       ...buildSkillMicroOps(actor, actor.spec.basicSkill, {
         shouldSkip: () => ccSkipped,
         onAfterComplete: () => {
-          // 기본 공격 +15 는 모든 영웅 공격이 끝난 뒤 (아리스 포함, 사용자 2026-12-07). 스킬 +45 는 선언 때
-          gainAwakening(actor, tuning.basicGaugeGain, true);
           elapseCooldowns(tuning.dtBasicSec);
-          finishPersonalTurnTick();
+          turnEndDue = true;
         },
       })
     );
@@ -6040,7 +6038,21 @@ export function runNvsNBattle(params: {
 
     const basicActionId = ++actionSeq;
     for (let i = basicActionStart; i < stage0Ops.length; i++) stage0Ops[i].actionId = basicActionId;
-    runSingleTurnQueue(stage0Ops);
+    // 평타 턴 = 행동 + 그 행동으로 적재된 것(추가타·반격 등) 전부 → 턴 종료 → 게이지 정산 (사용자 2026-12-07).
+    // 스킬·평타는 턴 종류만 다르고 같은 구조, 평타 턴만 턴 시작·종료가 있음
+    runSingleTurnQueue(stage0Ops, { deferGaugeSettle: true });
+    runSingleTurnQueue([
+      {
+        source: "stage0",
+        label: `${actor.spec.name} 턴 종료`,
+        run: () => {
+          if (!turnEndDue) return;
+          // 기본 공격(평타 턴) 각성 게이지 +15 = 턴 종료 때 (아리스 포함, 기절로 건너뛴 평타 턴도)
+          gainAwakening(actor, tuning.basicGaugeGain, true);
+          finishPersonalTurnTick();
+        },
+      },
+    ]);
   };
 
   // =========================================================
