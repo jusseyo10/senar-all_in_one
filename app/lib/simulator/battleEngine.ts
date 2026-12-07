@@ -558,7 +558,7 @@ export function runNvsNBattle(params: {
    * 거기서 생긴 반응(파생 IRQ)은 다시 맨 위로. 'N회 발동/적중당할 시'·반격·엄호·협공·'발동 시 아래 효과'는 EQ(맨 뒤).
    */
   type ActionIrqTier = 1 | 2 | 3;
-  let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string }> = [];
+  let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }> = [];
   let actionSeq = 0;
   /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
   let phaseSeq = 0;
@@ -599,7 +599,7 @@ export function runNvsNBattle(params: {
     const t = u.spec.survivalTiming?.[kind] ?? SURVIVAL_DEFAULT_TIMING[kind];
     if (t) runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
     // 부활 실행·불사·불굴 처리 = 행동 정산 ① (그때까지 사망 상태: 젠이츠 2스로 처치 → 부활해도 같은 스킬 방깎 안 걸림)
-    else pushActionIrq(1, emit, u, `${u.spec.name} ${SURVIVAL_NAME[kind] ?? kind}`);
+    else pushActionIrq(1, emit, u, `${u.spec.name} ${SURVIVAL_NAME[kind] ?? kind}`, kind);
     // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ③ 에서 (부활 실행 뒤 따로 세지 않음)
     if (kind !== "authority") queueDeathSettle(u);
   };
@@ -719,14 +719,14 @@ export function runNvsNBattle(params: {
     watch?.resetCounters(u);
   };
   /** 지금 행동의 정산 묶음에 넣는다 (큐 밖이면 바로 실행) */
-  const pushActionIrq = (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string) => {
+  const pushActionIrq = (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string, revive?: SurvivalKind) => {
     // ② 공격 쪽 후속(연속 발동 등)은 대기 중 시전자가 죽으면 제거. ①(생존 후속)·③(사망 반응 등)은 죽어서 생기는 일이라 그대로
     const fn = tier === 2 && unit ? dropIfOwnerDied(fnRaw, unit.spec.unitId, label) : fnRaw;
     if (!activeInterruptTagged && !activeInterruptQueue) {
       fn();
       return;
     }
-    actionBatch.push({ tier, unit, run: fn, label });
+    actionBatch.push({ tier, unit, run: fn, label, revive });
   };
   /** 사망(부활·불사·불굴로 살아난 것 포함)에 대한 다른 영웅의 '사망 시' 반응 = 행동 정산 ③ */
   const queueDeathSettle = (dead: UnitState) => {
@@ -766,6 +766,25 @@ export function runNvsNBattle(params: {
       if (dx !== dy) return dx - dy;
       return x.i - y.i;
     });
+    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07, 인게임 관찰).
+    // 살아나기 항목끼리만 자리를 바꾸고 다른 ① 항목(자신 사망 시 등)의 자리는 그대로
+    const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 0, immortality: 1, indomitable: 2 };
+    const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.revive && REVIVE_RANK[k.b.revive] !== undefined ? i : -1)).filter((i) => i >= 0);
+    if (slots.length > 1) {
+      const items = slots.map((i) => keyed[i]).sort((x, y) => {
+        const rx = REVIVE_RANK[x.b.revive!]!;
+        const ry = REVIVE_RANK[y.b.revive!]!;
+        if (rx !== ry) return rx - ry;
+        const px = x.b.unit?.spec.slot ?? 99;
+        const py = y.b.unit?.spec.slot ?? 99;
+        if (px !== py) return px - py;
+        const dx = x.b.unit ? sideOrder.indexOf(x.b.unit.spec.side) : 9;
+        const dy = y.b.unit ? sideOrder.indexOf(y.b.unit.spec.side) : 9;
+        if (dx !== dy) return dx - dy;
+        return x.i - y.i;
+      });
+      slots.forEach((pos, j) => (keyed[pos] = items[j]));
+    }
     const tierName = ["", "①", "②", "③"];
     pushLog(
       "passive_proc",
@@ -1487,7 +1506,7 @@ export function runNvsNBattle(params: {
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
       const emitInd = activateIndomitable(target);
-      pushActionIrq(1, markPendingRevival(target, emitInd), target, `${target.spec.name} 불굴`);
+      pushActionIrq(1, markPendingRevival(target, emitInd), target, `${target.spec.name} 불굴`, "indomitable");
       queueDeathSettle(target);
       return;
     }
