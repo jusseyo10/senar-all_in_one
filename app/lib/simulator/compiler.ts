@@ -1356,17 +1356,15 @@ function parseDamageAndEffectsFromText(
   // Exact Cast Precondition per confirmed rules:
   // 1) Awakening -> needs full awakening gauge
   // 2) Active Revive (로지/유이/카린/클레미스) -> needs dead ally
-  // 3) Dispel-conditional ally skill ONLY if explicitly specified ("해제 가능한 디버프가 있어야 사용 가능" on 관우 진두지휘, or 루시 신내림) — NEVER enemy buff dispel (블랙로즈), NEVER 하연 봉월문!
+  // 3) Dispel-conditional ally skill ONLY if explicitly specified ("해제 가능한 디버프가 있어야 사용 가능" on 관우 진두지휘, 또는 op payload.castPrecondition = 루시 신내림) — NEVER enemy buff dispel (블랙로즈), NEVER 하연 봉월문!
   // 4) Pure immediate heal skill (no damage) -> needs alive ally HP <= 75% (and cannot cast if none!)
   let castPrecondition: CastPrecondition = "none";
   if (isActiveRevive) {
     castPrecondition = "ally_revivable";
   } else if (slotKey === "awakening") {
     castPrecondition = "awakening_gauge_full";
-  } else if (
-    raw.includes("아군에게 해제 가능한 디버프가 있어야 사용 가능") ||
-    (hero.name === "루시" && sk.name.includes("신내림"))
-  ) {
+  } else if (raw.includes("아군에게 해제 가능한 디버프가 있어야 사용 가능")) {
+    // 원문에 문구가 없는 스킬(루시 신내림)은 op payload.castPrecondition 으로 (아래 op 경로)
     castPrecondition = "ally_has_removable_debuff";
   } else if (
     isImmediateHeal &&
@@ -2862,11 +2860,8 @@ function compileHeroSurvivalAndPassives(params: {
   hero: SimHeroData;
   passiveText: string;
   transcendence: number;
-  mainAccName: string;
-  mainAccGrade: number;
+  /** 메인·정제 장신구 설명 (effect_text_6star): 반지 생존 효과 종류·수치를 여기서 읽음 */
   mainAccText: string;
-  refAccName: string;
-  refAccGrade: number;
   refAccText: string;
   /** 패시브 op(초월 variant 반영된 것): 축복 상한 등 op 칸이 원문보다 우선 */
   passiveOps?: import("./simTypes").EditableMicroOp[];
@@ -2881,10 +2876,6 @@ function compileHeroSurvivalAndPassives(params: {
     hero,
     passiveText,
     transcendence,
-    mainAccName,
-    mainAccGrade,
-    refAccName,
-    refAccGrade,
   } = params;
 
   // 패시브 op 의 효과 상세 칸 (원문 '부가효과 상세' 대신)
@@ -2959,39 +2950,30 @@ function compileHeroSurvivalAndPassives(params: {
   if (opSurv.painEndurance) survival.painEndurance = { ...survival.painEndurance, ...opSurv.painEndurance };
 
   // Merge Main & Refined Ring Survival (never duplicate, highest grade wins!)
-  // 반지 수치는 DB 반지 설명(effect_text_6star)에서 읽음 (사용자 2026-12-06: 권능 반지 보호막 = 발동 시점 공격력 N% [해제불가]).
-  // 설명이 비었거나 문형이 다르면 예전 성급 표로.
-  const ringInputs = [
-    { name: mainAccName, grade: mainAccGrade, text: params.mainAccText },
-    { name: refAccName, grade: refAccGrade, text: params.refAccText },
-  ];
-  for (const rg of ringInputs) {
-    if (!rg.name) continue;
-    const txt = String(rg.text || "");
-    if (rg.name.includes("권능")) {
-      const sm = txt.match(/공격력\s*(\d+(?:\.\d+)?)%\s*보호막\s*\[?(\d+)\s*턴/);
-      const ratio = sm ? Number(sm[1]) / 100 : rg.grade === 6 ? 1.5 : rg.grade === 5 ? 0.75 : 0.3;
-      const turns = sm ? Number(sm[2]) : rg.grade === 6 ? 4 : rg.grade === 5 ? 3 : 2;
-      const undisp = sm ? /\[\s*해제\s*불가\s*\]/.test(txt) : true;
+  // 반지 종류·수치는 DB 반지 설명(effect_text_6star)에서 읽음 (장신구 이름·성급 표 안 씀, 2026-12-07).
+  // 사용자 2026-12-06: 권능 반지 보호막 = 발동 시점 공격력 N% [해제불가]. 설명 문형이 다르면 생존 효과 없음
+  for (const rg of [params.mainAccText, params.refAccText]) {
+    const txt = String(rg || "");
+    if (!txt) continue;
+    const auth = txt.match(/권능[^\n]*?공격력\s*(\d+(?:\.\d+)?)%\s*보호막\s*\[?(\d+)\s*턴/);
+    const rev = txt.match(/생명력\s*(\d+(?:\.\d+)?)%로[^\n]*부활/);
+    const imm = txt.match(/사망\s*시\s*불사\s*\[?(\d+)\s*턴/);
+    if (auth) {
+      const ratio = Number(auth[1]) / 100;
+      const turns = Number(auth[2]);
+      const undisp = /\[\s*해제\s*불가\s*\]/.test(txt);
       if (!survival.authority || ratio > survival.authority.shieldAtkRatio) {
         survival.authority = { shieldAtkRatio: ratio, shieldTurns: turns, ...(undisp ? { shieldUndispellable: true } : {}) };
       }
-    } else if (rg.name.includes("부활")) {
-      const hm = txt.match(/생명력\s*(\d+(?:\.\d+)?)%로[^\n]*부활/);
-      const ratio = hm ? Number(hm[1]) / 100 : rg.grade === 6 ? 1.0 : rg.grade === 5 ? 0.5 : 0.25;
+    } else if (rev) {
+      const ratio = Number(rev[1]) / 100;
       if (!survival.revive || ratio > survival.revive.hpRatio) {
         survival.revive = { ...(survival.revive || {}), hpRatio: ratio };
       }
-    } else if (rg.name.includes("불사")) {
-      const tm = txt.match(/불사\s*\[?(\d+)\s*턴/);
-      const turns = tm ? Number(tm[1]) : rg.grade === 6 ? 3 : rg.grade === 5 ? 2 : 1;
+    } else if (imm) {
+      const turns = Number(imm[1]);
       if (!survival.immortality || turns > survival.immortality.turns) {
         survival.immortality = { turns };
-      }
-    } else if (rg.name.includes("축복")) {
-      const cap = rg.grade === 6 ? 0.25 : rg.grade === 5 ? 0.35 : 0.45;
-      if (!survival.blessingRatio || cap < survival.blessingRatio) {
-        survival.blessingRatio = cap;
       }
     }
   }
@@ -3526,7 +3508,8 @@ function compilePetStats(
 
   for (const [k, v] of Object.entries(stats)) {
     if (!v) continue;
-    const isEnemyTarget = k.startsWith("enemy_") || pet.cheer_target.includes("적");
+    // 응원 대상이 적군뿐인 펫은 모든 키가 적군 대상, 아군·적군 둘 다인 펫(요랑)은 enemy_ 키만 적군
+    const isEnemyTarget = k.startsWith("enemy_") || (pet.cheer_target.includes("적") && !pet.cheer_target.includes("아군"));
     if (isEnemyTarget) {
       const cleanStat = k.replace(/^enemy_/, "");
       enemyMods.push({
@@ -3541,37 +3524,18 @@ function compilePetStats(
       });
     } else {
       const mappedStat = k === "attack_pct" ? "all_atk_pct" : k === "defense_pct" ? "def_pct" : k;
-      // 제오의 '모든 공격력 증가' 등 전투 시작 시 턴제 버프로 적용되는 펫 버프는 턴제(3턴)로 구분
-      const isPetTurnBuff = pet.name === "제오" && mappedStat === "all_atk_pct";
+      // 전투 시작 시 턴제 버프로 거는 응원(제오 '모든 공격력 증가')은 펫 데이터 레벨 칸 turns 로 (없으면 상시)
+      const turnBuff = Number(lvEntry?.turns?.[k]) || 0;
       cheerMods.push({
         key: `pet_${pet.name}_${k}`,
         label: `${pet.name} 응원`,
         kind: "buff",
         stat: mappedStat,
         value: v,
-        turns: isPetTurnBuff ? 3 : 99,
+        turns: turnBuff > 0 ? turnBuff : 99,
         baseChance: 100,
-        undispellable: !isPetTurnBuff,
+        undispellable: !(turnBuff > 0),
       });
-    }
-  }
-
-  // Fallback exact meta pet texts in case cheer_stats uses normalized keys or misses enemy debuffs
-  const txt = lvEntry?.text || pet.cheer_text || "";
-  if (pet.name === "유" && enemyMods.length === 0) {
-    const dm = txt.match(/방어력\s*(\d+)%/);
-    const hm = txt.match(/회복량\s*(\d+)%/);
-    if (dm) {
-      enemyMods.push({ key: "pet_yu_def", label: "유 응원(방깎)", kind: "debuff", stat: "def_pct", value: -Number(dm[1]), turns: 99, baseChance: 100, undispellable: true });
-    }
-    if (hm) {
-      enemyMods.push({ key: "pet_yu_heal", label: "유 응원(회감)", kind: "debuff", stat: "heal_down_pct", value: -Number(hm[1]), turns: 99, baseChance: 100, undispellable: true });
-    }
-  }
-  if (pet.name === "요랑" && !enemyMods.some((e) => e.stat === "weak_rate_pct")) {
-    const wm = txt.match(/약점\s*공격\s*확률\s*(\d+)%/);
-    if (wm) {
-      enemyMods.push({ key: "pet_yorang_weak", label: "요랑 응원(약확감)", kind: "debuff", stat: "weak_rate_pct", value: -Number(wm[1]), turns: 99, baseChance: 100, undispellable: true });
     }
   }
 
@@ -3655,11 +3619,7 @@ export function decodeSkillToMicroOps(params: {
         hero: fakeHero,
         passiveText: raw,
         transcendence: tLevel,
-        mainAccName: "",
-        mainAccGrade: 0,
         mainAccText: "",
-        refAccName: "",
-        refAccGrade: 0,
         refAccText: "",
       });
       if (pSurv.survival.authority) {
@@ -5016,11 +4976,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       hero,
       passiveText: passiveRawText,
       transcendence: sl.transcendence,
-      mainAccName: mainAcc?.base_name || sl.mainAccId || "",
-      mainAccGrade: sl.mainAccGrade || 6,
       mainAccText: mainAcc?.effect_text_6star || "",
-      refAccName: refAcc?.base_name || sl.refAccId || "",
-      refAccGrade: sl.refAccGrade || 6,
       refAccText: refAcc?.effect_text_6star || "",
       passiveOps: compiledSkills.filter((s) => /^passive/.test(s.slot)).flatMap((s) => s.microOps ?? []),
     });
