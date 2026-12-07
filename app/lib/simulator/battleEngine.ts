@@ -695,6 +695,8 @@ export function runNvsNBattle(params: {
     run: () => void;
     /** 같은 행동에 속한 op 끼리 같은 번호 (행동 정산 시점 판정) */
     actionId?: number;
+    /** 행동 하나의 적재 묶음 표시(끝나면 이 목록을 큐 앞에) */
+    scopeEq?: BattleQueueOp[];
   }
 
   let activeQueueSource: BattleEventLog["queueSource"] = "stage0";
@@ -797,6 +799,13 @@ export function runNvsNBattle(params: {
   };
 
   let queueDepth = 0;
+  let opRanAction = false;
+  /**
+   * 행동마다 자기 적재 (사용자 2026-12-07): 정산(①②③)이나 끼어들기에서 나간 추가 행동(연속 발동, '부활 시' 청천벽력 같은 사건형 조건 발동)이
+   * 등록한 적재는 그 행동 가지(행동 + 그 정산)가 끝나면 바로 처리하고 바깥 정산으로 돌아감 (청천벽력 처치 → 태오 → 윤건 연속 발동).
+   * 적재에서 나간 행동(추가타·태오·반격)의 적재는 차례 적재 줄 끝 그대로 (동영 −10% → 불굴 +40 → 태오)
+   */
+  const SCOPE_EQ = true;
   const runSingleTurnQueue = (initialOps: BattleQueueOp[]) => {
     queueDepth++;
     const prevCounterSides = activeTurnCounteredSides;
@@ -805,10 +814,19 @@ export function runNvsNBattle(params: {
     const prevSource = activeQueueSource;
     const queue: BattleQueueOp[] = [...initialOps];
     let guard = 0;
+    // 끼어든 행동의 적재 묶음 (행동마다 자기 적재, SCOPE_EQ)
+    const eqScopes: BattleQueueOp[][] = [];
 
     while (queue.length > 0 && guard < 200) {
       guard++;
       const op: BattleQueueOp = queue.shift()!;
+      if (op.scopeEq) {
+        eqScopes.pop();
+        if (op.scopeEq.length) queue.unshift(...op.scopeEq);
+        continue;
+      }
+      const freshIrq = op.source === "interrupt" && op.actionId === undefined;
+      const remainingBefore = queue.length;
       // 행동 번호: 같은 행동(자기 차례 선언 + 그 스킬 op 들, 그 안에서 생긴 끼어들기)은 같은 번호. 없으면 이 op 하나가 한 행동
       if (op.actionId === undefined) op.actionId = ++actionSeq;
       const endActionIfDone = () => {
@@ -840,7 +858,9 @@ export function runNvsNBattle(params: {
       activeQueueSource = op.source;
       activeQueuePhase = op.source === "enqueue" ? "post" : "combat";
 
+      opRanAction = false;
       op.run();
+      const scoped = SCOPE_EQ && freshIrq && opRanAction;
 
       activeInterruptQueue = prevInt;
       activePostQueue = prevPost;
@@ -858,8 +878,16 @@ export function runNvsNBattle(params: {
       ];
 
       if (intOps.length > 0) queue.unshift(...intOps);
-      if (enqOps.length > 0) queue.push(...enqOps);
+      if (enqOps.length > 0 && !scoped) {
+        if (eqScopes.length) eqScopes[eqScopes.length - 1].push(...enqOps);
+        else queue.push(...enqOps);
+      }
       endActionIfDone();
+      if (scoped) {
+        const list = [...enqOps];
+        eqScopes.push(list);
+        queue.splice(queue.length - remainingBefore, 0, { source: "enqueue", label: `[적재] ${op.label ?? "추가 행동"}`, run: () => {}, scopeEq: list });
+      }
 
       if (captureSnapshots && logs.length > startLogIdx) {
         const trace = {
@@ -5355,6 +5383,7 @@ export function runNvsNBattle(params: {
     powerScale = 1.0,
     forcedSingleTarget?: UnitState
   ) => {
+    if (reasonTag) opRanAction = true;
     if (!reasonTag || !caster.alive) {
       executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
       return;
