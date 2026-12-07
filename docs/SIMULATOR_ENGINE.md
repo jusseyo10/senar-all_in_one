@@ -35,12 +35,13 @@ flowchart LR
 | `simTypes.ts` / `types.ts` | 560 / 334 | 데이터 모양 정의, 기본 설정값, 진형 표 |
 | `engine.ts` | 736 | **실전 리플레이 검증 전용** 옛 계산기 (실제 시뮬레이터 화면에서는 안 씀, 6절 참고) |
 
-### 전투 엔진 `battle/` 폴더 (D 2단계, 2026-12-07)
+### 전투 엔진 `battle/` 폴더 (D 2·3단계, 2026-12-07)
 
 예전 `battleEngine.ts` 한 파일(6,450줄, 그중 `runNvsNBattle` 하나가 5,800줄)을 기능별 파일로 나눴습니다. **계산은 한 글자도 안 바뀜**(425판 고정 시드 로그·상태 사진 해시가 구 엔진과 같음, `npm run sim:legacy`).
 
 - 모든 상태와 함수는 **전투 상황 상자** `ctx`(`battle/context.ts` 의 `BattleContext`) 에 들어 있습니다. 파일마다 `installX(ctx)` 가 자기 함수를 `ctx.<이름>` 으로 등록하고, 서로 `ctx.<이름>` 으로 부릅니다.
 - 큐(끼어들기·적재·행동 정산 묶음·macro/스킬 끝 대기열)는 **큐 객체** `ctx.queue`(`BattleQueue`) 하나로 모았습니다.
+- 스킬 op 처리(D 3단계): 예전 1,546줄 `buildSkillMicroOps` 를 **op 처리기 표**로 바꿨습니다. 새 op 종류 추가 = 처리기 함수 하나(`(r: SkillOpRun) => void`, `r.microSpecs` 에 실행 단계 넣기) + `skillOpTable.ts` 표에 한 줄(+ DB op 와 짝지을 규칙이 필요하면 `SKILL_OP_CLAIM` 에 한 줄). 표 순서를 바꾸면 결과가 달라집니다.
 - 공개 이름은 그대로: `runNvsNBattle`, `canCastSkill`(둘 다 `battleEngine.ts` 에서 import). 로그·상태 사진 모양(`simTypes.ts`)도 그대로.
 
 | 파일 | 줄 수 | 하는 일 |
@@ -52,7 +53,12 @@ flowchart LR
 | `battle/turn.ts` | 463 | 스킬 고르기, 쿨타임 경과, 개인 턴, 기본 공격 순서, 종료 판정, CC 시 예약 취소 |
 | `battle/queue.ts` | 250 | 큐 함수: 끼어들기·적재 넣기, 행동 정산 ①②③, 턴 큐 실행 |
 | `battle/skillExec.ts` | 943 | 스킬 실행 (선언·적중 사건·막기·반격 판정·스킬 본문) |
-| `battle/skillOps.ts` | 1,546 | 스킬 op(Micro-Ops) → 실행 단계 만들기 (3단계에서 op 처리기 표로 나눌 예정) |
+| `battle/skillOps.ts` | 170 | 스킬 하나 → 실행 단계(BattleQueueOp): 실행 상태 만들기 → op 처리기 표 차례로 → DB op 순서·macro 번호로 묶기(해석기) |
+| `battle/skillOpTable.ts` | 74 | **op 처리기 표** `SKILL_OP_HANDLERS`(18줄, 순서 = 실행 단계 기본 순서) + DB op 종류 짝짓기 표 `SKILL_OP_CLAIM` |
+| `battle/skillOpRun.ts` | 523 | 스킬 하나 실행 상태 `SkillOpRun`(대상·적중표·해제 수·처치 목록 등)과 공용 도우미(첫 실행 준비·효과 붙이기·마무리 후속) |
+| `battle/skillOpSupport.ts` | 464 | 처리기: 부활·회복·보호막·아군 해제·쿨 감소·턴 증가·각성 게이지 감소/강탈·생명력 전환·피해 전/후 효과 |
+| `battle/skillOpDamage.ts` | 387 | 처리기: 주 피해, 같은 열 피해(Mac2) |
+| `battle/skillOpEnemy.ts` | 175 | 처리기: 적 버프 해제(피해 전/후)·쿨 증가·폭탄 폭파·즉사 턴 감소·출혈 폭발 |
 | `battle/targeting.ts` | 177 | 대상 고르기 |
 | `battle/damage.ts` | 710 | 피해·방호·링크·고통 분담, 생존 판정 |
 | `battle/survival.ts` | 323 | 불사·불굴·부활·권능, 사망 처리, 사망 시 각성 게이지 |
