@@ -836,13 +836,59 @@ export function runNvsNBattle(params: {
     ]);
   };
 
+  let basicQueue: string[] = [];
+
+  const getCurrentBasicTurnQueue = (): string[] => {
+    const aliveById = new Map<string, UnitState>();
+    for (const u of units) {
+      if (u.alive) aliveById.set(u.spec.unitId, u);
+    }
+    const result: string[] = [];
+    const seen = new Set<string>();
+    // 1. 현재 basicQueue에 남아 있는 생존 유닛 (head 우선, 기존 순서 유지)
+    for (const uid of basicQueue) {
+      if (aliveById.has(uid) && !seen.has(uid)) {
+        result.push(uid);
+        seen.add(uid);
+      }
+    }
+    // 2. 이미 이번 사이클에 행동했거나 아직 basicQueue가 채워지기 전인 생존 유닛 (속공 내림차순, 동속 시 슬롯·선공팀 순)
+    const rest: UnitState[] = [];
+    for (const u of units) {
+      if (u.alive && !seen.has(u.spec.unitId)) {
+        rest.push(u);
+      }
+    }
+    const spd = new Map<string, number>();
+    const speedOf = (u: UnitState) => {
+      let s = spd.get(u.spec.unitId);
+      if (s === undefined) {
+        s = computeUnitCombatSnapshot(u).speed;
+        spd.set(u.spec.unitId, s);
+      }
+      return s;
+    };
+    rest.sort((a, b) => {
+      const sa = speedOf(a);
+      const sb = speedOf(b);
+      if (sb !== sa) return sb - sa;
+      if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
+      return sideOrder.indexOf(a.spec.side) - sideOrder.indexOf(b.spec.side);
+    });
+    for (const u of rest) {
+      result.push(u.spec.unitId);
+    }
+    return result;
+  };
+
   const pushLog = (
     kind: BattleEventLog["kind"],
     title: string,
     detail: string,
     actor?: UnitState,
     breakdowns?: DamageBreakdown[],
-    effectNotes?: BattleEffectNote[]
+    effectNotes?: BattleEffectNote[],
+    skillMeta?: BattleEventLog["skillMeta"]
   ) => {
     if (kind === "dot" || kind === "hot") {
       elapseHook?.(tuning.dtDotHotSec);
@@ -870,6 +916,8 @@ export function runNvsNBattle(params: {
       detail,
       breakdowns,
       effectNotes: effectNotes && effectNotes.length > 0 ? effectNotes : undefined,
+      skillMeta,
+      basicTurnQueue: getCurrentBasicTurnQueue(),
       snapshot: captureSnapshots ? buildSnapshot(units, snapshotDispelRules) : [],
     });
   };
@@ -2834,6 +2882,25 @@ export function runNvsNBattle(params: {
     return picked;
   };
 
+  const buildSkillMeta = (
+    skill: CompiledSkillSpec,
+    reasonTag?: "chain" | "counter" | "passive" | "reaction"
+  ): BattleEventLog["skillMeta"] | undefined => {
+    if (skill.slot === "basic") return undefined;
+    const isNamedActiveSlot =
+      skill.slot === "skill1" ||
+      skill.slot === "skill2" ||
+      (skill.slot === "awakening" && !skill.isAwakeningPassive);
+    const isCutInSkill =
+      isNamedActiveSlot && reasonTag !== "counter" && reasonTag !== "reaction";
+    return {
+      skillName: skill.name,
+      skillSlot: skill.slot,
+      effectTitles: skill.effectTitles ?? [],
+      isCutInSkill,
+    };
+  };
+
   // 패시브 Enqueue 카운터 op (자신이 N회 적중당할 시 등). 스킬 실행 경로 두 곳(buildSkillMicroOps·executeSkill)이 같이 쓴다
   const buildSkillMicroOps = (
     caster: UnitState,
@@ -4300,6 +4367,25 @@ export function runNvsNBattle(params: {
         ? "enqueue"
         : "stage0";
 
+    const skillMeta = buildSkillMeta(skill, reasonTag);
+    const runPartWithMeta = (spec: SpecItem) => {
+      const startIdx = logs.length;
+      spec.runPart([]);
+      if (skillMeta) {
+        for (let li = startIdx; li < logs.length; li++) {
+          const lg = logs[li];
+          if (
+            (lg.kind === kindLog || lg.kind === "skill") &&
+            lg.actorName === caster.spec.name &&
+            lg.title.includes(baseTitle) &&
+            !lg.skillMeta
+          ) {
+            lg.skillMeta = skillMeta;
+          }
+        }
+      }
+    };
+
     return macroGroups.map((grp, idx) => ({
       source: sourceType,
       label: grp.label,
@@ -4312,7 +4398,7 @@ export function runNvsNBattle(params: {
         currentMacroEnd = macroEndQ;
         currentSkillEnd = skillEndQ;
         for (const item of grp.items) {
-          item.spec.runPart([]);
+          runPartWithMeta(item.spec);
           for (const intr of item.interrupts) {
             const needDispel =
               intr.spec.perDispelledBuff || intr.op.condition.includes("해제한 버프");
@@ -4320,7 +4406,7 @@ export function runNvsNBattle(params: {
             pushInterruptOp(
               () => {
                 if (!caster.alive) return;
-                intr.spec.runPart([]);
+                runPartWithMeta(intr.spec);
               },
               caster.spec.unitId,
               `${baseTitle} ${intr.spec.suffix}`
@@ -4434,23 +4520,24 @@ export function runNvsNBattle(params: {
     // 연속 발동·스킬 호출 = 스킬 시간. 먼저 시전한 스킬 쿨타임도 그만큼 더 줄어든다.
     // 패시브가 거는 피해·효과(합성 스킬, 칸 = passive)는 행동이 아니라 시간 없음
     if (reasonTag) {
-      const isRealSkill = skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
+      const isRealSkill =
+        skill.slot === "skill1" ||
+        skill.slot === "skill2" ||
+        (skill.slot === "awakening" && !skill.isAwakeningPassive);
       if (reasonTag === "reaction") {
-        // 타격 반응 공격(아리스 각성 '막기 성공 시' 피해): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
+        // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
         elapseHook?.(tuning.dtBasicSec);
         declareAttack(caster, false, false);
-      }
-      if (reasonTag === "counter") {
+      } else if (reasonTag === "counter") {
         elapseHook?.(tuning.dtBasicSec);
-        // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언 (윤건 무효화 포함)
+        // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
         if (nd && nd.basic > 0 && declareRoleOk(caster)) {
           caster.nullifyHitsRemaining = Math.min(nd.max, caster.nullifyHitsRemaining + nd.basic);
           pushLog("pre_passive", `${caster.spec.name} 피해 무효화 증가`, `기본 공격 선언 → 피해 무효화 +${nd.basic} (${caster.nullifyHitsRemaining}/${nd.max})`, caster);
         }
-      }
-      else if (isRealSkill) {
+      } else if (isRealSkill) {
         elapseHook?.(skill.slot === "awakening" ? tuning.dtAwakeningSec : tuning.dtSkillSec);
       } else if (reasonTag === "passive" && skill.hits > 0) {
         elapseHook?.(tuning.dtBasicSec);
@@ -5163,7 +5250,8 @@ export function runNvsNBattle(params: {
         : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
       caster,
       breakdowns,
-      effectNotes
+      effectNotes,
+      buildSkillMeta(skill, reasonTag)
     );
     activeEffectNotes = prevEffectNotes;
     activeStackQueue = prevStackQueue;
@@ -6021,7 +6109,6 @@ export function runNvsNBattle(params: {
   // MAIN LOOP: Skill -> Basic -> Basic (Speed Round-Robin)
   // =========================================================
   let nextSkillSide: SimSide = firstSkillSide;
-  let basicQueue: string[] = [];
 
   const refillBasicQueue = () => {
     const alive = units.filter((u) => u.alive);

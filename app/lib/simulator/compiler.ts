@@ -1977,11 +1977,64 @@ function parseDamageAndEffectsFromText(
         }
         compiledSpec.microOps = activeOps;
         compiledSpec.effectDetails = effectDetailsOfOps(rawOps);
+        // DB 스킬 효과 제목 추출 (중복 제거, 순서 유지, 영웅 이름 하드코딩 없음)
+        {
+          const titles: string[] = [];
+          const seen = new Set<string>();
+          const pushTitle = (rawTitle?: string | null) => {
+            if (!rawTitle) return;
+            const cleaned = rawTitle.replace(/^[-•·↳\s]+/, "").trim();
+            if (!cleaned) return;
+            if (/^(?:피해|데미지|물리\s*피해|마법\s*피해|추가\s*피해|효과)$/.test(cleaned)) return;
+            if (!seen.has(cleaned)) {
+              seen.add(cleaned);
+              titles.push(cleaned);
+            }
+          };
+          for (const op of activeOps) {
+            if (op.opKind === "damage" || op.opKind === "conditional_bonus_damage") {
+              if (op.payload?.piercing) pushTitle("관통");
+              if (op.payload?.ignoreDefensePct && op.payload.ignoreDefensePct > 0) pushTitle("방어 무시");
+              continue;
+            }
+            pushTitle(typeof op.payload?.effectName === "string" ? op.payload.effectName : op.name);
+          }
+          if (titles.length > 0) {
+            compiledSpec.effectTitles = titles;
+          }
+        }
         // '방어 무시 효율 증가 N%' (백룡 6초월) = 방어 무시 % 가 N 으로 바뀜. DB op 값보다 우선
         if (condScan.ignoreDefOverride !== undefined) compiledSpec.ignoreDefensePct = condScan.ignoreDefOverride;
       }
     } catch {
       // fallback to text-parsed spec
+    }
+  }
+
+  if (!compiledSpec.effectTitles || compiledSpec.effectTitles.length === 0) {
+    const titles: string[] = [];
+    const seen = new Set<string>();
+    const pushTitle = (t?: string) => {
+      if (!t) return;
+      const cleaned = t.replace(/^[-•·↳\s]+/, "").trim();
+      if (cleaned && !seen.has(cleaned)) {
+        seen.add(cleaned);
+        titles.push(cleaned);
+      }
+    };
+    if (compiledSpec.isPenetrate) pushTitle("관통");
+    if (compiledSpec.ignoreDefensePct > 0) pushTitle("방어 무시");
+    if (compiledSpec.reviveHpRatio && compiledSpec.reviveHpRatio > 0) pushTitle("부활");
+    if (compiledSpec.isImmediateHeal || (compiledSpec.healCoeff ?? 0) > 0) pushTitle("생명력 회복");
+    if (compiledSpec.shieldCoeff && compiledSpec.shieldCoeff > 0) pushTitle("보호막");
+    if (compiledSpec.dispelEnemyBuffCount > 0) pushTitle("버프 해제");
+    if (compiledSpec.dispelAllyDebuffCount > 0) pushTitle("디버프 해제");
+    if (compiledSpec.reduceEnemyBuffTurns > 0) pushTitle("턴제 버프 감소");
+    for (const am of compiledSpec.appliedModifiers) {
+      pushTitle(am.mod.label);
+    }
+    if (titles.length > 0) {
+      compiledSpec.effectTitles = titles;
     }
   }
 

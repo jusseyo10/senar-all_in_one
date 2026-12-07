@@ -5,12 +5,18 @@ import type {
   InterpolatedUnitState,
   PlaybackFrame,
 } from "../../lib/simulator/playbackTimeline";
+import DamageNumberOverlay, {
+  type FloatingDamageHit,
+  type FloatingPopupItem,
+} from "./DamageNumberOverlay";
 
 interface BattleStage25DProps {
   frame: PlaybackFrame;
   allyTeamSpeed: number;
   enemyTeamSpeed: number;
   timeoutSec: number;
+  playbackSpeed?: 0.5 | 1 | 2 | 4;
+  onChangeSpeed?: (speed: 0.5 | 1 | 2 | 4) => void;
   selectedUnitId?: string | null;
   onSelectUnit?: (unit: InterpolatedUnitState) => void;
 }
@@ -22,9 +28,228 @@ function formatClock(sec: number): string {
   return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
-function formatCompactDamage(n: number): string {
-  if (n >= 10000) return `${(n / 10000).toFixed(1)}만`;
-  return n.toLocaleString();
+function parsePopupNumeric(amountText: string, amountNum?: number): number {
+  if (typeof amountNum === "number" && Number.isFinite(amountNum) && amountNum > 0) {
+    return Math.round(amountNum);
+  }
+  const digits = amountText.replace(/[^\d]/g, "");
+  return digits ? Number(digits) : 0;
+}
+
+function hasFieldAura(u: InterpolatedUnitState): boolean {
+  return u.alive && Boolean(u.fieldBadges && u.fieldBadges.length > 0);
+}
+
+function hasCrimsonBarrier(u: InterpolatedUnitState): boolean {
+  if (!u.alive) return false;
+  if (u.indomitableHits > 0) return true;
+  if (u.fifoBadges.some((b) => /생명력\s*고정|불굴/.test(b.label))) return true;
+  if ((u.permanentBadges ?? []).some((b) => /생명력\s*고정|불굴/.test(b.label))) return true;
+  return false;
+}
+
+/** 불사 (Immortality): Bold high-contrast spinning fiery red-orange ground ring aura + rising ember wisps */
+function ImmortalityGroundAura() {
+  return (
+    <div
+      className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-40 h-16 pointer-events-none select-none z-0"
+      aria-hidden="true"
+    >
+      {/* Vivid crimson-orange floor glow for strong contrast on bright stone */}
+      <div
+        className="absolute inset-0 rounded-full blur-[6px]"
+        style={{
+          background:
+            "radial-gradient(ellipse at center, rgba(220,38,38,0.68) 0%, rgba(255,69,0,0.72) 52%, rgba(185,28,28,0) 82%)",
+        }}
+      />
+      {/* Rising flame ember wisps flanking the hero's lower body */}
+      <svg
+        viewBox="0 0 160 72"
+        className="absolute -top-7 left-0 w-40 h-[72px] pointer-events-none"
+      >
+        <path
+          d="M 22 52 Q 14 28 30 10 Q 26 28 34 48 Z"
+          fill="#ff3b1f"
+          fillOpacity="0.82"
+        />
+        <path
+          d="M 138 50 Q 146 28 130 14 Q 134 30 126 48 Z"
+          fill="#ff6b00"
+          fillOpacity="0.8"
+        />
+        <circle cx="38" cy="18" r="3" fill="#ffd000" fillOpacity="0.9" />
+        <circle cx="124" cy="22" r="2.5" fill="#ff7b00" fillOpacity="0.9" />
+      </svg>
+      {/* Tilted thick spinning fiery flame-arc ring */}
+      <div
+        className="w-full h-full flex items-center justify-center"
+        style={{ transform: "rotateX(68deg)" }}
+      >
+        <svg
+          viewBox="0 0 140 140"
+          className="w-[156px] h-[156px] animate-spin drop-shadow-[0_0_10px_rgba(220,38,38,0.95)]"
+          style={{ animationDuration: "2.2s" }}
+        >
+          <defs>
+            <linearGradient id="aura-immortal-flame" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#b91c1c" />
+              <stop offset="45%" stopColor="#ff3b00" />
+              <stop offset="80%" stopColor="#ff8800" />
+              <stop offset="100%" stopColor="#ffe14d" />
+            </linearGradient>
+          </defs>
+          {/* Deep crimson outer base ring */}
+          <circle
+            cx="70"
+            cy="70"
+            r="56"
+            fill="none"
+            stroke="#991b1b"
+            strokeWidth="12"
+            strokeOpacity="0.72"
+          />
+          <circle
+            cx="70"
+            cy="70"
+            r="56"
+            fill="none"
+            stroke="#ff2a00"
+            strokeWidth="6"
+            strokeOpacity="0.9"
+          />
+          {/* Thick vivid spinning flame arcs */}
+          <path
+            d="M 18 48 A 56 56 0 0 1 104 20"
+            fill="none"
+            stroke="url(#aura-immortal-flame)"
+            strokeWidth="13"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 122 92 A 56 56 0 0 1 36 120"
+            fill="none"
+            stroke="url(#aura-immortal-flame)"
+            strokeWidth="13"
+            strokeLinecap="round"
+          />
+          <path
+            d="M 88 124 A 56 56 0 0 1 16 78"
+            fill="none"
+            stroke="#ffaa00"
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeOpacity="0.95"
+          />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+/** 필드 오오라: Spinning concentric emerald-cyan double magic rings on the ground */
+function FieldEmeraldGroundAura() {
+  return (
+    <div
+      className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-[144px] h-[56px] pointer-events-none select-none z-0"
+      aria-hidden="true"
+    >
+      {/* Soft emerald floor bloom */}
+      <div
+        className="absolute inset-0 rounded-full blur-[7px]"
+        style={{
+          background:
+            "radial-gradient(ellipse at center, rgba(16,185,129,0.5) 0%, rgba(45,212,191,0.35) 55%, rgba(16,185,129,0) 80%)",
+        }}
+      />
+      {/* Concentric double spinning rings */}
+      <div
+        className="w-full h-full flex items-center justify-center"
+        style={{ transform: "rotateX(68deg)" }}
+      >
+        <svg
+          viewBox="0 0 140 140"
+          className="w-[138px] h-[138px] animate-spin"
+          style={{ animationDuration: "4.2s" }}
+        >
+          <circle
+            cx="70"
+            cy="70"
+            r="60"
+            fill="none"
+            stroke="#a7f3d0"
+            strokeWidth="3.5"
+            strokeDasharray="120 26 95 24"
+            strokeLinecap="round"
+          />
+          <circle
+            cx="70"
+            cy="70"
+            r="48"
+            fill="none"
+            stroke="#34d399"
+            strokeWidth="4.5"
+            strokeDasharray="90 30 70 25"
+            strokeLinecap="round"
+          />
+          <circle
+            cx="70"
+            cy="70"
+            r="36"
+            fill="none"
+            stroke="#2dd4bf"
+            strokeWidth="2.5"
+            strokeOpacity="0.8"
+          />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+/** 불굴 / 생명력 고정: Large vivid ruby-crimson energy barrier sphere enveloping the hero */
+function IndomitableBarrierSphere() {
+  return (
+    <div
+      className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-36 h-36 lg:w-40 lg:h-40 rounded-full pointer-events-none select-none z-20 animate-pulse"
+      style={{
+        background:
+          "radial-gradient(circle at 34% 26%, rgba(255,190,210,0.3) 0%, rgba(225,29,72,0.22) 48%, rgba(225,29,72,0.68) 82%, rgba(255,15,75,0.96) 100%)",
+        border: "3.5px solid rgba(255,30,86,0.98)",
+        boxShadow:
+          "0 0 28px rgba(225,29,72,0.92), 0 0 10px rgba(255,30,86,0.85), inset 0 0 26px rgba(244,63,94,0.75)",
+      }}
+      aria-hidden="true"
+    >
+      {/* Bright specular crescent highlight & crimson energy rim arcs */}
+      <svg viewBox="0 0 144 144" className="w-full h-full">
+        <path
+          d="M 28 44 A 54 54 0 0 1 78 18"
+          fill="none"
+          stroke="#ffffff"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeOpacity="0.78"
+        />
+        <path
+          d="M 118 96 A 54 54 0 0 1 68 126"
+          fill="none"
+          stroke="#fda4af"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          strokeOpacity="0.85"
+        />
+        <path
+          d="M 18 76 A 56 56 0 0 0 40 114"
+          fill="none"
+          stroke="#ff1e56"
+          strokeWidth="4.5"
+          strokeLinecap="round"
+          strokeOpacity="0.9"
+        />
+      </svg>
+    </div>
+  );
 }
 
 export default function BattleStage25D({
@@ -32,10 +257,20 @@ export default function BattleStage25D({
   allyTeamSpeed,
   enemyTeamSpeed,
   timeoutSec,
+  playbackSpeed = 1,
+  onChangeSpeed,
   selectedUnitId,
   onSelectUnit,
 }: BattleStage25DProps) {
-  const { actionCue, units, recentDotHotPopups, playheadSec, turn, queuePhase } = frame;
+  const {
+    actionCue,
+    units,
+    recentHitPopups,
+    recentDotHotPopups,
+    playheadSec,
+    turn,
+    queuePhase,
+  } = frame;
 
   const allies = units
     .filter((u) => u.side === "ally")
@@ -49,83 +284,143 @@ export default function BattleStage25D({
   const enemyFront = enemies.filter((u) => u.row === "front");
   const enemyBack = enemies.filter((u) => u.row === "back");
 
-  // Left turn-order rail: alive units sorted by speed desc
-  const turnOrderUnits = [...units]
-    .filter((u) => u.alive)
-    .sort((a, b) => (b.liveStats?.speed ?? 0) - (a.liveStats?.speed ?? 0))
-    .slice(0, 8);
+  // Leader portraits for Top HUD (first alive or slot 1)
+  const allyLeader = allies.find((u) => u.alive) ?? allies[0];
+  const enemyLeader = enemies.find((u) => u.alive) ?? enemies[0];
+
+  // Team total HP progress for Top HUD
+  const allyTotalMaxHp = Math.max(1, allies.reduce((s, u) => s + u.maxHp, 0));
+  const allyTotalHp = allies.reduce((s, u) => s + (u.alive ? u.hp : 0), 0);
+  const allyHpPct = Math.max(0, Math.min(100, Math.round((allyTotalHp / allyTotalMaxHp) * 100)));
+
+  const enemyTotalMaxHp = Math.max(1, enemies.reduce((s, u) => s + u.maxHp, 0));
+  const enemyTotalHp = enemies.reduce((s, u) => s + (u.alive ? u.hp : 0), 0);
+  const enemyHpPct = Math.max(0, Math.min(100, Math.round((enemyTotalHp / enemyTotalMaxHp) * 100)));
+
+  // Left vertical basic-attack turn queue (head = top, tail = bottom)
+  const unitById = new Map(units.map((u) => [u.unitId, u]));
+  const turnQueueUnits: InterpolatedUnitState[] =
+    frame.basicTurnQueue.length > 0
+      ? frame.basicTurnQueue
+          .map((id) => unitById.get(id))
+          .filter((u): u is InterpolatedUnitState => Boolean(u && u.alive))
+      : [...units]
+          .filter((u) => u.alive)
+          .sort((a, b) => (b.liveStats?.speed ?? 0) - (a.liveStats?.speed ?? 0));
 
   const remainingClockSec = Math.max(0, timeoutSec - playheadSec);
+  const showCutIn = actionCue.isCutInActive && Boolean(actionCue.actorName);
   const isLungeWindow =
+    !showCutIn &&
     (actionCue.isSkill || actionCue.isBasicOrCounter) &&
     actionCue.progress >= 0.04 &&
-    actionCue.progress <= 0.78;
-  const isImpactWindow =
-    actionCue.breakdowns.length > 0 &&
-    actionCue.progress >= 0.2 &&
-    actionCue.progress <= 0.88;
-  const showCutIn =
-    actionCue.isSkill &&
-    actionCue.progress >= 0.03 &&
-    actionCue.progress <= 0.45 &&
-    Boolean(actionCue.actorName);
+    actionCue.progress <= 0.92;
 
   const actorUnit = actionCue.actorUnitId
     ? units.find((u) => u.unitId === actionCue.actorUnitId)
     : undefined;
 
+  // Smooth slide-in (0..0.15), hold (0.15..0.85), slide-out (0.85..1.0) for 3.0s skill cut-in
+  const cutInMotion = (() => {
+    if (!showCutIn) return { offsetPct: 100, opacity: 0 };
+    const t = Math.max(0, Math.min(1, actionCue.cutInProgress));
+    if (t < 0.15) {
+      const easeOut = 1 - Math.pow(1 - t / 0.15, 3);
+      return { offsetPct: (1 - easeOut) * 100, opacity: easeOut };
+    }
+    if (t > 0.85) {
+      const outT = (t - 0.85) / 0.15;
+      const easeIn = outT * outT;
+      return { offsetPct: easeIn * 100, opacity: Math.max(0, 1 - easeIn) };
+    }
+    return { offsetPct: 0, opacity: 1 };
+  })();
+
+  const cyclePlaybackSpeed = () => {
+    if (!onChangeSpeed) return;
+    const order: Array<0.5 | 1 | 2 | 4> = [1, 2, 4, 0.5];
+    const next = order[(order.indexOf(playbackSpeed) + 1) % order.length];
+    onChangeSpeed(next);
+  };
+
   const renderStandee = (u: InterpolatedUnitState, side: "ally" | "enemy") => {
     const isActor = actionCue.actorUnitId === u.unitId;
-    const unitBreakdowns = actionCue.breakdowns.filter(
-      (b) => b.defenderName === u.name && (!actionCue.actorSide || u.side !== actionCue.actorSide),
-    );
-    const isHit = unitBreakdowns.length > 0 && isImpactWindow;
+
+    // Boxless upward-floating hit popups from 2.0s game-time window (= 1.0s real time @ 2x)
+    const floatingHits: FloatingDamageHit[] = recentHitPopups
+      .filter((p) => p.unitId === u.unitId)
+      .map((p) => {
+        const b = p.breakdown;
+        const dmgVal = b.finalHpLoss + (b.shieldAbsorbed ?? 0) || b.rawDamage || 0;
+        return {
+          id: p.id,
+          amount: dmgVal,
+          hitTag: b.hitTag,
+          hitIndex: p.hitIndex,
+          totalHits: p.totalHits,
+          ageSec: p.ageSec,
+          lifetimeSec: p.lifetimeSec,
+        };
+      });
+
+    // Brief hit recoil only during active fresh impact (ageSec < 0.35s)
+    const isFreshHit = floatingHits.some((h) => h.ageSec < 0.35);
+
     const isSurvivalTarget =
       actionCue.isSurvival &&
       actionCue.actorName === u.name &&
       (!actionCue.actorSide || actionCue.actorSide === u.side);
 
-    const dotHotForUnit = recentDotHotPopups.filter((p) => p.unitId === u.unitId);
     const isSelected = selectedUnitId === u.unitId;
 
-    // Sequential multi-hit calculation from individual DamageBreakdown entries
-    let visibleHits = 0;
-    let activeBreakdown = unitBreakdowns[0];
-    let totalUnitDmg = 0;
-    if (unitBreakdowns.length > 0 && isHit) {
-      const hits = unitBreakdowns.length;
-      const hitNorm = Math.max(0, Math.min(1, (actionCue.progress - 0.2) / 0.6));
-      visibleHits = Math.max(1, Math.min(hits, Math.ceil(hitNorm * hits)));
-      activeBreakdown = unitBreakdowns[visibleHits - 1];
-      totalUnitDmg = unitBreakdowns.reduce((s, b) => s + (b.finalHpLoss || b.rawDamage || 0), 0);
-    }
+    // DoT / HoT / Direct Heal floating popups (2.0s game-time window)
+    const floatingPopups: FloatingPopupItem[] = recentDotHotPopups
+      .filter((p) => p.unitId === u.unitId)
+      .map((p) => ({
+        id: p.id,
+        kind: p.kind,
+        amount: parsePopupNumeric(p.amountText, p.amountNum),
+        ageSec: p.ageSec,
+        lifetimeSec: p.lifetimeSec,
+      }))
+      .filter((p) => p.amount > 0);
 
     const lungeTransform =
       isActor && isLungeWindow
         ? side === "ally"
-          ? "translateX(26px) translateY(-6px) scale(1.09)"
-          : "translateX(-26px) translateY(-6px) scale(1.09)"
-        : isHit
+          ? "translateX(34px) translateY(-8px) scale(1.07)"
+          : "translateX(-34px) translateY(-8px) scale(1.07)"
+        : isFreshHit
           ? side === "ally"
-            ? "translateX(-5px) scale(0.97)"
-            : "translateX(5px) scale(0.97)"
+            ? "translateX(-7px) scale(0.97)"
+            : "translateX(7px) scale(0.97)"
           : "";
 
-    const sideBorder =
-      side === "ally"
-        ? isActor && isLungeWindow
-          ? "border-cyan-300 shadow-[0_0_20px_rgba(34,211,238,0.55)]"
-          : "border-cyan-500/50 hover:border-cyan-300"
+    const cutoutDropShadow = isSelected
+      ? "drop-shadow(0 0 10px rgba(251,191,36,0.95)) drop-shadow(0 8px 12px rgba(15,23,42,0.45))"
+      : isFreshHit
+        ? "drop-shadow(0 0 12px rgba(244,63,94,0.95)) drop-shadow(0 6px 10px rgba(15,23,42,0.45))"
         : isActor && isLungeWindow
-          ? "border-rose-300 shadow-[0_0_20px_rgba(244,63,94,0.55)]"
-          : "border-rose-500/50 hover:border-rose-300";
+          ? side === "ally"
+            ? "drop-shadow(0 0 14px rgba(56,189,248,0.95)) drop-shadow(0 8px 14px rgba(15,23,42,0.45))"
+            : "drop-shadow(0 0 14px rgba(251,113,133,0.95)) drop-shadow(0 8px 14px rgba(15,23,42,0.45))"
+          : "drop-shadow(0 6px 10px rgba(15,23,42,0.42))";
+
+    const showImmortalityAura = u.alive && u.immortalityTurns > 0;
+    const showIndomitableSphere = hasCrimsonBarrier(u);
+    const showEmeraldAura = hasFieldAura(u);
 
     const specialTags: Array<{ label: string; color: string }> = [];
-    if (u.indomitableHits > 0) specialTags.push({ label: `불굴${u.indomitableHits}`, color: "bg-amber-500/80 text-black" });
-    if (u.nullifyHits > 0) specialTags.push({ label: `무효${u.nullifyHits}`, color: "bg-sky-400/80 text-black" });
-    if (u.immortalityTurns > 0) specialTags.push({ label: `불사${u.immortalityTurns}`, color: "bg-purple-500/85 text-white" });
-    if (u.authorityAvailable) specialTags.push({ label: "권능", color: "bg-yellow-400/85 text-black" });
-    if (u.reviveAvailable) specialTags.push({ label: "부활", color: "bg-emerald-400/85 text-black" });
+    if (u.indomitableHits > 0) specialTags.push({ label: `불굴${u.indomitableHits}`, color: "bg-amber-400 text-slate-950" });
+    if (u.nullifyHits > 0) specialTags.push({ label: `무효${u.nullifyHits}`, color: "bg-sky-300 text-slate-950" });
+    if (u.immortalityTurns > 0) specialTags.push({ label: `불사${u.immortalityTurns}`, color: "bg-purple-600 text-white" });
+    if (u.authorityAvailable) specialTags.push({ label: "권능", color: "bg-yellow-400 text-slate-950" });
+    if (u.reviveAvailable) specialTags.push({ label: "부활", color: "bg-emerald-500 text-white" });
+
+    const shieldPct = Math.min(100, Math.round(u.shieldRatio * 100));
+    const hpPct = Math.min(100, Math.round(u.hpRatio * 100));
+    const awPct = Math.min(100, Math.round(u.awakeningRatio * 100));
+    const awFull = u.awakeningMax > 0 && u.awakeningRatio >= 0.99;
 
     return (
       <div
@@ -136,157 +431,131 @@ export default function BattleStage25D({
           !u.alive ? "opacity-35 grayscale scale-90" : ""
         }`}
       >
-        {/* Floating Damage / Multi-Hit Popups */}
-        {isHit && activeBreakdown && (
-          <div className="absolute -top-9 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center">
-            {activeBreakdown.hitTag.includes("MISS") ? (
-              <span className="px-1.5 py-0.5 rounded bg-slate-900/90 text-slate-300 text-[11px] font-black tracking-tight shadow">
-                빗나감
-              </span>
-            ) : (
-              <>
-                <div className="flex items-center gap-1">
-                  {activeBreakdown.hitTag.includes("CRIT") && (
-                    <span className="text-[10px] font-black text-amber-300 drop-shadow">치명</span>
-                  )}
-                  {activeBreakdown.hitTag.includes("WEAK") && (
-                    <span className="text-[10px] font-black text-violet-300 drop-shadow">약점</span>
-                  )}
-                  {activeBreakdown.hitTag.includes("BLOCK") && (
-                    <span className="text-[10px] font-black text-sky-300 drop-shadow">막기</span>
-                  )}
-                  <span
-                    className={`text-sm font-black tabular-nums drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] ${
-                      activeBreakdown.hitTag.includes("CRIT")
-                        ? "text-amber-300 text-base"
-                        : activeBreakdown.hitTag.includes("WEAK")
-                          ? "text-violet-300"
-                          : "text-white"
-                    }`}
-                  >
-                    -{formatCompactDamage(activeBreakdown.finalHpLoss || activeBreakdown.rawDamage)}
-                  </span>
-                </div>
-                {unitBreakdowns.length > 1 && (
-                  <span className="text-[9px] font-bold text-amber-200/90 bg-black/70 px-1 rounded">
-                    {visibleHits}/{unitBreakdowns.length}타 (합 {formatCompactDamage(totalUnitDmg)})
-                  </span>
-                )}
-              </>
-            )}
-          </div>
-        )}
-
-        {/* DoT / HoT Popups */}
-        {dotHotForUnit.length > 0 && (
-          <div className="absolute -top-6 right-0 z-30 pointer-events-none flex flex-col items-end gap-0.5">
-            {dotHotForUnit.slice(0, 2).map((p) => (
-              <span
-                key={p.id}
-                className={`px-1 py-0.5 rounded text-[10px] font-black tabular-nums shadow ${
-                  p.kind === "dot"
-                    ? "bg-rose-950/90 text-rose-300 border border-rose-500/40"
-                    : "bg-emerald-950/90 text-emerald-300 border border-emerald-500/40"
-                }`}
-                style={{ opacity: Math.max(0.25, 1 - p.ageSec / 0.65) }}
-              >
-                {p.amountText}
-              </span>
-            ))}
-          </div>
-        )}
+        {/* Boxless Upward-Floating In-Game Damage & Heal Numbers */}
+        <DamageNumberOverlay hits={floatingHits} popups={floatingPopups} />
 
         {/* Survival Trigger Aura */}
         {isSurvivalTarget && (
-          <div className="absolute -top-7 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full bg-amber-400 text-black text-[10px] font-black whitespace-nowrap shadow-lg animate-bounce">
+          <div className="absolute -top-11 left-1/2 -translate-x-1/2 z-40 px-3 py-1 rounded-full bg-amber-400 text-slate-950 text-xs font-black whitespace-nowrap shadow-lg animate-bounce">
             ✨ {actionCue.title.replace(/^↳*\s*/, "")}
           </div>
         )}
 
-        {/* HP + Shield + Awakening Bars */}
-        <div className="w-[74px] sm:w-[82px] mb-1 space-y-0.5">
-          <div className="relative h-2 w-full rounded-sm bg-slate-950/90 border border-white/15 overflow-hidden">
-            <div
-              className={`h-full transition-all duration-100 ${
-                side === "ally" ? "bg-emerald-400" : "bg-rose-500"
-              }`}
-              style={{ width: `${Math.round(u.hpRatio * 100)}%` }}
-            />
-            {u.shieldRatio > 0 && (
+        {/* Hero Overhead Bars: 1) Shield (top) -> 2) HP (middle) -> 3) Purple Awakening Gauge (bottom) */}
+        <div className="w-[104px] lg:w-[120px] mb-1 space-y-[3px] relative z-20">
+          {/* Top: Shield Bar (보호막) */}
+          <div
+            title={u.shield > 0 ? `보호막 ${u.shield.toLocaleString()}` : "보호막 없음"}
+            className="h-2 w-full rounded-sm bg-slate-900/80 border border-slate-600/80 overflow-hidden shadow-sm"
+          >
+            {u.shield > 0 && (
               <div
-                className="absolute top-0 right-0 h-full bg-sky-300/80"
-                style={{ width: `${Math.min(100, Math.round(u.shieldRatio * 100))}%` }}
+                className="h-full bg-gradient-to-r from-sky-200 via-cyan-100 to-white shadow-[0_0_6px_rgba(186,230,253,0.95)] transition-all duration-100"
+                style={{ width: `${Math.max(4, shieldPct)}%` }}
               />
             )}
           </div>
-          {u.awakeningMax > 0 && (
-            <div className="h-1 w-full rounded-sm bg-slate-950/90 overflow-hidden">
+
+          {/* Middle: Thick HP Bar (생명력) */}
+          <div
+            title={`생명력 ${u.hp.toLocaleString()} / ${u.maxHp.toLocaleString()}`}
+            className="relative h-3.5 w-full rounded-sm bg-slate-900 border-2 border-slate-950 overflow-hidden shadow-md"
+          >
+            <div
+              className={`h-full transition-all duration-100 ${
+                side === "ally"
+                  ? "bg-gradient-to-r from-emerald-500 to-emerald-400"
+                  : "bg-gradient-to-r from-rose-600 to-rose-400"
+              }`}
+              style={{ width: `${hpPct}%` }}
+            />
+          </div>
+
+          {/* Bottom: Purple Awakening Gauge Bar (각성 게이지) */}
+          <div
+            title={u.awakeningMax > 0 ? `각성 게이지 ${awPct}%` : "각성 게이지"}
+            className="h-2 w-full rounded-sm bg-slate-900/90 border border-purple-900/80 overflow-hidden shadow-sm"
+          >
+            {u.awakeningMax > 0 && (
               <div
                 className={`h-full transition-all duration-100 ${
-                  u.awakeningRatio >= 0.99 ? "bg-amber-300 shadow-[0_0_6px_#fcd34d]" : "bg-amber-500/80"
+                  awFull
+                    ? "bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.95)]"
+                    : "bg-purple-500"
                 }`}
-                style={{ width: `${Math.round(u.awakeningRatio * 100)}%` }}
+                style={{ width: `${awPct}%` }}
               />
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
-        {/* 2.5D Standee Card (Neck-Up Portrait) */}
-        <div
-          className={`relative w-[64px] h-[64px] sm:w-[74px] sm:h-[74px] rounded-xl border-2 bg-slate-900/90 overflow-hidden transition-all ${sideBorder} ${
-            isSelected ? "ring-2 ring-amber-300 ring-offset-1 ring-offset-slate-950" : ""
-          } ${isHit ? "ring-2 ring-rose-400 brightness-125" : ""}`}
-        >
+        {/* Borderless Transparent-Alpha Hero Cutout ("누끼") + Ground Auras + Indomitable Sphere */}
+        <div className="relative w-[108px] h-[108px] lg:w-[124px] lg:h-[124px] flex items-end justify-center">
+          {/* Ground Auras under hero feet */}
+          {showEmeraldAura && <FieldEmeraldGroundAura />}
+          {showImmortalityAura && <ImmortalityGroundAura />}
+
+          {/* Ground Contact Shadow */}
+          <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-24 h-3.5 rounded-full bg-slate-900/35 blur-[4px] pointer-events-none z-0" />
+
+          {/* Transparent Hero Cutout */}
           {u.imagePath ? (
             <img
               src={u.imagePath}
               alt={u.name}
-              className="w-full h-full object-cover object-top"
+              style={{ filter: cutoutDropShadow }}
+              className={`relative z-10 w-full h-full object-contain object-bottom transition-all ${
+                isFreshHit ? "brightness-125" : ""
+              }`}
               draggable={false}
             />
           ) : (
-            <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-300">
+            <div className="relative z-10 w-24 h-24 rounded-full bg-slate-800/90 border-2 border-slate-500 flex items-center justify-center text-sm font-black text-slate-100 shadow-lg">
               {u.name.slice(0, 3)}
             </div>
           )}
 
-          {/* Row & Slot Pill */}
-          <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/75 text-[9px] font-bold text-slate-200">
+          {/* Indomitable (불굴) Crimson Energy Barrier Sphere enveloping the hero */}
+          {showIndomitableSphere && <IndomitableBarrierSphere />}
+
+          {/* Clean Formation Slot Pill */}
+          <span
+            className={`absolute bottom-0.5 left-0 z-30 px-1.5 py-0.5 rounded text-xs font-black text-white leading-none shadow ${
+              side === "ally" ? "bg-blue-700/90" : "bg-red-700/90"
+            }`}
+          >
             {u.row === "front" ? "전" : "후"}{u.slot}
           </span>
 
           {!u.alive && (
-            <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-lg">
+            <div className="absolute inset-0 z-30 flex items-center justify-center text-3xl drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
               💀
             </div>
           )}
         </div>
 
-        {/* Standee Ground Shadow */}
-        <div className="w-12 h-2 -mt-1 rounded-full bg-black/70 blur-[2px] pointer-events-none" />
-
-        {/* Unit Name */}
-        <div className="mt-0.5 text-[10px] font-bold text-slate-100 truncate max-w-[78px] drop-shadow">
+        {/* Unit Name (Crisp High-Contrast on Bright Arena) */}
+        <div className="mt-1.5 px-2.5 py-0.5 rounded-md bg-slate-900/80 text-white text-sm font-extrabold truncate max-w-[124px] shadow-sm relative z-20">
           {u.name}
         </div>
 
-        {/* Special & FIFO Badges */}
+        {/* Compact Special & FIFO Badges (text-xs minimum, no tiny fonts) */}
         {(specialTags.length > 0 || u.fifoBadges.length > 0) && (
-          <div className="mt-0.5 flex flex-wrap justify-center gap-0.5 max-w-[84px]">
+          <div className="mt-1 flex flex-wrap justify-center gap-1 max-w-[136px]">
             {specialTags.slice(0, 2).map((t, idx) => (
-              <span key={idx} className={`px-1 rounded text-[8px] font-black leading-tight ${t.color}`}>
+              <span key={idx} className={`px-1.5 py-0.5 rounded text-xs font-black leading-none shadow-sm ${t.color}`}>
                 {t.label}
               </span>
             ))}
-            {u.fifoBadges.slice(0, 3).map((b, idx) => (
+            {u.fifoBadges.slice(0, 2).map((b, idx) => (
               <span
                 key={`${b.label}-${idx}`}
-                className={`px-1 rounded text-[8px] font-bold leading-tight ${
+                className={`px-1.5 py-0.5 rounded text-xs font-bold leading-none shadow-sm ${
                   b.kind === "cc"
-                    ? "bg-purple-600/90 text-white"
+                    ? "bg-purple-600 text-white"
                     : b.kind === "debuff"
-                      ? "bg-rose-700/90 text-white"
-                      : "bg-emerald-700/90 text-white"
+                      ? "bg-rose-700 text-white"
+                      : "bg-emerald-700 text-white"
                 }`}
                 title={`${b.label}${b.valueText ? ` (${b.valueText})` : ""} · ${b.turns}턴`}
               >
@@ -301,171 +570,368 @@ export default function BattleStage25D({
   };
 
   return (
-    <div className="relative rounded-2xl border border-slate-700/80 bg-gradient-to-b from-slate-950 via-[#0d1424] to-slate-950 overflow-hidden shadow-2xl">
+    <div className="relative rounded-2xl border-2 border-slate-300 bg-gradient-to-b from-[#e4e9f4] via-[#d5ddeb] to-[#c4cee2] overflow-hidden shadow-xl">
       {/* Top In-Game Style HUD */}
-      <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-950/85 border-b border-slate-800/80 backdrop-blur-sm">
-        <div className="flex items-center gap-2">
-          <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-black">
-            TURN {turn}
-          </span>
-          {queuePhase && (
-            <span className="px-2 py-0.5 rounded-md bg-indigo-500/20 border border-indigo-400/30 text-indigo-200 text-[11px] font-semibold">
-              {queuePhase}
-            </span>
-          )}
-        </div>
+      <div className="relative z-20 grid grid-cols-1 xl:grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 bg-gradient-to-b from-slate-900/92 via-slate-900/85 to-slate-900/75 border-b border-slate-400/50 backdrop-blur-md">
+        {/* Top-Left: Speed Circle (x1/x2/x4) + Circular 턴 N Badge + Active Action Pill */}
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={cyclePlaybackSpeed}
+            title="재생 배속 변경"
+            className="w-12 h-12 rounded-full bg-gradient-to-b from-amber-400/35 to-amber-700/50 border-2 border-amber-300 text-amber-100 text-sm font-black shadow-md flex items-center justify-center shrink-0 hover:brightness-110 transition"
+          >
+            x{playbackSpeed}
+          </button>
 
-        {/* Center Timer & Team Speed Comparison */}
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] font-bold text-cyan-300 tabular-nums">
-            아군 속공 {allyTeamSpeed}
-          </span>
-          <div className="px-3 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-xs font-black text-white tabular-nums">
-            ⏱ {formatClock(remainingClockSec)}
-            <span className="ml-1.5 text-[10px] font-normal text-slate-400">
-              ({playheadSec.toFixed(2)}s)
-            </span>
+          <div className="w-12 h-12 rounded-full bg-slate-950/90 border-2 border-slate-400 shadow-inner flex flex-col items-center justify-center shrink-0 leading-none">
+            <span className="text-xs font-bold text-slate-300">턴</span>
+            <span className="text-base font-black text-white tabular-nums">{turn}</span>
           </div>
-          <span className="text-[11px] font-bold text-rose-300 tabular-nums">
-            적군 속공 {enemyTeamSpeed}
-          </span>
-        </div>
 
-        {/* Active Action Pill */}
-        <div className="flex items-center gap-1.5 max-w-[260px]">
-          <span
-            className={`px-2 py-0.5 rounded text-[11px] font-bold truncate ${
+          <div
+            className={`px-3 py-1.5 rounded-full text-xs font-extrabold truncate border shadow-sm max-w-[240px] ${
               actionCue.isAwakening
-                ? "bg-amber-500/25 text-amber-200 border border-amber-400/50"
+                ? "bg-purple-600/45 text-purple-100 border-purple-300 shadow-[0_0_12px_rgba(192,132,252,0.5)]"
                 : actionCue.isSkill
-                  ? "bg-cyan-500/20 text-cyan-200 border border-cyan-400/40"
+                  ? "bg-pink-600/40 text-pink-100 border-pink-300 shadow-[0_0_12px_rgba(244,114,182,0.45)]"
                   : actionCue.isSurvival
-                    ? "bg-emerald-500/20 text-emerald-200 border border-emerald-400/40"
-                    : "bg-slate-800 text-slate-200 border border-slate-700"
+                    ? "bg-emerald-600/40 text-emerald-100 border-emerald-300"
+                    : "bg-slate-800/95 text-slate-100 border-slate-500"
             }`}
             title={actionCue.title}
           >
             {actionCue.title}
+          </div>
+        </div>
+
+        {/* Top-Center: Ally HP Bar + Leader Portrait | Prominent MM:SS Clock | Enemy Leader Portrait + HP Bar */}
+        <div className="flex items-center justify-center gap-3">
+          {/* Ally Team HP & Speed */}
+          <div className="flex flex-col items-end gap-1 w-[140px] sm:w-[190px]">
+            <div className="w-full h-4 rounded-l-full rounded-r-sm bg-slate-950 border border-slate-400/80 overflow-hidden shadow-inner">
+              <div
+                className="h-full ml-auto bg-gradient-to-l from-blue-500 via-sky-400 to-cyan-100 transition-all duration-150"
+                style={{ width: `${allyHpPct}%` }}
+              />
+            </div>
+            <div className="flex items-center gap-2 text-xs font-black tabular-nums">
+              <span className="text-slate-200">{allyHpPct}%</span>
+              <span className="px-2 py-0.5 rounded bg-blue-950/90 border border-blue-400/70 text-blue-100">
+                ⚡ 속공 {allyTeamSpeed}
+              </span>
+            </div>
+          </div>
+
+          {/* Ally Leader Portrait */}
+          {allyLeader && (
+            <div className="hidden sm:block w-12 h-12 rounded-full p-[2.5px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg shrink-0">
+              <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
+                {allyLeader.imagePath ? (
+                  <img
+                    src={allyLeader.imagePath}
+                    alt={allyLeader.name}
+                    className="w-full h-full object-cover object-top"
+                    draggable={false}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
+                    {allyLeader.name.slice(0, 2)}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Center Countdown Clock */}
+          <div className="px-4 py-1.5 rounded-xl bg-slate-950 border-2 border-amber-300/80 shadow-[0_0_16px_rgba(0,0,0,0.65)] text-center shrink-0">
+            <div className="text-2xl sm:text-3xl font-black text-white tracking-wider tabular-nums leading-none">
+              {formatClock(remainingClockSec)}
+            </div>
+          </div>
+
+          {/* Enemy Leader Portrait */}
+          {enemyLeader && (
+            <div className="hidden sm:block w-12 h-12 rounded-full p-[2.5px] bg-gradient-to-b from-amber-200 via-yellow-400 to-red-500 shadow-lg shrink-0">
+              <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
+                {enemyLeader.imagePath ? (
+                  <img
+                    src={enemyLeader.imagePath}
+                    alt={enemyLeader.name}
+                    className="w-full h-full object-cover object-top"
+                    draggable={false}
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
+                    {enemyLeader.name.slice(0, 2)}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Enemy Team HP & Speed */}
+          <div className="flex flex-col items-start gap-1 w-[140px] sm:w-[190px]">
+            <div className="w-full h-4 rounded-r-full rounded-l-sm bg-slate-950 border border-slate-400/80 overflow-hidden shadow-inner">
+              <div
+                className="h-full bg-gradient-to-r from-red-600 via-rose-500 to-rose-300 transition-all duration-150"
+                style={{ width: `${enemyHpPct}%` }}
+              />
+            </div>
+            <div className="flex items-center gap-2 text-xs font-black tabular-nums">
+              <span className="px-2 py-0.5 rounded bg-red-950/90 border border-red-400/70 text-red-100">
+                ⚡ 속공 {enemyTeamSpeed}
+              </span>
+              <span className="text-slate-200">{enemyHpPct}%</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Top-Right: Queue Phase Badge & Elapsed Sec */}
+        <div className="flex items-center justify-end gap-2">
+          {queuePhase && (
+            <span className="px-2.5 py-1 rounded-lg bg-indigo-500/35 border border-indigo-300/70 text-indigo-100 text-xs font-bold">
+              {queuePhase}
+            </span>
+          )}
+          <span className="px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-600 text-xs font-black text-cyan-300 tabular-nums">
+            {playheadSec.toFixed(2)}s
           </span>
         </div>
       </div>
 
-      {/* Main 2.5D Battlefield Viewport */}
-      <div className="relative min-h-[340px] sm:min-h-[380px] flex items-center justify-center px-2 sm:px-4 py-4 overflow-hidden">
-        {/* Background Atmospheric Glow */}
+      {/* Main 2.5D Bright Sunlit Stone / Lavender-Gray Arena Viewport */}
+      <div className="relative min-h-[580px] lg:min-h-[640px] flex items-center justify-center px-4 sm:px-8 pt-12 pb-8 overflow-hidden">
+        {/* Bright Atmospheric Sunlight & Soft Side Tints */}
         <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute left-1/4 top-1/2 -translate-y-1/2 w-64 h-64 rounded-full bg-cyan-500/10 blur-3xl" />
-          <div className="absolute right-1/4 top-1/2 -translate-y-1/2 w-64 h-64 rounded-full bg-rose-500/10 blur-3xl" />
+          <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[540px] h-72 rounded-full bg-white/55 blur-3xl" />
+          <div className="absolute left-1/5 top-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-blue-300/25 blur-3xl" />
+          <div className="absolute right-1/5 top-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-rose-300/25 blur-3xl" />
         </div>
 
-        {/* 2.5D Tilted Arena Floor */}
+        {/* 2.5D Tilted Clean Bright Stone Arena Floor (no grid lines or circle rings) */}
         <div
-          className="absolute inset-x-6 bottom-3 top-14 pointer-events-none flex items-center justify-center"
-          style={{ perspective: "950px" }}
+          className="absolute inset-x-8 bottom-4 top-16 pointer-events-none flex items-center justify-center"
+          style={{ perspective: "1050px" }}
         >
           <div
-            className="w-full h-full rounded-3xl border border-indigo-400/20 bg-gradient-to-b from-slate-900/50 via-indigo-950/35 to-slate-950/75 shadow-inner"
+            className="w-full h-full rounded-3xl border border-slate-400/35 bg-gradient-to-b from-[#eef2fa]/90 via-[#d8dfef]/90 to-[#c3cde3]/95 shadow-inner"
             style={{
               transform: "rotateX(34deg)",
               transformOrigin: "center bottom",
-              backgroundImage:
-                "linear-gradient(to right, rgba(99,102,241,0.09) 1px, transparent 1px), linear-gradient(to bottom, rgba(99,102,241,0.09) 1px, transparent 1px)",
-              backgroundSize: "40px 40px",
             }}
-          >
-            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-40 h-40 rounded-full border border-indigo-400/25" />
-          </div>
+          />
         </div>
 
-        {/* Left Vertical Turn-Order Rail */}
-        <div className="hidden md:flex flex-col gap-1 z-20 mr-3 py-1.5 px-1 rounded-xl bg-slate-950/80 border border-slate-800/80">
-          <span className="text-[9px] font-bold text-slate-400 text-center">속공순</span>
-          {turnOrderUnits.map((u) => {
-            const isActive = actionCue.actorUnitId === u.unitId;
+        {/* Left Vertical Basic-Attack Turn Queue (Square Blocks: Blue = Ally, Red = Enemy) */}
+        <div className="hidden md:flex flex-col items-center gap-1.5 z-20 mr-5 py-2.5 px-2 rounded-xl bg-slate-900/85 border border-slate-500/70 shadow-xl self-center">
+          <span className="text-xs font-black text-slate-100 tracking-tight px-1">평타순</span>
+          {turnQueueUnits.map((u, idx) => {
+            const isHead = idx === 0;
+            const isAlly = u.side === "ally";
             return (
               <div
-                key={`rail-${u.unitId}`}
+                key={`basic-q-${u.unitId}`}
                 onClick={() => onSelectUnit?.(u)}
-                title={`${u.name} (속공 ${u.liveStats?.speed ?? "-"})`}
-                className={`relative w-7 h-7 rounded-full overflow-hidden border cursor-pointer transition-transform ${
-                  u.side === "ally" ? "border-cyan-400" : "border-rose-400"
-                } ${isActive ? "scale-115 ring-2 ring-amber-300" : "opacity-80 hover:opacity-100"}`}
+                title={`${isHead ? "[다음 평타] " : ""}${u.name} (${isAlly ? "아군" : "적군"} · 속공 ${u.liveStats?.speed ?? "-"})`}
+                className={`relative w-12 h-12 rounded-md border-2 overflow-hidden cursor-pointer transition-all shrink-0 ${
+                  isAlly
+                    ? "bg-blue-600/90 border-blue-300"
+                    : "bg-red-600/90 border-red-300"
+                } ${
+                  isHead
+                    ? "ring-2 ring-amber-300 ring-offset-2 ring-offset-slate-900 scale-105 shadow-[0_0_12px_rgba(251,191,36,0.85)]"
+                    : "opacity-90 hover:opacity-100"
+                }`}
               >
                 {u.imagePath ? (
-                  <img src={u.imagePath} alt={u.name} className="w-full h-full object-cover object-top" />
+                  <img
+                    src={u.imagePath}
+                    alt={u.name}
+                    className="w-full h-full object-cover object-top"
+                    draggable={false}
+                  />
                 ) : (
-                  <div className="w-full h-full bg-slate-800 text-[9px] flex items-center justify-center text-white">
-                    {u.name[0]}
+                  <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
+                    {u.name.slice(0, 2)}
                   </div>
+                )}
+                <div
+                  className={`absolute bottom-0 inset-x-0 h-1.5 ${
+                    isAlly ? "bg-blue-400" : "bg-red-400"
+                  }`}
+                />
+                {isHead && (
+                  <span className="absolute top-0 right-0 px-1 bg-amber-400 text-slate-950 text-xs font-black leading-none rounded-bl">
+                    ▶
+                  </span>
                 )}
               </div>
             );
           })}
         </div>
 
-        {/* Symmetric 5v5 Formation Grid */}
-        <div className="relative z-10 flex-1 grid grid-cols-2 gap-3 sm:gap-8 items-center max-w-4xl mx-auto">
-          {/* Ally Side (Left: Back -> Front) */}
-          <div className="flex items-center justify-center gap-2 sm:gap-4">
+        {/* Exact Formation & Slot Placement Grid (Enemy = Exact Left-Right Mirror of Ally) */}
+        <div className="relative z-10 flex-1 grid grid-cols-2 gap-10 lg:gap-16 items-center max-w-6xl mx-auto">
+          {/* Ally Side (Left: Back Column Left -> Front Column Right; slots 1..5 top-to-bottom) */}
+          <div className="flex items-center justify-center gap-8 sm:gap-12">
             {allyBack.length > 0 && (
-              <div className="flex flex-col gap-3 items-center">
+              <div
+                className={`flex flex-col items-center -translate-y-2 ${
+                  allyBack.length >= 4 ? "gap-3" : "gap-7"
+                }`}
+              >
                 {allyBack.map((u) => renderStandee(u, "ally"))}
               </div>
             )}
             {allyFront.length > 0 && (
-              <div className="flex flex-col gap-3 items-center translate-y-2">
+              <div
+                className={`flex flex-col items-center translate-y-3 ${
+                  allyFront.length >= 4 ? "gap-3" : "gap-7"
+                }`}
+              >
                 {allyFront.map((u) => renderStandee(u, "ally"))}
               </div>
             )}
           </div>
 
-          {/* Enemy Side (Right: Front -> Back) */}
-          <div className="flex items-center justify-center gap-2 sm:gap-4">
+          {/* Enemy Side (Right: Exact Mirror — Front Column Left -> Back Column Right; slots 1..5 top-to-bottom) */}
+          <div className="flex items-center justify-center gap-8 sm:gap-12">
             {enemyFront.length > 0 && (
-              <div className="flex flex-col gap-3 items-center translate-y-2">
+              <div
+                className={`flex flex-col items-center translate-y-3 ${
+                  enemyFront.length >= 4 ? "gap-3" : "gap-7"
+                }`}
+              >
                 {enemyFront.map((u) => renderStandee(u, "enemy"))}
               </div>
             )}
             {enemyBack.length > 0 && (
-              <div className="flex flex-col gap-3 items-center">
+              <div
+                className={`flex flex-col items-center -translate-y-2 ${
+                  enemyBack.length >= 4 ? "gap-3" : "gap-7"
+                }`}
+              >
                 {enemyBack.map((u) => renderStandee(u, "enemy"))}
               </div>
             )}
           </div>
         </div>
 
-        {/* Skill / Awakening Cut-in Banner */}
-        {showCutIn && (
-          <div
-            className={`absolute inset-x-0 top-1/2 -translate-y-1/2 z-30 pointer-events-none flex items-center justify-center px-4`}
-          >
+        {/* Side-Anchored 3.0s Skill / Awakening Cut-in (Ally Left / Enemy Right) */}
+        {showCutIn && (() => {
+          const isAllyCutIn = actionCue.actorSide === "ally";
+          const isAw = actionCue.isAwakening;
+          const slideX = isAllyCutIn ? -cutInMotion.offsetPct : cutInMotion.offsetPct;
+          const skillTitle = actionCue.skillName ?? actionCue.title.replace(/^↳*\s*/, "");
+          const subtitle = actionCue.cutInSubtitle ?? "";
+
+          const ribbonGradient = isAw
+            ? isAllyCutIn
+              ? "linear-gradient(90deg, rgba(59,7,100,0.96) 0%, rgba(126,34,206,0.92) 62%, rgba(250,204,21,0.55) 86%, rgba(250,204,21,0) 100%)"
+              : "linear-gradient(270deg, rgba(59,7,100,0.96) 0%, rgba(126,34,206,0.92) 62%, rgba(250,204,21,0.55) 86%, rgba(250,204,21,0) 100%)"
+            : isAllyCutIn
+              ? "linear-gradient(90deg, rgba(15,23,66,0.96) 0%, rgba(29,78,216,0.92) 62%, rgba(56,189,248,0.55) 86%, rgba(56,189,248,0) 100%)"
+              : "linear-gradient(270deg, rgba(69,10,24,0.96) 0%, rgba(159,18,57,0.92) 62%, rgba(251,113,133,0.55) 86%, rgba(251,113,133,0) 100%)";
+
+          const accentLineColor = isAw
+            ? "#fde047"
+            : isAllyCutIn
+              ? "#38bdf8"
+              : "#fb7185";
+
+          const portraitBorder = isAw
+            ? "border-amber-300 shadow-[0_0_28px_rgba(250,204,21,0.7)]"
+            : isAllyCutIn
+              ? "border-cyan-300 shadow-[0_0_28px_rgba(56,189,248,0.65)]"
+              : "border-rose-300 shadow-[0_0_28px_rgba(251,113,133,0.65)]";
+
+          return (
             <div
-              className={`flex items-center gap-3 px-5 py-2.5 rounded-2xl border-2 backdrop-blur-md shadow-2xl ${
-                actionCue.isAwakening
-                  ? "bg-gradient-to-r from-amber-950/90 via-amber-900/85 to-amber-950/90 border-amber-300 text-amber-100"
-                  : actionCue.actorSide === "ally"
-                    ? "bg-gradient-to-r from-cyan-950/90 via-slate-900/90 to-cyan-950/90 border-cyan-400 text-cyan-100"
-                    : "bg-gradient-to-r from-rose-950/90 via-slate-900/90 to-rose-950/90 border-rose-400 text-rose-100"
+              style={{
+                transform: `translateY(-50%) translateX(${slideX}%)`,
+                opacity: cutInMotion.opacity,
+              }}
+              className={`absolute top-1/2 z-30 pointer-events-none select-none flex flex-col will-change-transform ${
+                isAllyCutIn ? "left-0 items-start" : "right-0 items-end"
               }`}
             >
-              {actorUnit?.imagePath && (
-                <img
-                  src={actorUnit.imagePath}
-                  alt={actorUnit.name}
-                  className="w-12 h-12 rounded-xl object-cover object-top border border-white/30"
-                />
-              )}
-              <div>
-                <div className="text-[10px] font-black uppercase tracking-wider opacity-85">
-                  {actionCue.isAwakening ? "⚡ 각성기 발동" : "⚔️ 스킬 발동"}
-                </div>
-                <div className="text-sm sm:text-base font-black">
-                  {actionCue.actorName} — {actionCue.skillName ?? actionCue.title}
+              {/* Large Transparent Hero Cutout anchored to Left (Ally) or Right (Enemy) */}
+              <div
+                className={`relative z-20 ${
+                  isAllyCutIn ? "ml-4 sm:ml-6" : "mr-4 sm:mr-6"
+                } -mb-7`}
+              >
+                <div className="relative w-40 h-40 lg:w-48 lg:h-48 flex items-end justify-center">
+                  {actorUnit?.imagePath ? (
+                    <img
+                      src={actorUnit.imagePath}
+                      alt={actorUnit.name}
+                      style={{
+                        filter: `drop-shadow(0 0 18px ${accentLineColor}) drop-shadow(0 8px 14px rgba(0,0,0,0.65))`,
+                      }}
+                      className="w-full h-full object-contain object-bottom"
+                      draggable={false}
+                    />
+                  ) : (
+                    <div
+                      className={`w-36 h-36 rounded-2xl border-[3px] bg-slate-950 flex items-center justify-center text-xl font-black text-white ${portraitBorder}`}
+                    >
+                      {actionCue.actorName}
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {/* Sleek Diagonal Glowing Speed-Ribbon directly underneath the Portrait */}
+              <div
+                style={{
+                  backgroundImage: ribbonGradient,
+                  clipPath: isAllyCutIn
+                    ? "polygon(0 0, 100% 14%, 92% 100%, 0 100%)"
+                    : "polygon(0 14%, 100% 0, 100% 100%, 8% 100%)",
+                }}
+                className={`relative z-10 min-w-[300px] sm:min-w-[400px] lg:min-w-[460px] pt-7 pb-3 ${
+                  isAllyCutIn ? "pl-6 pr-14 text-left" : "pr-6 pl-14 text-right"
+                }`}
+              >
+                {/* Glowing Top Edge Energy Line */}
+                <div
+                  style={{
+                    background: isAllyCutIn
+                      ? `linear-gradient(90deg, #ffffff 0%, ${accentLineColor} 65%, transparent 100%)`
+                      : `linear-gradient(270deg, #ffffff 0%, ${accentLineColor} 65%, transparent 100%)`,
+                    boxShadow: `0 0 12px ${accentLineColor}`,
+                  }}
+                  className="absolute top-0 inset-x-0 h-[3px]"
+                />
+
+                {isAw && (
+                  <div className="text-xs font-black tracking-wider text-amber-300 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] mb-0.5">
+                    ⚡ 각성기
+                  </div>
+                )}
+
+                <div className="text-2xl lg:text-3xl font-black italic text-white tracking-tight drop-shadow-[0_3px_6px_rgba(0,0,0,0.98)]">
+                  {skillTitle}
+                </div>
+              </div>
+
+              {/* Crisp Subtitle Strip directly below the Ribbon */}
+              {subtitle && (
+                <div
+                  className={`mt-1 px-4 py-1 text-xs sm:text-sm font-extrabold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.98)] max-w-[420px] truncate ${
+                    isAllyCutIn
+                      ? "pl-6 pr-10 bg-gradient-to-r from-slate-950/80 via-slate-950/55 to-transparent text-left"
+                      : "pr-6 pl-10 bg-gradient-to-l from-slate-950/80 via-slate-950/55 to-transparent text-right"
+                  }`}
+                >
+                  {subtitle}
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

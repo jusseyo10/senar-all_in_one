@@ -27,13 +27,29 @@ export interface PlaybackTimeline {
   stepTimeSec: Map<number, number>;
 }
 
+export const POPUP_LIFETIME_SEC = 2.0;
+export const SKILL_CUTIN_DURATION_SEC = 3.0;
+
 export interface DotHotPopup {
   id: string;
   unitId: string;
-  kind: "dot" | "hot";
+  kind: "dot" | "hot" | "heal";
   label: string;
+  amountNum?: number;
   amountText: string;
   ageSec: number;
+  lifetimeSec: number;
+}
+
+export interface HitPopup {
+  id: string;
+  unitId: string;
+  stepIdx: number;
+  hitIndex: number;
+  totalHits: number;
+  breakdown: DamageBreakdown;
+  ageSec: number;
+  lifetimeSec: number;
 }
 
 export interface InterpolatedUnitState extends UnitMiniSnapshot {
@@ -53,6 +69,12 @@ export interface ActiveActionCue {
   isSkill: boolean;
   isBasicOrCounter: boolean;
   isSurvival: boolean;
+  /** true during the first 3.0s cut-in window of a timed skill (durationSec >= 3.5) */
+  isCutInActive: boolean;
+  /** 0..1 progress across the 3.0s cut-in window */
+  cutInProgress: number;
+  /** Short effect/summary snippet shown under the skill name in the cut-in */
+  cutInSubtitle?: string;
   title: string;
   detail: string;
   progress: number;
@@ -68,7 +90,9 @@ export interface PlaybackFrame {
   prevLog: BattleEventLog;
   segmentProgress: number;
   units: InterpolatedUnitState[];
+  basicTurnQueue: string[];
   actionCue: ActiveActionCue;
+  recentHitPopups: HitPopup[];
   recentDotHotPopups: DotHotPopup[];
   turn: number;
   queuePhase?: string;
@@ -113,19 +137,78 @@ function parseDotHotPopup(log: BattleEventLog, ageSec: number): DotHotPopup | nu
   );
   if (!target) return null;
   const numMatch = log.detail.match(/(\d[\d,]*)/);
-  const amountText = numMatch
-    ? `${log.kind === "dot" ? "-" : "+"}${numMatch[1]}`
-    : log.kind === "dot"
-      ? "DoT"
-      : "HoT";
+  const amountNum = numMatch ? Number(numMatch[1].replace(/,/g, "")) : undefined;
+  const cleanNum = amountNum !== undefined && Number.isFinite(amountNum) ? Math.round(amountNum) : undefined;
+  const amountText =
+    cleanNum !== undefined
+      ? log.kind === "dot"
+        ? String(cleanNum)
+        : `+${cleanNum}`
+      : log.kind === "dot"
+        ? "DoT"
+        : "HoT";
   return {
     id: `${log.stepIdx}-${target.unitId}`,
     unitId: target.unitId,
     kind: log.kind,
     label: log.title.replace(/^↳*\s*/, ""),
+    amountNum: cleanNum,
     amountText,
     ageSec,
+    lifetimeSec: POPUP_LIFETIME_SEC,
   };
+}
+
+function resolveDefenderUnitId(log: BattleEventLog, defenderName: string): string | undefined {
+  const oppositeSide = log.snapshot.find(
+    (u) => u.name === defenderName && (!log.actorSide || u.side !== log.actorSide),
+  );
+  if (oppositeSide) return oppositeSide.unitId;
+  return log.snapshot.find((u) => u.name === defenderName)?.unitId;
+}
+
+function hasSkillCutIn(seg: TimelineSegment): boolean {
+  return Boolean(seg.log.skillMeta?.isCutInSkill) && seg.durationSec >= 3.5;
+}
+
+function computeImpactStartSec(seg: TimelineSegment): number {
+  if (hasSkillCutIn(seg)) return seg.startSec + SKILL_CUTIN_DURATION_SEC;
+  if (seg.durationSec <= 0.05) return seg.endSec;
+  return seg.startSec + Math.min(0.35, seg.durationSec * 0.25);
+}
+
+function extractCutInSubtitle(log: BattleEventLog): string | undefined {
+  if (log.skillMeta?.effectTitles && log.skillMeta.effectTitles.length > 0) {
+    return log.skillMeta.effectTitles.join(", ");
+  }
+  return undefined;
+}
+
+function isPreElapsedLog(log: BattleEventLog): boolean {
+  if (log.kind === "dot" || log.kind === "hot" || log.kind === "cc_skip") return true;
+  if (
+    log.kind === "survival" &&
+    /(?:부활|불굴|불사)/.test(log.title) &&
+    !/감소/.test(log.title)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function actionPriority(log: BattleEventLog): number {
+  if (log.skillMeta?.isCutInSkill) {
+    const hasDmg = Boolean(log.breakdowns && log.breakdowns.length > 0);
+    if ((log.depth ?? 0) === 0) return hasDmg ? 6 : 5;
+    return hasDmg ? 4 : 3;
+  }
+  if (log.kind === "basic") {
+    return (log.depth ?? 0) === 0 ? 3 : 2;
+  }
+  if (log.kind === "counter" || log.kind === "chain") {
+    return 1;
+  }
+  return 0;
 }
 
 export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline {
@@ -133,12 +216,50 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   const markers: TimelineMarker[] = [];
   const stepTimeSec = new Map<number, number>();
 
-  let prevEnd = 0;
+  // Pass 1: Attribute elapsedSec jumps properly.
+  // In battleEngine.ts, `dot`/`hot`/`cc_skip`/`survival` advance elapsedSec BEFORE pushLog,
+  // whereas `skill` (5.0s / 6.0s) and `basic` (1.5s) advance elapsedSec AFTER pushLog.
+  // Therefore, when a non-pre-elapsed log sees an elapsedSec jump, attribute that duration
+  // back to the preceding action log (`skill` / `basic` / `counter` / `chain`).
+  const durations = new Array<number>(logs.length).fill(0);
+  let prevElapsed = 0;
+  let bestActionIdx = -1;
+  let bestActionPrio = 0;
+
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
-    const endSec = Math.max(prevEnd, log.elapsedSec);
-    const startSec = prevEnd;
-    const durationSec = Math.max(0, endSec - startSec);
+    const currElapsed = Math.max(prevElapsed, log.elapsedSec);
+    const delta = Math.max(0, currElapsed - prevElapsed);
+
+    if (delta > 0.0001) {
+      if (isPreElapsedLog(log)) {
+        durations[i] += delta;
+      } else if (bestActionIdx >= 0) {
+        durations[bestActionIdx] += delta;
+        bestActionIdx = -1;
+        bestActionPrio = 0;
+      } else {
+        durations[i] += delta;
+      }
+    }
+
+    prevElapsed = currElapsed;
+
+    const prio = actionPriority(log);
+    if (prio > 0 && prio > bestActionPrio) {
+      bestActionIdx = i;
+      bestActionPrio = prio;
+    }
+  }
+
+  // Pass 2: Build contiguous, monotonic segments from attributed durations.
+  let cursor = 0;
+  for (let i = 0; i < logs.length; i++) {
+    const log = logs[i];
+    const durationSec = Math.round(durations[i] * 1000) / 1000;
+    const startSec = Math.round(cursor * 1000) / 1000;
+    const endSec = Math.round((cursor + durationSec) * 1000) / 1000;
+    cursor = endSec;
     segments.push({
       stepIdx: log.stepIdx,
       startSec,
@@ -147,13 +268,12 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       log,
     });
     stepTimeSec.set(log.stepIdx, endSec);
-    prevEnd = endSec;
 
     if (log.kind === "skill") {
       const aw = isAwakeningLog(log);
       markers.push({
         stepIdx: log.stepIdx,
-        timeSec: endSec,
+        timeSec: startSec,
         kind: aw ? "awakening" : "skill",
         side: log.actorSide,
         label: extractSkillName(log) ?? log.title,
@@ -177,7 +297,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     } else if (log.kind === "basic") {
       markers.push({
         stepIdx: log.stepIdx,
-        timeSec: endSec,
+        timeSec: startSec,
         kind: "basic",
         side: log.actorSide,
         label: log.title,
@@ -187,7 +307,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
 
   return {
     segments,
-    totalDurationSec: Math.max(0.1, prevEnd),
+    totalDurationSec: Math.max(0.1, cursor),
     markers,
     stepTimeSec,
   };
@@ -250,12 +370,28 @@ export function sampleTimelineAt(
       ? clamp01((playheadSec - seg.startSec) / seg.durationSec)
       : 1;
 
+  const cutInEnabled = hasSkillCutIn(seg);
+  const cutInEndSec = seg.startSec + SKILL_CUTIN_DURATION_SEC;
+  const isCutInActive =
+    cutInEnabled && playheadSec >= seg.startSec && playheadSec < cutInEndSec;
+  const cutInProgress = cutInEnabled
+    ? clamp01((playheadSec - seg.startSec) / SKILL_CUTIN_DURATION_SEC)
+    : 0;
+
   // Interpolate unit HP, shield, awakening gauge, and cooldowns
+  // For timed skills (durationSec >= 3.5): keep dmgT = 0 during the 3.0s cut-in, then interpolate over [startSec + 3.0, endSec]
+  // For basic/shorter segments: interpolate over [impactStartSec, endSec]
+  const segImpactStartSec = computeImpactStartSec(seg);
+  const dmgT =
+    seg.durationSec > 0.05
+      ? playheadSec < segImpactStartSec
+        ? 0
+        : clamp01((playheadSec - segImpactStartSec) / Math.max(0.01, seg.endSec - segImpactStartSec))
+      : 1;
+
   const prevById = new Map(prevLog.snapshot.map((u) => [u.unitId, u]));
   const units: InterpolatedUnitState[] = currLog.snapshot.map((currU) => {
     const prevU = prevById.get(currU.unitId);
-    // For attacks/skills, visually drop HP/shield smoothly during [0.25, 0.85] of segment
-    const dmgT = clamp01((progress - 0.25) / 0.6);
     const hp = prevU ? Math.round(lerp(prevU.hp, currU.hp, dmgT)) : currU.hp;
     const shield = prevU ? Math.round(lerp(prevU.shield, currU.shield, dmgT)) : currU.shield;
     const awakeningGauge = prevU
@@ -283,17 +419,108 @@ export function sampleTimelineAt(
     };
   });
 
-  // Collect recent DoT / HoT popups within 0.65s window so 0.05s ticks stay readable
+  // Collect recent Hit + DoT / HoT / direct-heal popups within 2.0s game-time lifetime
+  // (at least 1.0 real second visible even at 2x playback speed; multi-hit staggered 1.0s game time = 0.5s@2x)
+  const MAX_MULTI_HIT_SPAN_SEC = 2.0;
+  const recentHitPopups: HitPopup[] = [];
   const recentDotHotPopups: DotHotPopup[] = [];
   for (let i = activeIndex; i >= 0; i--) {
     const s = segments[i];
-    const ageSec = playheadSec - s.endSec;
-    if (ageSec > 0.65) break;
-    if (ageSec >= -0.05 && (s.log.kind === "dot" || s.log.kind === "hot")) {
-      const popup = parseDotHotPopup(s.log, Math.max(0, ageSec));
-      if (popup) recentDotHotPopups.push(popup);
+    const ageFromEnd = playheadSec - s.endSec;
+    if (ageFromEnd > POPUP_LIFETIME_SEC + MAX_MULTI_HIT_SPAN_SEC) break;
+
+    // 1. Per-hit damage popups with 1.0s game-time stagger (0.5s real time at 2x speed)
+    if (s.log.breakdowns && s.log.breakdowns.length > 0) {
+      const byUnit = new Map<string, DamageBreakdown[]>();
+      for (const bd of s.log.breakdowns) {
+        const uid = resolveDefenderUnitId(s.log, bd.defenderName);
+        if (!uid) continue;
+        const list = byUnit.get(uid);
+        if (list) list.push(bd);
+        else byUnit.set(uid, [bd]);
+      }
+
+      const impactStartSec = computeImpactStartSec(s);
+      for (const [uid, unitHits] of byUnit) {
+        const totalHits = unitHits.length;
+        const hitStepSec =
+          totalHits <= 1
+            ? 0
+            : Math.min(1.0, MAX_MULTI_HIT_SPAN_SEC / Math.max(1, totalHits - 1));
+
+        for (let hitIndex = 0; hitIndex < totalHits; hitIndex++) {
+          const spawnSec = impactStartSec + hitIndex * hitStepSec;
+          const ageSec = playheadSec - spawnSec;
+          if (ageSec >= -0.001 && ageSec <= POPUP_LIFETIME_SEC) {
+            recentHitPopups.push({
+              id: `${s.log.stepIdx}-hit-${uid}-${hitIndex}`,
+              unitId: uid,
+              stepIdx: s.log.stepIdx,
+              hitIndex,
+              totalHits,
+              breakdown: unitHits[hitIndex],
+              ageSec: Math.max(0, ageSec),
+              lifetimeSec: POPUP_LIFETIME_SEC,
+            });
+          }
+        }
+      }
+    }
+
+    if (ageFromEnd > POPUP_LIFETIME_SEC) continue;
+
+    // 2. DoT / HoT popups
+    if (s.log.kind === "dot" || s.log.kind === "hot") {
+      if (ageFromEnd >= -0.05 || i === activeIndex) {
+        const popup = parseDotHotPopup(s.log, Math.max(0, ageFromEnd));
+        if (popup) recentDotHotPopups.push(popup);
+      }
+      continue;
+    }
+
+    // 3. Direct heals from skill / passive / pre_passive / basic / survival etc.:
+    // Detect positive HP delta between previous and current snapshot for units that were already alive (not just revived)
+    if (s.log.kind !== "init" && i > 0) {
+      const spawnSec = computeImpactStartSec(s);
+      const healAgeSec = playheadSec - spawnSec;
+      if (healAgeSec >= -0.001 && healAgeSec <= POPUP_LIFETIME_SEC) {
+        const prevSnapLog = segments[i - 1].log;
+        const prevSnapById = new Map(prevSnapLog.snapshot.map((u) => [u.unitId, u]));
+        for (const currU of s.log.snapshot) {
+          const prevU = prevSnapById.get(currU.unitId);
+          if (!prevU || !prevU.alive || !currU.alive) continue;
+          const hpDelta = Math.round(currU.hp - prevU.hp);
+          if (hpDelta > 0) {
+            recentDotHotPopups.push({
+              id: `${s.log.stepIdx}-heal-${currU.unitId}`,
+              unitId: currU.unitId,
+              kind: "heal",
+              label: s.log.title.replace(/^↳*\s*/, ""),
+              amountNum: hpDelta,
+              amountText: `+${hpDelta}`,
+              ageSec: Math.max(0, healAgeSec),
+              lifetimeSec: POPUP_LIFETIME_SEC,
+            });
+          }
+        }
+      }
     }
   }
+
+  recentHitPopups.sort((a, b) => a.stepIdx - b.stepIdx || a.hitIndex - b.hitIndex);
+
+  const basicTurnQueue: string[] =
+    currLog.basicTurnQueue !== undefined
+      ? currLog.basicTurnQueue
+      : currLog.snapshot
+          .filter((u) => u.alive)
+          .sort((a, b) => {
+            const sa = a.liveStats?.speed ?? 0;
+            const sb = b.liveStats?.speed ?? 0;
+            if (sb !== sa) return sb - sa;
+            return a.slot - b.slot;
+          })
+          .map((u) => u.unitId);
 
   const breakdowns = currLog.breakdowns ?? [];
   const maxHitCount = Math.max(1, breakdowns.length);
@@ -310,23 +537,28 @@ export function sampleTimelineAt(
     prevLog,
     segmentProgress: progress,
     units,
+    basicTurnQueue,
     actionCue: {
       stepIdx: currLog.stepIdx,
       kind: currLog.kind,
       actorName: currLog.actorName,
       actorSide: currLog.actorSide,
       actorUnitId: extractUnitIdFromLog(currLog),
-      skillName: extractSkillName(currLog),
+      skillName: currLog.skillMeta?.skillName ?? extractSkillName(currLog),
       isAwakening: aw,
       isSkill,
       isBasicOrCounter,
       isSurvival,
+      isCutInActive,
+      cutInProgress,
+      cutInSubtitle: cutInEnabled ? extractCutInSubtitle(currLog) : undefined,
       title: currLog.title,
       detail: currLog.detail,
       progress,
       breakdowns,
       maxHitCount,
     },
+    recentHitPopups,
     recentDotHotPopups,
     turn: currLog.turn,
     queuePhase: currLog.queuePhase,

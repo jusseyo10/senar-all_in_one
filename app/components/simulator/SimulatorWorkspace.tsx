@@ -376,7 +376,7 @@ export default function SimulatorWorkspace({
     return () => cancelAnimationFrame(rafId);
   }, [isAutoPlaying, playbackTimeline, playbackSpeed]);
 
-  // Q / E keyboard navigation for battle steps (works in both EN and KO IME via e.code)
+  // Q / E / Space keyboard navigation for battle replay (works in both EN and KO IME via e.code)
   useEffect(() => {
     if (!battleResult || battleResult.logs.length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -386,7 +386,14 @@ export default function SimulatorWorkspace({
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
         return;
       }
-      if (e.code === "KeyQ" || e.key === "q" || e.key === "Q") {
+      if (e.code === "Space" && resultView === "replay" && playbackTimeline) {
+        e.preventDefault();
+        if (!isAutoPlaying && playheadSec >= playbackTimeline.totalDurationSec - 0.01) {
+          setPlayheadSec(0);
+          setSelectedStepIdx(0);
+        }
+        setIsAutoPlaying((v) => !v);
+      } else if (e.code === "KeyQ" || e.key === "q" || e.key === "Q") {
         e.preventDefault();
         jumpToStep(selectedStepIdx - 1);
       } else if (e.code === "KeyE" || e.key === "e" || e.key === "E") {
@@ -396,7 +403,7 @@ export default function SimulatorWorkspace({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [battleResult, selectedStepIdx, playbackTimeline]);
+  }, [battleResult, selectedStepIdx, playbackTimeline, resultView, isAutoPlaying, playheadSec]);
 
   // Switch preset mode
   const handleSelectModePreset = (preset: "gw_3v3" | "arena_5v5" | "custom_nvm") => {
@@ -1394,6 +1401,8 @@ export default function SimulatorWorkspace({
                       .filter((u) => u.side === "enemy" && u.alive)
                       .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0)}
                     timeoutSec={DEFAULT_SIM_TUNING.timeoutSec}
+                    playbackSpeed={playbackSpeed}
+                    onChangeSpeed={setPlaybackSpeed}
                     selectedUnitId={selectedStageUnitId}
                     onSelectUnit={(u) => setSelectedStageUnitId(u.unitId)}
                   />
