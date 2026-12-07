@@ -2200,6 +2200,66 @@ export function runNvsNBattle(params: {
     if (u.alive) watch?.emit({ type: "hp_check", unit: u });
   };
 
+  /**
+   * 방호·링크 전이 피해 정산 (사용자 2026-12-07): 피해 op 하나의 직접 타격이 모두 끝난 뒤, 그 macro op 끝 큐에서
+   * (권능 후속·HP N% 이하 반응 다음에) 타수 순서대로 넣는다. 권능의 '같은 공격 남은 피해로 사망 X' 는 직접 타격만 → 전이 피해는
+   * 권능 보호막을 깎고 넘치면 사망(부활·불사·불굴로 이어짐). 정산 중에 새로 터진 권능은 정산 안의 다음 전이 피해를 막음
+   */
+  type TransferTally = (u: UnitState, how: "방호" | "링크", from: string, r: { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string }) => void;
+  type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void;
+  let activeTransferDefer: TransferFn[] | null = null;
+  /** 정산 시작 전에 이미 권능으로 버티던 영웅: 전이 피해는 권능 보호(권능 유지)를 받지 않음 */
+  let transferBypass: Set<UnitState> | null = null;
+  const runTransfer = (fn: TransferFn, painBatch?: Map<string, number>) => {
+    if (activeTransferDefer) activeTransferDefer.push(fn);
+    else fn(painBatch ?? new Map(), () => {});
+  };
+  /** 피해 op 시작에 부르고, 직접 타격이 끝나면 돌려받은 함수를 부른다 (전이 피해를 macro 끝에 정산으로 올림) */
+  const beginTransferDefer = (caster: UnitState) => {
+    const prev = activeTransferDefer;
+    const list: TransferFn[] = [];
+    activeTransferDefer = list;
+    return () => {
+      activeTransferDefer = prev;
+      if (list.length === 0) return;
+      const settle = () => {
+        const notes: BattleEffectNote[] = [];
+        const prevNotes = activeEffectNotes;
+        const prevBypass = transferBypass;
+        activeEffectNotes = notes;
+        transferBypass = new Set(units.filter((u) => u.customCounters["authority_action_guard"]));
+        const pb = new Map<string, number>();
+        const sums = new Map<string, { unit: UnitState; life: number; how: string; from: Set<string>; dmg: number; shield: number; blocked: number; surv: string[] }>();
+        const lifeAtStart = new Map(units.map((u) => [u, u.deathCount] as const));
+        const tally: TransferTally = (u, how, from, r) => {
+          const k = `${u.spec.unitId}|${how}`;
+          const e = sums.get(k) ?? { unit: u, life: lifeAtStart.get(u) ?? u.deathCount, how, from: new Set<string>(), dmg: 0, shield: 0, blocked: 0, surv: [] };
+          e.from.add(from);
+          e.dmg += r.hpLoss;
+          e.shield += r.shieldAbsorbed;
+          if (r.blocked && e.unit.alive) e.blocked += 1;
+          if (r.survivalTriggered && !e.surv.includes(r.survivalTriggered)) e.surv.push(r.survivalTriggered);
+          sums.set(k, e);
+        };
+        for (const fn of list) fn(pb, tally);
+        flushPainBatch(caster, pb);
+        transferBypass = prevBypass;
+        activeEffectNotes = prevNotes;
+        const parts = [...sums.values()].map((e) => {
+          const bits = [`${e.dmg.toLocaleString()}`];
+          if (e.shield > 0) bits.push(`보호막 ${e.shield.toLocaleString()}`);
+          if (e.blocked > 0) bits.push(`막힘 ${e.blocked}회`);
+          if (e.surv.length) bits.push(e.surv.join("·"));
+          if (e.unit.deathCount !== e.life) bits.push("사망");
+          return `${e.unit.spec.name} ${bits.join(", ")} (${e.how}: ${[...e.from].join("·")})`;
+        });
+        pushLog("passive_proc", `${caster.spec.name} 방호·링크 피해 정산`, parts.join(" / "), caster, undefined, notes);
+      };
+      if (currentMacroEnd) currentMacroEnd.push(settle);
+      else settle();
+    };
+  };
+
   const applyDamageToTargetWithSurvival = (
     attacker: UnitState | null,
     defender: UnitState,
@@ -2290,41 +2350,37 @@ export function runNvsNBattle(params: {
       triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
     }
 
-    // 3. Guard (방호) or Link (링크) shared damage SECOND -> then reactions (링크·방호로 인한 오라/감전/빙극 등)
+    // 3. Guard (방호) or Link (링크) 전이 피해: 이번 공격의 직접 타격이 모두 끝난 뒤 따로 정산 (사용자 2026-12-07)
+    //    → 권능은 직접 타격의 남은 피해만 막고, 권능 보호막이 먼저 생긴 뒤 전이 피해가 들어감 (넘치면 사망)
+    //    타수마다 적중·피격 판정은 그대로 (정산 때 타수 순서대로 하나씩)
     if (guardian && guardTakeRaw > 0) {
       // 방호로 받은 피해 = 방호자에게 별도 적중 (면역으로 0이어도, 인게임 라드그리드 '아군 N회 적중' 카운터, 사용자 2026-12-06)
       activeHitTrack?.guards.add(guardian);
-      const gRes = applyHitOrBufferPain(
-        attacker,
-        guardian,
-        guardDmg,
-        false,
-        false,
-        isFixedDamage,
-        painBatch
-      );
-      if (gRes.survivalTriggered && guardian.alive) {
-        activeEffectNotes?.push({
-          kind: "survival",
-          text: `${guardian.spec.name}: 방호 중 ${gRes.survivalTriggered}`,
-        });
-      }
-      if (!gRes.blocked) {
-        activeCounterEligibleExtras?.add(guardian.spec.unitId);
-        if (guardian.alive) {
+      const guardedName = defender.spec.name;
+      runTransfer((pb, tally) => {
+        const gRes = applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb);
+        tally(guardian, "방호", guardedName, gRes);
+        if (gRes.survivalTriggered && guardian.alive) {
+          activeEffectNotes?.push({
+            kind: "survival",
+            text: `${guardian.spec.name}: 방호 중 ${gRes.survivalTriggered}`,
+          });
+        }
+        if (!gRes.blocked && guardian.alive) {
           triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss + gRes.shieldAbsorbed, false);
         }
-      }
+      }, painBatch);
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
+      const fromName = defender.spec.name;
       for (const ally of alliesWithLink) {
         if (ally.spec.unitId !== defender.spec.unitId) {
-          const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, painBatch);
-          if (!lRes.blocked) {
-            activeCounterEligibleExtras?.add(ally.spec.unitId);
-            if (ally.alive) {
+          runTransfer((pb, tally) => {
+            const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
+            tally(ally, "링크", fromName, lRes);
+            if (!lRes.blocked && ally.alive) {
               triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss + lRes.shieldAbsorbed, false);
             }
-          }
+          }, painBatch);
         }
       }
     }
@@ -2425,7 +2481,7 @@ export function runNvsNBattle(params: {
 
     if (wouldDie) {
       // Authority action guard: 권능이 이번 스킬 타격 중 이미 발동했다면, 해당 스킬의 남은 타격 데미지로는 사망하지 않음
-      if (!isExecution && defender.customCounters["authority_action_guard"]) {
+      if (!isExecution && defender.customCounters["authority_action_guard"] && !transferBypass?.has(defender)) {
         defender.hp = 1;
         hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
@@ -3699,6 +3755,7 @@ export function runNvsNBattle(params: {
           const prevHitTrack = activeHitTrack;
           activeEffectNotes = notes;
           activeStackQueue = stackQueue;
+          const endTransfer = beginTransferDefer(caster);
           activeCounterEligibleExtras = counterEligibleExtras;
           activeHitTrack = hitTrack;
 
@@ -3930,6 +3987,7 @@ export function runNvsNBattle(params: {
 
           activeEffectNotes = prevNotes;
           activeStackQueue = prevStack;
+          endTransfer();
           activeCounterEligibleExtras = prevExtras;
           activeHitTrack = prevHitTrack;
 
@@ -3970,6 +4028,7 @@ export function runNvsNBattle(params: {
           const prevStack = activeStackQueue;
           activeEffectNotes = notes;
           activeStackQueue = stackQueue;
+          const endTransfer = beginTransferDefer(caster);
           const casterSnap = computeUnitCombatSnapshot(caster);
           const splashSkill: CompiledSkillSpec = { ...skill, mainMacroId: splash.macroGroupId };
           const wasAlive = new Map(rowTargets.map((t) => [t.spec.unitId, t.alive] as const));
@@ -4039,6 +4098,7 @@ export function runNvsNBattle(params: {
           );
           activeEffectNotes = prevNotes;
           activeStackQueue = prevStack;
+          endTransfer();
           stackQueue.sort((a, b) => {
             const sa = computeUnitCombatSnapshot(a.unit).speed;
             const sb = computeUnitCombatSnapshot(b.unit).speed;
@@ -4575,6 +4635,7 @@ export function runNvsNBattle(params: {
     const prevHitTrack = activeHitTrack;
     activeEffectNotes = effectNotes;
     activeStackQueue = stackQueue;
+    const endTransfer = beginTransferDefer(caster);
     activeCounterEligibleExtras = counterEligibleExtras;
     activeHitTrack = hitTrack;
     let totalDispelled = 0;
@@ -5221,6 +5282,7 @@ export function runNvsNBattle(params: {
     );
     activeEffectNotes = prevEffectNotes;
     activeStackQueue = prevStackQueue;
+    endTransfer();
     activeCounterEligibleExtras = prevCounterExtras;
     activeHitTrack = prevHitTrack;
 
