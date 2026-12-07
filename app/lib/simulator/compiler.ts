@@ -2771,7 +2771,8 @@ function buildWatchGroups(
           // '~시 아래 효과 부여' 묶음은 기본 별개 enqueue (사용자 규칙)
           if (isBelowEffectGroup(sk.raw_excerpt, g.ops)) return "enqueue" as const;
           // '권능 발동 시 X' 는 권능 보호막과 같게 그 macro op 끝난 뒤 (사용자 규칙 2026-12-05: 무효화가 같은 macro op 남은 타를 막으면 안 됨)
-          return g.code === "on_authority" ? ("after_macro" as const) : undefined;
+          // 'HP N% 이하' 도 macro 끝 (사용자 2026-12-07: 하연 권능 → 50% 회복·보호막 → 생명력 교환 순서)
+          return g.code === "on_authority" || g.code === "self_hp_below" ? ("after_macro" as const) : undefined;
         })(),
         macroCondition: g.ops.find((o) => o.macroCondition)?.macroCondition,
         skill,

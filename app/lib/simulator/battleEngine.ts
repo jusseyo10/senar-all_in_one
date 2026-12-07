@@ -622,13 +622,33 @@ export function runNvsNBattle(params: {
     return list.filter((op) => op.triggerEvent === event);
   };
 
-  const pushInterruptOp = (fn: () => void, ownerUnitId?: string, label?: string) => {
+  /**
+   * 사망하면 그 영웅이 걸어 둔 대기 항목은 큐에서 빠짐 (사용자 규칙 2026-12-07).
+   * 넣을 때의 사망 횟수를 기억해 두고, 꺼낼 때 그사이 한 번이라도 죽었으면(부활했어도) 실행하지 않음.
+   * 죽은 뒤에 넣은 항목(부활 처리·자신 사망 시·사망 반응)은 사망 횟수가 같아 그대로 실행
+   */
+  const dropIfOwnerDied = (fn: () => void, ownerUnitId?: string, label?: string): (() => void) => {
+    const owner = ownerUnitId ? units.find((u) => u.spec.unitId === ownerUnitId) : undefined;
+    if (!owner) return fn;
+    const life = owner.deathCount;
+    return () => {
+      if (owner.deathCount !== life) {
+        pushLog("passive_proc", `${owner.spec.name} 대기 항목 제거`, `${label ?? "대기 op"}: 대기 중 사망 → 큐에서 제거`, owner);
+        return;
+      }
+      fn();
+    };
+  };
+
+  const pushInterruptOp = (fnRaw: () => void, ownerUnitId?: string, label?: string) => {
+    const fn = dropIfOwnerDied(fnRaw, ownerUnitId, label);
     if (activeInterruptTagged) activeInterruptTagged.push({ fn, ownerUnitId, label });
     else if (activeInterruptQueue) activeInterruptQueue.push(fn);
     else fn();
   };
 
-  const pushEnqueueOp = (fn: () => void, ownerUnitId?: string, label?: string) => {
+  const pushEnqueueOp = (fnRaw: () => void, ownerUnitId?: string, label?: string) => {
+    const fn = dropIfOwnerDied(fnRaw, ownerUnitId, label);
     if (activeEnqueueTagged) activeEnqueueTagged.push({ fn, ownerUnitId, label });
     else if (activePostQueue) activePostQueue.push(fn);
     else fn();
@@ -698,7 +718,9 @@ export function runNvsNBattle(params: {
     watch?.resetCounters(u);
   };
   /** 지금 행동의 정산 묶음에 넣는다 (큐 밖이면 바로 실행) */
-  const pushActionIrq = (tier: ActionIrqTier, fn: () => void, unit: UnitState | undefined, label: string) => {
+  const pushActionIrq = (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string) => {
+    // ② 공격 쪽 후속(연속 발동 등)은 대기 중 시전자가 죽으면 제거. ①(생존 후속)·③(사망 반응 등)은 죽어서 생기는 일이라 그대로
+    const fn = tier === 2 && unit ? dropIfOwnerDied(fnRaw, unit.spec.unitId, label) : fnRaw;
     if (!activeInterruptTagged && !activeInterruptQueue) {
       fn();
       return;
@@ -1525,10 +1547,12 @@ export function runNvsNBattle(params: {
     const shieldDown = Math.min(100, Math.abs(sumUnitStatModsPair(target, "shield_down_pct", "shield_down_pct")));
     if (shieldDown > 0) amount = Math.floor(amount * (1 - shieldDown / 100));
     if (amount <= 0) return;
-    // Higher shield overwrites lower shield; lower shield ignored
-    if (amount >= target.shield) {
+    // 보호막은 하나 (사용자 규칙 2026-12-07): 새 보호막이 '현재 남은 수치'보다 높을 때만 수치·턴·해제 속성(해제 불가/가능)을 전부 덮어씀.
+    // 해제 불가 권능 보호막이라도 남은 수치가 더 낮으면 해제 가능 보호막으로 바뀜. 같거나 낮으면 무시
+    if (amount > target.shield) {
       target.shield = amount;
       target.shieldMax = amount;
+      target.fifoMods = target.fifoMods.filter((m) => m.key !== "active_shield");
       addFifoMod(target, sourceUnitId, {
         key: "active_shield",
         label,
@@ -2171,6 +2195,11 @@ export function runNvsNBattle(params: {
    * direct-damage reception status triggers (오라/감전/빙결/빙극/수정결정), 고통 감내 accumulation,
    * shield, lethal survival priority (권능 -> 부활 -> 불사 -> 불굴), and death processing.
    */
+  /** HP 가 줄어든 순간: 'HP N% 이하' 감시에 바로 알림 (사용자 2026-12-07, 예전엔 행동 끝에만 확인) */
+  const hpDropped = (u: UnitState) => {
+    if (u.alive) watch?.emit({ type: "hp_check", unit: u });
+  };
+
   const applyDamageToTargetWithSurvival = (
     attacker: UnitState | null,
     defender: UnitState,
@@ -2398,6 +2427,7 @@ export function runNvsNBattle(params: {
       // Authority action guard: 권능이 이번 스킬 타격 중 이미 발동했다면, 해당 스킬의 남은 타격 데미지로는 사망하지 않음
       if (!isExecution && defender.customCounters["authority_action_guard"]) {
         defender.hp = 1;
+        hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
@@ -2408,6 +2438,7 @@ export function runNvsNBattle(params: {
       // Check 불사 active already (Execution pierces immortality)
       if (!isExecution && defender.immortalityTurnsRemaining > 0) {
         defender.hp = 1;
+        hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
@@ -2418,6 +2449,7 @@ export function runNvsNBattle(params: {
       // Check 불굴 if not yet depleted (Execution pierces indomitable)
       if (!isExecution && defender.indomitableHitsRemaining > 0) {
         defender.hp = 1;
+        hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
@@ -2434,6 +2466,7 @@ export function runNvsNBattle(params: {
         defender.authorityAvailable = false;
         defender.customCounters["authority_action_guard"] = 1;
         defender.hp = 1;
+        hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
@@ -2576,6 +2609,7 @@ export function runNvsNBattle(params: {
 
     // Normal non-lethal HP loss
     defender.hp -= remaining;
+    hpDropped(defender);
     if (attacker) attacker.totalDamageDealt += remaining;
     defender.totalDamageTaken += remaining;
     checkSleepWakeup(remaining);
@@ -3589,6 +3623,7 @@ export function runNvsNBattle(params: {
               if (ct.hp > convertedHp) {
                 const prevHp = ct.hp;
                 ct.hp = convertedHp;
+                hpDropped(ct);
                 notes.push({
                   kind: "survival",
                   text: `[생명력 전환 ${conv.targetPct}%] ${ct.spec.name}: HP ${prevHp.toLocaleString()} → ${ct.hp.toLocaleString()}`,
@@ -4833,6 +4868,7 @@ export function runNvsNBattle(params: {
           if (ct.hp > convertedHp) {
             const prevHp = ct.hp;
             ct.hp = convertedHp;
+                hpDropped(ct);
             effectNotes.push({
               kind: "survival",
               text: `[생명력 전환 ${conv.targetPct}%] ${ct.spec.name}: HP ${prevHp.toLocaleString()} → ${ct.hp.toLocaleString()}`,

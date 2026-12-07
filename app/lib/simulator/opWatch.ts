@@ -199,8 +199,8 @@ export type WatchEvent =
   | { type: "hit_action"; attacker: UnitState; hitUnits: UnitState[]; tag?: string; guardHits?: UnitState[] }
   /** 자기 행동 1회 (반격·연속 발동 포함, 패시브 추격 제외). active = 스킬1·2·각성기 */
   | { type: "self_action"; unit: UnitState; basic: boolean; active: boolean }
-  /** 행동이 끝난 뒤 생명력 N% 이하 진입 확인 */
-  | { type: "hp_check" }
+  /** 생명력 N% 이하 진입 확인. unit 이 있으면 그 영웅만 (피해로 HP 가 바뀐 순간), 없으면 전원 (행동 끝 보충 확인) */
+  | { type: "hp_check"; unit?: UnitState }
   | { type: "battle_start" }
   /** 고유 효과 중첩이 바뀜 (on_stack_reached) */
   | { type: "stack"; unit: UnitState; effect: string; stacks: number }
@@ -228,6 +228,8 @@ interface WatchState {
   altCount?: number;
   /** 스킬 호출이 행동 제어로 취소되어 대기 중: 다음 같은 사건 때 발동 (바엘·태오 확인, 선란은 추정, 사용자 2026-12-06) */
   pending?: boolean;
+  /** 'HP N% 이하' 가 큐에 들어가 실행을 기다리는 중 (전투당 횟수는 실행할 때 씀) */
+  hpQueued?: boolean;
 }
 
 
@@ -372,6 +374,7 @@ export function createWatchTable(rt: WatchRuntime) {
       }
       if (ev.type === "hp_check") {
         if (st.group.trigger !== "self_hp_below") continue;
+        if (ev.unit && ev.unit !== st.owner) continue;
         // 생명력이 N% 위에서 N% 이하로 내려가는 순간 (다시 회복했다가 내려가면 또)
         const below = st.owner.hp <= st.owner.maxHp * ((st.group.hpPct ?? 50) / 100);
         const was = hpBelow.get(st) ?? false;
@@ -412,6 +415,14 @@ export function createWatchTable(rt: WatchRuntime) {
         if (g.selfStatus && !hasSelfStatus(st.owner, g.selfStatus)) continue;
         st.count -= g.need;
       }
+      // 'HP N% 이하' (사용자 2026-12-07): 내려가는 순간 큐에 넣고, 전투당·라운드당 횟수는 실제로 실행할 때 씀
+      // (대기 중 사망하면 큐에서 빠지고 횟수도 그대로 → 부활 뒤 다시 발동 가능)
+      if (g.trigger === "self_hp_below") {
+        if (st.hpQueued) continue;
+        st.hpQueued = true;
+        schedule(st, ev);
+        continue;
+      }
       st.firedBattle += 1;
       st.firedRound += 1;
       st.firedPhase += 1;
@@ -423,6 +434,18 @@ export function createWatchTable(rt: WatchRuntime) {
   const schedule = (st: WatchState, ev: WatchEvent) => {
       const g = st.group;
       const blockedAttacker = ev.type === "block" ? ev.attacker : undefined;
+      // 사망하면 그 영웅이 걸어 둔 대기 항목은 전부 무효 (사용자 규칙 2026-12-07). '자신 사망 시' 는 죽어서 생기는 일이라 예외.
+      // 사망 횟수(deathCount)가 바뀌었으면 = 큐에 넣은 뒤 한 번 죽었음(부활했어도) → 실행 X, 쓴 횟수는 돌려줌
+      const life = st.owner.deathCount;
+      const diedSince = () => g.trigger !== "self_death" && st.owner.deathCount !== life;
+      const dropForDeath = (refund: boolean) => {
+        if (refund) {
+          st.firedBattle = Math.max(0, st.firedBattle - 1);
+          st.firedRound = Math.max(0, st.firedRound - 1);
+          st.firedPhase = Math.max(0, st.firedPhase - 1);
+        }
+        rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "대기 중 사망 → 큐에서 제거 (횟수 안 씀)", st.owner);
+      };
       const run = () => {
         if (runGroup(st.owner, g, blockedAttacker) === "cc_cancel") {
           // 행동 제어로 스킬 호출 취소 → 횟수는 쓴 채로 대기, 다음 같은 사건 때 발동
@@ -435,13 +458,39 @@ export function createWatchTable(rt: WatchRuntime) {
         g.trigger === "self_hp_below"
           ? () => {
               const o = st.owner;
-              if (!o.alive || o.hp > o.maxHp * ((g.hpPct ?? 50) / 100)) {
-                rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "정산 때 조건 불충족(사망·회복) → 발동 X", o);
+              if (diedSince()) {
+                dropForDeath(false); // 부활 때 hpQueued 는 이미 풀림 (resetCounters)
+                return;
+              }
+              st.hpQueued = false;
+              if (!o.alive) {
+                dropForDeath(false);
+                return;
+              }
+              if (o.hp > o.maxHp * ((g.hpPct ?? 50) / 100)) {
+                // 실행 전에 N% 위로 회복 → 발동 X, 횟수 안 씀. 다음에 다시 내려가면 발동
+                hpBelow.set(st, false);
+                rt.pushLog("passive_proc", `${g.heroName} [${g.skillName}] ${g.label}`, "실행 때 생명력이 다시 N% 위 → 발동 X (횟수 안 씀)", o);
+                return;
+              }
+              const turn = rt.getTurn();
+              if (st.roundIdx !== turn) {
+                st.roundIdx = turn;
+                st.firedRound = 0;
+              }
+              if ((g.maxPerBattle && st.firedBattle >= g.maxPerBattle) || (g.maxPerRound && st.firedRound >= g.maxPerRound)) return;
+              st.firedBattle += 1;
+              st.firedRound += 1;
+              st.firedPhase += 1;
+              run();
+            }
+          : () => {
+              if (diedSince()) {
+                dropForDeath(true);
                 return;
               }
               run();
-            }
-          : run;
+            };
       // 포털 '발동 시점' 에서 고른 시점이 있으면 그대로 (opTiming.ts), 없으면 아래 기본 규칙
       if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, runChecked, st.owner, g.label);
       // '자신 부활 시' 자기에게 거는 효과(공격·스킬 호출 없음)는 부활과 한 번에 (시노부 위장·독 축적, 사용자 2026-12-06)
@@ -854,6 +903,9 @@ export function createWatchTable(rt: WatchRuntime) {
         if (enemyPct > ownPct) {
           owner.hp = Math.max(1, Math.min(owner.maxHp, Math.floor(owner.maxHp * enemyPct)));
           enemy.hp = Math.max(1, Math.min(enemy.maxHp, Math.floor(enemy.maxHp * ownPct)));
+          // 생명력 교환으로 HP 가 바뀜 → 'HP N% 이하' 감시 (교환받은 적이 N% 아래로 내려갈 수 있음)
+          emit({ type: "hp_check", unit: enemy });
+          emit({ type: "hp_check", unit: owner });
           rt.pushLog(
             "survival",
             `${g.heroName} 생명력 교환`,
@@ -892,6 +944,7 @@ export function createWatchTable(rt: WatchRuntime) {
       st.count = 0;
       st.altCount = 0;
       hpBelow.set(st, false);
+      st.hpQueued = false;
     }
   };
 
