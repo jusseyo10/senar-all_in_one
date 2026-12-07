@@ -128,7 +128,7 @@ const effName = (op: EditableMicroOp) => (op.payload?.effectName || op.name.repl
  * 엔진이 이미 다른 경로로 처리해서 감시표에 넣으면 두 번 적용되는 op 이면 그 이유를 돌려준다.
  * (원문과 같은 동작을 하는 기존 경로가 있을 때만. 원문과 다른 하드코딩은 heroHooks 에서 지우고 op 를 쓴다)
  */
-export function watchSkipReason(heroName: string, code: string, op: EditableMicroOp): string | null {
+export function watchSkipReason(_heroName: string, code: string, op: EditableMicroOp): string | null {
   const name = effName(op);
   // 반격 발동 시 … : 컴파일러가 패시브의 반격 줄로 반격 스킬(counterSkill)을 만들어 실행한다
   if (code === "on_counter") return "반격 스킬(counterSkill)로 실행";
@@ -145,7 +145,8 @@ export function watchSkipReason(heroName: string, code: string, op: EditableMicr
     if (selfOnly && op.opKind === "awakening_gauge") return "부활 시 각성 게이지(survival.revive)";
   }
   // 불굴 발동 시 회복: survival.indomitable.healAtkCoeff 가 처리
-  if (code === "on_indomitable" && op.opKind === "heal" && heroName === "동영") return "불굴 회복(survival.indomitable)";
+  // (survivalFromOps 가 '불굴 발동 시' 회복 op 를 healAtkCoeff 로 가져감 → 감시표에서 또 실행하면 두 번 회복)
+  if (code === "on_indomitable" && op.opKind === "heal") return "불굴 회복(survival.indomitable)";
   // '기본 공격·스킬 1회 발동 시 무효화 N회 증가 (최대 M회)': 선언 순간 끼어들기(spec.nullifyOnDeclare)가 처리
   if ((code === "self_basic_count" || code === "self_skill_count") && /무효화/.test(name) && /증가/.test(op.coeffOrValue || "")) return "무효화 증가(선언 시)";
   // 아군 역할 지원: hasRoleSupportBonus
