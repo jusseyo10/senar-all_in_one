@@ -3061,6 +3061,8 @@ export function runNvsNBattle(params: {
               const coverTarget = rng.pick(alivePool);
               pushLog("passive_proc", `${caster.spec.name} [엄호]`, `${mate.spec.name} 이(가) ${coverTarget.spec.name} 을(를) 기본 공격`, caster);
               executeSkill(mate, mate.spec.basicSkill, "counter", "엄호", 1.0, coverTarget);
+              // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
+              gainAwakening(mate, tuning.basicGaugeGain, true);
             }, mate.spec.unitId, `${caster.spec.name} 엄호 → ${mate.spec.name}`);
           }
         }
@@ -3081,6 +3083,8 @@ export function runNvsNBattle(params: {
             const tgt = rng.pick(alive);
             pushLog("passive_proc", `${mate.spec.name} [협공]`, `${caster.spec.name} 기본 공격 → ${tgt.spec.name}`, mate);
             executeSkill(mate, mate.spec.coopSkill!, "counter", "협공", 1.0, tgt);
+            // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
+            gainAwakening(mate, tuning.basicGaugeGain, true);
           }, mate.spec.unitId, `${mate.spec.name} 협공`);
         }
       }
@@ -3101,6 +3105,8 @@ export function runNvsNBattle(params: {
           hookRt.enqueuePostAction(() => {
             if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
               executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
+              // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
+              gainAwakening(cu, tuning.basicGaugeGain, true);
             }
           }, cu.spec.unitId, `${cu.spec.name} 반격`);
         }
@@ -4424,8 +4430,6 @@ export function runNvsNBattle(params: {
       if (reasonTag === "counter") {
         elapseHook?.(tuning.dtBasicSec);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언 (윤건 무효화 포함)
-        // 반격·엄호·협공도 완전한 기본 공격 → 각성 게이지 +15 를 선언 때 (사용자 2026-12-05 / 시점 2026-12-07)
-        gainAwakening(caster, tuning.basicGaugeGain, true);
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
         if (nd && nd.basic > 0 && declareRoleOk(caster)) {
@@ -5198,6 +5202,8 @@ export function runNvsNBattle(params: {
         hookRt.enqueuePostAction(() => {
           if (cu.alive && !cu.fifoMods.some((m) => m.kind === "cc")) {
             executeSkill(cu, cu.spec.counterSkill ?? cu.spec.basicSkill, "counter", "반격", 1.0, caster);
+            // 반격·엄호·협공 = 완전한 기본 공격 → 각성 게이지 +15, 공격이 끝난 뒤 (사용자 2026-12-05·12-07)
+            gainAwakening(cu, tuning.basicGaugeGain, true);
           }
         }, cu.spec.unitId, `${cu.spec.name} 반격`);
       }
@@ -5881,11 +5887,11 @@ export function runNvsNBattle(params: {
           elapseCooldowns(tuning.dtSkipSec);
           ccSkipped = true;
           pushLog("cc_skip", `[행동] ${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
+          // 기절 등으로 기본 공격 차례를 건너뛰어도 각성 게이지 +15 (사용자 2026-12-07)
+          gainAwakening(actor, tuning.basicGaugeGain, true);
           finishPersonalTurnTick();
         } else {
           pushLog("declare", `[행동] ${actor.spec.name} 기본 공격 선언`, `선언 → 공격 (선언 때 효과가 있으면 이 줄과 피해 사이에 찍힘)`, actor);
-          // 전투 시스템 각성 게이지 증가는 모두 선언 때 (기본 공격 +15·스킬 +45, 사용자 2026-12-07)
-          gainAwakening(actor, tuning.basicGaugeGain, true);
           declareAttack(actor, true, false);
           const nd = actor.spec.nullifyOnDeclare;
           if (nd && nd.basic > 0 && declareRoleOk(actor)) {
@@ -5978,6 +5984,8 @@ export function runNvsNBattle(params: {
       ...buildSkillMicroOps(actor, actor.spec.basicSkill, {
         shouldSkip: () => ccSkipped,
         onAfterComplete: () => {
+          // 기본 공격 +15 는 모든 영웅 공격이 끝난 뒤 (아리스 포함, 사용자 2026-12-07). 스킬 +45 는 선언 때
+          gainAwakening(actor, tuning.basicGaugeGain, true);
           elapseCooldowns(tuning.dtBasicSec);
           finishPersonalTurnTick();
         },
