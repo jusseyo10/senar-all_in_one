@@ -287,6 +287,10 @@ export interface CompiledSkillSpec {
   reviveMaxCount?: number;
   reviveWithAuthority?: boolean;
   reviveWithImmortalityTurns?: number;
+  /** 불사 부활 대상 형 (클레미스 각성기: 공격·마법). 없으면 전부 */
+  reviveImmortalRoles?: string[];
+  /** 살아난 아군에게만 거는 행동 제어 면역 턴 (클레미스 각성기) */
+  reviveCcImmuneTurns?: number;
   reviveOnKill?: {
     hpRatio: number;
     count: number;
@@ -353,7 +357,8 @@ export interface CompiledSkillSpec {
 }
 
 export interface CompiledSurvivalSpec {
-  authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number };
+  /** shieldUndispellable: 권능 보호막 [해제 불가] (권능 반지 설명) */
+  authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number; shieldUndispellable?: boolean };
   revive?: { hpRatio: number; awGaugeGain?: number; nullifyHits?: number; camouflageTurns?: number };
   immortality?: { turns: number; fromRingOnly?: boolean };
   indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number; /** 적군 사망 시 불굴 피격 횟수 증가 (탄지로 상세 1회, 2초월 2회) */ gainOnEnemyDeath?: number };
@@ -662,7 +667,12 @@ export interface UnitMiniSnapshot {
     kind: FifoModifier["kind"];
     turns: number;
     stacks: number;
+    /** 버프 해제·디버프 해제로 안 지워짐 (16절 규칙·[해제 불가]·중첩 버프·피해 면역·무효화) */
     undispellable?: boolean;
+    /** 중첩형 (최대 중첩 2 이상) */
+    stackable?: boolean;
+    /** 턴 감소(턴제 버프 감소 등)도 안 받음 */
+    turnReduceImmune?: boolean;
   }>;
   cooldowns: Array<{
     skillName: string;
@@ -1113,6 +1123,8 @@ export interface CompiledWatchGroup {
   selfStatus?: string;
   /** on_revive 묶음이 불사 발동에도 반응 (아일린 '자신 부활 시 [청천벽력·진] 발동') */
   alsoOnImmortal?: boolean;
+  /** 원문 '부활 시 X'(자신 없음) = 진짜 부활 때만, 불사·불굴로 살아날 땐 X (선란 우위) */
+  reviveOnly?: boolean;
   /** 각성 패시브 스킬의 op: 각성 패시브가 켜져 있을 때만 (아리스 위태로운 공존) */
   requireAwakeningPassive?: boolean;
 }

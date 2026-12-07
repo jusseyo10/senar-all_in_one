@@ -1897,6 +1897,17 @@ function parseDamageAndEffectsFromText(
               const imS = allyCast.find((o) => String(o.payload?.effectName ?? "") === "불사");
               compiledSpec.reviveWithImmortalityTurns = Number(imS?.payload?.durationValue) || Number(imRev.payload?.durationValue) || 2;
             }
+            // 불사 부활 op 의 대상 형(클레미스 '사망 한 대상이 공격형, 마법형일 경우 불사 상태로 부활')
+            if (imRev && plainRev.length) {
+              const roles = [...String(imRev.targetFilter ?? "").matchAll(/(공격|마법|방어|지원|만능)형/g)].map((m) => m[1]);
+              if (roles.length) compiledSpec.reviveImmortalRoles = roles;
+            }
+            // '부활 시 / 불사 발동 시 행동 제어 면역' = 살아난 아군에게만 (산 아군에게 걸던 것 수정, 사용자 2026-12-06)
+            const ccOp = allyCast.find((o) => String(o.payload?.effectName ?? "").replace(/\s+/g, "") === "행동제어면역");
+            if (ccOp) {
+              compiledSpec.reviveCcImmuneTurns = Number(ccOp.payload?.durationValue) || 2;
+              compiledSpec.appliedModifiers = compiledSpec.appliedModifiers.filter((m) => !(m.side === "ally" && m.mod.label.replace(/\s+/g, "") === "행동제어면역"));
+            }
             if (!mainDamageOp) {
               compiledSpec.targetKind = "dead_allies";
               compiledSpec.targetCount = compiledSpec.reviveMaxCount;
@@ -2734,6 +2745,13 @@ function buildWatchGroups(
         // 사망 시·HP N% 이하·디버프 해제 시 = 행동 정산 ③ (DB Enqueue 여도, 사용자 결정 2026-12-06). '아래 효과 부여' 묶음은 timing 이 enqueue 로 먼저 잡음
         queueType: /^(on_(self_cc|revive|immortal|indomitable|ally_death|enemy_death|any_death|dispel)|self_death|self_hp_below)$/.test(g.code) || g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         hpPct: g.hpPct,
+        // 원문이 '자신 부활 시' 가 아니라 그냥 '부활 시 X' 인 줄(선란 각성 우위·파이 6성 보호막)은 진짜 부활 때만:
+        // 불사·불굴로 살아날 땐 안 생김 (사용자 2026-12-06 인게임 관찰, 가설 b '부활만 뜻함')
+        reviveOnly:
+          g.code === "on_revive" &&
+          g.ops.length > 0 &&
+          // op 의 조건 글이 '부활 시' (자신 없음). '자신 부활 시'·'부활 발동 시' 는 아님 (엔진은 원문 대신 op 칸만 읽음)
+          g.ops.every((o) => /(?:^|·\s*)부활\s*시/.test(String(o.condition ?? "")) && !/자신\s*부활\s*시/.test(String(o.condition ?? ""))),
         requireAwakeningPassive: sk.slot === "awakening" && Boolean(spec.isAwakeningPassive),
         raw: sk.raw_excerpt ?? undefined,
         altSkillNeed: (() => {
@@ -2939,25 +2957,32 @@ function compileHeroSurvivalAndPassives(params: {
   if (opSurv.painEndurance) survival.painEndurance = { ...survival.painEndurance, ...opSurv.painEndurance };
 
   // Merge Main & Refined Ring Survival (never duplicate, highest grade wins!)
+  // 반지 수치는 DB 반지 설명(effect_text_6star)에서 읽음 (사용자 2026-12-06: 권능 반지 보호막 = 발동 시점 공격력 N% [해제불가]).
+  // 설명이 비었거나 문형이 다르면 예전 성급 표로.
   const ringInputs = [
-    { name: mainAccName, grade: mainAccGrade },
-    { name: refAccName, grade: refAccGrade },
+    { name: mainAccName, grade: mainAccGrade, text: params.mainAccText },
+    { name: refAccName, grade: refAccGrade, text: params.refAccText },
   ];
   for (const rg of ringInputs) {
     if (!rg.name) continue;
+    const txt = String(rg.text || "");
     if (rg.name.includes("권능")) {
-      const ratio = rg.grade === 6 ? 1.5 : rg.grade === 5 ? 0.75 : 0.3;
-      const turns = rg.grade === 6 ? 4 : rg.grade === 5 ? 3 : 2;
+      const sm = txt.match(/공격력\s*(\d+(?:\.\d+)?)%\s*보호막\s*\[?(\d+)\s*턴/);
+      const ratio = sm ? Number(sm[1]) / 100 : rg.grade === 6 ? 1.5 : rg.grade === 5 ? 0.75 : 0.3;
+      const turns = sm ? Number(sm[2]) : rg.grade === 6 ? 4 : rg.grade === 5 ? 3 : 2;
+      const undisp = sm ? /\[\s*해제\s*불가\s*\]/.test(txt) : true;
       if (!survival.authority || ratio > survival.authority.shieldAtkRatio) {
-        survival.authority = { shieldAtkRatio: ratio, shieldTurns: turns };
+        survival.authority = { shieldAtkRatio: ratio, shieldTurns: turns, ...(undisp ? { shieldUndispellable: true } : {}) };
       }
     } else if (rg.name.includes("부활")) {
-      const ratio = rg.grade === 6 ? 1.0 : rg.grade === 5 ? 0.5 : 0.25;
+      const hm = txt.match(/생명력\s*(\d+(?:\.\d+)?)%로[^\n]*부활/);
+      const ratio = hm ? Number(hm[1]) / 100 : rg.grade === 6 ? 1.0 : rg.grade === 5 ? 0.5 : 0.25;
       if (!survival.revive || ratio > survival.revive.hpRatio) {
         survival.revive = { ...(survival.revive || {}), hpRatio: ratio };
       }
     } else if (rg.name.includes("불사")) {
-      const turns = rg.grade === 6 ? 3 : rg.grade === 5 ? 2 : 1;
+      const tm = txt.match(/불사\s*\[?(\d+)\s*턴/);
+      const turns = tm ? Number(tm[1]) : rg.grade === 6 ? 3 : rg.grade === 5 ? 2 : 1;
       if (!survival.immortality || turns > survival.immortality.turns) {
         survival.immortality = { turns };
       }

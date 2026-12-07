@@ -152,7 +152,9 @@ function formatModValueText(stat: string, value: number, stacks = 1): string | u
   return `${total > 0 ? "+" : ""}${total}%`;
 }
 
-function buildSnapshot(units: UnitState[]): UnitMiniSnapshot[] {
+const SNAPSHOT_DISPEL_PROOF_STATS = new Set(["all_immunity", "phys_immunity", "magic_immunity", "nullify"]);
+
+function buildSnapshot(units: UnitState[], dispelRules?: Record<string, string>): UnitMiniSnapshot[] {
   return units.map((u) => {
     const snap = computeUnitCombatSnapshot(u);
     const curMaxHp = snap.maxHp;
@@ -208,14 +210,21 @@ function buildSnapshot(units: UnitState[]): UnitMiniSnapshot[] {
               : formatModValueText(m.stat, m.value),
           kind: m.kind,
         })),
-      fifoBadges: u.fifoMods.map((m) => ({
-        label: m.label,
-        valueText: formatModValueText(m.stat, m.value, m.stacks),
-        kind: m.kind,
-        turns: m.turnsRemaining,
-        stacks: m.stacks,
-        undispellable: m.undispellable,
-      })),
+      // 해제 속성 (전투 화면 표시용, 엔진 해제·턴 감소 판정과 같은 규칙): 해제 불가 = 16절 편집 > [해제 불가] > 중첩 버프,
+      // 피해 면역·무효화는 버프 해제로 안 지워짐. 턴 감소는 해제 불가·무효화만 안 받음(피해 면역은 받음)
+      fifoBadges: u.fifoMods.map((m) => {
+        const ruleUndisp = isUndispellableMod(m, dispelRules);
+        return {
+          label: m.label,
+          valueText: formatModValueText(m.stat, m.value, m.stacks),
+          kind: m.kind,
+          turns: m.turnsRemaining,
+          stacks: m.stacks,
+          undispellable: ruleUndisp || SNAPSHOT_DISPEL_PROOF_STATS.has(m.stat),
+          stackable: (m.maxStacks ?? 1) > 1,
+          turnReduceImmune: ruleUndisp || m.stat === "nullify",
+        };
+      }),
       cooldowns: [
         ...u.spec.activeSkills.map((sk) => ({
           skillName: sk.name,
@@ -353,6 +362,7 @@ export function runNvsNBattle(params: {
   const seed = params.seed ?? 12345;
   const rng = new SeededRng(seed);
   const captureSnapshots = params.captureSnapshots ?? true;
+  const snapshotDispelRules = { ...(params.enemyTeam.dispelRules ?? {}), ...(params.allyTeam.dispelRules ?? {}) };
 
   const units: UnitState[] = [
     ...params.allyTeam.units.map(makeUnitState),
@@ -850,7 +860,7 @@ export function runNvsNBattle(params: {
       detail,
       breakdowns,
       effectNotes: effectNotes && effectNotes.length > 0 ? effectNotes : undefined,
-      snapshot: captureSnapshots ? buildSnapshot(units) : [],
+      snapshot: captureSnapshots ? buildSnapshot(units, snapshotDispelRules) : [],
     });
   };
 
@@ -1221,6 +1231,15 @@ export function runNvsNBattle(params: {
     syncUnitImmortalityAndImmunity(target);
   };
 
+  /**
+   * 불사·불굴 상태(생명력 1 고정으로 부활한 상태)에선 회복·보호막이 적용되지 않음. 피해 무효화·피해 면역은 그대로 적용·차감 (사용자 2026-12-06)
+   */
+  const isHpFixedSurvival = (u: UnitState) => u.immortalityTurnsRemaining > 0 || u.indomitableHitsRemaining > 0;
+  /** 불굴은 피격 횟수: 무효화·면역으로 막힌 피격도 1회 차감 (사용자 2026-12-06) */
+  const consumeIndomitableOnBlockedHit = (u: UnitState, isExecution = false) => {
+    if (!isExecution && u.indomitableHitsRemaining > 0) u.indomitableHitsRemaining -= 1;
+  };
+
   const IMMUNITY_STATS = new Set(["all_immunity", "phys_immunity", "magic_immunity"]);
 
   const hasDamageImmunity = (defender: UnitState, attackType?: SimAttackType): boolean => {
@@ -1243,32 +1262,34 @@ export function runNvsNBattle(params: {
         const ind = defender.spec.survival.indomitable!;
         defender.indomitableHitsRemaining = Math.max(1, ind.hits);
         defender.initialIndomitableHits = defender.indomitableHitsRemaining;
-        let initHeal = 0;
-        if (ind.healAtkCoeff && ind.healAtkCoeff > 0) {
-          const dSnap = computeUnitCombatSnapshot(defender);
-          initHeal = Math.max(
-            0,
-            Math.floor(
-              dSnap.atk *
-                ind.healAtkCoeff *
-                Math.max(0, 1 + (dSnap.incomingHealPct + dSnap.regeneration - dSnap.healDownPct) / 100)
-            )
-          );
-          defender.totalHealingDone += 0;
-          defender.hp = Math.min(defender.maxHp, 1 + initHeal);
-        } else {
-          defender.hp = 1;
-        }
+        // 불굴 = 생명력 1 고정으로 부활. '불굴 발동 시 시전자 공격력 N% 회복'(동영·카구라)은 아군 전체 회복,
+        // 본인은 불굴 중이라 회복 X(생명력 1 유지) (사용자 2026-12-06)
+        // 부활·불사처럼 정산 ① 까지 사망 상태: 같은 스킬의 남은 타격을 맞지 않아 불굴 횟수가 깎이지 않음 (사용자 2026-12-06)
+        defender.alive = false;
+        defender.hp = 0;
         const emit = () => {
+          defender.alive = true;
+          defender.hp = 1;
           if (defender.transformBuff) setTransform(defender, null); // 불굴도 사망 후 부활 → 변신 초기화
           resetOnRevival(defender);
+          applyReviveExtras(defender);
           onSurvivalTriggeredHeroHook(hookRt, defender, "indomitable");
+          const healed: string[] = [];
+          if (ind.healAtkCoeff && ind.healAtkCoeff > 0) {
+            const cSnap = computeUnitCombatSnapshot(defender);
+            for (const a of units) {
+              if (!a.alive || a.spec.side !== defender.spec.side) continue;
+              const v = computeHealValue({ casterSnap: cSnap, casterMaxHp: defender.maxHp, targetMaxHp: a.maxHp, targetSnap: computeUnitCombatSnapshot(a), basis: "caster_atk", coeff: ind.healAtkCoeff });
+              const fixed = isHpFixedSurvival(a);
+              const got = applyHeal(defender, a, v, "불굴 발동 시 회복");
+              // 회복량과 실제로 오른 생명력(최대 생명력에서 잘림)을 같이 보여 줌 (사용자 2026-12-06)
+              healed.push(fixed ? `${a.spec.name} (불사·불굴 상태, 변동 없음)` : got === v ? `${a.spec.name} +${got.toLocaleString()}` : `${a.spec.name} ${v.toLocaleString()} (실제 +${got.toLocaleString()})`);
+            }
+          }
           pushLog(
             "survival",
             `${defender.spec.name} 불굴 발동!`,
-            initHeal > 0
-              ? `생명력 1 부활 + ${initHeal.toLocaleString()} 즉시 회복 (피격 ${defender.indomitableHitsRemaining}회 버팀)`
-              : `생명력 1로 부활 (피격 ${defender.indomitableHitsRemaining}회 버팀)`,
+            `생명력 1로 부활 (피격 ${defender.indomitableHitsRemaining}회 버팀)${healed.length ? ` · 아군 회복: ${healed.join(", ")}` : ""}`,
             defender
           );
           watch?.emit({ type: "indomitable", unit: defender });
@@ -1276,10 +1297,85 @@ export function runNvsNBattle(params: {
         return emit;
   };
 
+  /**
+   * 사망 순간 정리 (부활·불사·불굴로 다시 살아나는 사망 포함, 사용자 2026-12-06):
+   * 턴제 버프·디버프·보호막은 모두 사라짐(마력 역류는 실제 사망처럼 넘김). 살아난 뒤 받는 효과(불사 버프 등)는 그 뒤에 붙음
+   */
+  const wipeOnDeath = (u: UnitState) => {
+    const backflows = u.fifoMods.filter((m) => m.stat === "mana_backflow");
+    u.fifoMods = [];
+    u.shield = 0;
+    u.shieldMax = 0;
+    syncUnitMaxHp(u);
+    syncUnitImmortalityAndImmunity(u);
+    if (backflows.length) transferBackflow(u, backflows, "사망");
+  };
+  /** '자신 사망 시' 효과는 죽는 순간 (살아나는 사망 포함): 정산 ① 에서 부활·연속 발동보다 먼저 (사용자 2026-12-06, 시노부 극독) */
+  /**
+   * 불사가 만료·해제로 끝나 다시 죽을 때도 '자신 사망 시' 효과를 또 발동할지 (사용자 인게임 실험 대기, 2026-12-06).
+   * 지금은 '사망은 사망' 으로 보고 발동. 실험 결과가 '안 나감' 이면 false 로
+   */
+  const SELF_DEATH_ON_IMMORTALITY_END = true;
+  /**
+   * 스킬로 사망 아군 부활 (로지·유이·카린·클레미스 각성기·이브 처치 시). 불사 상태로 부활 = 생명력 1 고정 + 불사 버프,
+   * '부활 시' 와 '불사 발동 시' 둘 다 발동(immortal 사건). 그냥 부활 = 생명력 N%, '부활 시' 만 (사용자 2026-12-06)
+   */
+  const reviveUnitBySkill = (dead: UnitState, o: { hpRatio: number; immortalTurns?: number; authority?: boolean }): string => {
+    dead.alive = true;
+    dead.fifoMods = [];
+    resetOnRevival(dead);
+    syncUnitMaxHp(dead);
+    if (o.authority) dead.authorityAvailable = true;
+    if (o.immortalTurns) {
+      dead.hp = 1;
+      grantImmortalityBuff(dead, o.immortalTurns);
+      watch?.emit({ type: "immortal", unit: dead });
+      return `${dead.spec.name} 불사 상태로 부활 (생명력 1 고정, 불사 ${o.immortalTurns}턴)`;
+    }
+    dead.hp = Math.max(1, Math.floor(dead.maxHp * o.hpRatio));
+    watch?.emit({ type: "revive", unit: dead });
+    return `${dead.spec.name} 생명력 ${Math.round(o.hpRatio * 100)}%로 부활`;
+  };
+  /** 클레미스 각성기 '부활 시 / 불사 발동 시 행동 제어 면역': 살아난 아군에게만 */
+  const giveReviveCcImmune = (dead: UnitState, caster: UnitState, turns: number) => {
+    addFifoMod(dead, caster.spec.unitId, { key: "revive_cc_immunity", label: "행동 제어 면역", kind: "buff", stat: "cc_immunity", value: 1, turns, baseChance: 100 });
+  };
+  /** 클레미스 각성기: 불사 부활은 공격형·마법형만, 나머지 형은 생명력 N% 부활 */
+  const skillImmortalTurnsFor = (skill: CompiledSkillSpec, dead: UnitState): number | undefined =>
+    skill.reviveWithImmortalityTurns && (!skill.reviveImmortalRoles?.length || skill.reviveImmortalRoles.includes(String(dead.spec.role).replace(/형$/, "")))
+      ? skill.reviveWithImmortalityTurns
+      : undefined;
+  /**
+   * 패시브 '자신 부활 시' 자기 효과(무효화·각성 게이지·위장, 생존 칸 survival.revive): 부활·불사·불굴 어느 쪽으로 살아나도 (사용자 2026-12-06).
+   * 대부분 원문이 전투당 1회라 한 번만 (부활 패시브는 어차피 1회)
+   */
+  const applyReviveExtras = (u: UnitState) => {
+    const rev = u.spec.survival.revive;
+    const flag = u as UnitState & { _reviveExtrasUsed?: boolean };
+    if (!rev || flag._reviveExtrasUsed) return;
+    flag._reviveExtrasUsed = true;
+    if (rev.nullifyHits) u.nullifyHitsRemaining = Math.max(u.nullifyHitsRemaining, rev.nullifyHits);
+    if (rev.awGaugeGain) gainAwakening(u, rev.awGaugeGain);
+    if (rev.camouflageTurns) {
+      addFifoMod(u, u.spec.unitId, {
+        key: "revive_camouflage",
+        label: "위장",
+        kind: "buff",
+        stat: "camouflage",
+        value: 1,
+        turns: rev.camouflageTurns,
+        baseChance: 100,
+      });
+    }
+  };
+  const emitSelfDeath = (u: UnitState) => watch?.emit({ type: "death", unit: u, scope: "self" });
+
   const killUnitFromImmortalityLoss = (
     target: UnitState,
     reasonDetail: string,
-    killer?: UnitState | null
+    killer?: UnitState | null,
+    /** 불사 버프가 만료·해제·턴 감소로 끝나 죽는 경우 (즉사 등은 false) */
+    immortalityEnd = false
   ) => {
     if (!target.alive) return;
     // 불사가 버프 제거·만료로 풀려 사망 → 아직 불굴이 남아 있으면 사망 후 불굴로 부활 (사용자 2026-12-06)
@@ -1289,8 +1385,9 @@ export function runNvsNBattle(params: {
       !target.fifoMods.some((m) => m.stat === "eternal_death")
     ) {
       target.immortalityTurnsRemaining = 0;
-      target.fifoMods = target.fifoMods.filter((m) => m.stat !== "immortality");
+      wipeOnDeath(target);
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
+      if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
       const emitInd = activateIndomitable(target);
       pushActionIrq(1, emitInd, target, `${target.spec.name} 불굴`);
       queueDeathSettle(target);
@@ -1311,7 +1408,7 @@ export function runNvsNBattle(params: {
       pushLog("death", `${target.spec.name} 사망`, reasonDetail, target);
       checkSurvivorCamouflageStrip(target.spec.side);
       if (target.transformBuff) setTransform(target, null); // 사망 시 교체 해제
-      watch?.emit({ type: "death", unit: target, scope: "self" });
+      if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) watch?.emit({ type: "death", unit: target, scope: "self" });
       queueDeathSettle(target);
     };
     if (activeStackQueue) activeStackQueue.push({ unit: target, run: emit });
@@ -1325,6 +1422,7 @@ export function runNvsNBattle(params: {
     _label: string
   ): number => {
     if (!target.alive || amount <= 0) return 0;
+    if (isHpFixedSurvival(target)) return 0; // 불사·불굴 중 회복 X
     const tSnap = computeUnitCombatSnapshot(target);
     if (tSnap.healBlocked || tSnap.hpLocked) return 0;
     const prevHp = target.hp;
@@ -1339,9 +1437,12 @@ export function runNvsNBattle(params: {
     amount: number,
     turns: number,
     sourceUnitId: string,
-    label: string
+    label: string,
+    undispellable = false
   ) => {
     if (!target.alive || amount <= 0) return;
+    // 불사 상태(생명력 1 고정)에선 보호막이 의미 없어 생기지 않음 (사용자 2026-12-06)
+    if (isHpFixedSurvival(target)) return;
     const snap = computeUnitCombatSnapshot(target);
     if (snap.buffBlocked) return;
     // 받는 보호막 감소 (이브 6초월·스쿨드): 받는 보호막량이 N% 줄어듦, 최대 100%
@@ -1360,6 +1461,7 @@ export function runNvsNBattle(params: {
         value: amount,
         turns,
         baseChance: 100,
+        ...(undispellable ? { undispellable: true } : {}),
       });
     }
   };
@@ -1469,7 +1571,7 @@ export function runNvsNBattle(params: {
     syncUnitMaxHp(target);
     syncUnitImmortalityAndImmunity(target);
     if (immortalityRemoved && target.immortalityTurnsRemaining <= 0 && target.alive) {
-      killUnitFromImmortalityLoss(target, "버프 해제로 불사 제거 사망", killer);
+      killUnitFromImmortalityLoss(target, "버프 해제로 불사 제거 사망", killer, true);
     }
     return removed;
   };
@@ -1501,7 +1603,7 @@ export function runNvsNBattle(params: {
     syncUnitMaxHp(target);
     syncUnitImmortalityAndImmunity(target);
     if (immortalityExpired && target.immortalityTurnsRemaining <= 0 && target.alive) {
-      killUnitFromImmortalityLoss(target, "턴제 버프 감소로 불사 만료 사망", killer);
+      killUnitFromImmortalityLoss(target, "턴제 버프 감소로 불사 만료 사망", killer, true);
     }
     return expiredCount;
   };
@@ -1930,9 +2032,11 @@ export function runNvsNBattle(params: {
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (target.nullifyHitsRemaining > 0) {
       target.nullifyHitsRemaining -= 1;
+      consumeIndomitableOnBlockedHit(target);
       return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
     }
     if (!isPenetrate && hasDamageImmunity(target, attacker?.spec.attackType)) {
+      consumeIndomitableOnBlockedHit(target);
       return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
     }
     if (
@@ -2012,6 +2116,7 @@ export function runNvsNBattle(params: {
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
+      consumeIndomitableOnBlockedHit(defender);
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
@@ -2021,6 +2126,7 @@ export function runNvsNBattle(params: {
       };
     }
     if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
+      consumeIndomitableOnBlockedHit(defender);
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
@@ -2145,11 +2251,13 @@ export function runNvsNBattle(params: {
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
+      consumeIndomitableOnBlockedHit(defender);
       return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
     }
 
     // Damage immunity (turn-based all/physical/magic, ignored by penetrate!)
     if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
+      consumeIndomitableOnBlockedHit(defender);
       return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
     }
 
@@ -2255,13 +2363,14 @@ export function runNvsNBattle(params: {
         defender.totalDamageTaken += hpLoss;
         checkSleepWakeup(hpLoss);
 
-        const auth = defender.spec.survival.authority!;
+        // 스킬로 받은 권능(reviveWithAuthority 등)은 생존 칸이 없을 수 있음 → 보호막 없음
+        const auth = defender.spec.survival.authority ?? { shieldAtkRatio: 0, shieldTurns: 0 };
         const snap = computeUnitCombatSnapshot(defender);
-        // 원문에 '권능 발동 시 … 보호막' 이 없으면 보호막 없음 (장신구 권능은 등급별 수치)
+        // 원문에 '권능 발동 시 … 보호막' 이 없으면 보호막 없음. 반지 권능 = 반지 설명 수치·[해제 불가], 발동 시점 전투 공격력 기준
         const shieldVal = auth.shieldAtkRatio > 0 ? Math.max(100, Math.floor(snap.atk * auth.shieldAtkRatio)) : 0;
         const emit = () => {
           defender.customCounters["authority_action_guard"] = 0;
-          if (shieldVal > 0) applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막");
+          if (shieldVal > 0) applyShield(defender, shieldVal, auth.shieldTurns, defender.spec.unitId, "권능 보호막", Boolean(auth.shieldUndispellable));
           pushLog(
             "survival",
             `${defender.spec.name} 권능 발동!`,
@@ -2285,34 +2394,17 @@ export function runNvsNBattle(params: {
         defender.totalDamageTaken += hpLoss;
         defender.alive = false;
         defender.hp = 0;
+        wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
+        emitSelfDeath(defender);
         const emit = () => {
           // 변신 등 교체 상태는 [상시]여도 사망 후 부활하면 초기화 (델론즈, 사용자 2026-12-06)
           if (defender.transformBuff) setTransform(defender, null);
           defender.alive = true;
-          defender.fifoMods = defender.fifoMods.filter(
-            (m) => m.kind === "buff" || m.kind === "hot" || m.kind === "shield"
-          );
           // 부활 시 [상시] 패시브는 유지되나 비-[상시] 시작 스택 및 누적 카운터(피격/행동/중첩 등)는 모두 초기화됨
           resetOnRevival(defender);
           defender.customCounters["revived_this_action"] = 1;
           defender.hp = Math.max(1, Math.floor(defender.maxHp * rev.hpRatio));
-          if (rev.nullifyHits) {
-            defender.nullifyHitsRemaining = Math.max(defender.nullifyHitsRemaining, rev.nullifyHits);
-          }
-          if (rev.awGaugeGain) {
-            gainAwakening(defender, rev.awGaugeGain);
-          }
-          if (rev.camouflageTurns) {
-            addFifoMod(defender, defender.spec.unitId, {
-              key: "revive_camouflage",
-              label: "위장",
-              kind: "buff",
-              stat: "camouflage",
-              value: 1,
-              turns: rev.camouflageTurns,
-              baseChance: 100,
-            });
-          }
+          applyReviveExtras(defender);
           onSurvivalTriggeredHeroHook(hookRt, defender, "revive");
           pushLog(
             "survival",
@@ -2331,22 +2423,30 @@ export function runNvsNBattle(params: {
       if (!hasEternalDeath && defender.spec.survival.immortality) {
         const imm = defender.spec.survival.immortality;
         if (defender.immortalityTurnsRemaining === 0 && !(defender as UnitState & { _immortalityUsed?: boolean })._immortalityUsed) {
+          // 불사 = 사망 후 '생명력 1 고정' 으로 부활 + 불사 버프 N턴 (사용자 2026-12-06). 부활처럼 정산 ① 까지 사망 상태,
+          // 사망 순간 버프·디버프 모두 사라지고 '자신 사망 시' 발동. 불사 버프가 만료·해제·턴 감소로 끝나면 사망
           (defender as UnitState & { _immortalityUsed?: boolean })._immortalityUsed = true;
           defender.deathCount += 1;
-          defender.hp = 1;
-          grantImmortalityBuff(defender, imm.turns);
-          const hpLoss = Math.max(0, prevHp - 1);
+          const hpLoss = Math.max(0, prevHp);
           if (attacker) attacker.totalDamageDealt += hpLoss;
           defender.totalDamageTaken += hpLoss;
-          checkSleepWakeup(hpLoss);
+          defender.alive = false;
+          defender.hp = 0;
+          wipeOnDeath(defender);
+          emitSelfDeath(defender);
           const emit = () => {
             if (defender.transformBuff) setTransform(defender, null); // 불사도 사망 후 부활 → 변신 초기화
+            defender.alive = true;
             resetOnRevival(defender);
+            defender.customCounters["revived_this_action"] = 1;
+            defender.hp = 1;
+            grantImmortalityBuff(defender, imm.turns);
+            applyReviveExtras(defender);
             onSurvivalTriggeredHeroHook(hookRt, defender, "immortality");
             pushLog(
               "survival",
               `${defender.spec.name} 불사 발동!`,
-              `생명력 1 상태로 ${imm.turns}턴간 사망 면역`,
+              `사망 → 생명력 1 고정 상태로 부활, 불사 [${imm.turns}턴] (만료·해제 시 사망)`,
               defender
             );
             watch?.emit({ type: "immortal", unit: defender });
@@ -2358,9 +2458,11 @@ export function runNvsNBattle(params: {
 
       // 4. 불굴 (indomitable, pierced by execution & blocked by eternal_death)
       if (!hasEternalDeath && defender.spec.survival.indomitable && !(defender as UnitState & { _indomUsed?: boolean })._indomUsed) {
-        const hpLoss = Math.max(0, prevHp - 1);
+        const hpLoss = Math.max(0, prevHp);
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
+        wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
+        emitSelfDeath(defender);
         const emit = activateIndomitable(defender);
         scheduleSurvival(defender, "indomitable", emit);
         return { shieldAbsorbed, hpLoss, survivalTriggered: "불굴" };
@@ -2873,22 +2975,9 @@ export function runNvsNBattle(params: {
             const deadAllies = units.filter((u) => !u.alive && u.spec.side === caster.spec.side);
             const revived = deadAllies.slice(0, rok.count);
             for (const dead of revived) {
-              dead.alive = true;
-              dead.fifoMods = [];
-              resetOnRevival(dead);
-              watch?.emit({ type: "revive", unit: dead });
-              syncUnitMaxHp(dead);
-              dead.hp = rok.immortalityTurns
-                ? 1
-                : Math.max(1, Math.floor(dead.maxHp * rok.hpRatio));
-              if (rok.immortalityTurns) grantImmortalityBuff(dead, rok.immortalityTurns);
+              const txt = reviveUnitBySkill(dead, { hpRatio: rok.hpRatio, immortalTurns: rok.immortalityTurns });
               if (rok.nullifyHits) dead.nullifyHitsRemaining = Math.max(dead.nullifyHitsRemaining, rok.nullifyHits);
-              pushLog(
-                "survival",
-                `${caster.spec.name} 처치 시 부활 지원`,
-                `${dead.spec.name} ${rok.immortalityTurns ? `불사(${rok.immortalityTurns}턴)` : `생명력 ${Math.round(rok.hpRatio * 100)}%`}로 부활`,
-                caster
-              );
+              pushLog("survival", `${caster.spec.name} 처치 시 부활 지원`, txt, caster);
             }
             const reviveMods = skill.appliedModifiers.filter((a) => a.targetOverride === "dead_allies");
             if (revived.length && reviveMods.length) {
@@ -3024,30 +3113,19 @@ export function runNvsNBattle(params: {
           const deadPool = targets.filter((t) => !t.alive);
           const count = skill.reviveMaxCount ?? 1;
           const revivedNames: string[] = [];
+          const revivedTexts: string[] = [];
           for (const dead of deadPool.slice(0, count)) {
-            dead.alive = true;
-            dead.fifoMods = [];
-            resetOnRevival(dead);
-            watch?.emit({ type: "revive", unit: dead });
-            syncUnitMaxHp(dead);
-            dead.hp = Math.max(1, Math.floor(dead.maxHp * reviveRatio));
-            if (skill.reviveWithAuthority) dead.authorityAvailable = true;
-            if (skill.reviveWithImmortalityTurns) {
-              grantImmortalityBuff(dead, skill.reviveWithImmortalityTurns);
-            }
+            const txt = reviveUnitBySkill(dead, { hpRatio: reviveRatio, immortalTurns: skillImmortalTurnsFor(skill, dead), authority: skill.reviveWithAuthority });
+            if (skill.reviveCcImmuneTurns) giveReviveCcImmune(dead, caster, skill.reviveCcImmuneTurns);
             revivedNames.push(dead.spec.name);
-            notes.push({
-              kind: "heal",
-              text: `${dead.spec.name}: 생명력 ${Math.round(reviveRatio * 100)}%로 부활`,
-            });
+            revivedTexts.push(txt);
+            notes.push({ kind: "heal", text: txt });
           }
           activeEffectNotes = prevNotes;
           pushLog(
             kindLog,
             `${baseTitle} -부활`,
-            revivedNames.length > 0
-              ? `${revivedNames.join(", ")} 생명력 ${Math.round(reviveRatio * 100)}%로 부활`
-              : "부활 대상 없음",
+            revivedNames.length > 0 ? revivedTexts.join(" / ") : "부활 대상 없음",
             caster,
             undefined,
             notes
@@ -4394,22 +4472,9 @@ export function runNvsNBattle(params: {
       const deadPool = targets.filter((t) => !t.alive);
       const count = skill.reviveMaxCount ?? 1;
       for (const dead of deadPool.slice(0, count)) {
-        dead.alive = true;
-        dead.fifoMods = [];
-        resetOnRevival(dead);
-        watch?.emit({ type: "revive", unit: dead });
-        syncUnitMaxHp(dead);
-        dead.hp = Math.max(1, Math.floor(dead.maxHp * skill.reviveHpRatio));
-        if (skill.reviveWithAuthority) dead.authorityAvailable = true;
-        if (skill.reviveWithImmortalityTurns) {
-          grantImmortalityBuff(dead, skill.reviveWithImmortalityTurns);
-        }
-        pushLog(
-          "survival",
-          `${caster.spec.name} 부활 지원`,
-          `${dead.spec.name} 생명력 ${Math.round(skill.reviveHpRatio * 100)}%로 부활`,
-          caster
-        );
+        const txt = reviveUnitBySkill(dead, { hpRatio: skill.reviveHpRatio, immortalTurns: skillImmortalTurnsFor(skill, dead), authority: skill.reviveWithAuthority });
+        if (skill.reviveCcImmuneTurns) giveReviveCcImmune(dead, caster, skill.reviveCcImmuneTurns);
+        pushLog("survival", `${caster.spec.name} 부활 지원`, txt, caster);
       }
     }
 
@@ -5866,7 +5931,7 @@ export function runNvsNBattle(params: {
       syncUnitImmortalityAndImmunity(actor);
       if (immortalityExpired && actor.immortalityTurnsRemaining <= 0 && actor.alive) {
         pushPostInterrupt(() => {
-          if (actor.alive) killUnitFromImmortalityLoss(actor, "불사 지속 턴 종료로 사망");
+          if (actor.alive) killUnitFromImmortalityLoss(actor, "불사 지속 턴 종료로 사망", null, true);
         }, `${actor.spec.name} 불사 만료 사망`);
       }
     };
@@ -6093,7 +6158,7 @@ export function runNvsNBattle(params: {
     totalTurns: turn,
     elapsedSec: Math.round(elapsedSec * 10) / 10,
     logs,
-    finalSnapshots: buildSnapshot(units),
+    finalSnapshots: buildSnapshot(units, snapshotDispelRules),
     unitStats: units.map((u) => ({
       unitId: u.spec.unitId,
       side: u.spec.side,
