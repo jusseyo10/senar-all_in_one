@@ -211,6 +211,8 @@ export interface WatchRuntime extends HookRuntime {
   /** 포털에서 고른 발동 시점에 실행 (battleEngine.runAtTiming) */
   runAtTiming?: (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => void;
   getTurn: () => number;
+  /** 지금 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (getTurn 은 스킬 턴과 첫 기본 공격 턴이 같은 번호라 따로) */
+  getPhase?: () => number;
   dispelAllyDebuffs: (target: UnitState, count: number) => number;
 }
 
@@ -221,6 +223,8 @@ interface WatchState {
   firedBattle: number;
   roundIdx: number;
   firedRound: number;
+  phaseIdx: number;
+  firedPhase: number;
   altCount?: number;
   /** 스킬 호출이 행동 제어로 취소되어 대기 중: 다음 같은 사건 때 발동 (바엘·태오 확인, 선란은 추정, 사용자 2026-12-06) */
   pending?: boolean;
@@ -271,7 +275,7 @@ export function createWatchTable(rt: WatchRuntime) {
   for (const u of rt.units) {
     for (const g of u.spec.watchGroups ?? []) {
       // '모든 아군 — 자신이 행동 제어에 걸릴 시' 는 이브(소유자)가 걸릴 때 아군 전체 해제, 전투당 1회도 이브 기준 (사용자 확인 2026-12-05)
-      states.push({ owner: u, group: g, count: 0, firedBattle: 0, roundIdx: -1, firedRound: 0 });
+      states.push({ owner: u, group: g, count: 0, firedBattle: 0, roundIdx: -1, firedRound: 0, phaseIdx: -1, firedPhase: 0 });
     }
   }
 
@@ -321,9 +325,9 @@ export function createWatchTable(rt: WatchRuntime) {
       case "battle_start":
         return t === "self_battle_start";
       case "block":
-        // '상대 공격에 적중당해 막기 성공' (사용자 2026-12-06): 적중이 없는 조건 발동 공격(passive)은 X,
-        // 막기 반응으로 나간 공격을 막아도 다시 반응 X (되받기 방지, 막기 판정 자체는 됨)
-        return t === "on_block_count" && ev.unit === o && ev.attackerTag !== "passive" && ev.attackerTag !== "reaction";
+        // '상대 공격에 적중당해 막기 성공' (사용자 2026-12-06·07): 적중이 없는 조건 발동 공격(passive, 윤건 추가타 등)은 X.
+        // 막기 반응 공격(reaction)은 적중 O → 상대 아리스가 막으면 반응함. 되받기 연쇄는 '턴당 1회'(maxPerTurn)로 끊김
+        return t === "on_block_count" && ev.unit === o && ev.attackerTag !== "passive";
       case "stack":
         return false; // emit 에서 따로 처리
       case "hit_action":
@@ -395,6 +399,12 @@ export function createWatchTable(rt: WatchRuntime) {
         st.firedRound = 0;
       }
       if (g.maxPerRound && st.firedRound >= g.maxPerRound) continue;
+      const phase = rt.getPhase ? rt.getPhase() : turn;
+      if (st.phaseIdx !== phase) {
+        st.phaseIdx = phase;
+        st.firedPhase = 0;
+      }
+      if (g.maxPerTurn && st.firedPhase >= g.maxPerTurn) continue;
       if (!force) {
         st.count += ev.type === "hit_action" && st.group.trigger === "ally_hit_received_count" ? allyHitWeight(st.owner, ev) : 1;
         if (st.count < g.need) continue;
@@ -404,6 +414,7 @@ export function createWatchTable(rt: WatchRuntime) {
       }
       st.firedBattle += 1;
       st.firedRound += 1;
+      st.firedPhase += 1;
       schedule(st, ev);
     }
   };

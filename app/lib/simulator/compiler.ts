@@ -2740,6 +2740,8 @@ function buildWatchGroups(
         maxPerBattle: g.ops.find((o) => o.maxPerBattle)?.maxPerBattle,
         maxPerRound:
           t6Round && transcendence >= Number(t6Round[1]) ? Number(t6Round[2]) : g.ops.find((o) => o.maxPerRound)?.maxPerRound,
+        // '턴당 N회 발동' (op 칸). '막기 성공 시' 는 적지 않아도 턴당 1회 (조건 종류 규칙, 사용자 2026-12-07)
+        maxPerTurn: g.ops.find((o) => o.maxPerTurn)?.maxPerTurn ?? (g.code === "on_block_count" ? 1 : undefined),
         // '자신이 행동 제어에 걸릴 시' 는 무조건 끼어들기: 줄 선 연속 발동보다 먼저 해제 (사용자 2026-12-05)
         // 부활·불사·불굴 시도 생존 후속 = 행동 정산 ① (DB Enqueue 여도, 확정 규칙 2026-12-06: 아일린·칼 헤론·카구라)
         // 사망 시·HP N% 이하·디버프 해제 시 = 행동 정산 ③ (DB Enqueue 여도, 사용자 결정 2026-12-06). '아래 효과 부여' 묶음은 timing 이 enqueue 로 먼저 잡음

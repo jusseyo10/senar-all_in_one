@@ -1015,6 +1015,8 @@ export interface EditableMicroOp {
   triggerParam?: string;
   maxPerBattle?: number;
   maxPerRound?: number;
+  /** '턴당 N회 발동': 턴 = 스킬 턴·기본 공격 턴 하나하나 (자기 턴이 아니어도) */
+  maxPerTurn?: number;
   payload?: MicroOpPayload;
   variants?: MicroOpVariant[];
   /**
@@ -1098,6 +1100,8 @@ export interface CompiledWatchGroup {
   need: number;
   maxPerBattle?: number;
   maxPerRound?: number;
+  /** 턴(스킬 턴·기본 공격 턴 하나하나, 남의 턴 포함)당 발동 상한. '막기 성공 시' 기본 1 (사용자 규칙 2026-12-07) */
+  maxPerTurn?: number;
   queueType: "Interrupt" | "Enqueue";
   /** 포털에서 고른 발동 시점 (없으면 queueType 기본 동작) */
   timing?: OpTiming;
