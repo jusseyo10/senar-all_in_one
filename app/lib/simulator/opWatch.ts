@@ -529,7 +529,7 @@ export function createWatchTable(rt: WatchRuntime) {
     switch (op.opKind) {
       case "awakening_gauge": {
         const amt = Number(p.amount ?? p.value ?? 0);
-        if (/각성\s*게이지/.test(name) && amt) for (const t of targets) rt.gainAwakening(t, amt);
+        if (/각성\s*게이지/.test(name) && amt) for (const t of targets) rt.gainAwakening(t, amt, label);
         return;
       }
       case "cd_shift": {
@@ -663,7 +663,7 @@ export function createWatchTable(rt: WatchRuntime) {
         // 손으로 만든 '각성 게이지 증가 +N' (custom op, 델론즈 각성): resource_stack 과 같게
         if (/각성\s*게이지/.test(name)) {
           const amt = Number(p.amount ?? p.value ?? 0);
-          if (amt) for (const t of targets) rt.gainAwakening(t, amt);
+          if (amt) for (const t of targets) rt.gainAwakening(t, amt, label);
           rt.pushLog("passive_proc", label, `${name} +${amt}`, owner);
           return;
         }

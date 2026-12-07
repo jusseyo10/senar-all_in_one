@@ -1198,7 +1198,7 @@ export interface HookRuntime {
   ) => number;
   reduceCooldowns: (target: UnitState, sec: number) => void;
   increaseCooldowns: (target: UnitState, sec: number) => void;
-  gainAwakening: (target: UnitState, amount: number) => void;
+  gainAwakening: (target: UnitState, amount: number, label?: string) => void;
   cleanseCC: (target: UnitState, maxCount?: number) => number;
   triggerFreeSkill: (
     caster: UnitState,

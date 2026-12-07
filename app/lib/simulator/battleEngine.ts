@@ -1350,12 +1350,55 @@ export function runNvsNBattle(params: {
     pushLog("survival", `${u.spec.name} 사망 각성 게이지 감소`, `사망 시 10% 감소: ${Math.round(before)} → ${Math.round(after)} (${when})`, u);
     applyDeathAwakeningLossNow(u, amount);
   };
+  /**
+   * 효과(패시브·스킬 op)로 바뀌는 각성 게이지도 차례 끝 '게이지 정산' 으로 (사용자 2026-12-07, op 종류 규칙·영웅 이름 분기 없음):
+   * 부활·불사·불굴 발동 시 증가(파이·동영·오르카), 피격 증가(아리스·기유), 사망 반응 증가(하연·델론즈·녹스), 이브·루디 감소·강탈 등.
+   * 같은 순간의 다른 효과(아리스 지룡 10중첩 등)는 제 시점 그대로. 정산 순서 = 사망 감소 → 효과 증감(일어난 순서) → 각자 상한.
+   * 전투 시스템 증가(스킬 +45 선언 때, 기본 공격 +15 공격 뒤)는 따로 그 자리에서
+   */
+  type GaugeChange = { u: UnitState; amount: number; label: string; stealTo?: UnitState };
+  const pendingGaugeChanges: GaugeChange[] = [];
+  const applyGaugeChangeNow = (c: GaugeChange) => {
+    if (!c.u.spec.awakeningSkill || c.u.awakeningUsed) return 0;
+    const before = c.u.awakeningGauge;
+    gainAwakening(c.u, c.amount);
+    const diff = c.u.awakeningGauge - before;
+    let stealNote = "";
+    if (c.stealTo && diff < 0) {
+      const b = c.stealTo.awakeningGauge;
+      gainAwakening(c.stealTo, -diff);
+      stealNote = ` · ${c.stealTo.spec.name} ${Math.round(b)} → ${Math.round(c.stealTo.awakeningGauge)} (강탈)`;
+    }
+    return { before, after: c.u.awakeningGauge, stealNote };
+  };
+  /** 효과로 인한 각성 게이지 증감: 큐 안이면 차례 끝 정산에 적재, 큐 밖이면 바로 */
+  const queueEffectGaugeChange = (u: UnitState, amount: number, label: string, stealTo?: UnitState) => {
+    if (!amount) return;
+    const c: GaugeChange = { u, amount, label, stealTo };
+    if (!queueDepth) {
+      applyGaugeChangeNow(c);
+      return;
+    }
+    pendingGaugeChanges.push(c);
+  };
   const flushDeathAwakeningLoss = () => {
-    if (pendingDeathAwakeningLoss.size === 0) return;
-    const list = [...pendingDeathAwakeningLoss];
-    pendingDeathAwakeningLoss.clear();
-    for (const [u, amount] of list) {
-      logDeathAwakeningLoss(u, amount, "차례 끝에 적용");
+    if (pendingDeathAwakeningLoss.size > 0) {
+      const list = [...pendingDeathAwakeningLoss];
+      pendingDeathAwakeningLoss.clear();
+      for (const [u, amount] of list) logDeathAwakeningLoss(u, amount, "차례 끝 게이지 정산");
+    }
+    if (pendingGaugeChanges.length > 0) {
+      const list = pendingGaugeChanges.splice(0);
+      for (const c of list) {
+        const r = applyGaugeChangeNow(c);
+        if (!r) continue;
+        pushLog(
+          "passive_proc",
+          `${c.u.spec.name} 각성 게이지 ${c.amount > 0 ? "증가" : "감소"}`,
+          `${c.label} ${c.amount > 0 ? "+" : ""}${c.amount}: ${Math.round(r.before)} → ${Math.round(r.after)}${r.stealNote} (차례 끝 게이지 정산)`,
+          c.u
+        );
+      }
     }
   };
   /** '자신 사망 시' 효과는 죽는 순간 (살아나는 사망 포함): 정산 ① 에서 부활·연속 발동보다 먼저 (사용자 2026-12-06, 시노부 극독) */
@@ -1403,7 +1446,7 @@ export function runNvsNBattle(params: {
     if (!rev || flag._reviveExtrasUsed) return;
     flag._reviveExtrasUsed = true;
     if (rev.nullifyHits) u.nullifyHitsRemaining = Math.max(u.nullifyHitsRemaining, rev.nullifyHits);
-    if (rev.awGaugeGain) gainAwakening(u, rev.awGaugeGain);
+    if (rev.awGaugeGain) queueEffectGaugeChange(u, rev.awGaugeGain, "부활 시 각성 게이지 증가");
     if (rev.camouflageTurns) {
       addFifoMod(u, u.spec.unitId, {
         key: "revive_camouflage",
@@ -3519,20 +3562,12 @@ export function runNvsNBattle(params: {
       microSpecs.push({
         suffix: `-${effName}`,
         runPart: (notes) => {
-          let stolen = 0;
+          // 실제 증감은 차례 끝 게이지 정산 (사용자 2026-12-07). 강탈은 그때 실제로 뺀 만큼 시전자에게
           for (const target of orderedEnemyTargets) {
             if (!target.alive || !target.spec.awakeningSkill || target.awakeningUsed) continue;
             if (!checkHitTableForOp(target).hit) continue;
-            const before = target.awakeningGauge;
-            gainAwakening(target, -drain.amount);
-            const diff = before - target.awakeningGauge;
-            stolen += diff;
-            if (diff > 0) notes.push({ kind: "debuff", text: `${target.spec.name}: 각성 게이지 ${before}→${target.awakeningGauge}` });
-          }
-          if (drain.steal && stolen > 0) {
-            const b = caster.awakeningGauge;
-            gainAwakening(caster, stolen);
-            notes.push({ kind: "buff", text: `${caster.spec.name}: 각성 게이지 ${b}→${caster.awakeningGauge} (강탈)` });
+            queueEffectGaugeChange(target, -drain.amount, `${caster.spec.name} ${effName}`, drain.steal ? caster : undefined);
+            notes.push({ kind: "debuff", text: `${target.spec.name}: ${effName} ${drain.amount} (차례 끝 게이지 정산)` });
           }
           pushLog(kindLog, `${baseTitle} -${effName}`, notes.length > 0 ? notes.map((n) => n.text).join(" / ") : "줄일 각성 게이지 없음", caster, undefined, notes);
         },
@@ -5279,7 +5314,8 @@ export function runNvsNBattle(params: {
     applyDirectFixedDamage,
     reduceCooldowns,
     increaseCooldowns,
-    gainAwakening,
+    // 패시브·스킬 op 의 각성 게이지 증감 = 차례 끝 게이지 정산 (사용자 2026-12-07)
+    gainAwakening: (target: UnitState, amount: number, label?: string) => queueEffectGaugeChange(target, amount, label ?? "효과"),
     cleanseCC,
     triggerFreeSkill,
     enqueueInterrupt: (fn, ownerUnitId, label) => {
