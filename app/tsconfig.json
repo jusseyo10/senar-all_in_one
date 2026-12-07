@@ -42,6 +42,7 @@
   ],
   "exclude": [
     "node_modules",
+    "lib/simulator-legacy",
     "examples",
     "dist",
     ".vinext",

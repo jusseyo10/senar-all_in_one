@@ -4,6 +4,8 @@
 //   npm run sim:save                 지금 코드로 기준값 저장 (scripts/sim-regression/baseline/base.*)
 //   npm run sim:check                지금 코드를 저장된 기준값과 비교
 //   npm run sim:vs -- main           git 의 다른 지점(main, 커밋 해시, 브랜치)과 지금 코드를 바로 비교
+//   npm run sim:legacy               보관한 구 엔진(lib/simulator-legacy, D 전)과 지금 엔진을 같은 데이터로 바로 비교
+//   npm run sim:save -- --engine legacy   구 엔진으로 기준값(정답) 다시 만들기 (main 에 데이터·엔진 변경이 들어온 뒤)
 //
 // 옵션: --name <이름>   기준값 이름 (기본 base)
 //       --mixed <N>    저장 덱 무작위 판 수 (기본 300)
@@ -11,6 +13,7 @@
 //       --no-debug     디버그 프리셋 3대3 25판 빼기
 //       --dump <키,…>  그 판의 로그 전체를 .tmp-sim-regression/dump-<키>.json 으로 꺼내기 (예: mix-12)
 //       --quick        30판만 (섞음 20 + 5대5 10, 디버그 빼고) 빠르게
+//       --engine legacy  lib/simulator 대신 lib/simulator-legacy(구 엔진)로 돌리기 (save·check)
 // 끝 코드: 0 = 같음, 1 = 다름(또는 오류), 2 = 사용법 오류
 // 준비: app 폴더에서 npm ci 한 번. Node 22.13 이상(내장 node:sqlite 사용, 파이썬·wrangler 불필요)
 import { spawnSync } from "node:child_process";
@@ -42,8 +45,10 @@ const opts = {
   dump: (val("dump", "") || "").split(",").filter(Boolean),
 };
 const name = val("name", "base");
-if (!["save", "check", "vs"].includes(cmd) || (cmd === "vs" && !argv[1])) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 17).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+const engineArg = val("engine", "current");
+if (!["current", "legacy"].includes(engineArg)) { console.error("--engine 은 current 또는 legacy"); process.exit(2); }
+if (!["save", "check", "vs", "legacy"].includes(cmd) || (cmd === "vs" && !argv[1])) {
+  console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 18).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(2);
 }
 
@@ -97,7 +102,23 @@ function buildCatalog(db) {
 }
 
 // ---------- 3. 엔진 번들 + 실행 ----------
-async function runAt(app, label) {
+// 구 엔진: harness·guideCatalog 등이 부르는 @/lib/simulator/* 를 @/lib/simulator-legacy/* 로 돌린다.
+// 구 엔진 폴더 안의 상대 경로(./x, ../guideCatalog)는 그대로라서 엔진 파일은 원본과 한 글자도 안 다르다.
+const engineDirName = (engine) => (engine === "legacy" ? "simulator-legacy" : "simulator");
+function legacyPlugin() {
+  return {
+    name: "sim-legacy-engine",
+    setup(b) {
+      b.onResolve({ filter: /^@\/lib\/simulator\// }, async (args) => {
+        const r = await b.resolve(args.path.replace("@/lib/simulator/", "@/lib/simulator-legacy/"), { kind: args.kind, resolveDir: args.resolveDir, importer: args.importer });
+        return r.errors.length ? { errors: r.errors } : { path: r.path };
+      });
+    },
+  };
+}
+
+async function runAt(app, label, engine = "current") {
+  if (engine === "legacy" && !existsSync(path.join(app, "lib/simulator-legacy"))) throw new Error(`구 엔진 폴더가 없습니다: ${path.join(app, "lib/simulator-legacy")}`);
   const work = path.join(tmpRoot, label);
   mkdirSync(work, { recursive: true });
   process.stdout.write(`[${label}] SQL 적용 중… `);
@@ -114,18 +135,20 @@ async function runAt(app, label) {
   await build({
     entryPoints: [path.join(here, "harness.ts")], bundle: true, platform: "node", format: "cjs", target: "node22",
     outfile: bundle, alias: { "@": app }, nodePaths: [path.join(appRoot, "node_modules")], logLevel: "error",
+    plugins: engine === "legacy" ? [legacyPlugin()] : [],
   });
   const out = path.join(work, "result.json");
-  process.stdout.write(`[${label}] 전투 실행 중 (섞음 ${opts.mixed} + 5대5 ${opts.five}${opts.debug ? " + 디버그 25" : ""}판)…\n`);
+  process.stdout.write(`[${label}] ${engine === "legacy" ? "구 엔진(lib/simulator-legacy)" : "엔진(lib/simulator)"} 전투 실행 중 (섞음 ${opts.mixed} + 5대5 ${opts.five}${opts.debug ? " + 디버그 25" : ""}판)…\n`);
   const r = spawnSync(process.execPath, ["--stack-size=8000", bundle, catPath, out, JSON.stringify(opts)], { stdio: ["ignore", "inherit", "inherit"] });
   if (r.status !== 0) throw new Error(`전투 실행 실패 (끝 코드 ${r.status})`);
   const res = JSON.parse(readFileSync(out, "utf8"));
   const engineSrc = createHash("sha1");
-  for (const f of readdirSync(path.join(app, "lib/simulator")).sort()) if (/\.(ts|tsx)$/.test(f)) engineSrc.update(f).update(readFileSync(path.join(app, "lib/simulator", f)));
+  const engDir = path.join(app, "lib", engineDirName(engine));
+  for (const f of readdirSync(engDir).sort()) if (/\.(ts|tsx)$/.test(f)) engineSrc.update(f).update(readFileSync(path.join(engDir, f)));
   res.meta = {
     commit: git(["rev-parse", "--short", "HEAD"], app) || "?", dirty: !!git(["status", "--porcelain", "--", "lib", "seed", "drizzle"], app),
     date: new Date().toISOString(), node: process.version, sqlHash, catalogHash: sha(catJson), engineHash: engineSrc.digest("hex").slice(0, 12),
-    opts: { mixed: opts.mixed, five: opts.five, debug: opts.debug },
+    opts: { mixed: opts.mixed, five: opts.five, debug: opts.debug }, engine,
   };
   for (const [k, logs] of Object.entries(res.dumps || {})) { const p = path.join(tmpRoot, `dump-${label}-${k}.json`); writeFileSync(p, JSON.stringify(logs, null, 1)); console.log(`  로그 꺼냄: ${path.relative(appRoot, p)}`); }
   console.log(`[${label}] ${res.rows.length}판 끝 (${(res.ms / 1000).toFixed(1)}초)`);
@@ -136,7 +159,7 @@ async function runAt(app, label) {
 const COLS = ["key", "set", "ally", "enemy", "seed", "units", "winner", "reason", "turns", "sec", "lines", "spec", "log", "result"];
 function toTsv(res) {
   const m = res.meta;
-  return [`# commit=${m.commit}${m.dirty ? "+수정중" : ""} date=${m.date} node=${m.node} sql=${m.sqlHash} catalog=${m.catalogHash} engine=${m.engineHash} opts=${JSON.stringify(m.opts)}`,
+  return [`# commit=${m.commit}${m.dirty ? "+수정중" : ""} date=${m.date} node=${m.node} sql=${m.sqlHash} catalog=${m.catalogHash} engine=${m.engineHash}${m.engine === "legacy" ? "(구 엔진)" : ""} opts=${JSON.stringify(m.opts)}`,
     COLS.join("\t"), ...res.rows.map((r) => COLS.map((c) => r[c] ?? "").join("\t"))].join("\n") + "\n";
 }
 function save(res, nm) {
@@ -174,8 +197,9 @@ function compare(before, after, beforeLabel, afterLabel) {
 
   const bm = before.meta || {}, am = after.meta || {};
   console.log("\n================ 비교 결과 ================");
-  console.log(`전: ${beforeLabel}  커밋 ${bm.commit ?? "?"}  SQL ${bm.sqlHash ?? "?"}  엔진 ${bm.engineHash ?? "?"}`);
-  console.log(`후: ${afterLabel}  커밋 ${am.commit ?? "?"}${am.dirty ? "(+수정중)" : ""}  SQL ${am.sqlHash ?? "?"}  엔진 ${am.engineHash ?? "?"}`);
+  const eng = (m) => `${m.engineHash ?? "?"}${m.engine === "legacy" ? "(구 엔진)" : ""}`;
+  console.log(`전: ${beforeLabel}  커밋 ${bm.commit ?? "?"}  SQL ${bm.sqlHash ?? "?"}  엔진 ${eng(bm)}`);
+  console.log(`후: ${afterLabel}  커밋 ${am.commit ?? "?"}${am.dirty ? "(+수정중)" : ""}  SQL ${am.sqlHash ?? "?"}  엔진 ${eng(am)}`);
   if (bm.sqlHash && am.sqlHash && bm.sqlHash !== am.sqlHash) console.log("⚠ SQL(DB 데이터)도 달라졌습니다. 아래 차이가 엔진이 아니라 데이터 때문일 수 있습니다.");
   if (after.unstable?.length) console.log(`⚠ 같은 판을 두 번 돌렸는데 결과가 다름(숨은 흔들림): ${after.unstable.join(", ")}`);
   if (after.lightMismatch?.length) console.log(`⚠ 사진 끈 실행(몬테카를로 방식)과 승자·턴이 다름: ${after.lightMismatch.join(", ")}`);
@@ -222,7 +246,7 @@ function checkoutRef(ref) {
 // ---------- 실행 ----------
 try {
   if (cmd === "save") {
-    const res = await runAt(appRoot, "now");
+    const res = await runAt(appRoot, engineArg === "legacy" ? "legacy" : "now", engineArg);
     save(res, name);
     const errors = res.rows.filter((r) => r.winner === "ERROR").length;
     console.log(`\n기준값 저장: scripts/sim-regression/baseline/${name}.tsv (${res.rows.length}판, 오류 ${errors}판${res.unstable.length ? `, ⚠ 흔들림 ${res.unstable.length}판` : ""})`);
@@ -231,8 +255,8 @@ try {
   if (cmd === "check") {
     const base = load(name);
     if (base.meta?.opts) Object.assign(opts, base.meta.opts);
-    const res = await runAt(appRoot, "now");
-    process.exit(compare(base, res, `기준값 '${name}'`, "지금 코드"));
+    const res = await runAt(appRoot, engineArg === "legacy" ? "legacy" : "now", engineArg);
+    process.exit(compare(base, res, `기준값 '${name}'`, engineArg === "legacy" ? "구 엔진" : "지금 코드"));
   }
   if (cmd === "vs") {
     const { app, commit } = checkoutRef(argv[1]);
@@ -240,6 +264,12 @@ try {
     before.meta.commit = commit; before.meta.dirty = false;
     const after = await runAt(appRoot, "now");
     process.exit(compare(before, after, argv[1], "지금 코드"));
+  }
+  if (cmd === "legacy") {
+    // 같은 데이터(지금 SQL·seed)로 구 엔진 vs 지금 엔진. 기준값 파일 없이 바로 비교
+    const before = await runAt(appRoot, "legacy", "legacy");
+    const after = await runAt(appRoot, "now", "current");
+    process.exit(compare(before, after, "구 엔진(lib/simulator-legacy)", "지금 엔진(lib/simulator)"));
   }
 } catch (e) {
   console.error("\n오류:", e.message);
