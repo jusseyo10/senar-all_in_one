@@ -844,6 +844,11 @@ export function runNvsNBattle(params: {
     breakdowns?: DamageBreakdown[],
     effectNotes?: BattleEffectNote[]
   ) => {
+    if (kind === "dot" || kind === "hot") {
+      elapseHook?.(tuning.dtDotHotSec);
+    } else if (kind === "survival" && /(?:부활|불굴|불사)/.test(title) && !/감소/.test(title)) {
+      elapseHook?.(tuning.dtSurvivalSec);
+    }
     if (!captureSnapshots && logs.length > 0 && kind !== "end") {
       // Monte Carlo speed optimization when snapshots are not needed
       return;
@@ -855,7 +860,7 @@ export function runNvsNBattle(params: {
       stepIdx: stepIdx++,
       depth: logExtraDepth > 0 ? logExtraDepth : undefined,
       turn,
-      elapsedSec: Math.round(elapsedSec * 10) / 10,
+      elapsedSec: Math.round(elapsedSec * 100) / 100,
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
       queueSource: kind === "init" || kind === "end" || kind === "turn_start" ? "stage0" : activeQueueSource,
       kind,
@@ -4445,7 +4450,11 @@ export function runNvsNBattle(params: {
           pushLog("pre_passive", `${caster.spec.name} 피해 무효화 증가`, `기본 공격 선언 → 피해 무효화 +${nd.basic} (${caster.nullifyHitsRemaining}/${nd.max})`, caster);
         }
       }
-      else if (isRealSkill) elapseHook?.(tuning.dtSkillSec);
+      else if (isRealSkill) {
+        elapseHook?.(skill.slot === "awakening" ? tuning.dtAwakeningSec : tuning.dtSkillSec);
+      } else if (reasonTag === "passive" && skill.hits > 0) {
+        elapseHook?.(tuning.dtBasicSec);
+      }
     }
 
     if (!reasonTag) {
@@ -6141,7 +6150,7 @@ export function runNvsNBattle(params: {
           teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
         }
       }
-      elapseCooldowns(tuning.dtSkillSec);
+      elapseCooldowns(skillChoice.skill.slot === "awakening" ? tuning.dtAwakeningSec : tuning.dtSkillSec);
       nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
     } else {
       // 사용 가능한 스킬이 없거나 예약 스킬이 쿨타임 중이면 스킬 턴을 넘기고 글로벌 쿨타임을 진행

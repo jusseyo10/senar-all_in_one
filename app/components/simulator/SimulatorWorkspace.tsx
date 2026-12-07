@@ -27,6 +27,9 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard, { getHeroRarityBg } from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
+import BattleStage25D from "@/components/simulator/BattleStage25D";
+import BattleTimelineScrubber from "@/components/simulator/BattleTimelineScrubber";
+import { buildPlaybackTimeline, sampleTimelineAt } from "@/lib/simulator/playbackTimeline";
 import { AccessoryItem, GearSetItem, PetItem } from "@/lib/growth";
 import {
   applyGearPresetToSlot,
@@ -174,7 +177,41 @@ export default function SimulatorWorkspace({
   const [selectedStepIdx, setSelectedStepIdx] = useState<number>(0);
   const [logFilter, setLogFilter] = useState<"all" | "skill" | "survival" | "control">("all");
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
+  const [playheadSec, setPlayheadSec] = useState<number>(0);
+  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
+  const [selectedStageUnitId, setSelectedStageUnitId] = useState<string | null>(null);
   const [expandedStatUnits, setExpandedStatUnits] = useState<Record<string, boolean>>({});
+
+  const playbackTimeline = useMemo(
+    () => (battleResult ? buildPlaybackTimeline(battleResult.logs) : null),
+    [battleResult],
+  );
+  const playbackFrame = useMemo(
+    () =>
+      playbackTimeline
+        ? sampleTimelineAt(playbackTimeline, playheadSec, isAutoPlaying ? null : selectedStepIdx)
+        : null,
+    [playbackTimeline, playheadSec, isAutoPlaying, selectedStepIdx],
+  );
+
+  const jumpToStep = (nextIdx: number) => {
+    if (!battleResult) return;
+    const clamped = Math.max(0, Math.min(battleResult.logs.length - 1, nextIdx));
+    setIsAutoPlaying(false);
+    setSelectedStepIdx(clamped);
+    if (playbackTimeline) {
+      setPlayheadSec(playbackTimeline.stepTimeSec.get(clamped) ?? 0);
+    }
+  };
+
+  const handleScrubSec = (sec: number, targetStepIdx?: number) => {
+    if (!playbackTimeline) return;
+    setIsAutoPlaying(false);
+    const clamped = Math.max(0, Math.min(playbackTimeline.totalDurationSec, sec));
+    setPlayheadSec(clamped);
+    const sampled = sampleTimelineAt(playbackTimeline, clamped, targetStepIdx ?? null);
+    if (sampled) setSelectedStepIdx(sampled.activeStepIdx);
+  };
 
   const [mcSummary, setMcSummary] = useState<MonteCarloSummary | null>(null);
   const [mcRunning, setMcRunning] = useState<boolean>(false);
@@ -313,20 +350,31 @@ export default function SimulatorWorkspace({
     };
   }, [gearSets, accessories, pets]);
 
-  // Auto-play step timer
+  // Real-time 2.5D playback loop (requestAnimationFrame)
   useEffect(() => {
-    if (!isAutoPlaying || !battleResult) return;
-    const timer = setInterval(() => {
-      setSelectedStepIdx((prev) => {
-        if (prev >= battleResult.logs.length - 1) {
-          setIsAutoPlaying(false);
-          return prev;
-        }
-        return prev + 1;
+    if (!isAutoPlaying || !playbackTimeline) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    const tick = (now: number) => {
+      const dtSec = Math.min(0.1, Math.max(0, (now - lastTs) / 1000)) * playbackSpeed;
+      lastTs = now;
+      let reachedEnd = false;
+      setPlayheadSec((prev) => {
+        const next = Math.min(playbackTimeline.totalDurationSec, prev + dtSec);
+        if (next >= playbackTimeline.totalDurationSec) reachedEnd = true;
+        const sampled = sampleTimelineAt(playbackTimeline, next, null);
+        if (sampled) setSelectedStepIdx(sampled.activeStepIdx);
+        return next;
       });
-    }, 650);
-    return () => clearInterval(timer);
-  }, [isAutoPlaying, battleResult]);
+      if (reachedEnd) {
+        setIsAutoPlaying(false);
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isAutoPlaying, playbackTimeline, playbackSpeed]);
 
   // Q / E keyboard navigation for battle steps (works in both EN and KO IME via e.code)
   useEffect(() => {
@@ -340,17 +388,15 @@ export default function SimulatorWorkspace({
       }
       if (e.code === "KeyQ" || e.key === "q" || e.key === "Q") {
         e.preventDefault();
-        setIsAutoPlaying(false);
-        setSelectedStepIdx((i) => Math.max(0, i - 1));
+        jumpToStep(selectedStepIdx - 1);
       } else if (e.code === "KeyE" || e.key === "e" || e.key === "E") {
         e.preventDefault();
-        setIsAutoPlaying(false);
-        setSelectedStepIdx((i) => Math.min(battleResult.logs.length - 1, i + 1));
+        jumpToStep(selectedStepIdx + 1);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [battleResult]);
+  }, [battleResult, selectedStepIdx, playbackTimeline]);
 
   // Switch preset mode
   const handleSelectModePreset = (preset: "gw_3v3" | "arena_5v5" | "custom_nvm") => {
@@ -518,6 +564,8 @@ export default function SimulatorWorkspace({
     });
     setBattleResult(res);
     setSelectedStepIdx(0);
+    setPlayheadSec(0);
+    setIsAutoPlaying(false);
     setResultView("replay");
   };
 
@@ -556,6 +604,8 @@ export default function SimulatorWorkspace({
     });
     setBattleResult(res);
     setSelectedStepIdx(0);
+    setPlayheadSec(0);
+    setIsAutoPlaying(false);
     setResultView("replay");
   };
 
@@ -1332,6 +1382,40 @@ export default function SimulatorWorkspace({
 
           {/* VIEW B: Step-by-Step Replay Timeline & Battlefield Board Inspector */}
           {resultView === "replay" && battleResult && currentLog && (
+            <div className="space-y-4">
+              {playbackFrame && playbackTimeline && (
+                <div className="space-y-2.5">
+                  <BattleStage25D
+                    frame={playbackFrame}
+                    allyTeamSpeed={playbackFrame.units
+                      .filter((u) => u.side === "ally" && u.alive)
+                      .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0)}
+                    enemyTeamSpeed={playbackFrame.units
+                      .filter((u) => u.side === "enemy" && u.alive)
+                      .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0)}
+                    timeoutSec={DEFAULT_SIM_TUNING.timeoutSec}
+                    selectedUnitId={selectedStageUnitId}
+                    onSelectUnit={(u) => setSelectedStageUnitId(u.unitId)}
+                  />
+                  <BattleTimelineScrubber
+                    frame={playbackFrame}
+                    markers={playbackTimeline.markers}
+                    isPlaying={isAutoPlaying}
+                    playbackSpeed={playbackSpeed}
+                    onTogglePlay={() => {
+                      if (!isAutoPlaying && playheadSec >= playbackTimeline.totalDurationSec - 0.01) {
+                        setPlayheadSec(0);
+                        setSelectedStepIdx(0);
+                      }
+                      setIsAutoPlaying((v) => !v);
+                    }}
+                    onChangeSpeed={setPlaybackSpeed}
+                    onScrubSec={handleScrubSec}
+                    onStepDelta={(delta) => jumpToStep(selectedStepIdx + delta)}
+                    onSelectUnit={(u) => setSelectedStageUnitId(u.unitId)}
+                  />
+                </div>
+              )}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Left 5 Cols: Replay Timeline + Event Log List */}
               <div className="lg:col-span-5 space-y-3">
@@ -1442,10 +1526,7 @@ export default function SimulatorWorkspace({
                         <button
                           type="button"
                           data-step-idx={grp.headerStepIdx}
-                          onClick={() => {
-                            setIsAutoPlaying(false);
-                            setSelectedStepIdx(grp.headerStepIdx);
-                          }}
+                          onClick={() => jumpToStep(grp.headerStepIdx)}
                           className={`w-full text-left px-3 py-2 border-b flex items-center justify-between gap-2 text-xs font-bold transition ${headerStyle} ${
                             isHeaderSelected ? "ring-inset ring-2 ring-indigo-500" : "hover:brightness-95"
                           }`}
@@ -1540,10 +1621,7 @@ export default function SimulatorWorkspace({
                                 key={log.stepIdx}
                                 type="button"
                                 data-step-idx={log.stepIdx}
-                                onClick={() => {
-                                  setIsAutoPlaying(false);
-                                  setSelectedStepIdx(log.stepIdx);
-                                }}
+                                onClick={() => jumpToStep(log.stepIdx)}
                                 style={log.depth ? { marginLeft: `${log.depth * 16}px` } : undefined}
                                 className={`w-full text-left pl-4 pr-3 py-2 rounded-lg border-l-2 transition ${
                                   isSel
@@ -2286,6 +2364,7 @@ export default function SimulatorWorkspace({
                   </div>
                 )}
               </div>
+            </div>
             </div>
           )}
         </div>

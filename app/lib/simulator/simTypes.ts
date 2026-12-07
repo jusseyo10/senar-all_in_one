@@ -78,6 +78,12 @@ export interface SimTuningConfig {
   dtSkipSec: number;
   /** Real-time cooldown seconds elapsed per skill cast */
   dtSkillSec: number;
+  /** Real-time cooldown seconds elapsed per awakening skill cast */
+  dtAwakeningSec: number;
+  /** Real-time cooldown seconds elapsed per DoT damage or HoT heal tick */
+  dtDotHotSec: number;
+  /** Real-time cooldown seconds elapsed per survival trigger (revive/indomitable/immortality) */
+  dtSurvivalSec: number;
   /** Default awakening gauge gained after casting a skill */
   skillGaugeGain: number;
   /** Default awakening gauge gained after a hero's own basic turn */
@@ -93,9 +99,12 @@ export interface SimTuningConfig {
 }
 
 export const DEFAULT_SIM_TUNING: SimTuningConfig = {
-  dtBasicSec: 3.0,
+  dtBasicSec: 1.5,
   dtSkipSec: 0.1,
-  dtSkillSec: 5.5,
+  dtSkillSec: 5.0,
+  dtAwakeningSec: 6.0,
+  dtDotHotSec: 0.05,
+  dtSurvivalSec: 1.2,
   skillGaugeGain: 45,
   basicGaugeGain: 15,
   timeoutSec: 210,
