@@ -41,207 +41,260 @@ function hasFieldAura(u: InterpolatedUnitState): boolean {
 }
 
 function isIndomitableActive(u: InterpolatedUnitState): boolean {
-  return u.alive && u.indomitableHits > 0;
+  return (
+    u.alive &&
+    (u.indomitableHits > 0 || u.fifoBadges.some((b) => b.label === "생명력 고정"))
+  );
 }
 
-/** 불사 (Immortality): Bold high-contrast spinning fiery red-orange ground ring aura + rising ember wisps */
+/** 불사 (Immortality): Wide two-layer spinning fiery red-orange ground aura (back ring z-0 + front wrap z-20) */
 function ImmortalityGroundAura() {
   return (
-    <div
-      className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-40 h-16 pointer-events-none select-none z-0"
-      aria-hidden="true"
-    >
-      {/* Vivid crimson-orange floor glow for strong contrast on bright stone */}
+    <>
+      {/* Back layer (z-0): wide glowing crimson floor + full tilted spinning flame ring */}
       <div
-        className="absolute inset-0 rounded-full blur-[6px]"
-        style={{
-          background:
-            "radial-gradient(ellipse at center, rgba(220,38,38,0.68) 0%, rgba(255,69,0,0.72) 52%, rgba(185,28,28,0) 82%)",
-        }}
-      />
-      {/* Rising flame ember wisps flanking the hero's lower body */}
-      <svg
-        viewBox="0 0 160 72"
-        className="absolute -top-7 left-0 w-40 h-[72px] pointer-events-none"
+        className="absolute -bottom-5 left-1/2 -translate-x-1/2 w-[184px] h-[72px] lg:w-[204px] lg:h-[80px] pointer-events-none select-none z-0"
+        aria-hidden="true"
       >
-        <path
-          d="M 22 52 Q 14 28 30 10 Q 26 28 34 48 Z"
-          fill="#ff3b1f"
-          fillOpacity="0.82"
+        <div
+          className="absolute inset-0 rounded-full blur-[7px]"
+          style={{
+            background:
+              "radial-gradient(ellipse at center, rgba(220,38,38,0.62) 0%, rgba(255,69,0,0.72) 56%, rgba(185,28,28,0) 84%)",
+          }}
         />
-        <path
-          d="M 138 50 Q 146 28 130 14 Q 134 30 126 48 Z"
-          fill="#ff6b00"
-          fillOpacity="0.8"
-        />
-        <circle cx="38" cy="18" r="3" fill="#ffd000" fillOpacity="0.9" />
-        <circle cx="124" cy="22" r="2.5" fill="#ff7b00" fillOpacity="0.9" />
-      </svg>
-      {/* Tilted thick spinning fiery flame-arc ring */}
-      <div
-        className="w-full h-full flex items-center justify-center"
-        style={{ transform: "rotateX(68deg)" }}
-      >
-        <svg
-          viewBox="0 0 140 140"
-          className="w-[156px] h-[156px] animate-spin drop-shadow-[0_0_10px_rgba(220,38,38,0.95)]"
-          style={{ animationDuration: "2.2s" }}
+        <div
+          className="w-full h-full flex items-center justify-center"
+          style={{ transform: "rotateX(68deg)" }}
         >
+          <svg
+            viewBox="0 0 180 180"
+            className="w-[184px] h-[184px] lg:w-[204px] lg:h-[204px] animate-spin drop-shadow-[0_0_12px_rgba(220,38,38,0.95)]"
+            style={{ animationDuration: "2.3s" }}
+          >
+            <defs>
+              <linearGradient id="aura-immortal-flame" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#b91c1c" />
+                <stop offset="45%" stopColor="#ff3b00" />
+                <stop offset="80%" stopColor="#ff8800" />
+                <stop offset="100%" stopColor="#ffe14d" />
+              </linearGradient>
+            </defs>
+            <circle
+              cx="90"
+              cy="90"
+              r="74"
+              fill="none"
+              stroke="#991b1b"
+              strokeWidth="14"
+              strokeOpacity="0.72"
+            />
+            <circle
+              cx="90"
+              cy="90"
+              r="74"
+              fill="none"
+              stroke="#ff2a00"
+              strokeWidth="7"
+              strokeOpacity="0.92"
+            />
+            <path
+              d="M 22 64 A 74 74 0 0 1 134 26"
+              fill="none"
+              stroke="url(#aura-immortal-flame)"
+              strokeWidth="15"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 158 116 A 74 74 0 0 1 46 154"
+              fill="none"
+              stroke="url(#aura-immortal-flame)"
+              strokeWidth="15"
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
+      </div>
+
+      {/* Front layer (z-20): glowing foreground flame arc & rising fiery wisps wrapping IN FRONT of hero's lower body */}
+      <div
+        className="absolute -bottom-5 left-1/2 -translate-x-1/2 w-[184px] h-[96px] lg:w-[204px] lg:h-[104px] pointer-events-none select-none z-20"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 200 104" className="w-full h-full drop-shadow-[0_0_8px_rgba(255,69,0,0.95)]">
           <defs>
-            <linearGradient id="aura-immortal-flame" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#b91c1c" />
-              <stop offset="45%" stopColor="#ff3b00" />
-              <stop offset="80%" stopColor="#ff8800" />
-              <stop offset="100%" stopColor="#ffe14d" />
+            <linearGradient id="aura-immortal-front" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#ff2a00" stopOpacity="0.95" />
+              <stop offset="50%" stopColor="#ff9900" stopOpacity="1" />
+              <stop offset="100%" stopColor="#ff2a00" stopOpacity="0.95" />
             </linearGradient>
           </defs>
-          {/* Deep crimson outer base ring */}
-          <circle
-            cx="70"
-            cy="70"
-            r="56"
+          {/* Front half of fiery ground ring wrapping across hero feet */}
+          <path
+            d="M 14 68 C 30 96, 170 96, 186 68"
             fill="none"
-            stroke="#991b1b"
+            stroke="#b91c1c"
             strokeWidth="12"
-            strokeOpacity="0.72"
-          />
-          <circle
-            cx="70"
-            cy="70"
-            r="56"
-            fill="none"
-            stroke="#ff2a00"
-            strokeWidth="6"
-            strokeOpacity="0.9"
-          />
-          {/* Thick vivid spinning flame arcs */}
-          <path
-            d="M 18 48 A 56 56 0 0 1 104 20"
-            fill="none"
-            stroke="url(#aura-immortal-flame)"
-            strokeWidth="13"
             strokeLinecap="round"
+            strokeOpacity="0.75"
           />
           <path
-            d="M 122 92 A 56 56 0 0 1 36 120"
+            d="M 20 70 C 40 94, 160 94, 180 70"
             fill="none"
-            stroke="url(#aura-immortal-flame)"
-            strokeWidth="13"
-            strokeLinecap="round"
-          />
-          <path
-            d="M 88 124 A 56 56 0 0 1 16 78"
-            fill="none"
-            stroke="#ffaa00"
+            stroke="url(#aura-immortal-front)"
             strokeWidth="7"
             strokeLinecap="round"
-            strokeOpacity="0.95"
           />
+          <path
+            d="M 48 84 C 78 93, 124 93, 154 83"
+            fill="none"
+            stroke="#ffe14d"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+            strokeOpacity="0.9"
+          />
+          {/* Rising fiery wisps flanking hero's lower body */}
+          <path
+            d="M 22 68 Q 10 38 30 14 Q 24 38 36 62 Z"
+            fill="#ff3b1f"
+            fillOpacity="0.88"
+          />
+          <path
+            d="M 178 66 Q 190 36 170 14 Q 176 38 164 62 Z"
+            fill="#ff6b00"
+            fillOpacity="0.86"
+          />
+          <circle cx="34" cy="24" r="3.5" fill="#ffd000" fillOpacity="0.95" />
+          <circle cx="166" cy="26" r="3" fill="#ff7b00" fillOpacity="0.95" />
         </svg>
       </div>
-    </div>
+    </>
   );
 }
 
-/** 필드 오오라: Spinning concentric emerald-cyan double magic rings on the ground */
+/** 필드 오오라: Wide two-layer spinning concentric emerald-cyan magic rings (back z-0 + front arc z-20) */
 function FieldEmeraldGroundAura() {
   return (
-    <div
-      className="absolute -bottom-4 left-1/2 -translate-x-1/2 w-[144px] h-[56px] pointer-events-none select-none z-0"
-      aria-hidden="true"
-    >
-      {/* Soft emerald floor bloom */}
+    <>
+      {/* Back layer (z-0) */}
       <div
-        className="absolute inset-0 rounded-full blur-[7px]"
-        style={{
-          background:
-            "radial-gradient(ellipse at center, rgba(16,185,129,0.5) 0%, rgba(45,212,191,0.35) 55%, rgba(16,185,129,0) 80%)",
-        }}
-      />
-      {/* Concentric double spinning rings */}
-      <div
-        className="w-full h-full flex items-center justify-center"
-        style={{ transform: "rotateX(68deg)" }}
+        className="absolute -bottom-5 left-1/2 -translate-x-1/2 w-[184px] h-[72px] lg:w-[204px] lg:h-[80px] pointer-events-none select-none z-0"
+        aria-hidden="true"
       >
-        <svg
-          viewBox="0 0 140 140"
-          className="w-[138px] h-[138px] animate-spin"
-          style={{ animationDuration: "4.2s" }}
+        <div
+          className="absolute inset-0 rounded-full blur-[8px]"
+          style={{
+            background:
+              "radial-gradient(ellipse at center, rgba(16,185,129,0.52) 0%, rgba(45,212,191,0.38) 55%, rgba(16,185,129,0) 82%)",
+          }}
+        />
+        <div
+          className="w-full h-full flex items-center justify-center"
+          style={{ transform: "rotateX(68deg)" }}
         >
-          <circle
-            cx="70"
-            cy="70"
-            r="60"
+          <svg
+            viewBox="0 0 180 180"
+            className="w-[184px] h-[184px] lg:w-[204px] lg:h-[204px] animate-spin drop-shadow-[0_0_8px_rgba(16,185,129,0.85)]"
+            style={{ animationDuration: "4.2s" }}
+          >
+            <circle
+              cx="90"
+              cy="90"
+              r="76"
+              fill="none"
+              stroke="#a7f3d0"
+              strokeWidth="4.5"
+              strokeDasharray="150 32 120 30"
+              strokeLinecap="round"
+            />
+            <circle
+              cx="90"
+              cy="90"
+              r="62"
+              fill="none"
+              stroke="#34d399"
+              strokeWidth="5.5"
+              strokeDasharray="115 35 90 30"
+              strokeLinecap="round"
+            />
+            <circle
+              cx="90"
+              cy="90"
+              r="48"
+              fill="none"
+              stroke="#2dd4bf"
+              strokeWidth="3"
+              strokeOpacity="0.85"
+            />
+          </svg>
+        </div>
+      </div>
+
+      {/* Front layer (z-20): glowing emerald-cyan foreground arc wrapping across hero feet */}
+      <div
+        className="absolute -bottom-5 left-1/2 -translate-x-1/2 w-[184px] h-[72px] lg:w-[204px] lg:h-[80px] pointer-events-none select-none z-20"
+        aria-hidden="true"
+      >
+        <svg viewBox="0 0 200 80" className="w-full h-full drop-shadow-[0_0_8px_rgba(52,211,153,0.95)]">
+          <path
+            d="M 14 40 C 32 72, 168 72, 186 40"
             fill="none"
             stroke="#a7f3d0"
-            strokeWidth="3.5"
-            strokeDasharray="120 26 95 24"
+            strokeWidth="4.5"
             strokeLinecap="round"
           />
-          <circle
-            cx="70"
-            cy="70"
-            r="48"
+          <path
+            d="M 28 44 C 46 66, 154 66, 172 44"
             fill="none"
             stroke="#34d399"
-            strokeWidth="4.5"
-            strokeDasharray="90 30 70 25"
+            strokeWidth="4"
             strokeLinecap="round"
-          />
-          <circle
-            cx="70"
-            cy="70"
-            r="36"
-            fill="none"
-            stroke="#2dd4bf"
-            strokeWidth="2.5"
-            strokeOpacity="0.8"
+            strokeOpacity="0.9"
           />
         </svg>
       </div>
-    </div>
+    </>
   );
 }
 
-/** 불굴 / 생명력 고정: Large vivid ruby-crimson energy barrier sphere enveloping the hero */
+/** 불굴 / 생명력 고정: Wide vivid ruby-crimson energy barrier sphere (z-20) enclosing the entire hero cutout */
 function IndomitableBarrierSphere() {
   return (
     <div
-      className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-36 h-36 lg:w-40 lg:h-40 rounded-full pointer-events-none select-none z-20 animate-pulse"
+      className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[168px] h-[168px] lg:w-[188px] lg:h-[188px] rounded-full pointer-events-none select-none z-20 animate-pulse border-[3px] border-rose-500/95"
       style={{
         background:
-          "radial-gradient(circle at 34% 26%, rgba(255,190,210,0.3) 0%, rgba(225,29,72,0.22) 48%, rgba(225,29,72,0.68) 82%, rgba(255,15,75,0.96) 100%)",
-        border: "3.5px solid rgba(255,30,86,0.98)",
+          "radial-gradient(circle at 34% 26%, rgba(255,190,210,0.22) 0%, rgba(225,29,72,0.16) 52%, rgba(225,29,72,0.62) 84%, rgba(255,15,75,0.94) 100%)",
         boxShadow:
-          "0 0 28px rgba(225,29,72,0.92), 0 0 10px rgba(255,30,86,0.85), inset 0 0 26px rgba(244,63,94,0.75)",
+          "0 0 32px rgba(225,29,72,0.9), 0 0 12px rgba(255,30,86,0.85), inset 0 0 30px rgba(244,63,94,0.72)",
       }}
       aria-hidden="true"
     >
       {/* Bright specular crescent highlight & crimson energy rim arcs */}
-      <svg viewBox="0 0 144 144" className="w-full h-full">
+      <svg viewBox="0 0 180 180" className="w-full h-full">
         <path
-          d="M 28 44 A 54 54 0 0 1 78 18"
+          d="M 32 54 A 68 68 0 0 1 98 20"
           fill="none"
           stroke="#ffffff"
-          strokeWidth="4"
-          strokeLinecap="round"
-          strokeOpacity="0.78"
-        />
-        <path
-          d="M 118 96 A 54 54 0 0 1 68 126"
-          fill="none"
-          stroke="#fda4af"
-          strokeWidth="3.5"
-          strokeLinecap="round"
-          strokeOpacity="0.85"
-        />
-        <path
-          d="M 18 76 A 56 56 0 0 0 40 114"
-          fill="none"
-          stroke="#ff1e56"
           strokeWidth="4.5"
           strokeLinecap="round"
-          strokeOpacity="0.9"
+          strokeOpacity="0.82"
+        />
+        <path
+          d="M 148 122 A 68 68 0 0 1 84 158"
+          fill="none"
+          stroke="#fda4af"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeOpacity="0.88"
+        />
+        <path
+          d="M 20 94 A 70 70 0 0 0 48 144"
+          fill="none"
+          stroke="#ff1e56"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeOpacity="0.92"
         />
       </svg>
     </div>

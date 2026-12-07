@@ -232,11 +232,11 @@ function computeFloatMotion(ageSec: number, lifetimeSec: number, risePx: number)
       : t < 0.15
         ? 1.1 - ((t - 0.07) / 0.08) * 0.1
         : 1;
-  // Smooth ease-out cubic upward rise (sub-pixel precision for silky 60fps motion)
-  const easeOut = 1 - Math.pow(1 - t, 3);
-  const translateY = -(easeOut * risePx);
-  // Stay 100% opaque until 75% of lifetime, then fade smoothly to 0
-  const opacity = t < 0.75 ? 1 : clamp01(1 - (t - 0.75) / 0.25);
+  // Gentle nearly-linear ease-out so 0.6s-staggered popups stay ~32-38px apart over 2.0s without colliding
+  const glide = t * 0.7 + (1 - (1 - t) * (1 - t)) * 0.3;
+  const translateY = -(glide * risePx);
+  // Stay 100% opaque until 72% of lifetime, then fade smoothly to 0
+  const opacity = t < 0.72 ? 1 : clamp01(1 - (t - 0.72) / 0.28);
   return { translateY, scale, opacity };
 }
 
@@ -273,8 +273,8 @@ function renderFloatingHit(hit: FloatingDamageHit) {
     sizeClass = "text-3xl lg:text-4xl";
   }
 
-  // All multi-hit numbers rise smoothly upward from the EXACT same (0, 0) origin
-  const { translateY, scale, opacity } = computeFloatMotion(hit.ageSec, hit.lifetimeSec, 64);
+  // All multi-hit numbers rise smoothly upward from the EXACT same (0, 0) origin (0 -> -104px over 2.0s)
+  const { translateY, scale, opacity } = computeFloatMotion(hit.ageSec, hit.lifetimeSec, 104);
 
   return (
     <div
@@ -332,7 +332,7 @@ export default function DamageNumberOverlay({
         const text = isHeal
           ? `+${Math.max(0, Math.round(p.amount))}`
           : `${Math.max(0, Math.round(p.amount))}`;
-        const { translateY, scale, opacity } = computeFloatMotion(p.ageSec, p.lifetimeSec, 64);
+        const { translateY, scale, opacity } = computeFloatMotion(p.ageSec, p.lifetimeSec, 104);
         return (
           <div
             key={p.id}
