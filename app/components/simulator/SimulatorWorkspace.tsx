@@ -2,9 +2,7 @@
 
 import { QueueLanes } from "./QueueLanes";
 import { EffectGlossaryContext } from "./effectTooltip";
-import type { SimEffectEntry } from "@/lib/simulator/simTypes";
-const EMPTY_EFFECTS: SimEffectEntry[] = [];
-import { BuffBadge, BuffBadgeLegend } from "./BuffBadge";
+import { BuffBadge, BuffBadgeLegend, PetBadge } from "./BuffBadge";
 import { splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -754,6 +752,20 @@ export default function SimulatorWorkspace({
       return null;
     }
   }, [simCatalog, allyTeam, enemyTeam, allyMaxSize, enemyMaxSize, controlMode]);
+
+  const glossaryCtx = useMemo(
+    () => ({
+      effects: simCatalog?.effects ?? [],
+      heroes: simCatalog?.heroes ?? [],
+      pets: simCatalog?.pets ?? [],
+      petLevels: Object.fromEntries(
+        [compiledPair?.compiledAlly, compiledPair?.compiledEnemy]
+          .filter((t): t is NonNullable<typeof t> => Boolean(t?.petName))
+          .map((t) => [t.petName, t.petSkillLevel]),
+      ) as Record<string, number>,
+    }),
+    [simCatalog, compiledPair],
+  );
 
   const handleRunSingleBattle = (customSeed?: number) => {
     if (!compiledPair) return;
@@ -1559,7 +1571,7 @@ export default function SimulatorWorkspace({
                 <span>[A/D] 배속</span>
               </div>
 
-              <EffectGlossaryContext.Provider value={simCatalog?.effects ?? EMPTY_EFFECTS}>
+              <EffectGlossaryContext.Provider value={glossaryCtx}>
               {/* Integrated Single-Box Proportional Split Pane */}
               <div className="rounded-2xl border border-slate-300 bg-white overflow-hidden flex items-stretch shadow-sm">
                 {/* Proportional Left Simulation Column (Stage + Scrubber + Bottom Skill Bar) */}
@@ -2432,7 +2444,7 @@ export default function SimulatorWorkspace({
 
                                     {/* Badges: 해제가능(위) / 해제불가(스택형·턴제·상시) / 전장 (사용자 2026-12-08). 아이콘 = BuffBadge, 분류 lib/simulator/buffClass.ts */}
                                     {(() => {
-                                      const bb = unitBuffBadges(u);
+                                      const bb = unitBuffBadges(u, currentLog.snapshot);
                                       const sp = splitByDispel([...bb.lasting, ...bb.timed]);
                                       const stock = (txt: string, cls: string, k: string) => (
                                         <span key={k} className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${cls}`}>{txt}</span>
@@ -2489,19 +2501,23 @@ export default function SimulatorWorkspace({
                                           <div className="text-[11px] text-indigo-400">전장 버프 없음</div>
                                         ) : (
                                           <div className="flex flex-wrap items-center gap-1">
-                                            {(u.fieldBadges || []).map((fb, fi) => (
-                                              <span
-                                                key={`field_${fb.label}_${fi}`}
-                                                className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border ${
-                                                  fb.kind === "buff"
-                                                    ? "bg-white text-indigo-800 border-indigo-200"
-                                                    : "bg-rose-50 text-rose-800 border-rose-200"
-                                                }`}
-                                              >
-                                                {fb.label}
-                                                {fb.valueText ? ` ${fb.valueText}` : ""}
-                                              </span>
-                                            ))}
+                                            {(u.fieldBadges || []).map((fb, fi) =>
+                                              /응원$|약화$/.test(fb.label) ? (
+                                                <PetBadge key={`field_${fb.label}_${fi}`} label={fb.label} valueText={fb.valueText} kind={fb.kind} />
+                                              ) : (
+                                                <span
+                                                  key={`field_${fb.label}_${fi}`}
+                                                  className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border ${
+                                                    fb.kind === "buff"
+                                                      ? "bg-white text-indigo-800 border-indigo-200"
+                                                      : "bg-rose-50 text-rose-800 border-rose-200"
+                                                  }`}
+                                                >
+                                                  {fb.label}
+                                                  {fb.valueText ? ` ${fb.valueText}` : ""}
+                                                </span>
+                                              ),
+                                            )}
                                           </div>
                                         )}
                                       </div>

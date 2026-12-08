@@ -692,6 +692,8 @@ export interface UnitMiniSnapshot {
   }>;
   fifoBadges: Array<{
     label: string;
+    /** 건 영웅 unitId */
+    sourceUnitId?: string;
     valueText?: string;
     kind: FifoModifier["kind"];
     turns: number;

@@ -4,7 +4,7 @@ import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import { abbrevBuffName, buffClassLabel } from "@/lib/simulator/buffClass";
 import { useContext, useState } from "react";
 import { createPortal } from "react-dom";
-import { EffectGlossaryContext, effectDescription, findEffect } from "./effectTooltip";
+import { EffectGlossaryContext, effectDescription, findEffect, findEffectSlots, findPetCheer } from "./effectTooltip";
 
 const KIND_COLOR: Record<string, { bg: string; fg: string }> = {
   buff: { bg: "#ddf4ff", fg: "#0969da" },
@@ -45,7 +45,8 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
   }${countTxt ? ` · 남은 ${countTxt}` : ""}${b.stacks ? ` · ${b.stacks}중첩` : ""}${b.check ? " · 해제가능인데 턴 제한 없음(엔진·DB 확인 필요)" : ""}`;
   const glossary = useContext(EffectGlossaryContext);
   const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
-  const eff = tip ? findEffect(glossary, b.name) : null;
+  const eff = tip ? findEffect(glossary.effects, b.name) : null;
+  const slots = eff ? findEffectSlots(glossary.heroes, b.sourceName, eff) : null;
   return (
     <span
       onMouseEnter={(e) => {
@@ -86,13 +87,63 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
             <div className="text-[10px] font-bold text-slate-500 mb-1">{title.slice(title.indexOf(" · ") + 3)}</div>
             {eff ? (
               <>
-                {eff.name.replace(/[\[\]]/g, "") !== b.name && (
-                  <div className="text-[10px] text-slate-400">효과 사전: {eff.name}</div>
+                {(eff.name.replace(/[\[\]]/g, "") !== b.name || b.sourceName) && (
+                  <div className="text-[10px] text-slate-400">
+                    {eff.name.replace(/[\[\]]/g, "") !== b.name ? `효과 사전: ${eff.name}` : ""}
+                    {b.sourceName ? `${eff.name.replace(/[\[\]]/g, "") !== b.name ? " · " : ""}건 영웅: ${b.sourceName}${slots ? "" : " (스킬 수치 없음)"}` : ""}
+                  </div>
                 )}
-                <div className="whitespace-pre-wrap">{effectDescription(eff, b.valueText)}</div>
+                <div className="whitespace-pre-wrap">{effectDescription(eff, b.valueText, slots)}</div>
               </>
             ) : (
               <div className="text-slate-400">효과 사전에 설명이 없어요.</div>
+            )}
+          </div>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
+/** 전장 칸 펫 배지: 마우스 올리면 펫 응원 효과(이번 판 스킬 강화 단계 글) */
+export function PetBadge({ label, valueText, kind }: { label: string; valueText?: string; kind: "buff" | "debuff" }) {
+  const g = useContext(EffectGlossaryContext);
+  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  const info = tip ? findPetCheer(g.pets, g.petLevels, label) : null;
+  return (
+    <span
+      onMouseEnter={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setTip({ x: r.left, y: r.bottom });
+      }}
+      onMouseLeave={() => setTip(null)}
+      className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border cursor-default ${
+        kind === "buff" ? "bg-white text-indigo-800 border-indigo-200" : "bg-rose-50 text-rose-800 border-rose-200"
+      }`}
+    >
+      {label}
+      {valueText ? ` ${valueText}` : ""}
+      {tip &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            style={{ left: Math.max(8, Math.min(tip.x, window.innerWidth - 328)), top: tip.y + 6 }}
+            className="fixed z-[100] w-[320px] rounded-lg border border-slate-300 bg-white shadow-xl p-2.5 text-[11px] leading-relaxed text-slate-700 pointer-events-none"
+          >
+            <div className="font-extrabold text-slate-900 text-[12px]">
+              {label}
+              {valueText ? ` ${valueText}` : ""}
+            </div>
+            {info ? (
+              <>
+                <div className="text-[10px] font-bold text-slate-500 mb-1">
+                  펫 {info.pet.name} · 대상 {info.pet.cheer_target}
+                  {info.level !== null ? ` · ${info.level}스강` : ""}
+                </div>
+                <div className="whitespace-pre-wrap">{info.text || "응원 글이 없어요."}</div>
+              </>
+            ) : (
+              <div className="text-slate-400">펫 데이터에 없는 효과예요.</div>
             )}
           </div>,
           document.body,

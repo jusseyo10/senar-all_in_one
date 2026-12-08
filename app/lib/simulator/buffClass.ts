@@ -33,6 +33,8 @@ export interface BuffBadgeView {
   stacks?: number;
   /** 규칙에 안 맞는 조합(해제가능인데 상시 등) = 엔진·DB 확인 필요 */
   check?: boolean;
+  /** 효과를 건 영웅 이름 (설명 창이 그 영웅 스킬의 수치를 찾음) */
+  sourceName?: string;
 }
 
 export function buffClassLabel(b: Pick<BuffBadgeView, "undispellable" | "duration" | "countBasis">): string {
@@ -74,15 +76,22 @@ export function classifyPermanentBadge(b: Perm): BuffBadgeView {
 }
 
 /** 영웅 한 명의 버프 배지: [상시·스택형 칸, 턴제 칸(걸린 순)] (진형·펫 fieldBadges 는 여기 안 넣음) */
-export function unitBuffBadges(u: UnitMiniSnapshot): { lasting: BuffBadgeView[]; timed: BuffBadgeView[] } {
+export function unitBuffBadges(
+  u: UnitMiniSnapshot,
+  all: UnitMiniSnapshot[] = [],
+): { lasting: BuffBadgeView[]; timed: BuffBadgeView[] } {
+  const nameOf = new Map(all.map((x) => [x.unitId, x.name]));
+  // 상시 효과는 이름 앞에 건 영웅 이름이 붙어 있으면 그 영웅, 아니면 자기 자신
+  const names = [...new Set(all.map((x) => x.name))].sort((a, b) => b.length - a.length);
+  const permSource = (label: string) => names.find((n) => label.startsWith(`${n} `)) ?? u.name;
   const lasting: BuffBadgeView[] = [];
   const timed: BuffBadgeView[] = [];
   // 피해 무효화 = 해제불가 스택형(피격 횟수)
   if (u.nullifyHits > 0)
     lasting.push({ name: "피해 무효화", kind: "buff", undispellable: true, duration: "stack", countLeft: u.nullifyHits, countBasis: "hit" });
-  for (const p of u.permanentBadges ?? []) lasting.push(classifyPermanentBadge(p));
+  for (const p of u.permanentBadges ?? []) lasting.push({ ...classifyPermanentBadge(p), sourceName: permSource(p.label) });
   for (const f of u.fifoBadges) {
-    const v = classifyFifoBadge(f);
+    const v = { ...classifyFifoBadge(f), sourceName: (f.sourceUnitId && nameOf.get(f.sourceUnitId)) || undefined };
     (v.duration === "turn" ? timed : lasting).push(v);
   }
   return { lasting, timed };
