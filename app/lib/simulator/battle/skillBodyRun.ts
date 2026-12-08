@@ -52,6 +52,7 @@ export interface SkillBodyRun {
   // 행동 상자: 바깥 행동 값 보관 → 끝나면 되돌림
   prevEffectNotes: BattleEffectNote[] | null;
   prevMacroEnd: BattleContext["queue"]["currentMacroEnd"];
+  prevLaterDamage: boolean;
   prevSkillEnd: BattleContext["queue"]["currentSkillEnd"];
   exMacroEnd: Array<() => void>;
   exSkillEnd: Array<() => void>;
@@ -166,6 +167,9 @@ export function beginSkillBody(
   const exSkillEnd: Array<() => void> = [];
   ctx.queue.currentMacroEnd = exMacroEnd;
   ctx.queue.currentSkillEnd = exSkillEnd;
+  // 끼어든 행동은 macro 하나짜리 → 뒤에 남은 피해 macro 없음 (HP N% 이하·권능 후속 = 행동 정산 ③)
+  const prevLaterDamage = ctx.queue.laterDamageInAction;
+  ctx.queue.laterDamageInAction = false;
   const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
   const prevStackQueue = ctx.queue.activeStackQueue;
   const counterEligibleExtras = new Set<string>();
@@ -199,6 +203,7 @@ export function beginSkillBody(
     effectNotes,
     prevEffectNotes,
     prevMacroEnd,
+    prevLaterDamage,
     prevSkillEnd,
     exMacroEnd,
     exSkillEnd,
@@ -380,7 +385,7 @@ export function finishSkillBody(r: SkillBodyRun): void {
 
 /** 끼인 스택(속공·진형 순) → 영웅 훅 → 적중 방송 → 행동 후 끼어들기 → macro 끝·스킬 끝 효과 */
 export function settleSkillBody(r: SkillBodyRun): void {
-  const { ctx, caster, skill, reasonTag, hitTargets, killedTargets, prevMacroEnd, prevSkillEnd, exMacroEnd, exSkillEnd, stackQueue, hitTrack } = r;
+  const { ctx, caster, skill, reasonTag, hitTargets, killedTargets, prevMacroEnd, prevLaterDamage, prevSkillEnd, exMacroEnd, exSkillEnd, stackQueue, hitTrack } = r;
   // 사이에 낀 스택 처리: 동시 발동 패시브(부활/권능/불사/불굴/사망 등)는 1. 속공 내림차순 2. 진형 번호 오름차순으로 처리
   stackQueue.sort((a, b) => {
     const sa = computeUnitCombatSnapshot(a.unit).speed;
@@ -413,4 +418,5 @@ export function settleSkillBody(r: SkillBodyRun): void {
   while (exSkillEnd.length) exSkillEnd.shift()!();
   ctx.queue.currentMacroEnd = prevMacroEnd;
   ctx.queue.currentSkillEnd = prevSkillEnd;
+  ctx.queue.laterDamageInAction = prevLaterDamage;
 }

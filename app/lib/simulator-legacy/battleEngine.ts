@@ -585,6 +585,8 @@ export function runNvsNBattle(params: {
   // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
   let currentMacroEnd: Array<() => void> | null = null;
   let currentSkillEnd: Array<() => void> | null = null;
+  /** 지금 macro op 뒤에 같은 행동의 피해 macro 가 더 남았나: 그러면 HP N% 이하·권능 후속(settle_hp)은 이 macro 끝에 (사용자 2026-12-08) */
+  let laterDamageInAction = false;
   /** 포털에서 고른 시점에 fn 을 실행한다 (opTiming.ts: 사건 순간 / macro 끝 / 행동 정산 ①②③④ / EQ, 예전 값은 변환) */
   const runAtTiming = (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => {
     const t = normalizeOpTiming(timing) ?? "enqueue";
@@ -592,6 +594,8 @@ export function runNvsNBattle(params: {
     else if (t === "after_macro") {
       if (currentMacroEnd) currentMacroEnd.push(fn);
       else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
+    } else if (t === "settle_hp" && currentMacroEnd && laterDamageInAction) {
+      currentMacroEnd.push(fn);
     } else if (t in SETTLE_TIER) {
       pushActionIrq(SETTLE_TIER[t as keyof typeof SETTLE_TIER], fn, owner, label);
     } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ
@@ -4622,6 +4626,9 @@ export function runNvsNBattle(params: {
       }
     };
 
+    // 이 macro 뒤에 피해 macro 가 더 남았나 (HP N% 이하·권능 후속을 macro 끝에 둘지, 행동 정산 ③ 에 둘지)
+    const isDamageItem = (it: (typeof macroGroups)[number]["items"][number]) => /데미지|피해|폭발/.test(it.spec.suffix);
+    const laterDamage = macroGroups.map((_, idx) => macroGroups.slice(idx + 1).some((g) => g.items.some(isDamageItem)));
     return macroGroups.map((grp, idx) => ({
       source: sourceType,
       label: grp.label,
@@ -4633,6 +4640,7 @@ export function runNvsNBattle(params: {
         const macroEndQ: Array<() => void> = [];
         currentMacroEnd = macroEndQ;
         currentSkillEnd = skillEndQ;
+        laterDamageInAction = laterDamage[idx];
         for (const item of grp.items) {
           runPartWithMeta(item.spec);
           for (const intr of item.interrupts) {
@@ -4655,7 +4663,9 @@ export function runNvsNBattle(params: {
         const isLast = idx === macroGroups.length - 1;
         pushInterruptOp(
           () => {
+            laterDamageInAction = laterDamage[idx];
             while (macroEndQ.length) macroEndQ.shift()!(); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
+            laterDamageInAction = false;
             if (currentMacroEnd === macroEndQ) currentMacroEnd = null;
             if (isLast) {
               while (skillEndQ.length) skillEndQ.shift()!();
@@ -4843,6 +4853,9 @@ export function runNvsNBattle(params: {
     const exSkillEnd: Array<() => void> = [];
     currentMacroEnd = exMacroEnd;
     currentSkillEnd = exSkillEnd;
+    // 끼어든 행동은 macro 하나짜리 → 뒤에 남은 피해 macro 없음 (HP N% 이하·권능 후속 = 행동 정산 ③)
+    const prevLaterDamage = laterDamageInAction;
+    laterDamageInAction = false;
     const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];
     const prevStackQueue = activeStackQueue;
     const counterEligibleExtras = new Set<string>();
@@ -5535,6 +5548,7 @@ export function runNvsNBattle(params: {
     while (exSkillEnd.length) exSkillEnd.shift()!();
     currentMacroEnd = prevMacroEnd;
     currentSkillEnd = prevSkillEnd;
+    laterDamageInAction = prevLaterDamage;
 
     // 반격 판정은 적중 순간 (judgeCounterOnStrike, 사용자 2026-12-07)
   };

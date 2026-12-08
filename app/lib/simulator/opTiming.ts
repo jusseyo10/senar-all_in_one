@@ -38,7 +38,7 @@ export const OP_TIMING_LABEL: Record<OpTiming, string> = {
   after_macro: "3 macro 끝",
   settle_1: "4 행동 정산 ① 생존 후속",
   settle_react: "4 행동 정산 ② 사망·상태 반응",
-  settle_hp: "4 행동 정산 ③ HP N% 이하·권능 후속",
+  settle_hp: "4 행동 정산 ③ HP N% 이하·권능 후속 (뒤에 피해 묶음 남으면 macro 끝)",
   settle_chain: "4 행동 정산 ④ 연속 발동·처치 시",
   enqueue: "6 EQ (차례 끝 적재)",
 };
@@ -66,7 +66,7 @@ export const ACTION_STAGES: Array<{ no: number; key: string; name: string; desc:
   { no: 1, key: "declare", name: "선언", desc: "[행동] 기본 공격·스킬 선언. 자기 공격 '1회 발동 시'(중첩형 제외)는 여기서 피해 전에 바로, N회 도달은 EQ 에 적재" },
   { no: 2, key: "hit", name: "macro 실행", desc: "macro op 마다 원문 순서대로 피해·효과. 피해 때 생존 판정(권능이 남은 타 막기, 부활·불사·불굴은 사망 처리만)" },
   { no: 3, key: "macro_end", name: "macro 끝", desc: "그 macro op 가 끝난 직후, 원문 다음 줄 전. 권능 보호막·'권능 발동 시' 후속" },
-  { no: 4, key: "settle", name: "행동 정산", desc: "행동이 끝나자마자 모아 둔 반응을 IRQ 맨 위에 한 묶음으로. ① 생존 후속(부활 실행·부활/불사/불굴 시·자신 사망 시·CC 걸릴 시) ② 사망·상태 반응 ③ HP N% 이하·권능 후속(생명력 교환 등) ④ 연속 발동·처치 시. 같은 칸은 속공 → 진형" },
+  { no: 4, key: "settle", name: "행동 정산", desc: "행동이 끝나자마자 모아 둔 반응을 IRQ 맨 위에 한 묶음으로. ① 생존 후속(부활 실행·부활/불사/불굴 시·자신 사망 시·CC 걸릴 시) ② 사망·상태 반응 ③ HP N% 이하·권능 후속(생명력 교환 등, 같은 행동에 피해 macro 가 더 남았으면 그 macro 끝에 바로) ④ 연속 발동·처치 시. 같은 칸은 속공 → 진형" },
   { no: 5, key: "irq", name: "IRQ 실행", desc: "맨 위부터 꺼내 실행. 꺼낸 것도 각자 하나의 [행동]이라 다시 1~4 를 거침 (파생 IRQ 는 맨 위)" },
   { no: 6, key: "eq", name: "EQ", desc: "차례 전체 IRQ 가 빈 뒤. N회 발동 시·N회 적중당할 시·반격·엄호·협공·'~발동 시 아래 효과 부여'" },
   { no: 7, key: "turn_end", name: "턴 종료", desc: "턴제 효과 1턴 감소(기본 공격 차례만, 감소 먼저). 만료로 죽으면 다시 4 정산" },
@@ -317,9 +317,9 @@ export function listOpTimingItems(
       const [dt, dl]: [OpTiming, string] = below
         ? ["enqueue", "6 EQ (발동 시 아래 효과 부여)"]
         : code === "on_authority"
-          ? ["settle_hp", "4 행동 정산 ③ 권능 후속 (부활·사망 반응 뒤, 연속 발동 앞)"]
+          ? ["settle_hp", "4 행동 정산 ③ 권능 후속 (부활·사망 반응 뒤, 연속 발동 앞; 뒤에 피해 묶음 남으면 macro 끝)"]
           : code === "self_hp_below"
-            ? ["settle_hp", "4 행동 정산 ③ HP N% 이하 (권능 후속보다 먼저)"]
+            ? ["settle_hp", "4 행동 정산 ③ HP N% 이하 (권능 후속보다 먼저; 뒤에 피해 묶음 남으면 macro 끝)"]
           : survivalSelf
             ? ["instant", "살아나는 순간 같이 (자기 효과)"]
             : declare

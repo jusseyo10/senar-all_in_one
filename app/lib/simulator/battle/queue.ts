@@ -16,6 +16,10 @@ export function installQueue(ctx: BattleContext): void {
     else if (t === "after_macro") {
       if (ctx.queue.currentMacroEnd) ctx.queue.currentMacroEnd.push(fn);
       else ctx.hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
+    } else if (t === "settle_hp" && ctx.queue.currentMacroEnd && ctx.queue.laterDamageInAction) {
+      // HP N% 이하·권능 후속 (사용자 2026-12-08): 같은 행동에 피해 macro 가 더 남았으면 그 macro 끝 바로 (다음 피해 전에 면역·무효화·회복),
+      // 마지막 피해 macro 에서 생겼으면 행동 정산 ③ (부활·사망 반응 뒤, 연속 발동 앞: 윤건 2스·하연 사례)
+      ctx.queue.currentMacroEnd.push(fn);
     } else if (t in SETTLE_TIER) {
       ctx.queue.pushActionIrq(SETTLE_TIER[t as keyof typeof SETTLE_TIER], fn, owner, label);
     } else ctx.hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ

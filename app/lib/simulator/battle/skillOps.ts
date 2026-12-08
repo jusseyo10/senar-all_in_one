@@ -160,6 +160,9 @@ export function installSkillOps(ctx: BattleContext): void {
       }
     };
 
+    // 이 macro 뒤에 피해 macro 가 더 남았나 (HP N% 이하·권능 후속을 macro 끝에 둘지, 행동 정산 ③ 에 둘지)
+    const isDamageItem = (it: MacroGroupRun["items"][number]) => /데미지|피해|폭발/.test(it.spec.suffix);
+    const laterDamage = macroGroups.map((_, idx) => macroGroups.slice(idx + 1).some((g) => g.items.some(isDamageItem)));
     return macroGroups.map((grp, idx) => ({
       source: sourceType,
       label: grp.label,
@@ -171,6 +174,7 @@ export function installSkillOps(ctx: BattleContext): void {
         const macroEndQ: Array<() => void> = [];
         ctx.queue.currentMacroEnd = macroEndQ;
         ctx.queue.currentSkillEnd = skillEndQ;
+        ctx.queue.laterDamageInAction = laterDamage[idx];
         for (const item of grp.items) {
           runPartWithMeta(item.spec);
           for (const intr of item.interrupts) {
@@ -193,7 +197,9 @@ export function installSkillOps(ctx: BattleContext): void {
         const isLast = idx === macroGroups.length - 1;
         ctx.queue.pushInterruptOp(
           () => {
+            ctx.queue.laterDamageInAction = laterDamage[idx];
             while (macroEndQ.length) macroEndQ.shift()!(); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
+            ctx.queue.laterDamageInAction = false;
             if (ctx.queue.currentMacroEnd === macroEndQ) ctx.queue.currentMacroEnd = null;
             if (isLast) {
               while (skillEndQ.length) skillEndQ.shift()!();
