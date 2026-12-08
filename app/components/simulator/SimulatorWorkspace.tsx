@@ -29,7 +29,12 @@ import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber from "@/components/simulator/BattleTimelineScrubber";
-import { buildPlaybackTimeline, sampleTimelineAt } from "@/lib/simulator/playbackTimeline";
+import SkillDetailPopover from "@/components/simulator/SkillDetailPopover";
+import {
+  buildPlaybackTimeline,
+  sampleTimelineAt,
+  type InterpolatedUnitState,
+} from "@/lib/simulator/playbackTimeline";
 import { AccessoryItem, GearSetItem, PetItem } from "@/lib/growth";
 import {
   applyGearPresetToSlot,
@@ -180,6 +185,10 @@ export default function SimulatorWorkspace({
   const [playheadSec, setPlayheadSec] = useState<number>(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
   const [selectedStageUnitId, setSelectedStageUnitId] = useState<string | null>(null);
+  const [selectedSkillInfo, setSelectedSkillInfo] = useState<{
+    unit: InterpolatedUnitState;
+    cd: InterpolatedUnitState["cooldowns"][number];
+  } | null>(null);
   const [expandedStatUnits, setExpandedStatUnits] = useState<Record<string, boolean>>({});
 
   const playbackTimeline = useMemo(
@@ -1422,7 +1431,40 @@ export default function SimulatorWorkspace({
                     onScrubSec={handleScrubSec}
                     onStepDelta={(delta) => jumpToStep(selectedStepIdx + delta)}
                     onSelectUnit={(u) => setSelectedStageUnitId(u.unitId)}
+                    onSelectSkill={(unit, cd) =>
+                      setSelectedSkillInfo((prev) =>
+                        prev &&
+                        prev.unit.unitId === unit.unitId &&
+                        prev.cd.skillName === cd.skillName
+                          ? null
+                          : { unit, cd },
+                      )
+                    }
                   />
+                  {selectedSkillInfo && (() => {
+                    const matchedHero = simCatalog?.heroes.find(
+                      (h) => h.name === selectedSkillInfo.unit.name,
+                    );
+                    const matchedSkill =
+                      matchedHero?.skills.find(
+                        (s) => s.name === selectedSkillInfo.cd.skillName,
+                      ) ??
+                      matchedHero?.skills.find(
+                        (s) =>
+                          selectedSkillInfo.cd.slot &&
+                          s.slot === selectedSkillInfo.cd.slot,
+                      ) ??
+                      null;
+                    return (
+                      <SkillDetailPopover
+                        unit={selectedSkillInfo.unit}
+                        cooldown={selectedSkillInfo.cd}
+                        skillData={matchedSkill}
+                        effectGlossary={simCatalog?.effects ?? []}
+                        onClose={() => setSelectedSkillInfo(null)}
+                      />
+                    );
+                  })()}
                 </div>
               )}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

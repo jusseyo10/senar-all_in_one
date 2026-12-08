@@ -17,6 +17,10 @@ interface BattleTimelineScrubberProps {
   onScrubSec: (sec: number, targetStepIdx?: number) => void;
   onStepDelta: (delta: -1 | 1) => void;
   onSelectUnit?: (unit: InterpolatedUnitState) => void;
+  onSelectSkill?: (
+    unit: InterpolatedUnitState,
+    cd: InterpolatedUnitState["cooldowns"][number],
+  ) => void;
 }
 
 /** Always map to fixed 3-slot vertical stack: [0: awakening | null, 1: skill2, 2: skill1] so 2-skill heroes align on the exact same baseline */
@@ -38,6 +42,7 @@ export default function BattleTimelineScrubber({
   onScrubSec,
   onStepDelta,
   onSelectUnit,
+  onSelectSkill,
 }: BattleTimelineScrubberProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -162,8 +167,13 @@ export default function BattleTimelineScrubber({
                     ? `${Math.ceil(cd.remainingSec)}`
                     : `${cd.remainingSec.toFixed(1)}`;
                 return (
-                  <div
+                  <button
                     key={`${u.unitId}-cd-${i}`}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectSkill?.(u, cd);
+                    }}
                     title={`${cd.skillName}${isAw ? " (각성기)" : ""} · ${
                       isAw
                         ? cd.awakeningUsed
@@ -175,7 +185,7 @@ export default function BattleTimelineScrubber({
                           ? "사용 가능"
                           : `${cd.remainingSec.toFixed(1)}초`
                     }`}
-                    className={`relative w-11 h-11 rounded-lg border-2 overflow-hidden flex items-center justify-center tabular-nums shadow-md ${
+                    className={`relative w-11 h-11 rounded-lg border-2 overflow-hidden flex items-center justify-center tabular-nums shadow-md cursor-pointer hover:ring-2 hover:ring-cyan-300 transition ${
                       isAw
                         ? awReady && !cd.awakeningUsed
                           ? "border-purple-300 shadow-[0_0_12px_rgba(192,132,252,0.9)] bg-purple-950/80"
@@ -222,7 +232,7 @@ export default function BattleTimelineScrubber({
                         {awPct}%
                       </span>
                     )}
-                  </div>
+                  </button>
                 );
               })}
             </div>
