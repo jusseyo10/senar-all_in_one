@@ -97,7 +97,13 @@ export function beginSkillBody(
         ctx.pushLog("pre_passive", `${caster.spec.name} 피해 무효화 증가`, `기본 공격 선언 → 피해 무효화 +${nd.basic} (${caster.nullifyHitsRemaining}/${nd.max})`, caster);
       }
     } else if (isRealSkill) {
-      ctx.elapseHook?.(skill.slot === "awakening" ? ctx.tuning.dtAwakeningSec : ctx.tuning.dtSkillSec);
+      ctx.elapseHook?.(
+        skill.slot === "awakening"
+          ? ctx.tuning.dtAwakeningSec
+          : skill.slot === "skill1"
+            ? (ctx.tuning.dtSkill1Sec ?? 4.5)
+            : ctx.tuning.dtSkillSec
+      );
     } else if (reasonTag === "passive" && skill.hits > 0) {
       ctx.elapseHook?.(ctx.tuning.dtBasicSec);
     }

@@ -370,6 +370,8 @@ export function opRowSplashDamage(r: SkillOpRun): void {
           breakdowns,
           notes
         );
+        // 분할 추가 피해 블록(+1.0s)
+        ctx.elapseHook?.(1.0);
         ctx.activeEffectNotes = prevNotes;
         ctx.queue.activeStackQueue = prevStack;
         endTransfer();
