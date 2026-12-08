@@ -105,7 +105,17 @@ export function beginSkillBody(
             ? (ctx.tuning.dtSkill1Sec ?? 4.5)
             : ctx.tuning.dtSkillSec
       );
-    } else if (reasonTag === "passive" && skill.hits > 0) {
+    } else if (
+      // 패시브 조건 발동: 피해가 있는 공격만 시간을 씀. 효과만 거는 묶음(시노부 사망 시 극독, 스쿨드 보호막 감소, 여포 표식)은 0초 (사용자 2026-12-08)
+      reasonTag === "passive" &&
+      skill.hits > 0 &&
+      (skill.atkCoeffPerHit > 0 ||
+        skill.defCoeffPerHit > 0 ||
+        (skill.targetDefCoeffPerHit ?? 0) > 0 ||
+        skill.casterMaxHpCoeffPerHit > 0 ||
+        skill.targetMaxHpCoeffPerHit > 0 ||
+        (skill.fixedDamagePerHit ?? 0) > 0)
+    ) {
       ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 2.0);
     }
   }
