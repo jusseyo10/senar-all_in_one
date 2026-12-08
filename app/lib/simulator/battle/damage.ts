@@ -21,6 +21,11 @@ export function installDamage(ctx: BattleContext): void {
       if (!receiver.alive) return;
     }
     if (isDirectTarget && receiver.fifoMods.some((m) => m.stat === "debt")) ctx.decrementDebtCounters(receiver);
+    // '[피격 N회]' 지속 효과(감쇄 등, 사용자 2026-12-08): 직접 피격마다 1 감소, 0 이면 사라짐
+    if (isDirectTarget && receiver.fifoMods.some((m) => m.countBasis === "hit")) {
+      for (const m of receiver.fifoMods) if (m.countBasis === "hit" && m.countLeft !== undefined) m.countLeft -= 1;
+      receiver.fifoMods = receiver.fifoMods.filter((m) => !(m.countBasis === "hit" && (m.countLeft ?? 1) <= 0));
+    }
 
     // 2. 오라 (피격당할 시 시전자 공격력 15% 고정 피해 — 직접·방호·링크 모두 발동)
     const auraMods = receiver.fifoMods.filter((m) => m.stat === "aura");
@@ -82,6 +87,7 @@ export function installDamage(ctx: BattleContext): void {
           kind: "debuff",
           text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
         });
+        if (res.survivalTriggered === "권능") ctx.activeEffectNotes?.push({ kind: "survival", text: `${receiver.spec.name}: 권능 발동` });
       }
     }
 
@@ -121,6 +127,7 @@ export function installDamage(ctx: BattleContext): void {
           kind: "debuff",
           text: `[빙결 해제 피해] ${receiver.spec.name}: ${fDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
         });
+        if (res.survivalTriggered === "권능") ctx.activeEffectNotes?.push({ kind: "survival", text: `${receiver.spec.name}: 권능 발동` });
       }
     }
   };
@@ -266,7 +273,7 @@ export function installDamage(ctx: BattleContext): void {
         });
         ctx.pushLog("passive_proc", `${caster.spec.name} 방호·링크 피해 정산`, parts.join(" / "), caster, undefined, notes);
       };
-      if (ctx.queue.currentMacroEnd) ctx.queue.currentMacroEnd.push(settle);
+      if (ctx.queue.currentMacroEnd) ctx.queue.currentMacroEnd.push(Object.assign(settle, { macroEndRank: 2 }));
       else settle();
     };
   };

@@ -47,7 +47,7 @@ const opts = {
 const name = val("name", "base");
 const engineArg = val("engine", "current");
 if (!["current", "legacy"].includes(engineArg)) { console.error("--engine 은 current 또는 legacy"); process.exit(2); }
-if (!["save", "check", "vs", "legacy"].includes(cmd) || (cmd === "vs" && !argv[1])) {
+if (!["save", "check", "vs", "legacy", "catalog"].includes(cmd) || (cmd === "vs" && !argv[1])) {
   console.log(readFileSync(fileURLToPath(import.meta.url), "utf8").split("\n").slice(1, 18).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
   process.exit(2);
 }
@@ -247,6 +247,15 @@ function checkoutRef(ref) {
 
 // ---------- 실행 ----------
 try {
+  if (cmd === "catalog") {
+    // 순서 사례 검사(scripts/order-cases)용: DB → catalog.json 만 만들고 끝
+    mkdirSync(tmpRoot, { recursive: true });
+    const { db } = await buildDb(appRoot);
+    const out = path.join(tmpRoot, "catalog.json");
+    writeFileSync(out, JSON.stringify(buildCatalog(db)));
+    console.log(`catalog → ${path.relative(appRoot, out)}`);
+    process.exit(0);
+  }
   if (cmd === "save") {
     const res = await runAt(appRoot, engineArg === "legacy" ? "legacy" : "now", engineArg);
     save(res, name);

@@ -184,7 +184,7 @@ export function opAllyCdReduce(r: SkillOpRun): void {
         ctx.pushLog(
           kindLog,
           `${baseTitle} -쿨타임 감소`,
-          `${allyTargets.map((t) => t.spec.name).join(", ")} 쿨타임 ${skill.reduceAllyCdSec}초 감소`,
+          `${allyTargets.map((t) => t.spec.name).join(", ")} 쿨타임 ${skill.reduceAllyCdSec >= 999 ? "초기화" : `${skill.reduceAllyCdSec}초 감소`}`,
           caster,
           undefined,
           notes

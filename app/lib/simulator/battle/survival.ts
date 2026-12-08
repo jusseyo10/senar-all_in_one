@@ -299,7 +299,7 @@ export function installSurvival(ctx: BattleContext): void {
     if (t) ctx.queue.runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
     // 부활 실행·불사·불굴 처리 = 행동 정산 ① (그때까지 사망 상태: 젠이츠 2스로 처치 → 부활해도 같은 스킬 방깎 안 걸림)
     else ctx.queue.pushActionIrq(1, emit, u, `${u.spec.name} ${ctx.SURVIVAL_NAME[kind] ?? kind}`, kind);
-    // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ③ 에서 (부활 실행 뒤 따로 세지 않음)
+    // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ② 에서 (부활 실행 뒤 따로 세지 않음)
     if (kind !== "authority") ctx.queue.queueDeathSettle(u);
   };
 

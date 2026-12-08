@@ -193,7 +193,7 @@ export function installSkillOps(ctx: BattleContext): void {
         const isLast = idx === macroGroups.length - 1;
         ctx.queue.pushInterruptOp(
           () => {
-            while (macroEndQ.length) macroEndQ.shift()!(); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
+            ctx.queue.drainMacroEnd(macroEndQ); // 실행 중 더해진 것도
             if (ctx.queue.currentMacroEnd === macroEndQ) ctx.queue.currentMacroEnd = null;
             if (isLast) {
               while (skillEndQ.length) skillEndQ.shift()!();

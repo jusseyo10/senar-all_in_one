@@ -12,6 +12,7 @@
 | `npm run sim:legacy` | 보관한 구 엔진(`lib/simulator-legacy`, D 전)과 지금 엔진을 같은 데이터로 바로 비교. 기준값 파일 필요 없음 |
 | `npm run sim:save -- --engine legacy` | **구 엔진으로 정답(기준값) 다시 만들기.** D 도중 main 에 데이터·엔진 변경이 들어오면 이걸로 정답을 새로 뽑는다 |
 | `npm run sim:all` | `sim:check` + `verify-nvn-sim` + `verify-replays` 한꺼번에 |
+| `npm run sim:cases` | 사용자가 확정한 발동 순서 사례(`scripts/order-cases/cases.ts`, 18개)를 실제 엔진으로 재현해 통과/실패 표. `--only C07` `--verbose C07` |
 | `SIM_STEP=1 npm run sim:check` | 엔진을 `Battle.step()` 으로 한 단계씩 돌려 비교 (D 4단계 입구 확인). 단계별 새 로그를 이으면 전체 로그와 같은지도 확인 |
 
 옵션: `--quick`(30판, 몇 초) · `--name <이름>`(기준값 여러 개) · `--dump mix-12`(그 판 로그 전체 꺼내기) · `--mixed N` `--five N` `--no-debug`
@@ -41,4 +42,4 @@
 ## 기준값 갱신
 DB(SQL)나 규칙을 *일부러* 바꾼 뒤에는 `npm run sim:save` 로 새 기준값을 저장해 같이 커밋한다. 기준값 머리줄에 커밋·SQL·엔진 해시가 적혀 있음.
 D(엔진 나누기) 동안에는 정답을 **항상 구 엔진**으로 만든다: `npm run sim:save -- --engine legacy`. 엔진 코드 변경이 main 에 오면 `lib/simulator-legacy` 에도 같은 변경을 넣은 뒤 정답을 다시 만든다 (자세히: `lib/simulator-legacy/README.md`).
-지금 기준값: main edec7f9 (PR 15·16 merge 직후), 구 엔진으로 저장. 지금 엔진과 425판 같음.
+지금 기준값: 로그·버프 표시 수정 PR + 버프 특성 파라미터화 + 행동 정산 순서(PR 23 합침)(2026-12-08, main 67929fa 위), 구 엔진으로 저장. 지금 엔진과 425판 같음.

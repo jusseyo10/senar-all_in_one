@@ -1614,8 +1614,8 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
         o.condition = rv.condition;
       }
   }
-  // macro op 번호: 스킬 1개 = 1개, 같은 편 대상이 달라질 때만 나눔 (microOpsV2.macroGroupsByTarget)
-  const byTarget = macroGroupsByTarget(ops, isPassive);
+  // macro op 번호: 스킬 1개 = 1개, 적군 같은 열 피해·사용자 확인 스킬만 나눔 (microOpsV2.macroGroupsByTarget)
+  const byTarget = macroGroupsByTarget(ops, isPassive, false, input.skill.id);
   ops.forEach((op, i) => (op.macroGroupId = byTarget[i].macroGroupId));
   return { ops, issues, lines };
 }

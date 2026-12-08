@@ -34,186 +34,153 @@ function clamp01(v: number): number {
   return v;
 }
 
-/** Metallic silver shield SVG (BLOCK / WEAK+BLOCK / MISS+BLOCK) */
-function ShieldIcon({ className = "w-7 h-7" }: { className?: string }) {
+/**
+ * 피해 특성 아이콘 (게임 클라이언트 원본: Atlas/Icon/Textures/BattleIcon/Battle_*).
+ * natW/natH = 그림 크기, visTop/visBottom = 보이는 부분 위·아래 끝(px), padRight = 오른쪽 투명 여백(px).
+ * 아이콘의 보이는 높이를 숫자 높이에 맞추고, 투명 여백만큼 당겨 숫자에 붙인다.
+ */
+interface BattleIconSpec {
+  src: string;
+  natW: number;
+  natH: number;
+  visTop: number;
+  visBottom: number;
+  padRight: number;
+  /** 보이는 높이 / 숫자 높이 */
+  heightRatio: number;
+  /** 숫자와의 추가 간격(em) */
+  gapEm?: number;
+  /** 세로 위치 보정(em, +면 아래로) */
+  shiftEm?: number;
+}
+
+const ICON_BASE = "/image/battle-icons";
+/** font-black 숫자의 보이는 높이(em) */
+const DIGIT_HEIGHT_EM = 0.74;
+
+const BATTLE_ICONS = {
+  block: { src: `${ICON_BASE}/battle-block.webp`, natW: 68, natH: 68, visTop: 6, visBottom: 64, padRight: 8, heightRatio: 1.1 },
+  weak: { src: `${ICON_BASE}/battle-weak.webp`, natW: 68, natH: 68, visTop: 6, visBottom: 63, padRight: 6, heightRatio: 1 },
+  weakBlock: { src: `${ICON_BASE}/battle-weakblock.webp`, natW: 68, natH: 68, visTop: 1, visBottom: 68, padRight: 0, heightRatio: 1.15 },
+  crit: { src: `${ICON_BASE}/battle-crit.webp`, natW: 80, natH: 70, visTop: 0, visBottom: 70, padRight: 0, heightRatio: 1.22 },
+  weakCrit: { src: `${ICON_BASE}/battle-weakcrit.webp`, natW: 108, natH: 74, visTop: 0, visBottom: 73, padRight: 0, heightRatio: 1.22 },
+  // 회복: 초록 십자 꼭대기가 숫자 꼭대기보다 살짝 아래, 숫자와 2px 정도 띄움
+  heal: { src: `${ICON_BASE}/battle-heal.webp`, natW: 68, natH: 68, visTop: 9, visBottom: 60, padRight: 10, heightRatio: 0.92, gapEm: 0.05, shiftEm: 0.02 },
+} satisfies Record<string, BattleIconSpec>;
+
+function BattleIcon({ spec }: { spec: BattleIconSpec }) {
+  const visH = spec.visBottom - spec.visTop;
+  const heightEm = (DIGIT_HEIGHT_EM * spec.heightRatio * spec.natH) / visH;
+  const pxToEm = heightEm / spec.natH;
+  const widthEm = spec.natW * pxToEm;
+  // 보이는 부분의 세로 중심을 박스 중심에 맞춤
+  const visCenterOffset = ((spec.visTop + spec.visBottom) / 2 - spec.natH / 2) * pxToEm;
+  return (
+    <img
+      src={spec.src}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      style={{
+        height: `${heightEm.toFixed(3)}em`,
+        width: `${widthEm.toFixed(3)}em`,
+        flexShrink: 0,
+        position: "relative",
+        top: `${(-visCenterOffset + (spec.shiftEm ?? 0)).toFixed(3)}em`,
+        marginRight: `${(-spec.padRight * pxToEm + (spec.gapEm ?? 0)).toFixed(3)}em`,
+        filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.45))",
+      }}
+      className="select-none pointer-events-none"
+    />
+  );
+}
+
+/** 약점+치명타 전용: 숫자 1·2번째 자리 사이에 겹치는 가는 4갈래 흰 반짝이(금색 빛) */
+function WeakCritSparkle() {
   return (
     <svg
-      viewBox="0 0 36 38"
-      className={`${className} shrink-0 drop-shadow-[0_2px_3px_rgba(0,0,0,0.95)]`}
+      viewBox="0 0 40 80"
       aria-hidden="true"
+      className="pointer-events-none select-none"
+      style={{
+        position: "absolute",
+        // 왼쪽 여백(0.06em) + 첫 자리 너비 쯤
+        left: "0.645em",
+        top: "50%",
+        width: "0.37em",
+        height: "0.67em",
+        transform: "translate(-50%, -50%) rotate(12deg)",
+        opacity: 1,
+        zIndex: 0,
+        overflow: "visible",
+        filter: "drop-shadow(0 0 2px #ffcf66) drop-shadow(0 0 4px rgba(255,190,80,0.8))",
+      }}
     >
       <defs>
-        <linearGradient id="dmg-shield-metal" x1="0" y1="0" x2="1" y2="1">
+        <radialGradient id="dmg-sparkle-core" cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="38%" stopColor="#d1d5db" />
-          <stop offset="72%" stopColor="#9ca3af" />
-          <stop offset="100%" stopColor="#4b5563" />
-        </linearGradient>
-        <linearGradient id="dmg-shield-inner" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#f3f4f6" />
-          <stop offset="100%" stopColor="#6b7280" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M18 2.5 L31.5 7.5 V18.5 C31.5 26.8 25.6 32.8 18 35.8 C10.4 32.8 4.5 26.8 4.5 18.5 V7.5 Z"
-        fill="url(#dmg-shield-metal)"
-        stroke="#0b0c10"
-        strokeWidth="2.6"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M18 5.8 L28.2 9.6 V18.2 C28.2 24.6 23.8 29.4 18 32 C12.2 29.4 7.8 24.6 7.8 18.2 V9.6 Z"
-        fill="url(#dmg-shield-inner)"
-        opacity="0.85"
-      />
-      <path
-        d="M18 5.8 V32"
-        stroke="#ffffff"
-        strokeOpacity="0.45"
-        strokeWidth="1.2"
-      />
-    </svg>
-  );
-}
-
-/** Yellow-gold crosshair reticle SVG (WEAK / WEAK+BLOCK / CRIT+WEAK) */
-function CrosshairIcon({ className = "w-7 h-7" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 36 36"
-      className={`${className} shrink-0 drop-shadow-[0_2px_3px_rgba(0,0,0,0.95)]`}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="dmg-weak-gold" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#fff9b2" />
-          <stop offset="55%" stopColor="#fde047" />
-          <stop offset="100%" stopColor="#eab308" />
-        </linearGradient>
-      </defs>
-      <g stroke="#0b0c10" strokeWidth="5.4" strokeLinecap="round" fill="none">
-        <circle cx="18" cy="18" r="10.5" />
-        <line x1="18" y1="3" x2="18" y2="11" />
-        <line x1="18" y1="25" x2="18" y2="33" />
-        <line x1="3" y1="18" x2="11" y2="18" />
-        <line x1="25" y1="18" x2="33" y2="18" />
-      </g>
-      <g stroke="url(#dmg-weak-gold)" strokeWidth="2.8" strokeLinecap="round" fill="none">
-        <circle cx="18" cy="18" r="10.5" />
-        <line x1="18" y1="3" x2="18" y2="11" />
-        <line x1="18" y1="25" x2="18" y2="33" />
-        <line x1="3" y1="18" x2="11" y2="18" />
-        <line x1="25" y1="18" x2="33" y2="18" />
-      </g>
-      <circle cx="18" cy="18" r="2.2" fill="#fff9b2" stroke="#0b0c10" strokeWidth="1" />
-    </svg>
-  );
-}
-
-/** Red-orange impact starburst SVG (CRIT / CRIT+WEAK) */
-function CritStarburstIcon({ className = "w-8 h-8" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 42 36"
-      className={`${className} shrink-0 drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]`}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="dmg-crit-burst" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#ff2a1a" />
-          <stop offset="52%" stopColor="#ff6b2b" />
-          <stop offset="100%" stopColor="#ffd147" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M4 5 L27 14 L23 7 L34 15 L39 11 L33 21 L38 28 L26 24 L29 32 L17 26 L9 30 L16 21 L5 18 L18 15 Z"
-        fill="url(#dmg-crit-burst)"
-        stroke="#0b0c10"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M14 12 L28 17 L27 12 L34 17 L29 22 L21 21 L15 24 L20 18 Z"
-        fill="#fff2a6"
-        opacity="0.85"
-      />
-    </svg>
-  );
-}
-
-/** Glowing 4-point cross flare behind CRIT & CRIT+WEAK numbers */
-function CritCrossFlare() {
-  return (
-    <svg
-      viewBox="0 0 140 84"
-      className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[142%] h-[195%] pointer-events-none select-none -z-10"
-      aria-hidden="true"
-    >
-      <defs>
-        <radialGradient id="dmg-flare-glow" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
-          <stop offset="28%" stopColor="#ff884d" stopOpacity="0.72" />
-          <stop offset="65%" stopColor="#ff3311" stopOpacity="0.3" />
-          <stop offset="100%" stopColor="#ff2200" stopOpacity="0" />
+          <stop offset="60%" stopColor="#fff6d8" />
+          <stop offset="100%" stopColor="#ffd77a" />
         </radialGradient>
-        <linearGradient id="dmg-flare-ray-h" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#ff3b1f" stopOpacity="0" />
-          <stop offset="32%" stopColor="#ff6b35" stopOpacity="0.85" />
-          <stop offset="50%" stopColor="#ffffff" stopOpacity="1" />
-          <stop offset="68%" stopColor="#ff6b35" stopOpacity="0.85" />
-          <stop offset="100%" stopColor="#ff3b1f" stopOpacity="0" />
-        </linearGradient>
-        <linearGradient id="dmg-flare-ray-v" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ff3b1f" stopOpacity="0" />
-          <stop offset="32%" stopColor="#ff6b35" stopOpacity="0.85" />
-          <stop offset="50%" stopColor="#ffffff" stopOpacity="1" />
-          <stop offset="68%" stopColor="#ff6b35" stopOpacity="0.85" />
-          <stop offset="100%" stopColor="#ff3b1f" stopOpacity="0" />
-        </linearGradient>
       </defs>
-      <ellipse cx="70" cy="42" rx="46" ry="26" fill="url(#dmg-flare-glow)" />
-      <g transform="rotate(14 70 42)">
-        <polygon points="70,2 74,42 70,82 66,42" fill="url(#dmg-flare-ray-v)" />
-        <polygon points="8,42 70,38.5 132,42 70,45.5" fill="url(#dmg-flare-ray-h)" />
-        <circle cx="70" cy="42" r="7.5" fill="#ffffff" opacity="0.92" />
-      </g>
+      <path
+        d="M20 0 C20.9 28 21.6 38.6 40 40 C21.6 41.4 20.9 52 20 80 C19.1 52 18.4 41.4 0 40 C18.4 38.6 19.1 28 20 0 Z"
+        fill="url(#dmg-sparkle-core)"
+      />
+      <circle cx="20" cy="40" r="1.6" fill="#ffffff" />
     </svg>
   );
 }
 
 /**
- * Pure boxless layered bold italic game font: thick dark outline + crisp vertical gradient fill.
+ * 인게임 숫자: 얇은 검은 테두리(아이콘 선 굵기 정도) + 세로 그라데이션.
+ * italic 에 skewX(6deg) 를 더해 기울기를 1/3 정도 줄임. 바깥 span 은 변형하지 않음(반짝이가 사라지지 않게).
  */
 function OutlinedGameNumber({
   text,
   gradientCss,
   sizeClass,
-  glowShadow,
+  sparkle = false,
 }: {
   text: string;
   gradientCss: string;
   sizeClass: string;
-  glowShadow?: string;
+  sparkle?: boolean;
 }) {
+  const digitStyle: React.CSSProperties = {
+    display: "inline-block",
+    padding: "0.06em 0.3em 0.06em 0.06em",
+    transform: "skewX(6deg)",
+    // 얇은 테두리끼리 붙지 않게 자간을 조금 띄움
+    letterSpacing: "0.04em",
+  };
   return (
-    <span className={`relative inline-block font-black italic tabular-nums leading-none tracking-tight ${sizeClass}`}>
-      {/* Bottom thick dark outline & drop shadow (generous right padding prevents italic bg-clip-text clipping) */}
+    <span className={`relative inline-block font-black italic tabular-nums leading-none ${sizeClass}`}>
+      {/* 맨 아래층: 약점+치명타 반짝이 (테두리 포함 숫자 전체 뒤 → 숫자 틈과 위아래로만 보임) */}
+      {sparkle && <WeakCritSparkle />}
+      {/* 아래층: 얇은 검은 테두리 + 옅은 그림자 */}
       <span
         aria-hidden="true"
-        className="inline-block select-none pl-1.5 pr-3.5 py-0.5"
+        className="select-none"
         style={{
+          ...digitStyle,
+          position: "relative",
+          zIndex: 1,
           color: "#0b0d14",
-          WebkitTextStroke: "5.5px #0b0d14",
-          textShadow: glowShadow ?? "0 3px 6px rgba(0,0,0,0.85)",
+          WebkitTextStroke: "2.5px #0b0d14",
+          textShadow: "0 1px 1px rgba(0,0,0,0.45)",
         }}
       >
         {text}
       </span>
-      {/* Top crisp gradient fill with identical padding so italic right overhang is NEVER blackened */}
+      {/* 위층: 그라데이션 숫자 (같은 여백이라 italic 오른쪽이 잘리지 않음) */}
       <span
-        className="absolute inset-0 inline-block select-none pl-1.5 pr-3.5 py-0.5 bg-clip-text text-transparent"
+        className="absolute inset-0 select-none bg-clip-text text-transparent"
         style={{
+          ...digitStyle,
           backgroundImage: gradientCss,
+          WebkitBackgroundClip: "text",
+          zIndex: 2,
         }}
       >
         {text}
@@ -221,6 +188,20 @@ function OutlinedGameNumber({
     </span>
   );
 }
+
+/** 모든 피해·회복 숫자 같은 크기 */
+const NUMBER_SIZE_CLASS = "text-[35px] lg:text-[42px]";
+
+const GRADIENTS = {
+  normal: "linear-gradient(180deg, #ffffff 0%, #eef0f3 55%, #c9ced6 100%)",
+  block: "linear-gradient(180deg, #c3c6cc 0%, #d3d5d9 50%, #e5e6e9 100%)",
+  miss: "linear-gradient(180deg, #b4b8c0 0%, #8d929c 55%, #6b707b 100%)",
+  weak: "linear-gradient(180deg, #fffdf0 0%, #f8eec4 50%, #ecd486 100%)",
+  weakBlock: "linear-gradient(180deg, #c3c6cc 0%, #d6d5cf 35%, #ecdfa8 70%, #e6c96f 100%)",
+  crit: "linear-gradient(180deg, #ef6f5c 0%, #f2836b 50%, #f8ad86 100%)",
+  critWeak: "linear-gradient(180deg, #ff8f4a 0%, #ffb35f 50%, #ffd877 100%)",
+  heal: "linear-gradient(180deg, #a8ff8f 0%, #6be860 50%, #36c93f 100%)",
+};
 
 function computeFloatMotion(
   ageSec: number,
@@ -271,34 +252,40 @@ function renderFloatingHit(hit: FloatingDamageHit) {
   const tag = hit.hitTag;
 
   const isCritWeak = tag === "CRIT+WEAK";
-  const isCrit = tag === "CRIT";
-  const isWeakBlock = tag === "WEAK+BLOCK";
-  const isMissBlock = tag === "MISS+BLOCK";
-  const isWeak = tag === "WEAK";
-  const isBlock = tag === "BLOCK";
-  const isMiss = tag === "MISS";
   const isBlockedHit = tag.includes("BLOCK");
 
-  // +15% larger typography across all damage variants
-  let gradientCss = "linear-gradient(180deg, #ffffff 0%, #f1f5f9 55%, #cbd5e1 100%)";
-  let sizeClass = "text-[35px] lg:text-[42px]";
-  let glowShadow = "0 3px 6px rgba(0,0,0,0.85)";
-
-  if (isCritWeak) {
-    gradientCss = "linear-gradient(180deg, #ff331f 0%, #ff7b29 48%, #ffe44d 100%)";
-    sizeClass = "text-[42px] lg:text-[48px]";
-    glowShadow = "0 0 12px rgba(255,90,31,0.75), 0 3px 6px rgba(0,0,0,0.92)";
-  } else if (isCrit) {
-    gradientCss = "linear-gradient(180deg, #ff3b22 0%, #ff6b35 52%, #ffa86b 100%)";
-    sizeClass = "text-[42px] lg:text-[48px]";
-    glowShadow = "0 0 12px rgba(255,68,34,0.8), 0 3px 6px rgba(0,0,0,0.92)";
-  } else if (isWeak || isWeakBlock) {
-    gradientCss = "linear-gradient(180deg, #fff9b8 0%, #fde047 52%, #eab308 100%)";
-    sizeClass = "text-[35px] lg:text-[44px]";
-    glowShadow = "0 0 8px rgba(250,204,21,0.45), 0 3px 6px rgba(0,0,0,0.9)";
-  } else if (isMiss || isMissBlock) {
-    gradientCss = "linear-gradient(180deg, #cbd5e1 0%, #94a3b8 55%, #64748b 100%)";
-    sizeClass = "text-[35px] lg:text-[42px]";
+  let gradientCss = GRADIENTS.normal;
+  let icon: BattleIconSpec | null = null;
+  switch (tag) {
+    case "BLOCK":
+      gradientCss = GRADIENTS.block;
+      icon = BATTLE_ICONS.block;
+      break;
+    case "MISS":
+      gradientCss = GRADIENTS.miss;
+      break;
+    case "MISS+BLOCK":
+      gradientCss = GRADIENTS.miss;
+      icon = BATTLE_ICONS.block;
+      break;
+    case "WEAK":
+      gradientCss = GRADIENTS.weak;
+      icon = BATTLE_ICONS.weak;
+      break;
+    case "WEAK+BLOCK":
+      gradientCss = GRADIENTS.weakBlock;
+      icon = BATTLE_ICONS.weakBlock;
+      break;
+    case "CRIT":
+      gradientCss = GRADIENTS.crit;
+      icon = BATTLE_ICONS.crit;
+      break;
+    case "CRIT+WEAK":
+      gradientCss = GRADIENTS.critWeak;
+      icon = BATTLE_ICONS.weakCrit;
+      break;
+    default:
+      break;
   }
 
   const { xJitter, yJitter } = getDeterministicJitter(hit.id);
@@ -318,32 +305,14 @@ function renderFloatingHit(hit: FloatingDamageHit) {
         opacity: Number(opacity.toFixed(3)),
         willChange: "transform, opacity",
       }}
-      className="absolute top-0 left-1/2 inline-flex items-center justify-center gap-0.5 whitespace-nowrap"
+      className={`absolute top-0 left-1/2 inline-flex items-center justify-center whitespace-nowrap font-black leading-none ${NUMBER_SIZE_CLASS}`}
     >
-      {(isCrit || isCritWeak) && <CritCrossFlare />}
-
-      {isCritWeak && (
-        <span className="relative inline-flex items-center mr-0.5">
-          <CritStarburstIcon className="w-9 h-9 lg:w-[42px] lg:h-[42px] -mr-3.5" />
-          <CrosshairIcon className="w-7 h-7 lg:w-8 lg:h-8 relative z-10" />
-        </span>
-      )}
-      {isCrit && <CritStarburstIcon className="w-9 h-9 lg:w-[42px] lg:h-[42px] -mr-0.5" />}
-      {isWeak && <CrosshairIcon className="w-7 h-7 lg:w-8 lg:h-8 mr-0.5" />}
-      {isBlock && <ShieldIcon className="w-7 h-7 lg:w-8 lg:h-8 mr-0.5" />}
-      {isMissBlock && <ShieldIcon className="w-7 h-7 lg:w-8 lg:h-8 mr-0.5" />}
-      {isWeakBlock && (
-        <span className="relative inline-flex items-center mr-0.5">
-          <ShieldIcon className="w-7 h-7 lg:w-8 lg:h-8" />
-          <CrosshairIcon className="w-6 h-6 lg:w-7 lg:h-7 -ml-4 mt-2.5 relative z-10" />
-        </span>
-      )}
-
+      {icon && <BattleIcon spec={icon} />}
       <OutlinedGameNumber
         text={digits}
         gradientCss={gradientCss}
-        sizeClass={sizeClass}
-        glowShadow={glowShadow}
+        sizeClass={NUMBER_SIZE_CLASS}
+        sparkle={isCritWeak}
       />
     </div>
   );
@@ -360,13 +329,11 @@ export default function DamageNumberOverlay({
       {/* Direct & Multi-Hit Damage Numbers (pure boxless floating text) */}
       {hits.map((hit) => renderFloatingHit(hit))}
 
-      {/* DoT (white) & Heal/HoT (bright lime-green +NNN) Floating Numbers (+15% larger) */}
+      {/* 도트 피해(흰색) · 회복/지속 회복(초록 + 회복 아이콘, "+" 없음) */}
       {popups.slice(0, 4).map((p) => {
         const isHeal = p.kind === "hot" || p.kind === "heal";
         const isStationaryPopup = p.kind === "dot" || p.kind === "hot";
-        const text = isHeal
-          ? `+${Math.max(0, Math.round(p.amount))}`
-          : `${Math.max(0, Math.round(p.amount))}`;
+        const text = `${Math.max(0, Math.round(p.amount))}`;
         const { xJitter, yJitter } = getDeterministicJitter(p.id);
         const { translateY, scale, opacity } = computeFloatMotion(
           p.ageSec,
@@ -382,21 +349,13 @@ export default function DamageNumberOverlay({
               opacity: Number(opacity.toFixed(3)),
               willChange: "transform, opacity",
             }}
-            className="absolute top-0 left-1/2 whitespace-nowrap"
+            className={`absolute top-0 left-1/2 inline-flex items-center whitespace-nowrap font-black leading-none ${NUMBER_SIZE_CLASS}`}
           >
+            {isHeal && <BattleIcon spec={BATTLE_ICONS.heal} />}
             <OutlinedGameNumber
               text={text}
-              gradientCss={
-                isHeal
-                  ? "linear-gradient(180deg, #a6ff73 0%, #76ff4d 52%, #39d926 100%)"
-                  : "linear-gradient(180deg, #ffffff 0%, #f1f5f9 55%, #cbd5e1 100%)"
-              }
-              sizeClass="text-[35px] lg:text-[42px]"
-              glowShadow={
-                isHeal
-                  ? "0 0 10px rgba(118,255,77,0.45), 0 3px 6px rgba(0,0,0,0.9)"
-                  : "0 3px 6px rgba(0,0,0,0.9)"
-              }
+              gradientCss={isHeal ? GRADIENTS.heal : GRADIENTS.normal}
+              sizeClass={NUMBER_SIZE_CLASS}
             />
           </div>
         );
