@@ -377,6 +377,8 @@ export interface CompiledSurvivalSpec {
   authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number; shieldUndispellable?: boolean };
   revive?: { hpRatio: number; awGaugeGain?: number; nullifyHits?: number; camouflageTurns?: number };
   immortality?: { turns: number; fromRingOnly?: boolean };
+  /** 장신구 반지가 패시브를 덮어씀 (사용자 2026-12-08): 덮어쓴 종류의 '자신 부활/불사 시'·'권능 발동 시' 감시 묶음은 발동 X */
+  ringOverride?: { authority?: boolean; revive?: boolean; immortality?: boolean };
   indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number; /** 적군 사망 시 불굴 피격 횟수 증가 (탄지로 상세 1회, 2초월 2회) */ gainOnEnemyDeath?: number };
   nullifyHits?: number;
   nullifyRequireAllyRole?: { role: string; minCount: number };

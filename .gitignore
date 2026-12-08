@@ -17,3 +17,7 @@ Thumbs.db
 __pycache__/
 *.pyc
 .claude/settings.local.json
+
+# 화면 캡처 (사용자 2026-12-08)
+capture*/
+capture*.png

@@ -22,10 +22,10 @@ export function setCatalog(raw: any) {
   };
 }
 
-/** "윤건" = 각성 6초월, "파이:6성" = 6성 6초월, "파이:각성:2" = 각성 2초월, "팔라누스:각성:6:권능의 반지" = 장신구(base_name, 6등급) */
+/** "윤건" = 각성 6초월, "파이:6성" = 6성 6초월, "파이:각성:2" = 각성 2초월, "팔라누스:각성:6:권능의 반지:불사의 반지" = 메인·뒷세공 장신구(base_name, 6등급) */
 function member(spec: string) {
-  const [name, form = "각성", tr = "6", acc = ""] = spec.split(":");
-  return { heroId: "", heroName: name, form, transcendence: Number(tr), mainAccName: acc, refAccName: "", position: "전열" };
+  const [name, form = "각성", tr = "6", acc = "", ref = ""] = spec.split(":");
+  return { heroId: "", heroName: name, form, transcendence: Number(tr), mainAccName: acc, refAccName: ref, position: "전열" };
 }
 function teamConfig(specs: string[], side: string) {
   const one = (part: string[]) => {
@@ -48,8 +48,10 @@ export interface Scene {
 }
 
 /** 전투를 만들고 시작(개전 큐)까지 돌린다 */
-export function scene(ally: string[], enemy: string[], seed = 4242): Scene {
+/** accGrade: 아군 메인 장신구 등급 (기본 6) */
+export function scene(ally: string[], enemy: string[], seed = 4242, accGrade?: number): Scene {
   const at = teamConfig(ally, "아군"), et = teamConfig(enemy, "적군");
+  if (accGrade) for (const sl of at.slots as any[]) sl.mainAccGrade = accGrade;
   const n = Math.max(ally.length, enemy.length);
   const ca = compileTeamSetup({ side: "ally", teamConfig: at, maxTeamSize: n, controlMode: "auto" } as any, CATALOG);
   const ce = compileTeamSetup({ side: "enemy", teamConfig: et, maxTeamSize: n, controlMode: "auto" } as any, CATALOG);

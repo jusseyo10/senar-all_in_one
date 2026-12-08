@@ -437,4 +437,32 @@ export const CASES: Case[] = [
       ) };
     },
   },
+  // ---------- 장신구 반지 덮어쓰기 (사용자 2026-12-08 09:19Z): 컴파일된 생존 칸·감시 묶음 확인 ----------
+  ...([
+    ["C24", "하연 + 권능 반지 → 안 덮어씀 (생명력 교환 등 있음)", "하연:각성:6:권능의 반지", { auth: "hero" }, ["on_authority"], []],
+    ["C25", "브란즈&브란셀(강화) + 권능 반지 → 안 덮어씀 (피해 면역 있음)", "브란즈&브란셀:6성:6:권능의 반지", { auth: "hero" }, ["on_authority"], []],
+    ["C26", "미호 + 권능 반지 → 덮어씀 (회복만 있음, 유일한 예외)", "미호:6성:6:권능의 반지", { auth: "ring" }, [], ["on_authority"]],
+    ["C27", "레긴레이프 + 6성 불사 반지 → 덮어씀, 최후의 심판 X", "레긴레이프:6성:6:불사의 반지", { imm: 3 }, [], ["on_immortal"]],
+    ["C28", "레긴레이프 + 4성 불사 반지 → 안 덮어씀, 최후의 심판 O", "레긴레이프:6성:6:불사의 반지@4", { immHero: true }, ["on_immortal"], []],
+    ["C29", "시노부 + 6성 부활·뒷세공 불사 → 위장·독 축적 X", "코쵸우 시노부:각성:6:부활의 반지:불사의 반지", { revive: 1 }, [], ["on_revive"]],
+    ["C30", "선란 + 6성 부활 반지 → '부활 시 우위' 유지", "선란:각성:6:부활의 반지", { revive: 1 }, ["on_revive"], []],
+  ] as Array<[string, string, string, any, string[], string[]]>).map(([id, title, who, want, keep, gone]): Case => ({
+    id, title, source: "사용자 2026-12-08 09:19Z 장신구 규칙", expect: title,
+    run: () => {
+      const [w, grade] = who.split("@");
+      const s = L.scene([w], ["카일"], 3, grade ? Number(grade) : undefined);
+      const u = s.ctx.units.find((x: any) => x.spec.side === "ally");
+      const sv = u.spec.survival;
+      const codes = (u.spec.watchGroups ?? []).map((g: any) => g.trigger);
+      const notes: string[] = [];
+      if (want.auth === "ring" && !sv.ringOverride?.authority) notes.push(`권능 덮어쓰기 안 됨 ${JSON.stringify(sv.authority)}`);
+      if (want.auth === "hero" && sv.ringOverride?.authority) notes.push(`권능이 반지로 덮어써짐 ${JSON.stringify(sv.authority)}`);
+      if (want.imm && !(sv.ringOverride?.immortality && sv.immortality?.turns === want.imm)) notes.push(`불사 ${JSON.stringify(sv.immortality)} ${JSON.stringify(sv.ringOverride)}`);
+      if (want.immHero && sv.ringOverride?.immortality) notes.push(`불사가 반지로 덮어써짐 ${JSON.stringify(sv.immortality)}`);
+      if (want.revive && !(sv.ringOverride?.revive && sv.revive?.hpRatio === want.revive)) notes.push(`부활 ${JSON.stringify(sv.revive)} ${JSON.stringify(sv.ringOverride)}`);
+      for (const k of keep) if (!codes.includes(k)) notes.push(`${k} 묶음이 없어짐`);
+      for (const k of gone) if (codes.includes(k)) notes.push(`${k} 묶음이 남아 있음`);
+      return { lines: [], verdict: notes.length ? { ok: false, trail: [], notes } : { ok: true, trail: [`생존 ${JSON.stringify({ a: sv.authority, r: sv.revive, i: sv.immortality, o: sv.ringOverride })} 묶음 ${codes.join(",")}`], notes: [] } };
+    },
+  })),
 ];
