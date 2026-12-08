@@ -20,15 +20,14 @@ export function dispelEffectName(label: string): string {
 const NEVER_STATS = new Set(["all_immunity", "phys_immunity", "magic_immunity", "nullify"]);
 /** 고유 효과 고정 특성: 16절 편집보다 우선 */
 const FIXED_UNDISPELLABLE_STATS = new Set(["superiority"]);
-const FIXED_UNDISPELLABLE_NAMES = new Set(["우위", "독 축적"]);
 
 /** 이 효과 하나가 지금 해제 불가인지 */
 export function isUndispellableMod(
   m: { label: string; stat: string; kind?: string; undispellable?: boolean; maxStacks?: number },
   rules: Record<string, string> | undefined
 ): boolean {
-  // 고유 효과는 특성 고정 (사용자 2026-12-08): 우위 = 해제불가 턴제, 독 축적(시노부) = 해제불가
-  if (FIXED_UNDISPELLABLE_STATS.has(m.stat) || FIXED_UNDISPELLABLE_NAMES.has(dispelEffectName(m.label))) return true;
+  // 고유 효과는 특성 고정 (사용자 2026-12-08): 우위 = 해제불가 턴제. (독 축적은 중첩형이라 아래 중첩형 규칙으로 해제불가)
+  if (FIXED_UNDISPELLABLE_STATS.has(m.stat)) return true;
   const r = rules?.[dispelEffectName(m.label)];
   if (r === "dispellable") return NEVER_STATS.has(m.stat);
   if (r === "undispellable") return true;
