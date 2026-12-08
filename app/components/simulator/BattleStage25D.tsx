@@ -1009,9 +1009,9 @@ export default function BattleStage25D({
               >
                 {slots.map((slotNum, idx) => {
                   const unit = rowUnits.find((u) => u.slot === slotNum);
-                  // Flipped diagonal slant: Ally slants right-to-left (top further right toward center, bottom further left); Enemy mirrors left-to-right
+                  // True 2.5D perspective slant: bottom slots closer to center, top slots further apart (mirrored for enemy)
                   const centerIdx = (slots.length - 1) / 2;
-                  const stepOffset = (centerIdx - idx) * 18;
+                  const stepOffset = (idx - centerIdx) * 20;
                   const staggerX = side === "ally" ? stepOffset : -stepOffset;
                   return (
                     <div
@@ -1046,7 +1046,7 @@ export default function BattleStage25D({
           const enemyBackSlots = descRange(enemyDims.front + 1, enemyDims.back);
 
           return (
-            <div className="relative z-10 flex-1 grid grid-cols-2 gap-16 lg:gap-32 items-center max-w-6xl mx-auto">
+            <div className="relative z-10 flex-1 grid grid-cols-2 gap-24 lg:gap-48 items-center max-w-7xl mx-auto">
               {/* Ally Side (Left: Back Column Left -> Front Column Right; slots bottom-to-top) */}
               <div className="flex items-center justify-center gap-8 sm:gap-12">
                 {renderFormationColumn(allyBackSlots, allyBack, "ally", "back")}
