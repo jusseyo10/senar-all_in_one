@@ -550,6 +550,34 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     }
   }
 
+  // Pass 1.7: CC-skipped basic-attack turn (`cc_skip`):
+  // Allocate 1.0s wait while keeping the CC'd unit at `head` (`basicQueuePreLogs`),
+  // then at `seg.endSec` increment `hudTurn`, `basicPips`, and rotate `basicTurnQueue` + `turnTransition`.
+  for (let i = 0; i < logs.length; i++) {
+    if (handledSkillIndices.has(i)) continue;
+    const log = logs[i];
+    if (log.kind !== "cc_skip") continue;
+
+    let turnHeadIdx = i;
+    while (
+      turnHeadIdx > 0 &&
+      !handledSkillIndices.has(turnHeadIdx - 1) &&
+      logs[turnHeadIdx - 1].kind !== "basic" &&
+      logs[turnHeadIdx - 1].kind !== "skill" &&
+      logs[turnHeadIdx - 1].kind !== "cc_skip" &&
+      logs[turnHeadIdx - 1].kind !== "end"
+    ) {
+      turnHeadIdx--;
+      if (logs[turnHeadIdx].kind === "turn_start") break;
+    }
+    const preBasicLog = logs[Math.max(0, turnHeadIdx - 1)];
+    for (let m = turnHeadIdx; m <= i; m++) {
+      basicQueuePreLogs[m] = preBasicLog;
+    }
+    handledSkillIndices.add(i);
+    durations[i] = 1.0;
+  }
+
   // Pass 2: Build contiguous, monotonic segments from attributed durations.
   // `dot`/`hot`/`pre_passive` 0.05s steps apply on basic-attack turns (outside skill windows),
   // while non-damage micro-logs inside a skill window take 0s so skill damage blocks stay exact (4.5s / 5.0s / 6.0s).
@@ -650,18 +678,19 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     seg.basicPipsBefore = curBasicPips;
     seg.skillTurnSideBefore = curSkillTurnSide;
 
-    // Only genuine basic-turn attacks (`kind === "basic"` at `depth === 0`) increment hudTurn & basicPips.
-    // Counters/reactions/skills never trigger basic-turn head->tail rotation!
+    // Only genuine basic-turn attacks (`kind === "basic"` at `depth === 0`) or CC-skipped basic turns (`kind === "cc_skip"`)
+    // increment hudTurn & basicPips. Counters/reactions/skills never trigger basic-turn head->tail rotation!
     const isBasicDmg =
       log.kind === "basic" &&
       (log.depth ?? 0) === 0 &&
       (seg.durationSec > 0.05 || Boolean(log.breakdowns && log.breakdowns.length > 0));
+    const isCcSkip = log.kind === "cc_skip";
     const isSkillDmg = firstSkillDamageIndices.has(i);
 
-    if (isBasicDmg) {
+    if (isBasicDmg || isCcSkip) {
       curHudTurn += 1;
       curBasicPips = Math.min(2, curBasicPips + 1) as 0 | 1 | 2;
-      seg.hudTransitionAtSec = computeImpactStartSec(seg);
+      seg.hudTransitionAtSec = isCcSkip ? seg.endSec : computeImpactStartSec(seg);
     } else if (isSkillDmg) {
       curBasicPips = 0;
       const castSide = log.actorSide ?? curSkillTurnSide;
@@ -1180,9 +1209,12 @@ export function sampleTimelineAt(
     }
   }
 
+  const usePreBasicQueue =
+    Boolean(seg.basicQueuePreLog?.basicTurnQueue) &&
+    (seg.hudTransitionAtSec === undefined || playheadSec < seg.hudTransitionAtSec);
   const rawQueueSource =
     (isCutInActive && seg.cutInPreLog?.basicTurnQueue) ||
-    seg.basicQueuePreLog?.basicTurnQueue ||
+    (usePreBasicQueue ? seg.basicQueuePreLog?.basicTurnQueue : undefined) ||
     currLog.basicTurnQueue;
   const basicTurnQueue: string[] =
     rawQueueSource !== undefined
