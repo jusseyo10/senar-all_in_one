@@ -576,7 +576,6 @@ export function runNvsNBattle(params: {
   type ActionIrqTier = 1 | 2 | 3 | 4;
   let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }> = [];
   let actionSeq = 0;
-  let runningActionId: number | undefined;
   /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
   let phaseSeq = 0;
   let reactionDepth = 0;
@@ -737,6 +736,7 @@ export function runNvsNBattle(params: {
    * - '(전투당 1회)' 사용 기록은 유지
    */
   const resetOnRevival = (u: UnitState) => {
+    basicQueueOnRevive(u);
     const passiveKeys = new Set(u.spec.passivePermanentMods.map((m) => m.key));
     u.permanentMods = u.permanentMods.filter((m) => !m.groupKey.startsWith("custom_") || passiveKeys.has(m.key));
     const kept: Record<string, number> = {};
@@ -794,13 +794,11 @@ export function runNvsNBattle(params: {
       if (dx !== dy) return dx - dy;
       return x.i - y.i;
     });
-    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활+위장 → 부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07·12-08, 인게임 관찰).
-    // 부활+위장 = '자신 부활 시 위장' 이 있는 부활(시노부): 같은 행동에 부활 영웅이 여럿이면 가장 먼저 (사용자 2026-12-08).
+    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활 → 불사 → 불굴), 같은 종류는 속공 → 진형 → 무작위 (사용자 2026-12-08 15:09Z, 위장 우선 없음).
     // 살아나는 영웅의 다른 ① 항목(자신 사망 시 등)은 그 영웅의 살아나기와 함께 움직임(영웅 안 순서는 그대로). 나머지 ① 항목 자리는 그대로
     const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 1, immortality: 2, indomitable: 3 };
     type BatchItem = (typeof keyed)[number]["b"];
-    const reviveRank = (b: BatchItem) =>
-      b.revive === "revive" && b.unit?.spec.survival?.revive?.camouflageTurns ? 0 : REVIVE_RANK[b.revive!]!;
+    const reviveRank = (b: BatchItem) => REVIVE_RANK[b.revive!]!;
     const reviving = new Map<UnitState, { rank: number; first: number }>();
     keyed.forEach((k, i) => {
       if (k.b.tier !== 1 || !k.b.unit || !k.b.revive || REVIVE_RANK[k.b.revive] === undefined) return;
@@ -808,17 +806,23 @@ export function runNvsNBattle(params: {
       const rank = reviveRank(k.b);
       reviving.set(k.b.unit, { rank: prev ? Math.min(prev.rank, rank) : rank, first: prev ? prev.first : i });
     });
+    // 같은 종류 = 속공 높은 순 → 진형 번호 순 → 둘 다 같으면(아군 1번 vs 적군 1번) 무작위 (사용자 2026-12-08 15:09Z)
+    const tie = new Map<UnitState, number>();
+    const tieKey = (u: UnitState) => {
+      if (!tie.has(u)) tie.set(u, rng.next());
+      return tie.get(u)!;
+    };
     if (reviving.size > 1) {
       const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.unit && reviving.has(k.b.unit) ? i : -1)).filter((i) => i >= 0);
       const order = [...reviving.keys()].sort((ux, uy) => {
         const rx = reviving.get(ux)!;
         const ry = reviving.get(uy)!;
         if (rx.rank !== ry.rank) return rx.rank - ry.rank;
+        const sx = speedOf(ux);
+        const sy = speedOf(uy);
+        if (sy !== sx) return sy - sx;
         if (ux.spec.slot !== uy.spec.slot) return ux.spec.slot - uy.spec.slot;
-        const dx = sideOrder.indexOf(ux.spec.side);
-        const dy = sideOrder.indexOf(uy.spec.side);
-        if (dx !== dy) return dx - dy;
-        return rx.first - ry.first;
+        return tieKey(ux) - tieKey(uy);
       });
       const items = order.flatMap((u) => slots.map((i) => keyed[i]).filter((k) => k.b.unit === u));
       slots.forEach((pos, j) => (keyed[pos] = items[j]));
@@ -895,10 +899,7 @@ export function runNvsNBattle(params: {
       activeQueuePhase = op.source === "enqueue" ? "post" : "combat";
 
       opRanAction = false;
-      const prevRunningAction = runningActionId;
-      runningActionId = op.actionId;
       op.run();
-      runningActionId = prevRunningAction;
       const scoped = SCOPE_EQ && freshIrq && opRanAction;
 
       activeInterruptQueue = prevInt;
@@ -959,10 +960,18 @@ export function runNvsNBattle(params: {
   };
 
   let basicQueue: string[] = [];
-  // 평타 대기열 = 계속 도는 줄, 사망 시 맨 뒤로 (사용자 2026-12-08, 지금 엔진 battle/turn.ts 와 같게)
-  let basicQueueDeaths: Array<{ u: UnitState; action: number }> = [];
-  const noteBasicQueueDeath = (u: UnitState) => {
-    basicQueueDeaths.push({ u, action: runningActionId ?? 0 });
+  // 평타 대기열 = 계속 도는 줄, 사망 시 빠지고 살아난 순간 맨 뒤로 (사용자 2026-12-08, 지금 엔진 battle/turn.ts 와 같게)
+  // refillBasicQueue 는 아래에서 정의 (호출은 전투 중이라 괜찮음)
+  const basicQueueOnDeath = (u: UnitState) => {
+    if (basicQueue.length === 0) refillBasicQueue();
+    const at = basicQueue.indexOf(u.spec.unitId);
+    if (at >= 0) basicQueue.splice(at, 1);
+  };
+  const basicQueueOnRevive = (u: UnitState) => {
+    if (basicQueue.length === 0) refillBasicQueue();
+    const at = basicQueue.indexOf(u.spec.unitId);
+    if (at >= 0) basicQueue.splice(at, 1);
+    basicQueue.push(u.spec.unitId);
   };
 
   const getCurrentBasicTurnQueue = (): string[] => {
@@ -1653,7 +1662,7 @@ export function runNvsNBattle(params: {
     ) {
       target.immortalityTurnsRemaining = 0;
       wipeOnDeath(target);
-      noteBasicQueueDeath(target);
+      basicQueueOnDeath(target);
       applyDeathAwakeningLoss(target);
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
@@ -1672,7 +1681,7 @@ export function runNvsNBattle(params: {
     const deadBackflows = target.fifoMods.filter((m) => m.stat === "mana_backflow");
     target.fifoMods = [];
     if (deadBackflows.length) transferBackflow(target, deadBackflows, "사망");
-    noteBasicQueueDeath(target);
+    basicQueueOnDeath(target);
     applyDeathAwakeningLoss(target);
     if (killer) killer.kills += 1;
     const emit = () => {
@@ -2754,7 +2763,7 @@ export function runNvsNBattle(params: {
         defender.alive = false;
         defender.hp = 0;
         wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
-        noteBasicQueueDeath(defender);
+        basicQueueOnDeath(defender);
         applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = () => {
@@ -2794,7 +2803,7 @@ export function runNvsNBattle(params: {
           defender.alive = false;
           defender.hp = 0;
           wipeOnDeath(defender);
-          noteBasicQueueDeath(defender);
+          basicQueueOnDeath(defender);
           applyDeathAwakeningLoss(defender);
           emitSelfDeath(defender);
           const emit = () => {
@@ -2825,7 +2834,7 @@ export function runNvsNBattle(params: {
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
         wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
-        noteBasicQueueDeath(defender);
+        basicQueueOnDeath(defender);
         applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = activateIndomitable(defender);
@@ -2842,7 +2851,7 @@ export function runNvsNBattle(params: {
       const deadBackflows = defender.fifoMods.filter((m) => m.stat === "mana_backflow");
       defender.fifoMods = [];
       if (deadBackflows.length) transferBackflow(defender, deadBackflows, "사망");
-      noteBasicQueueDeath(defender);
+      basicQueueOnDeath(defender);
       applyDeathAwakeningLoss(defender);
       if (attacker) {
         attacker.totalDamageDealt += prevHp;
@@ -6387,7 +6396,7 @@ export function runNvsNBattle(params: {
   let nextSkillSide: SimSide = firstSkillSide;
 
   const refillBasicQueue = () => {
-    const alive = units.slice();
+    const alive = units.filter((u) => u.alive);
     alive.sort((a, b) => {
       const sa = computeUnitCombatSnapshot(a).speed;
       const sb = computeUnitCombatSnapshot(b).speed;
@@ -6395,34 +6404,6 @@ export function runNvsNBattle(params: {
       return rng.next() - 0.5;
     });
     basicQueue = alive.map((u) => u.spec.unitId);
-  };
-
-  const requeueDeadToBack = () => {
-    if (basicQueueDeaths.length === 0) return;
-    const deaths = basicQueueDeaths;
-    basicQueueDeaths = [];
-    if (basicQueue.length === 0) refillBasicQueue();
-    const first = new Map<UnitState, { action: number; i: number }>();
-    deaths.forEach((d, i) => {
-      if (!first.has(d.u)) first.set(d.u, { action: d.action, i });
-    });
-    const speedOf = new Map<UnitState, number>();
-    for (const u of first.keys()) speedOf.set(u, computeUnitCombatSnapshot(u).speed);
-    const order = [...first.keys()].sort((a, b) => {
-      const fa = first.get(a)!;
-      const fb = first.get(b)!;
-      if (fa.action !== fb.action) return fa.i - fb.i;
-      const sa = speedOf.get(a)!;
-      const sb = speedOf.get(b)!;
-      if (sb !== sa) return sb - sa;
-      if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
-      return sideOrder.indexOf(a.spec.side) - sideOrder.indexOf(b.spec.side);
-    });
-    for (const u of order) {
-      const at = basicQueue.indexOf(u.spec.unitId);
-      if (at >= 0) basicQueue.splice(at, 1);
-      basicQueue.push(u.spec.unitId);
-    }
   };
 
   const resultOutcome: { winner: SimSide | "draw"; reason: "wipeout" | "timeout" } = {
@@ -6560,7 +6541,6 @@ export function runNvsNBattle(params: {
       elapseCooldowns(tuning.dtSkipSec);
       nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
     }
-    requeueDeadToBack();
 
     if (isBattleOver()) break;
 
@@ -6572,19 +6552,21 @@ export function runNvsNBattle(params: {
       }
       if (isBattleOver()) break;
       if (basicQueue.length === 0) refillBasicQueue();
-      for (const u of units) if (!basicQueue.includes(u.spec.unitId)) basicQueue.push(u.spec.unitId);
+      for (const u of units) if (u.alive && !basicQueue.includes(u.spec.unitId)) basicQueue.push(u.spec.unitId);
 
       let nextUnit: UnitState | undefined;
-      for (let n = basicQueue.length; n > 0 && !nextUnit; n--) {
+      while (!nextUnit && basicQueue.length > 0) {
         const uid = basicQueue.shift()!;
-        basicQueue.push(uid);
-        nextUnit = units.find((u) => u.spec.unitId === uid && u.alive);
+        const found = units.find((u) => u.spec.unitId === uid && u.alive);
+        if (found) {
+          basicQueue.push(uid);
+          nextUnit = found;
+        }
       }
       if (nextUnit) {
         phaseSeq += 1; // 기본 공격 턴
         runPersonalTurn(nextUnit);
       }
-      requeueDeadToBack();
     }
     turn += 1;
     hookRt.turn = turn;

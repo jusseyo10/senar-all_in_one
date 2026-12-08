@@ -248,7 +248,7 @@ export function installSurvival(ctx: BattleContext): void {
     ) {
       target.immortalityTurnsRemaining = 0;
       ctx.wipeOnDeath(target);
-      ctx.noteBasicQueueDeath(target);
+      ctx.basicQueueOnDeath(target);
       ctx.applyDeathAwakeningLoss(target);
       ctx.pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || ctx.SELF_DEATH_ON_IMMORTALITY_END) ctx.emitSelfDeath(target);
@@ -267,7 +267,7 @@ export function installSurvival(ctx: BattleContext): void {
     const deadBackflows = target.fifoMods.filter((m) => m.stat === "mana_backflow");
     target.fifoMods = [];
     if (deadBackflows.length) ctx.transferBackflow(target, deadBackflows, "사망");
-    ctx.noteBasicQueueDeath(target);
+    ctx.basicQueueOnDeath(target);
     ctx.applyDeathAwakeningLoss(target);
     if (killer) killer.kills += 1;
     const emit = () => {
@@ -313,6 +313,7 @@ export function installSurvival(ctx: BattleContext): void {
    * - '(전투당 1회)' 사용 기록은 유지
    */
   ctx.resetOnRevival = (u: UnitState) => {
+    ctx.basicQueueOnRevive(u); // 전장에 돌아온 순서대로 평타 대기열 맨 뒤 (사용자 2026-12-08)
     const passiveKeys = new Set(u.spec.passivePermanentMods.map((m) => m.key));
     u.permanentMods = u.permanentMods.filter((m) => !m.groupKey.startsWith("custom_") || passiveKeys.has(m.key));
     const kept: Record<string, number> = {};

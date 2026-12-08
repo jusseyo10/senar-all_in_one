@@ -47,8 +47,6 @@ export type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void
 export interface BattleQueue {
   actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }>;
   actionSeq: number;
-  /** 지금 실행 중인 op 의 행동 번호 (평타 대기열: 같은 행동에서 죽은 영웅 = 동시 사망) */
-  runningActionId?: number;
   activeInterruptQueue: Array<() => void> | null;
   activePostQueue: Array<() => void> | null;
   activeInterruptTagged: Array<{ fn: () => void; ownerUnitId?: string; label?: string }> | null;
@@ -96,12 +94,10 @@ export interface BattleContext {
   elapseHook: ((dtSec: number) => void) | null;
   firstSkillSide: SimSide;
   nextSkillSide: SimSide;
-  /** 평타 대기열 (계속 도는 줄, 죽은 영웅도 자리 유지). 0 = 다음 평타 */
+  /** 평타 대기열 (계속 도는 줄, 살아 있는 영웅만). 0 = 다음 평타 */
   basicQueue: string[];
-  /** 이번 차례에 죽은 영웅 (차례 끝에 평타 대기열 맨 뒤로) */
-  basicQueueDeaths: Array<{ u: UnitState; action: number }>;
-  noteBasicQueueDeath: (u: UnitState) => void;
-  requeueDeadToBack: () => void;
+  basicQueueOnDeath: (u: UnitState) => void;
+  basicQueueOnRevive: (u: UnitState) => void;
   // D 2a: 예전 runNvsNBattle 안 const·함수
   params: {
     allyTeam: CompiledTeamSpec;
