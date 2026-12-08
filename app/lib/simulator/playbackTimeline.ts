@@ -326,8 +326,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       if (isPreElapsedLog(log)) {
         durations[i] += delta;
         assignedSelf = true;
-      } else if (log.kind === "counter" && delta <= 2.0) {
-        // Counters/reactions elapse dtCounterSec (1.5s) before pushLog; keep it on the counter itself
+      } else if (log.kind === "counter" && delta <= 2.5) {
+        // Counters/reactions elapse dtCounterSec (2.0s) before pushLog; keep it on the counter itself
         // so it doesn't steal bestActionIdx from an outer skill turn!
         durations[i] += delta;
         assignedSelf = true;

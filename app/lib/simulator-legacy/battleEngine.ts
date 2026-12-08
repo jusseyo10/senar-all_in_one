@@ -4799,10 +4799,10 @@ export function runNvsNBattle(params: {
         (skill.slot === "awakening" && !skill.isAwakeningPassive);
       if (reasonTag === "reaction") {
         // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
-        elapseHook?.(tuning.dtCounterSec ?? 1.5);
+        elapseHook?.(tuning.dtCounterSec ?? 2.0);
         declareAttack(caster, false, false);
       } else if (reasonTag === "counter") {
-        elapseHook?.(tuning.dtCounterSec ?? 1.5);
+        elapseHook?.(tuning.dtCounterSec ?? 2.0);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
@@ -4819,7 +4819,7 @@ export function runNvsNBattle(params: {
               : tuning.dtSkillSec
         );
       } else if (reasonTag === "passive" && skill.hits > 0) {
-        elapseHook?.(tuning.dtCounterSec ?? 1.5);
+        elapseHook?.(tuning.dtCounterSec ?? 2.0);
       }
     }
 

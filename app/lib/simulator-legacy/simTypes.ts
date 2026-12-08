@@ -74,7 +74,7 @@ export interface SimCatalog {
 export interface SimTuningConfig {
   /** Real-time cooldown seconds elapsed per normal basic attack turn (화면: 선언 1.0초 + 피해 1.0초, 2026-12-08) */
   dtBasicSec: number;
-  /** 반격·엄호·협공·반응 공격·패시브 타격 (평타 차례가 아닌 기본 공격급 행동) */
+  /** 반격·엄호·협공·반응 공격·패시브 타격 = 평타 시간과 같음 (사용자 2026-12-08) */
   dtCounterSec: number;
   /** Real-time cooldown seconds elapsed when a skill turn is skipped (no usable skill) */
   dtSkipSec: number;
@@ -106,7 +106,7 @@ export interface SimTuningConfig {
 
 export const DEFAULT_SIM_TUNING: SimTuningConfig = {
   dtBasicSec: 2.0,
-  dtCounterSec: 1.5,
+  dtCounterSec: 2.0,
   dtSkipSec: 0.1,
   dtCcSkipSec: 1.0,
   dtSkill1Sec: 4.5,
