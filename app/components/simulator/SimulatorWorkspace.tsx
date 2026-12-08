@@ -2214,21 +2214,24 @@ export default function SimulatorWorkspace({
                                   u.alive ? "border-slate-200" : "border-slate-200 opacity-50 grayscale"
                                 }`}
                               >
-                                <div className="flex items-center gap-2.5">
-                                  {u.imagePath && (
-                                    <img
-                                      src={u.imagePath}
-                                      alt={u.name}
-                                      className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
-                                    />
-                                  )}
-                                  <div className="flex-1 min-w-0">
+                                {/* 사진은 이름 왼쪽, 아래 칸(HP·버프)은 카드 가로폭 전체 (사용자 2026-12-08) */}
+                                <div>
+                                  <div className="min-w-0">
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="text-xs font-bold text-slate-900 truncate">
-                                        {u.name} ({u.row === "front" ? "전" : "후"})
+                                      <span className="flex items-center gap-1.5 min-w-0">
+                                        {u.imagePath && (
+                                          <img
+                                            src={u.imagePath}
+                                            alt={u.name}
+                                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                                          />
+                                        )}
+                                        <span className="text-xs font-bold text-slate-900 truncate">
+                                          {u.name} ({u.row === "front" ? "전" : "후"})
+                                        </span>
                                       </span>
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="text-xs font-mono font-semibold text-slate-700">
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className="text-xs font-mono font-semibold text-slate-700 whitespace-nowrap">
                                           {u.alive
                                             ? `${u.hp.toLocaleString()}/${u.maxHp.toLocaleString()} (${hpPct.toFixed(1)}%)`
                                             : "사망 (0%)"}
