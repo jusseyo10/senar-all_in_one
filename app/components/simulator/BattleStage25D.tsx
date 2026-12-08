@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { formationCounts } from "../../lib/guideCatalog";
 import type {
   InterpolatedUnitState,
   PlaybackFrame,
@@ -12,6 +13,8 @@ import DamageNumberOverlay, {
 
 interface BattleStage25DProps {
   frame: PlaybackFrame;
+  allyFormation?: string;
+  enemyFormation?: string;
   allyTeamSpeed: number;
   enemyTeamSpeed: number;
   timeoutSec: number;
@@ -424,6 +427,8 @@ function IndomitableBarrierSphere() {
 
 export default function BattleStage25D({
   frame,
+  allyFormation,
+  enemyFormation,
   allyTeamSpeed,
   enemyTeamSpeed,
   timeoutSec,
@@ -980,52 +985,94 @@ export default function BattleStage25D({
           })}
         </div>
 
-        {/* Exact Formation & Slot Placement Grid (Enemy = Exact Left-Right Mirror of Ally) */}
-        <div className="relative z-10 flex-1 grid grid-cols-2 gap-10 lg:gap-16 items-center max-w-6xl mx-auto">
-          {/* Ally Side (Left: Back Column Left -> Front Column Right; slots 1..5 top-to-bottom) */}
-          <div className="flex items-center justify-center gap-8 sm:gap-12">
-            {allyBack.length > 0 && (
-              <div
-                className={`flex flex-col items-center -translate-y-2 ${
-                  allyBack.length >= 4 ? "gap-3" : "gap-7"
-                }`}
-              >
-                {allyBack.map((u) => renderStandee(u, "ally"))}
-              </div>
-            )}
-            {allyFront.length > 0 && (
-              <div
-                className={`flex flex-col items-center translate-y-3 ${
-                  allyFront.length >= 4 ? "gap-3" : "gap-7"
-                }`}
-              >
-                {allyFront.map((u) => renderStandee(u, "ally"))}
-              </div>
-            )}
-          </div>
+        {/* Fixed Formation & Bottom-to-Top Slot Placement Grid (Enemy = Exact Left-Right Mirror of Ally) */}
+        {(() => {
+          const resolveFormation = (
+            formationStr: string | undefined,
+            frontList: InterpolatedUnitState[],
+            backList: InterpolatedUnitState[],
+          ) => {
+            if (formationStr) {
+              return formationCounts(formationStr);
+            }
+            const maxFront = frontList.reduce((m, u) => Math.max(m, u.slot), 0);
+            const maxBack = backList.reduce((m, u) => Math.max(m, u.slot), 0);
+            const front = Math.max(1, maxFront);
+            const back = Math.max(1, maxBack > front ? maxBack - front : backList.length);
+            return { front, back };
+          };
 
-          {/* Enemy Side (Right: Exact Mirror — Front Column Left -> Back Column Right; slots 1..5 top-to-bottom) */}
-          <div className="flex items-center justify-center gap-8 sm:gap-12">
-            {enemyFront.length > 0 && (
+          const allyDims = resolveFormation(allyFormation, allyFront, allyBack);
+          const enemyDims = resolveFormation(enemyFormation, enemyFront, enemyBack);
+
+          // Bottom-to-top slot numbers: e.g. front=3 -> [3, 2, 1] so slot 1 is ALWAYS at the bottom
+          const descRange = (start: number, count: number) =>
+            Array.from({ length: count }, (_, i) => start + count - 1 - i);
+
+          const renderFormationColumn = (
+            slots: number[],
+            rowUnits: InterpolatedUnitState[],
+            side: "ally" | "enemy",
+            row: "front" | "back",
+          ) => {
+            const compact = slots.length >= 4;
+            return (
               <div
-                className={`flex flex-col items-center translate-y-3 ${
-                  enemyFront.length >= 4 ? "gap-3" : "gap-7"
-                }`}
+                className={`flex flex-col items-center ${
+                  row === "front" ? "translate-y-4" : "-translate-y-2"
+                } ${compact ? "gap-2.5" : "gap-6"}`}
               >
-                {enemyFront.map((u) => renderStandee(u, "enemy"))}
+                {slots.map((slotNum, idx) => {
+                  const unit = rowUnits.find((u) => u.slot === slotNum);
+                  // Subtle 2.5D diagonal stagger: bottom slots sit slightly forward toward center, mirrored for enemy
+                  const distFromBottom = slots.length - 1 - idx;
+                  const staggerMagnitude = (slots.length - 1) * 5 - distFromBottom * 10;
+                  const staggerX = side === "ally" ? staggerMagnitude : -staggerMagnitude;
+                  return (
+                    <div
+                      key={`${side}-${row}-slot-${slotNum}`}
+                      data-formation-slot={slotNum}
+                      data-formation-row={row}
+                      data-empty-slot={unit ? "false" : "true"}
+                      style={{ transform: `translateX(${staggerX}px)` }}
+                      className="flex items-center justify-center"
+                    >
+                      {unit ? (
+                        renderStandee(unit, side)
+                      ) : (
+                        <div
+                          className="w-[116px] lg:w-[132px] h-[168px] lg:h-[184px] pointer-events-none"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            )}
-            {enemyBack.length > 0 && (
-              <div
-                className={`flex flex-col items-center -translate-y-2 ${
-                  enemyBack.length >= 4 ? "gap-3" : "gap-7"
-                }`}
-              >
-                {enemyBack.map((u) => renderStandee(u, "enemy"))}
+            );
+          };
+
+          const allyFrontSlots = descRange(1, allyDims.front);
+          const allyBackSlots = descRange(allyDims.front + 1, allyDims.back);
+          const enemyFrontSlots = descRange(1, enemyDims.front);
+          const enemyBackSlots = descRange(enemyDims.front + 1, enemyDims.back);
+
+          return (
+            <div className="relative z-10 flex-1 grid grid-cols-2 gap-10 lg:gap-16 items-center max-w-6xl mx-auto">
+              {/* Ally Side (Left: Back Column Left -> Front Column Right; slots bottom-to-top) */}
+              <div className="flex items-center justify-center gap-8 sm:gap-12">
+                {renderFormationColumn(allyBackSlots, allyBack, "ally", "back")}
+                {renderFormationColumn(allyFrontSlots, allyFront, "ally", "front")}
               </div>
-            )}
-          </div>
-        </div>
+
+              {/* Enemy Side (Right: Exact Mirror — Front Column Left -> Back Column Right; slots bottom-to-top) */}
+              <div className="flex items-center justify-center gap-8 sm:gap-12">
+                {renderFormationColumn(enemyFrontSlots, enemyFront, "enemy", "front")}
+                {renderFormationColumn(enemyBackSlots, enemyBack, "enemy", "back")}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Side-Anchored 3.0s Skill / Awakening Cut-in (Ally Left / Enemy Right) */}
         {showCutIn && (() => {

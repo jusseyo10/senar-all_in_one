@@ -1403,6 +1403,8 @@ export default function SimulatorWorkspace({
                 <div className="space-y-2.5">
                   <BattleStage25D
                     frame={playbackFrame}
+                    allyFormation={allyTeam.formation}
+                    enemyFormation={enemyTeam.formation}
                     allyTeamSpeed={playbackFrame.units
                       .filter((u) => u.side === "ally" && u.alive)
                       .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0)}
