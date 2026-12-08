@@ -107,13 +107,13 @@ function WeakCritSparkle() {
         // 왼쪽 여백(0.06em) + 첫 자리 너비 쯤
         left: "0.68em",
         top: "50%",
-        width: "0.3em",
-        height: "1em",
+        width: "0.42em",
+        height: "1.4em",
         transform: "translate(-50%, -50%) rotate(12deg)",
-        opacity: 0.9,
-        zIndex: 1,
+        opacity: 1,
+        zIndex: 0,
         overflow: "visible",
-        filter: "drop-shadow(0 0 1.5px #ffcf66) drop-shadow(0 0 3px rgba(255,190,80,0.6))",
+        filter: "drop-shadow(0 0 2px #ffcf66) drop-shadow(0 0 4px rgba(255,190,80,0.8))",
       }}
     >
       <defs>
@@ -124,7 +124,7 @@ function WeakCritSparkle() {
         </radialGradient>
       </defs>
       <path
-        d="M20 0 C21.2 26 22.4 36.5 40 40 C22.4 43.5 21.2 54 20 80 C18.8 54 17.6 43.5 0 40 C17.6 36.5 18.8 26 20 0 Z"
+        d="M20 0 C22 24 23.5 35.5 40 40 C23.5 44.5 22 56 20 80 C18 56 16.5 44.5 0 40 C16.5 35.5 18 24 20 0 Z"
         fill="url(#dmg-sparkle-core)"
       />
       <circle cx="20" cy="40" r="3.2" fill="#ffffff" />
@@ -156,12 +156,16 @@ function OutlinedGameNumber({
   };
   return (
     <span className={`relative inline-block font-black italic tabular-nums leading-none ${sizeClass}`}>
+      {/* 맨 아래층: 약점+치명타 반짝이 (테두리 포함 숫자 전체 뒤 → 숫자 틈과 위아래로만 보임) */}
+      {sparkle && <WeakCritSparkle />}
       {/* 아래층: 얇은 검은 테두리 + 옅은 그림자 */}
       <span
         aria-hidden="true"
         className="select-none"
         style={{
           ...digitStyle,
+          position: "relative",
+          zIndex: 1,
           color: "#0b0d14",
           WebkitTextStroke: "2.5px #0b0d14",
           textShadow: "0 1px 1px rgba(0,0,0,0.45)",
@@ -169,8 +173,6 @@ function OutlinedGameNumber({
       >
         {text}
       </span>
-      {/* 가운데층: 약점+치명타 반짝이 (테두리 위, 숫자 색 아래 → 숫자 사이로 보임) */}
-      {sparkle && <WeakCritSparkle />}
       {/* 위층: 그라데이션 숫자 (같은 여백이라 italic 오른쪽이 잘리지 않음) */}
       <span
         className="absolute inset-0 select-none bg-clip-text text-transparent"
