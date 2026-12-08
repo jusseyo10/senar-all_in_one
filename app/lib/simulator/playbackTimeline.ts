@@ -276,7 +276,7 @@ function isPreElapsedLog(log: BattleEventLog): boolean {
   if (
     log.kind === "survival" &&
     /(?:부활|불굴|불사)/.test(log.title) &&
-    !/감소/.test(log.title)
+    !/(?:감소|강화|증가|해제)/.test(log.title)
   ) {
     return true;
   }
@@ -634,7 +634,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         heroImagePath: casterUnit?.imagePath ?? null,
         skillName: skName,
       });
-    } else if (log.kind === "survival" && /(?:부활|불굴|불사)/.test(log.title) && !/감소/.test(log.title)) {
+    } else if (log.kind === "survival" && /(?:부활|불굴|불사)/.test(log.title) && !/(?:감소|강화|증가|해제)/.test(log.title)) {
       markers.push({
         stepIdx: log.stepIdx,
         timeSec: endSec,
