@@ -81,25 +81,12 @@ export function installLog(ctx: BattleContext): void {
       result.push(u.spec.unitId);
       seen.add(u.spec.unitId);
     }
-    // 3. 방금 부활한 유닛들은 tail에 속공 내림차순 -> 진형 번호 오름차순(1->5) -> 선공팀 순으로 배치
-    const revivedUnits: UnitState[] = [];
+    // 3. 방금 부활한 유닛들은 flushActionBatch의 정확한 부활 도착 순서(부활/불사/불굴 -> 속공순 -> 진형순 -> rng) 그대로 tail에 배치
     for (const uid of revivedTailOrder) {
-      const ru = aliveById.get(uid);
-      if (ru && !seen.has(uid)) {
-        revivedUnits.push(ru);
+      if (aliveById.has(uid) && !seen.has(uid)) {
+        result.push(uid);
+        seen.add(uid);
       }
-    }
-    revivedUnits.sort((a, b) => {
-      const sa = speedOf(a);
-      const sb = speedOf(b);
-      if (sb !== sa) return sb - sa;
-      if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
-      const order = ctx.sideOrder ?? [];
-      return order.indexOf(a.spec.side) - order.indexOf(b.spec.side);
-    });
-    for (const ru of revivedUnits) {
-      result.push(ru.spec.unitId);
-      seen.add(ru.spec.unitId);
     }
     return result;
   };

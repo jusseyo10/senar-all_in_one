@@ -133,14 +133,19 @@ export function installQueue(ctx: BattleContext): void {
     });
     if (reviving.size > 1) {
       const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.unit && reviving.has(k.b.unit) ? i : -1)).filter((i) => i >= 0);
+      const randTie = new Map<UnitState, number>();
+      for (const u of reviving.keys()) randTie.set(u, ctx.rng.next());
       const order = [...reviving.keys()].sort((ux, uy) => {
         const rx = reviving.get(ux)!;
         const ry = reviving.get(uy)!;
         if (rx.rank !== ry.rank) return rx.rank - ry.rank;
+        const sx = speedOf(ux);
+        const sy = speedOf(uy);
+        if (sy !== sx) return sy - sx;
         if (ux.spec.slot !== uy.spec.slot) return ux.spec.slot - uy.spec.slot;
-        const dx = ctx.sideOrder.indexOf(ux.spec.side);
-        const dy = ctx.sideOrder.indexOf(uy.spec.side);
-        if (dx !== dy) return dx - dy;
+        const tx = randTie.get(ux)!;
+        const ty = randTie.get(uy)!;
+        if (tx !== ty) return tx - ty;
         return rx.first - ry.first;
       });
       const items = order.flatMap((u) => slots.map((i) => keyed[i]).filter((k) => k.b.unit === u));
