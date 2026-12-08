@@ -373,10 +373,10 @@ export default function InGameTeamCard({
       <div className={`flex items-center justify-between gap-1.5 ${bodyHeight}`}>
         <div className="flex items-center gap-1.5 h-full">
           <div className="flex flex-col items-center justify-center gap-1.5 h-full">
-            {backSlots.map((entry) => renderSlotTile(entry))}
+            {[...backSlots].reverse().map((entry) => renderSlotTile(entry))}
           </div>
           <div className="flex flex-col items-center justify-center gap-1.5 h-full">
-            {frontSlots.map((entry) => renderSlotTile(entry))}
+            {[...frontSlots].reverse().map((entry) => renderSlotTile(entry))}
           </div>
         </div>
 

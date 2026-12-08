@@ -78,6 +78,12 @@ export interface SimTuningConfig {
   dtSkipSec: number;
   /** Real-time cooldown seconds elapsed per skill cast */
   dtSkillSec: number;
+  /** Real-time cooldown seconds elapsed per awakening skill cast */
+  dtAwakeningSec: number;
+  /** Real-time cooldown seconds elapsed per DoT damage or HoT heal tick */
+  dtDotHotSec: number;
+  /** Real-time cooldown seconds elapsed per survival trigger (revive/indomitable/immortality) */
+  dtSurvivalSec: number;
   /** Default awakening gauge gained after casting a skill */
   skillGaugeGain: number;
   /** Default awakening gauge gained after a hero's own basic turn */
@@ -93,9 +99,12 @@ export interface SimTuningConfig {
 }
 
 export const DEFAULT_SIM_TUNING: SimTuningConfig = {
-  dtBasicSec: 3.0,
+  dtBasicSec: 1.5,
   dtSkipSec: 0.1,
-  dtSkillSec: 5.5,
+  dtSkillSec: 5.0,
+  dtAwakeningSec: 6.0,
+  dtDotHotSec: 0.05,
+  dtSurvivalSec: 1.2,
   skillGaugeGain: 45,
   basicGaugeGain: 15,
   timeoutSec: 210,
@@ -305,6 +314,8 @@ export interface CompiledSkillSpec {
   /** op custom '폭탄 폭파' (콜트): 적중 대상의 폭탄 즉시 폭파 */
   /** 이 스킬 op 들의 효과 상세 칸 (효과 이름 → 수치, op payload.detail 모음) */
   effectDetails?: Record<string, import("./effectDetail").EffectDetail>;
+  /** DB 스킬 효과 제목 목록 (중복 제거, 순서 유지 — 컷인 부제목 표시용) */
+  effectTitles?: string[];
   detonateBombs?: boolean;
   /** op custom '즉사 턴 감소' (아킬라): 적중 대상 즉사 남은 턴 1 감소, 0 이면 사망 */
   reduceInstantDeathTurns?: boolean;
@@ -623,6 +634,8 @@ export interface UnitMiniSnapshot {
   row: "front" | "back";
   name: string;
   imagePath: string | null;
+  transcendence?: number;
+  roleType?: string;
   alive: boolean;
   hp: number;
   maxHp: number;
@@ -735,6 +748,15 @@ export interface BattleEventLog {
   detail: string;
   breakdowns?: DamageBreakdown[];
   effectNotes?: BattleEffectNote[];
+  /** 정식 스킬 메타데이터 (DB 효과 제목 및 컷인 대상 여부) */
+  skillMeta?: {
+    skillName: string;
+    skillSlot: "skill1" | "skill2" | "awakening" | "passive";
+    effectTitles: string[];
+    isCutInSkill: boolean;
+  };
+  /** 현재 생존 유닛들의 기본 공격(평타) 턴 대기열 순서 (index 0 = 다음 평타 head, 끝 = tail) */
+  basicTurnQueue?: string[];
   snapshot: UnitMiniSnapshot[];
 }
 

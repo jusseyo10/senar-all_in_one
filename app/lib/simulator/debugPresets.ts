@@ -1,10 +1,12 @@
 import {
+  applyGearPresetToSlot,
   formationCounts,
   FORMATIONS_5,
   GuideHeroSlot,
   GuideTeamConfig,
   makeDefaultTeam,
 } from "../guideCatalog";
+import type { HeroGearPresetsByHero } from "@/app/api/heroes/gear-presets/route";
 import type { SimCatalog } from "./simTypes";
 
 export interface DebugPresetMember {
@@ -234,7 +236,8 @@ export const DEBUG_PRESETS_3V3: DebugPreset3v3[] = [
 export function buildDebugTeamConfig(
   preset: DebugPreset3v3,
   catalog: SimCatalog | null,
-  sideLabel: string
+  sideLabel: string,
+  gearPresetsByHero?: HeroGearPresetsByHero
 ): GuideTeamConfig {
   const { front } = formationCounts(preset.formation);
   const frontSlots = Array.from({ length: front }, (_, i) => i);
@@ -258,6 +261,7 @@ export function buildDebugTeamConfig(
     compactSubOptions: [],
   }));
 
+  let appliedPresetCount = 0;
   for (const m of preset.members) {
     const targetIdx =
       m.position === "전열"
@@ -269,7 +273,7 @@ export function buildDebugTeamConfig(
     const hasAwakened = hero?.forms.some((f) => f.form === m.form);
     const resolvedForm = hasAwakened ? m.form : hero?.forms[0]?.form ?? m.form;
 
-    slots[targetIdx] = {
+    let baseSlot: GuideHeroSlot = {
       ...slots[targetIdx],
       heroId,
       form: resolvedForm,
@@ -283,6 +287,14 @@ export function buildDebugTeamConfig(
       refAccId: m.refAccName,
       refAccGrade: 6,
     };
+
+    const p1 = gearPresetsByHero?.[heroId]?.[1];
+    if (p1) {
+      baseSlot = applyGearPresetToSlot(baseSlot, p1, catalog?.gearSets);
+      appliedPresetCount += 1;
+    }
+
+    slots[targetIdx] = baseSlot;
   }
 
   return {
@@ -300,6 +312,6 @@ export function buildDebugTeamConfig(
     slots,
     reservedSkills: [], // 스순 전부 미예약
     timelineSkills: [],
-    teamNote: `[디버그 노템+전설반지 · ${preset.petName}(잠재18%×4, 스강3)] ${preset.tags.join(" · ")}`,
+    teamNote: `[${appliedPresetCount > 0 ? "디버그 추천장비1" : "디버그 노템+전설반지"} · ${preset.petName}(잠재18%×4, 스강3)] ${preset.tags.join(" · ")}`,
   };
 }

@@ -10,3 +10,6 @@
 - `npm run sim:legacy` = 기준값 파일 없이 같은 데이터로 구 엔진 vs 지금 엔진을 바로 비교.
 
 D 가 끝나 main 에 들어가면 이 폴더는 지운다.
+
+## 반영 기록
+- 2026-12-08: PR 18(giwook/dev 470e492)의 엔진 수정(시간값 dtBasic 1.5·dtSkill 5.0·각성 6.0·도트 0.05·생존 1.2, skillMeta·basicTurnQueue, 스냅샷 초월·역할, compiler effectTitles, 디버그 프리셋 장비 인자)을 이 폴더에도 같이 넣음 → 기준값을 구 엔진으로 다시 저장

@@ -79,23 +79,28 @@ export function beginSkillBody(
   // 연속 발동·스킬 호출 = 스킬 시간. 먼저 시전한 스킬 쿨타임도 그만큼 더 줄어든다.
   // 패시브가 거는 피해·효과(합성 스킬, 칸 = passive)는 행동이 아니라 시간 없음
   if (reasonTag) {
-    const isRealSkill = skill.slot === "skill1" || skill.slot === "skill2" || skill.slot === "awakening";
+    const isRealSkill =
+      skill.slot === "skill1" ||
+      skill.slot === "skill2" ||
+      (skill.slot === "awakening" && !skill.isAwakeningPassive);
     if (reasonTag === "reaction") {
-      // 타격 반응 공격(아리스 각성 '막기 성공 시' 피해): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
+      // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
       ctx.elapseHook?.(ctx.tuning.dtBasicSec);
       ctx.declareAttack(caster, false, false);
-    }
-    if (reasonTag === "counter") {
+    } else if (reasonTag === "counter") {
       ctx.elapseHook?.(ctx.tuning.dtBasicSec);
-      // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언 (윤건 무효화 포함)
+      // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
       ctx.declareAttack(caster, true, false);
       const nd = caster.spec.nullifyOnDeclare;
       if (nd && nd.basic > 0 && ctx.declareRoleOk(caster)) {
         caster.nullifyHitsRemaining = Math.min(nd.max, caster.nullifyHitsRemaining + nd.basic);
         ctx.pushLog("pre_passive", `${caster.spec.name} 피해 무효화 증가`, `기본 공격 선언 → 피해 무효화 +${nd.basic} (${caster.nullifyHitsRemaining}/${nd.max})`, caster);
       }
+    } else if (isRealSkill) {
+      ctx.elapseHook?.(skill.slot === "awakening" ? ctx.tuning.dtAwakeningSec : ctx.tuning.dtSkillSec);
+    } else if (reasonTag === "passive" && skill.hits > 0) {
+      ctx.elapseHook?.(ctx.tuning.dtBasicSec);
     }
-    else if (isRealSkill) ctx.elapseHook?.(ctx.tuning.dtSkillSec);
   }
 
   if (!reasonTag) {
@@ -356,7 +361,8 @@ export function finishSkillBody(r: SkillBodyRun): void {
       : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
     caster,
     breakdowns,
-    effectNotes
+    effectNotes,
+    ctx.buildSkillMeta(skill, reasonTag)
   );
   ctx.activeEffectNotes = prevEffectNotes;
   ctx.queue.activeStackQueue = prevStackQueue;

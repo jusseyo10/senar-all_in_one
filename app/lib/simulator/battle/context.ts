@@ -132,7 +132,9 @@ export interface BattleContext {
   cancelReservedForUnitIfCCed: (u: UnitState) => void;
   cancelReservedIfCCed: () => void;
   resetOnRevival: (u: UnitState) => void;
-  pushLog: (kind: BattleEventLog["kind"], title: string, detail: string, actor?: UnitState, breakdowns?: DamageBreakdown[], effectNotes?: BattleEffectNote[]) => void;
+  pushLog: (kind: BattleEventLog["kind"], title: string, detail: string, actor?: UnitState, breakdowns?: DamageBreakdown[], effectNotes?: BattleEffectNote[], skillMeta?: BattleEventLog["skillMeta"]) => void;
+  getCurrentBasicTurnQueue: () => string[];
+  buildSkillMeta: (skill: CompiledSkillSpec, reasonTag?: "chain" | "counter" | "passive" | "reaction") => BattleEventLog["skillMeta"] | undefined;
   getAliveSide: (side: SimSide) => UnitState[];
   checkSurvivorCamouflageStrip: (side: SimSide) => void;
   addPermMod: (target: UnitState, mod: PermanentModifier) => void;

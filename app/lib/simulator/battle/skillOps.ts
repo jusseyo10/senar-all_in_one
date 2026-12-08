@@ -1,11 +1,31 @@
 // 전투 엔진 (D 2단계에서 battleEngine.ts 에서 옮김, D 3단계에서 나눔): 스킬 하나를 실행 단계(BattleQueueOp)로 만들기
 // 1) 실행 상태 r(skillOpRun.ts)  2) op 처리기 표(skillOpTable.ts)로 실행 단계 만들기  3) DB op 순서·macro 번호로 묶기(아래 해석기)
-import { CompiledSkillSpec, UnitState } from "../simTypes";
+import { BattleEventLog, CompiledSkillSpec, UnitState } from "../simTypes";
 import type { BattleContext, BattleQueueOp } from "./context";
 import { createSkillOpRun, type SkillOpRunOpts } from "./skillOpRun";
 import { SKILL_OP_HANDLERS, claimSpecMatches } from "./skillOpTable";
 
 export function installSkillOps(ctx: BattleContext): void {
+  // 정식 스킬 메타데이터 (DB 효과 제목·컷인 대상 여부). 재생 화면용, 기본 공격은 없음
+  ctx.buildSkillMeta = (
+    skill: CompiledSkillSpec,
+    reasonTag?: "chain" | "counter" | "passive" | "reaction"
+  ): BattleEventLog["skillMeta"] | undefined => {
+    if (skill.slot === "basic") return undefined;
+    const isNamedActiveSlot =
+      skill.slot === "skill1" ||
+      skill.slot === "skill2" ||
+      (skill.slot === "awakening" && !skill.isAwakeningPassive);
+    const isCutInSkill =
+      isNamedActiveSlot && reasonTag !== "counter" && reasonTag !== "reaction";
+    return {
+      skillName: skill.name,
+      skillSlot: skill.slot,
+      effectTitles: skill.effectTitles ?? [],
+      isCutInSkill,
+    };
+  };
+
   // 패시브 Enqueue 카운터 op (자신이 N회 적중당할 시 등). 스킬 실행 경로 두 곳(buildSkillMicroOps·executeSkill)이 같이 쓴다
   ctx.buildSkillMicroOps = (
     caster: UnitState,
@@ -15,7 +35,7 @@ export function installSkillOps(ctx: BattleContext): void {
     // 1) 이번 스킬 실행 상태  2) op 처리기 표를 차례로 불러 실행 단계(microSpecs) 만들기  3) DB op 순서·macro 로 묶기
     const r = createSkillOpRun(ctx, caster, skill, opts);
     for (const h of SKILL_OP_HANDLERS) h.build(r);
-    const { reasonTag, baseTitle, skillEndQ, ensureInit, finalizePostHooks, microSpecs } = r;
+    const { reasonTag, baseTitle, skillEndQ, ensureInit, finalizePostHooks, microSpecs, kindLog } = r;
 
     // DB Micro-Ops SSOT 2계층(Macro-Op / Micro-Op) 직렬 인터프리터:
     // 1) 같은 macroGroupId를 가진 연속 Pre Micro-Ops는 하나의 Macro-Op(BattleQueueOp)로 원자 실행
@@ -121,6 +141,25 @@ export function installSkillOps(ctx: BattleContext): void {
         ? "enqueue"
         : "stage0";
 
+    const skillMeta = ctx.buildSkillMeta(skill, reasonTag);
+    const runPartWithMeta = (spec: SpecItem) => {
+      const startIdx = ctx.logs.length;
+      spec.runPart([]);
+      if (skillMeta) {
+        for (let li = startIdx; li < ctx.logs.length; li++) {
+          const lg = ctx.logs[li];
+          if (
+            (lg.kind === kindLog || lg.kind === "skill") &&
+            lg.actorName === caster.spec.name &&
+            lg.title.includes(baseTitle) &&
+            !lg.skillMeta
+          ) {
+            lg.skillMeta = skillMeta;
+          }
+        }
+      }
+    };
+
     return macroGroups.map((grp, idx) => ({
       source: sourceType,
       label: grp.label,
@@ -133,7 +172,7 @@ export function installSkillOps(ctx: BattleContext): void {
         ctx.queue.currentMacroEnd = macroEndQ;
         ctx.queue.currentSkillEnd = skillEndQ;
         for (const item of grp.items) {
-          item.spec.runPart([]);
+          runPartWithMeta(item.spec);
           for (const intr of item.interrupts) {
             const needDispel =
               intr.spec.perDispelledBuff || intr.op.condition.includes("해제한 버프");
@@ -141,7 +180,7 @@ export function installSkillOps(ctx: BattleContext): void {
             ctx.queue.pushInterruptOp(
               () => {
                 if (!caster.alive) return;
-                intr.spec.runPart([]);
+                runPartWithMeta(intr.spec);
               },
               caster.spec.unitId,
               `${baseTitle} ${intr.spec.suffix}`
