@@ -49,6 +49,8 @@ export interface TimelineSegment {
     startSec: number;
     outgoingUnitId?: string;
     revivedBatchIds: string[];
+    shiftUpByUnitId?: Record<string, number>;
+    durationSec?: number;
   };
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
   deferredDeathUnitIds?: Set<string>;
@@ -163,6 +165,7 @@ export interface PlaybackFrame {
   turnTransition?: {
     outgoingUnitId?: string;
     revivedBatchIds: string[];
+    shiftUpByUnitId?: Record<string, number>;
     progress: number;
   };
   queuePhase?: string;
@@ -795,11 +798,33 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       .filter((u) => u.alive && !prevAlive.has(u.unitId))
       .map((u) => u.unitId);
     if (newlyRevived.length > 0) {
-      // Group consecutive revivals within 1.8s into the same batch if a recent revive batch is active
       seg.turnTransitionEvent = {
         startSec: seg.startSec,
         revivedBatchIds: newlyRevived,
       };
+      continue;
+    }
+
+    // 3. Unit(s) removed from basicTurnQueue on death -> smooth 0.3s upward slide for surviving tiles below
+    const prevQueue = prevSeg.log.basicTurnQueue ?? [];
+    const currQueue = log.basicTurnQueue ?? [];
+    if (prevQueue.length > currQueue.length && currQueue.length > 0) {
+      const shiftUpByUnitId: Record<string, number> = {};
+      for (let currIdx = 0; currIdx < currQueue.length; currIdx++) {
+        const uid = currQueue[currIdx];
+        const prevIdx = prevQueue.indexOf(uid);
+        if (prevIdx > currIdx) {
+          shiftUpByUnitId[uid] = prevIdx - currIdx;
+        }
+      }
+      if (Object.keys(shiftUpByUnitId).length > 0) {
+        seg.turnTransitionEvent = {
+          startSec: seg.startSec,
+          revivedBatchIds: [],
+          shiftUpByUnitId,
+          durationSec: 0.3,
+        };
+      }
     }
   }
 
@@ -1249,23 +1274,25 @@ export function sampleTimelineAt(
     (hudTransitionReached ? seg.skillTurnSideAfter : seg.skillTurnSideBefore) ?? "ally";
 
   let turnTransition: PlaybackFrame["turnTransition"];
-  const TURN_TRANSITION_DUR_SEC = 0.6;
+  const MAX_TURN_TRANSITION_DUR_SEC = 0.6;
   for (let i = activeIndex; i >= 0; i--) {
     const ev = segments[i].turnTransitionEvent;
     if (!ev) {
-      if (playheadSec - segments[i].endSec > TURN_TRANSITION_DUR_SEC) break;
+      if (playheadSec - segments[i].endSec > MAX_TURN_TRANSITION_DUR_SEC) break;
       continue;
     }
+    const dur = ev.durationSec ?? MAX_TURN_TRANSITION_DUR_SEC;
     const elapsed = playheadSec - ev.startSec;
-    if (elapsed >= 0 && elapsed < TURN_TRANSITION_DUR_SEC) {
+    if (elapsed >= 0 && elapsed < dur) {
       turnTransition = {
         outgoingUnitId: ev.outgoingUnitId,
         revivedBatchIds: ev.revivedBatchIds,
-        progress: clamp01(elapsed / TURN_TRANSITION_DUR_SEC),
+        shiftUpByUnitId: ev.shiftUpByUnitId,
+        progress: clamp01(elapsed / dur),
       };
       break;
     }
-    if (elapsed >= TURN_TRANSITION_DUR_SEC) break;
+    if (elapsed >= dur) break;
   }
 
   return {

@@ -1028,6 +1028,7 @@ export default function BattleStage25D({
                     const isAlly = u.side === "ally";
                     const isRequeuedTail = isTransitionActive && outgoingId === u.unitId;
                     const isRevivedBatch = isTransitionActive && revivedSet.has(u.unitId);
+                    const shiftUpSlots = isTransitionActive ? (turnTransition?.shiftUpByUnitId?.[u.unitId] ?? 0) : 0;
                     const isShiftingUp = isTransitionActive && Boolean(outgoingId) && !isRequeuedTail && !isRevivedBatch;
                     const itemStyle: React.CSSProperties | undefined = isRequeuedTail
                       ? {
@@ -1038,11 +1039,15 @@ export default function BattleStage25D({
                         ? {
                             opacity: easeOut,
                           }
-                        : isShiftingUp
+                        : shiftUpSlots > 0
                           ? {
-                              transform: `translateY(${((1 - easeOut) * 50).toFixed(1)}px)`,
+                              transform: `translateY(${(shiftUpSlots * 50 * (1 - easeOut)).toFixed(1)}px)`,
                             }
-                          : undefined;
+                          : isShiftingUp
+                            ? {
+                                transform: `translateY(${((1 - easeOut) * 50).toFixed(1)}px)`,
+                              }
+                            : undefined;
                     return (
                       <div
                         key={`basic-q-${u.unitId}`}
