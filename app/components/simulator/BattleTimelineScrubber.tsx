@@ -19,18 +19,13 @@ interface BattleTimelineScrubberProps {
   onSelectUnit?: (unit: InterpolatedUnitState) => void;
 }
 
-/** Order skills top-to-bottom in DOM so bottom-to-top is: 1스킬 (bottom) -> 2스킬 (middle) -> 각성기 (top) */
-function sortCooldownsVertical(cooldowns: InterpolatedUnitState["cooldowns"]) {
-  const rank = (cd: InterpolatedUnitState["cooldowns"][number], idx: number) => {
-    if (cd.isAwakening || cd.slot === "awakening") return 0; // Top: 각성기
-    if (cd.slot === "skill2") return 1; // Middle: 2스킬
-    if (cd.slot === "skill1") return 2; // Bottom: 1스킬
-    return 2 - Math.min(1, idx);
-  };
-  return [...cooldowns]
-    .map((cd, idx) => ({ cd, r: rank(cd, idx) }))
-    .sort((a, b) => a.r - b.r)
-    .map((x) => x.cd);
+/** Always map to fixed 3-slot vertical stack: [0: awakening | null, 1: skill2, 2: skill1] so 2-skill heroes align on the exact same baseline */
+function mapVerticalSkillSlots(cooldowns: InterpolatedUnitState["cooldowns"]) {
+  const aw = cooldowns.find((cd) => cd.isAwakening || cd.slot === "awakening") ?? null;
+  const nonAw = cooldowns.filter((cd) => !(cd.isAwakening || cd.slot === "awakening"));
+  const s2 = nonAw.find((cd) => cd.slot === "skill2") ?? nonAw[1] ?? null;
+  const s1 = nonAw.find((cd) => cd.slot === "skill1") ?? nonAw[0] ?? null;
+  return [aw, s2, s1] as const;
 }
 
 export default function BattleTimelineScrubber({
@@ -80,24 +75,20 @@ export default function BattleTimelineScrubber({
   const enemies = units.filter((u) => u.side === "enemy").sort((a, b) => a.slot - b.slot);
 
   const renderSkillStrip = (list: InterpolatedUnitState[], side: "ally" | "enemy") => (
-    <div className="flex flex-wrap items-center gap-3">
+    <div className="flex flex-wrap items-end gap-4">
       {list.map((u) => {
         const awPct = Math.round(u.awakeningRatio * 100);
         const awFull = u.awakeningMax > 0 && u.awakeningRatio >= 0.99;
-        const verticalSkills = sortCooldownsVertical(u.cooldowns);
+        const verticalSlots = mapVerticalSkillSlots(u.cooldowns);
         return (
           <div
             key={`hud-${u.unitId}`}
             onClick={() => onSelectUnit?.(u)}
-            className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl border-2 cursor-pointer transition-all ${
-              !u.alive
-                ? "opacity-45 grayscale border-slate-300 bg-slate-200/70"
-                : side === "ally"
-                  ? "border-blue-400/70 bg-slate-900/90 hover:border-amber-300 shadow-md"
-                  : "border-red-400/70 bg-slate-900/90 hover:border-amber-300 shadow-md"
+            className={`flex items-center gap-2 cursor-pointer transition-opacity ${
+              !u.alive ? "opacity-40 grayscale" : "hover:brightness-110"
             }`}
           >
-            {/* Left: Large Circular Portrait with Gold/Side Ring + HP & Purple Awakening Bars */}
+            {/* Left: Borderless Circular Portrait with Gold/Side Ring + HP & Purple Awakening Bars */}
             <div className="flex flex-col items-center shrink-0">
               <div
                 className={`relative w-16 h-16 rounded-full p-[3px] shadow-lg ${
@@ -129,7 +120,7 @@ export default function BattleTimelineScrubber({
 
               {/* Mini HP + Purple Awakening Gauge under Portrait */}
               <div className="w-16 mt-1.5 space-y-1">
-                <div className="h-2 w-full rounded-full bg-slate-950 border border-white/20 overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-slate-950 border border-white/25 overflow-hidden">
                   <div
                     className={`h-full transition-all duration-100 ${
                       side === "ally" ? "bg-emerald-400" : "bg-rose-500"
@@ -137,8 +128,8 @@ export default function BattleTimelineScrubber({
                     style={{ width: `${Math.round(u.hpRatio * 100)}%` }}
                   />
                 </div>
-                {u.awakeningMax > 0 && (
-                  <div className="h-2 w-full rounded-full bg-slate-950 border border-purple-700/80 overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-slate-950 border border-purple-700/80 overflow-hidden">
+                  {u.awakeningMax > 0 && (
                     <div
                       className={`h-full transition-all duration-100 ${
                         awFull
@@ -147,17 +138,20 @@ export default function BattleTimelineScrubber({
                       }`}
                       style={{ width: `${awPct}%` }}
                     />
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-              <span className="mt-1 text-xs font-extrabold text-slate-100 truncate max-w-[72px]">
+              <span className="mt-1 text-xs font-extrabold text-slate-100 truncate max-w-[72px] drop-shadow">
                 {u.name}
               </span>
             </div>
 
-            {/* Right: VERTICAL 3-Skill Stack (Top: 각성기, Middle: 2스킬, Bottom: 1스킬) */}
+            {/* Right: Fixed 3-Slot VERTICAL Skill Stack (Top: 각성기 / Spacer, Middle: 2스킬, Bottom: 1스킬) */}
             <div className="flex flex-col gap-1.5 shrink-0">
-              {verticalSkills.map((cd, i) => {
+              {verticalSlots.map((cd, i) => {
+                if (!cd) {
+                  return <div key={`${u.unitId}-empty-${i}`} className="w-11 h-11" aria-hidden="true" />;
+                }
                 const ready = cd.remainingSec <= 0.05;
                 const isAw = Boolean(cd.isAwakening || cd.slot === "awakening");
                 const awReady = isAw && (cd.awakeningReady || u.awakeningRatio >= 0.99);
@@ -204,7 +198,7 @@ export default function BattleTimelineScrubber({
                       <div className="w-full h-full bg-slate-900" />
                     )}
 
-                    {/* Purple fill progress overlay for charging Awakening skill */}
+                    {/* Integrated purple fill progress inside top awakening slot */}
                     {isAw && !cd.awakeningUsed && !awReady && (
                       <div
                         className="absolute bottom-0 inset-x-0 bg-purple-500/50 pointer-events-none transition-all duration-100"
@@ -212,7 +206,7 @@ export default function BattleTimelineScrubber({
                       />
                     )}
 
-                    {/* Clean icon when ready (ZERO "OK" text); gray scrim + bold number only when on cooldown or charging */}
+                    {/* Clean icon when ready; gray scrim + bold number on cooldown or awakening gauge */}
                     {isCoolingDown && (
                       <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white text-sm font-black tracking-tight drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]">
                         {cdDisplay}

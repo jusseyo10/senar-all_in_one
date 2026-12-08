@@ -165,6 +165,8 @@ function buildSnapshot(units: UnitState[], dispelRules?: Record<string, string>)
       row: u.spec.row,
       name: u.spec.name,
       imagePath: u.spec.imagePath,
+      transcendence: u.spec.transcendence,
+      roleType: u.spec.role,
       alive: u.alive,
       hp: Math.max(0, Math.min(curMaxHp, u.hp)),
       maxHp: curMaxHp,

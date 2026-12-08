@@ -47,6 +47,119 @@ function isIndomitableActive(u: InterpolatedUnitState): boolean {
   );
 }
 
+/** Generic circular role emblem + transcendence winged dragon crest (<6 plain, 6-11 silver-blue dragon, 12+ gold dragon) */
+function RoleTranscendenceCrest({
+  roleType,
+  transcendence = 0,
+}: {
+  roleType?: string;
+  transcendence?: number;
+}) {
+  const tier: "gold" | "silver" | "none" =
+    transcendence >= 12 ? "gold" : transcendence >= 6 ? "silver" : "none";
+
+  // Role circle color + icon glyph
+  let circleFill = "#6d28d9"; // 만능형 default
+  if (roleType?.includes("공격")) circleFill = "#b91c1c";
+  else if (roleType?.includes("마법")) circleFill = "#1d4ed8";
+  else if (roleType?.includes("방어")) circleFill = "#92400e";
+  else if (roleType?.includes("지원")) circleFill = "#047857";
+
+  return (
+    <div
+      className="relative w-9 h-9 shrink-0 -mr-2.5 z-30 pointer-events-none select-none"
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 44 44" className="w-full h-full drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)]">
+        <defs>
+          <linearGradient id="crest-gold" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#fff7ad" />
+            <stop offset="45%" stopColor="#facc15" />
+            <stop offset="100%" stopColor="#c2410c" />
+          </linearGradient>
+          <linearGradient id="crest-silver" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="50%" stopColor="#7dd3fc" />
+            <stop offset="100%" stopColor="#1d4ed8" />
+          </linearGradient>
+        </defs>
+
+        {/* Winged dragon crest behind/around the role circle for transcendence >= 6 */}
+        {tier !== "none" && (
+          <g>
+            {/* Left dragon wing */}
+            <path
+              d="M 14 26 C 6 24, 3 14, 5 7 C 9 11, 12 13, 15 14 L 11 19 L 15 22 Z"
+              fill={tier === "gold" ? "url(#crest-gold)" : "url(#crest-silver)"}
+              stroke="#0f172a"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            {/* Curved dragon body + neck + horned head wrapping top-right */}
+            <path
+              d="M 17 35 C 9 30, 8 15, 18 9 C 23 6, 28 7, 32 10 L 35 6 L 34 11 L 38 14 L 32 16 C 28 13, 22 12, 18 16 C 14 21, 15 29, 22 33 Z"
+              fill={tier === "gold" ? "url(#crest-gold)" : "url(#crest-silver)"}
+              stroke="#0f172a"
+              strokeWidth="1.4"
+              strokeLinejoin="round"
+            />
+            {/* Dragon eye */}
+            <circle cx="32.5" cy="12.5" r="1.2" fill={tier === "gold" ? "#ef4444" : "#f43f5e"} />
+          </g>
+        )}
+
+        {/* Inner role circle */}
+        <circle
+          cx="23"
+          cy="23"
+          r="11.5"
+          fill={circleFill}
+          stroke={tier === "gold" ? "#fde047" : tier === "silver" ? "#bae6fd" : "#cbd5e1"}
+          strokeWidth="1.8"
+        />
+
+        {/* Role icon inside circle */}
+        {roleType?.includes("공격") ? (
+          <path
+            d="M 18 28 L 27 19 M 24 18 L 28 18 L 28 22 M 17 25 L 21 29"
+            stroke="#ffffff"
+            strokeWidth="2.3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        ) : roleType?.includes("마법") ? (
+          <path
+            d="M 23 16 L 24.8 21.2 L 30 23 L 24.8 24.8 L 23 30 L 21.2 24.8 L 16 23 L 21.2 21.2 Z"
+            fill="#ffffff"
+          />
+        ) : roleType?.includes("방어") ? (
+          <path
+            d="M 23 16.5 L 28.5 18.8 V23.5 C28.5 27 26 29.3 23 30.5 C20 29.3 17.5 27 17.5 23.5 V18.8 Z"
+            fill="#ffffff"
+          />
+        ) : roleType?.includes("지원") ? (
+          <path
+            d="M 23 17.5 V28.5 M 17.5 23 H28.5"
+            stroke="#ffffff"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+        ) : (
+          /* 만능형 5-point star */
+          <polygon
+            points="23,16 24.9,20.4 29.6,20.8 26,23.9 27.1,28.5 23,26 18.9,28.5 20,23.9 16.4,20.8 21.1,20.4"
+            fill="none"
+            stroke="#ffffff"
+            strokeWidth="1.7"
+            strokeLinejoin="round"
+          />
+        )}
+      </svg>
+    </div>
+  );
+}
+
 /** 불사 (Immortality): Wide two-layer spinning fiery red-orange ground aura (back ring z-0 + front wrap z-20) */
 function ImmortalityGroundAura() {
   return (
@@ -490,69 +603,94 @@ export default function BattleStage25D({
           </div>
         )}
 
-        {/* Hero Overhead Bars: 1) Shield (top) -> 2) HP (middle) -> 3) Purple Awakening Gauge (bottom) */}
-        <div className="w-[104px] lg:w-[120px] mb-1 space-y-[3px] relative z-20">
-          {/* Top: Shield Bar (보호막) */}
-          <div
-            title={u.shield > 0 ? `보호막 ${u.shield.toLocaleString()}` : "보호막 없음"}
-            className="h-2 w-full rounded-sm bg-slate-900/80 border border-slate-600/80 overflow-hidden shadow-sm"
-          >
-            {u.shield > 0 && (
-              <div
-                className="h-full bg-gradient-to-r from-sky-200 via-cyan-100 to-white shadow-[0_0_6px_rgba(186,230,253,0.95)] transition-all duration-100"
-                style={{ width: `${Math.max(4, shieldPct)}%` }}
-              />
-            )}
-          </div>
+        {/* Hero Overhead Bars with Left Role/Transcendence Crest: Shield -> HP -> Purple Awakening + Lv.30 */}
+        {(() => {
+          const tr = u.transcendence ?? 0;
+          const hpBorderClass =
+            tr >= 12
+              ? "border-amber-300 ring-1 ring-amber-500/80"
+              : tr >= 6
+                ? "border-sky-200 ring-1 ring-sky-400/80"
+                : "border-slate-300 ring-1 ring-slate-600";
+          return (
+            <div className="mb-1 relative z-20 flex flex-col items-center">
+              <div className="flex items-center">
+                <RoleTranscendenceCrest roleType={u.roleType} transcendence={tr} />
+                <div className="w-[104px] lg:w-[116px] space-y-[3px]">
+                  {/* Top: Shield Bar (보호막) */}
+                  <div
+                    title={u.shield > 0 ? `보호막 ${u.shield.toLocaleString()}` : "보호막 없음"}
+                    className="h-1.5 w-full rounded-sm bg-slate-900/85 border border-slate-500/80 overflow-hidden shadow-sm"
+                  >
+                    {u.shield > 0 && (
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-200 via-cyan-100 to-white shadow-[0_0_6px_rgba(186,230,253,0.95)] transition-all duration-100"
+                        style={{ width: `${Math.max(4, shieldPct)}%` }}
+                      />
+                    )}
+                  </div>
 
-          {/* Middle: Thick HP Bar (생명력) */}
-          <div
-            title={`생명력 ${u.hp.toLocaleString()} / ${u.maxHp.toLocaleString()}`}
-            className="relative h-3.5 w-full rounded-sm bg-slate-900 border-2 border-slate-950 overflow-hidden shadow-md"
-          >
-            <div
-              className={`h-full transition-all duration-100 ${
-                side === "ally"
-                  ? "bg-gradient-to-r from-emerald-500 to-emerald-400"
-                  : "bg-gradient-to-r from-rose-600 to-rose-400"
-              }`}
-              style={{ width: `${hpPct}%` }}
-            />
-          </div>
+                  {/* Middle: Thick HP Bar (생명력) with Transcendence Border */}
+                  <div
+                    title={`생명력 ${u.hp.toLocaleString()} / ${u.maxHp.toLocaleString()}`}
+                    className={`relative h-3.5 w-full rounded-full bg-slate-900 border-2 ${hpBorderClass} overflow-hidden shadow-md`}
+                  >
+                    <div
+                      className={`h-full transition-all duration-100 ${
+                        side === "ally"
+                          ? "bg-gradient-to-r from-emerald-500 to-emerald-400"
+                          : "bg-gradient-to-r from-rose-600 to-rose-400"
+                      }`}
+                      style={{ width: `${hpPct}%` }}
+                    />
+                  </div>
 
-          {/* Bottom: Purple Awakening Gauge Bar (각성 게이지) */}
-          <div
-            title={u.awakeningMax > 0 ? `각성 게이지 ${awPct}%` : "각성 게이지"}
-            className="h-2 w-full rounded-sm bg-slate-900/90 border border-purple-900/80 overflow-hidden shadow-sm"
-          >
-            {u.awakeningMax > 0 && (
-              <div
-                className={`h-full transition-all duration-100 ${
-                  awFull
-                    ? "bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.95)]"
-                    : "bg-purple-500"
-                }`}
-                style={{ width: `${awPct}%` }}
-              />
-            )}
-          </div>
-        </div>
+                  {/* Bottom: Purple Awakening Gauge Bar (각성 게이지) */}
+                  <div
+                    title={u.awakeningMax > 0 ? `각성 게이지 ${awPct}%` : "각성 게이지"}
+                    className={`h-2 w-full rounded-full bg-slate-900/95 border ${hpBorderClass} overflow-hidden shadow-sm`}
+                  >
+                    {u.awakeningMax > 0 && (
+                      <div
+                        className={`h-full transition-all duration-100 ${
+                          awFull
+                            ? "bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.95)]"
+                            : "bg-purple-500"
+                        }`}
+                        style={{ width: `${awPct}%` }}
+                      />
+                    )}
+                  </div>
+                </div>
+              </div>
+              <span className="mt-0.5 text-xs font-black text-white drop-shadow-[0_1.5px_3px_rgba(0,0,0,0.98)] leading-none">
+                Lv. 30
+              </span>
+            </div>
+          );
+        })()}
 
-        {/* Borderless Transparent-Alpha Hero Cutout ("누끼") + Ground Auras + Indomitable Sphere */}
-        <div className="relative w-[108px] h-[108px] lg:w-[124px] lg:h-[124px] flex items-end justify-center">
+        {/* Soft-Faded Vertical-Oval Hero Cutout + Ground Auras + Indomitable Sphere */}
+        <div className="relative w-[108px] h-[116px] lg:w-[124px] lg:h-[132px] flex items-end justify-center">
           {/* Ground Auras under hero feet */}
           {showEmeraldAura && <FieldEmeraldGroundAura />}
           {showImmortalityAura && <ImmortalityGroundAura />}
 
-          {/* Ground Contact Shadow */}
-          <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-24 h-3.5 rounded-full bg-slate-900/35 blur-[4px] pointer-events-none z-0" />
+          {/* Soft Elliptical Ground Shadow */}
+          <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-28 h-4 rounded-full bg-slate-950/45 blur-[5px] pointer-events-none z-0" />
 
-          {/* Transparent Hero Cutout */}
+          {/* Hero Cutout with Tall Vertical-Oval Soft Alpha Mask (eliminates flat horizontal bust bottom) */}
           {u.imagePath ? (
             <img
               src={u.imagePath}
               alt={u.name}
-              style={{ filter: cutoutDropShadow }}
+              style={{
+                filter: cutoutDropShadow,
+                WebkitMaskImage:
+                  "radial-gradient(ellipse 52% 58% at 50% 42%, #000 64%, transparent 98%)",
+                maskImage:
+                  "radial-gradient(ellipse 52% 58% at 50% 42%, #000 64%, transparent 98%)",
+              }}
               className={`relative z-10 w-full h-full object-contain object-bottom transition-all ${
                 isFreshHit ? "brightness-125" : ""
               }`}
@@ -654,20 +792,23 @@ export default function BattleStage25D({
           </div>
         </div>
 
-        {/* Top-Center: Ally HP Bar + Leader Portrait | Prominent MM:SS Clock | Enemy Leader Portrait + HP Bar */}
-        <div className="flex items-center justify-center gap-3">
-          {/* Ally Team HP & Speed */}
-          <div className="flex flex-col items-end gap-1 w-[140px] sm:w-[190px]">
-            <div className="w-full h-4 rounded-l-full rounded-r-sm bg-slate-950 border border-slate-400/80 overflow-hidden shadow-inner">
+        {/* Top-Center: Sleek Tapered Ally HP Bar + Leader Portrait | MM:SS Clock | Enemy Leader Portrait + Tapered HP Bar */}
+        <div className="flex items-center justify-center gap-2.5">
+          {/* Ally Team Tapered HP & Integrated Speed */}
+          <div className="flex flex-col items-end gap-1 w-[155px] sm:w-[220px]">
+            <div
+              className="w-full h-4 bg-slate-950/90 border border-slate-300/80 overflow-hidden shadow-inner"
+              style={{ clipPath: "polygon(3% 0, 100% 0, 100% 100%, 0 100%)" }}
+            >
               <div
                 className="h-full ml-auto bg-gradient-to-l from-blue-500 via-sky-400 to-cyan-100 transition-all duration-150"
                 style={{ width: `${allyHpPct}%` }}
               />
             </div>
             <div className="flex items-center gap-2 text-xs font-black tabular-nums">
-              <span className="text-slate-200">{allyHpPct}%</span>
-              <span className="px-2 py-0.5 rounded bg-blue-950/90 border border-blue-400/70 text-blue-100">
-                ⚡ 속공 {allyTeamSpeed}
+              <span className="text-slate-200">아군 {allyHpPct}%</span>
+              <span className="px-2 py-0.5 rounded-full bg-slate-950/85 border border-blue-400/70 text-blue-200">
+                ⚡ {allyTeamSpeed}
               </span>
             </div>
           </div>
@@ -719,19 +860,22 @@ export default function BattleStage25D({
             </div>
           )}
 
-          {/* Enemy Team HP & Speed */}
-          <div className="flex flex-col items-start gap-1 w-[140px] sm:w-[190px]">
-            <div className="w-full h-4 rounded-r-full rounded-l-sm bg-slate-950 border border-slate-400/80 overflow-hidden shadow-inner">
+          {/* Enemy Team Tapered HP & Integrated Speed */}
+          <div className="flex flex-col items-start gap-1 w-[155px] sm:w-[220px]">
+            <div
+              className="w-full h-4 bg-slate-950/90 border border-slate-300/80 overflow-hidden shadow-inner"
+              style={{ clipPath: "polygon(0 0, 97% 0, 100% 100%, 0 100%)" }}
+            >
               <div
                 className="h-full bg-gradient-to-r from-red-600 via-rose-500 to-rose-300 transition-all duration-150"
                 style={{ width: `${enemyHpPct}%` }}
               />
             </div>
             <div className="flex items-center gap-2 text-xs font-black tabular-nums">
-              <span className="px-2 py-0.5 rounded bg-red-950/90 border border-red-400/70 text-red-100">
-                ⚡ 속공 {enemyTeamSpeed}
+              <span className="px-2 py-0.5 rounded-full bg-slate-950/85 border border-red-400/70 text-red-200">
+                ⚡ {enemyTeamSpeed}
               </span>
-              <span className="text-slate-200">{enemyHpPct}%</span>
+              <span className="text-slate-200">적군 {enemyHpPct}%</span>
             </div>
           </div>
         </div>
@@ -896,15 +1040,22 @@ export default function BattleStage25D({
               : "border-rose-300 shadow-[0_0_28px_rgba(251,113,133,0.65)]";
 
           return (
-            <div
-              style={{
-                transform: `translateY(-50%) translateX(${slideX}%)`,
-                opacity: cutInMotion.opacity,
-              }}
-              className={`absolute top-1/2 z-30 pointer-events-none select-none flex flex-col will-change-transform ${
-                isAllyCutIn ? "left-0 items-start" : "right-0 items-end"
-              }`}
-            >
+            <>
+              {/* Subtle arena backdrop dim during 3.0s cut-in */}
+              <div
+                style={{ opacity: cutInMotion.opacity }}
+                className="absolute inset-0 z-25 bg-slate-950/35 pointer-events-none"
+                aria-hidden="true"
+              />
+              <div
+                style={{
+                  transform: `translateY(-50%) translateX(${slideX}%)`,
+                  opacity: cutInMotion.opacity,
+                }}
+                className={`absolute top-1/2 z-30 pointer-events-none select-none flex flex-col will-change-transform ${
+                  isAllyCutIn ? "left-0 items-start" : "right-0 items-end"
+                }`}
+              >
               {/* Large Transparent Hero Cutout anchored to Left (Ally) or Right (Enemy) */}
               <div
                 className={`relative z-20 ${
@@ -978,7 +1129,8 @@ export default function BattleStage25D({
                   {subtitle}
                 </div>
               )}
-            </div>
+              </div>
+            </>
           );
         })()}
       </div>

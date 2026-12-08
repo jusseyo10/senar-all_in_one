@@ -634,6 +634,8 @@ export interface UnitMiniSnapshot {
   row: "front" | "back";
   name: string;
   imagePath: string | null;
+  transcendence?: number;
+  roleType?: string;
   alive: boolean;
   hp: number;
   maxHp: number;
