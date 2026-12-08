@@ -642,7 +642,7 @@ export default function BattleStage25D({
                   {/* Top: Shield Bar (보호막) */}
                   <div
                     title={u.shield > 0 ? `보호막 ${u.shield.toLocaleString()}` : "보호막 없음"}
-                    className="h-1.5 w-full rounded-sm bg-slate-900/85 border border-slate-500/80 overflow-hidden shadow-sm"
+                    className="h-2.5 lg:h-3 w-full rounded-sm bg-slate-900/85 border border-slate-400/90 overflow-hidden shadow-sm"
                   >
                     {u.shield > 0 && (
                       <div
@@ -743,12 +743,7 @@ export default function BattleStage25D({
           )}
         </div>
 
-        {/* Unit Name (Crisp High-Contrast on Bright Arena) */}
-        <div className="mt-1.5 px-2.5 py-0.5 rounded-md bg-slate-900/80 text-white text-sm font-extrabold truncate max-w-[124px] shadow-sm relative z-20">
-          {u.name}
-        </div>
-
-        {/* Compact Special & FIFO Badges (text-xs minimum, no tiny fonts) */}
+        {/* Compact Special & FIFO Badges (hero name hidden on battlefield; text-xs minimum) */}
         {(specialTags.length > 0 || u.fifoBadges.length > 0) && (
           <div className="mt-1 flex flex-wrap justify-center gap-1 max-w-[136px]">
             {specialTags.slice(0, 2).map((t, idx) => (
@@ -921,7 +916,7 @@ export default function BattleStage25D({
       </div>
 
       {/* Main 2.5D Bright Sunlit Stone / Lavender-Gray Arena Viewport (generous top headroom for CRIT+WEAK popups) */}
-      <div className="relative min-h-[640px] lg:min-h-[680px] flex items-center justify-center px-4 sm:px-8 pt-24 pb-10 overflow-hidden">
+      <div className="relative min-h-[640px] lg:min-h-[680px] flex items-center justify-center px-6 sm:px-8 lg:px-14 pt-24 pb-10 overflow-hidden">
         {/* Bright Atmospheric Sunlight & Soft Side Tints (clean uncluttered arena, no slanted floor board) */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[540px] h-72 rounded-full bg-white/55 blur-3xl" />
@@ -1009,15 +1004,15 @@ export default function BattleStage25D({
           ) => {
             return (
               <div
-                className={`flex flex-col items-center -space-y-4 lg:-space-y-3 ${
+                className={`flex flex-col items-center -space-y-8 lg:-space-y-7 ${
                   row === "front" ? "translate-y-4" : "-translate-y-2"
                 }`}
               >
                 {slots.map((slotNum, idx) => {
                   const unit = rowUnits.find((u) => u.slot === slotNum);
-                  // True 2.5D perspective slant: bottom slots closer to center, top slots further apart (mirrored for enemy)
+                  // Top closer to center, bottom further apart (mirrored for enemy)
                   const centerIdx = (slots.length - 1) / 2;
-                  const stepOffset = (idx - centerIdx) * 20;
+                  const stepOffset = (centerIdx - idx) * 20;
                   const staggerX = side === "ally" ? stepOffset : -stepOffset;
                   return (
                     <div
@@ -1029,13 +1024,13 @@ export default function BattleStage25D({
                         transform: `translateX(${staggerX}px)`,
                         zIndex: 10 + idx,
                       }}
-                      className="relative flex items-center justify-center min-h-[144px] lg:min-h-[154px]"
+                      className="relative flex items-center justify-center min-h-[124px] lg:min-h-[132px]"
                     >
                       {unit ? (
                         renderStandee(unit, side)
                       ) : (
                         <div
-                          className="w-[116px] lg:w-[132px] h-[144px] lg:h-[154px] pointer-events-none"
+                          className="w-[116px] lg:w-[132px] h-[124px] lg:h-[132px] pointer-events-none"
                           aria-hidden="true"
                         />
                       )}
@@ -1052,7 +1047,7 @@ export default function BattleStage25D({
           const enemyBackSlots = descRange(enemyDims.front + 1, enemyDims.back);
 
           return (
-            <div className="relative z-10 flex-1 grid grid-cols-2 gap-24 lg:gap-48 items-center max-w-7xl mx-auto">
+            <div className="relative z-10 flex-1 grid grid-cols-2 gap-28 lg:gap-64 items-center max-w-none mx-auto">
               {/* Ally Side (Left: Back Column Left -> Front Column Right; slots bottom-to-top) */}
               <div className="flex items-center justify-center gap-8 sm:gap-12">
                 {renderFormationColumn(allyBackSlots, allyBack, "ally", "back")}

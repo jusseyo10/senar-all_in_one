@@ -344,6 +344,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         : 5.0;
 
     // Find contiguous skill window [winStart .. winEnd]
+    // Walk backward to include `[스킬 차례]` (`turn_start`) or the start of this skill/chain cast.
     let winStart = i;
     while (
       winStart > 0 &&
@@ -352,9 +353,19 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       logs[winStart - 1].kind !== "turn_start" &&
       logs[winStart - 1].kind !== "init" &&
       logs[winStart - 1].kind !== "end" &&
-      logs[winStart - 1].kind !== "death" &&
+      logs[winStart - 1].kind !== "basic" &&
+      logs[winStart - 1].kind !== "counter" &&
       logs[winStart - 1].kind !== "survival" &&
       logs[winStart - 1].kind !== "chain"
+    ) {
+      winStart--;
+    }
+    if (
+      winStart > 0 &&
+      durations[winStart - 1] <= 0.0001 &&
+      !handledSkillIndices.has(winStart - 1) &&
+      logs[winStart - 1].kind === "turn_start" &&
+      logs[winStart - 1].title.includes("[스킬 차례]")
     ) {
       winStart--;
     }
@@ -386,22 +397,29 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     }
 
     const K = dmgIndices.length;
-    // Exact calibrated timing budgets (do NOT subtract dot/hot/pre from skill damage blocks):
-    // - `skill1`: 4.5s base (3.0s cut-in + 1.5s damage) + 1.0s per extra split damage block
-    // - `skill2`: 5.0s base (3.0s cut-in + 2.0s damage) + 1.0s per extra split damage block
-    // - `awakening`: 6.0s base (4.0s cut-in + 2.0s damage) + 1.0s per extra split damage block
-    // - Place the cut-in at `winStart` (declaration / start of skill window) with `preWindowLog`
-    //   so ALL hero HP/shield/buff/HP-swap states stay 100% frozen during the cut-in!
+    // Exact calibrated timing budgets:
+    // - Cut-in pauses on `[스킬 차례]` (`winStart`) with `cutInPreLog = logs[winStart - 1]` so ALL hero state stays 100% frozen.
+    // - After `[스킬 차례]`, `[행동] 스킬 선언` + any `Pre` logs (`[winStart + 1 .. dmgIndices[0] - 1]`) step forward at 0.05s each.
+    // - Then Damage Block(s) pause for the remaining budget (`1.0s` normal, `2.0s` awakening, or `1.0s` + rem for K >= 2),
+    //   dropping hero HP/shield bars simultaneously inside `[seg.startSec, seg.endSec]`.
     const preWindowLog = logs[Math.max(0, winStart - 1)];
+    const preIndices: number[] = [];
+    for (let m = winStart + 1; m < dmgIndices[0]; m++) {
+      preIndices.push(m);
+    }
+    const preSec = preIndices.length * VISUAL_MICRO_STEP_SEC;
     const totalBudget = Math.max(rawBudget, baseSkillBudget + Math.max(0, K - 1) * 1.0);
     const baseCutInSec = isAwakeningSkill ? AWAKENING_CUTIN_DURATION_SEC : SKILL_CUTIN_DURATION_SEC;
     const cutInSec = Math.max(1.0, baseCutInSec - Math.max(0, K - 1) * 1.0);
-    const remDmg = Math.max(0.3, totalBudget - cutInSec);
+    const remDmg = Math.max(0.3, totalBudget - cutInSec - preSec);
 
     // Redistribute budget across [winStart .. winEnd]
     for (let m = winStart; m <= winEnd; m++) {
       handledSkillIndices.add(m);
       durations[m] = 0;
+    }
+    for (const m of preIndices) {
+      durations[m] = VISUAL_MICRO_STEP_SEC;
     }
 
     const cutInHostIdx = winStart;
