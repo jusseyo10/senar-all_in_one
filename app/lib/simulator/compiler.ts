@@ -3025,6 +3025,8 @@ function compileHeroSurvivalAndPassives(params: {
   // Merge Main & Refined Ring Survival (never duplicate, highest grade wins!)
   // 반지 종류·수치는 DB 반지 설명(effect_text_6star)에서 읽음 (장신구 이름·성급 표 안 씀, 2026-12-07).
   // 사용자 2026-12-06: 권능 반지 보호막 = 발동 시점 공격력 N% [해제불가]. 설명 문형이 다르면 생존 효과 없음
+  // 영웅 자신의 권능(팔라누스 등)이 있으면 반지 권능은 안 씀 → 반지 보호막도 없음 (사용자 2026-12-08)
+  const heroAuthority = Boolean(survival.authority);
   for (const rg of [params.mainAccText, params.refAccText]) {
     const txt = String(rg || "");
     if (!txt) continue;
@@ -3035,7 +3037,7 @@ function compileHeroSurvivalAndPassives(params: {
       const ratio = Number(auth[1]) / 100;
       const turns = Number(auth[2]);
       const undisp = /\[\s*해제\s*불가\s*\]/.test(txt);
-      if (!survival.authority || ratio > survival.authority.shieldAtkRatio) {
+      if (!heroAuthority && (!survival.authority || ratio > survival.authority.shieldAtkRatio)) {
         survival.authority = { shieldAtkRatio: ratio, shieldTurns: turns, ...(undisp ? { shieldUndispellable: true } : {}) };
       }
     } else if (rev) {

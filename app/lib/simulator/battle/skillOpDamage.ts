@@ -292,7 +292,7 @@ export function opRowSplashDamage(r: SkillOpRun): void {
     caster, skill, ctx, reasonTag, powerScale, baseTitle, hasAttackPortion, hitTargets, killedTargets,
     splashKilled, microSpecs
   } = r;
-  // 주 대상과 같은 열 적군 피해 (Mac2): DB 의 두 번째 피해 op 가 이 '-데미지' 를 가져가 macro_2 안 원문 순서(홍염 → 피해)로 실행
+  // 주 대상과 같은 열 적군 피해 (Mac2, 주 대상 포함: 사용자 2026-12-08 스파이크 1스 인게임): DB 의 두 번째 피해 op 가 이 '-데미지' 를 가져가 macro_2 안 원문 순서(홍염 → 피해)로 실행
   const splash = skill.rowSplash;
   if (hasAttackPortion && splash && r.isSingleTargetSkill) {
     microSpecs.push({
@@ -300,7 +300,7 @@ export function opRowSplashDamage(r: SkillOpRun): void {
       runPart: (notes) => {
         const main = r.orderedEnemyTargets[0];
         if (!main) return;
-        const rowTargets = ctx.getAliveSide(main.spec.side).filter((u) => u.spec.unitId !== main.spec.unitId && u.spec.row === main.spec.row);
+        const rowTargets = ctx.getAliveSide(main.spec.side).filter((u) => u.spec.row === main.spec.row);
         if (rowTargets.length === 0) return;
         const breakdowns: DamageBreakdown[] = [];
         const stackQueue: Array<{ unit: UnitState; run: () => void }> = [];

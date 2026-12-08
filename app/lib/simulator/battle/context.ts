@@ -57,9 +57,7 @@ export interface BattleQueue {
   opRanAction: boolean;
   activeStackQueue: Array<{ unit: UnitState; run: () => void }> | null;
   currentMacroEnd: Array<() => void> | null;
-  /** 지금 macro op 뒤에 같은 행동의 피해 macro 가 더 남았나: 그러면 HP N% 이하·권능 후속(settle_hp)은 이 macro 끝에 (사용자 2026-12-08) */
-  laterDamageInAction: boolean;
-  /** macro 끝 목록 실행 (권능 → HP N% 이하·권능 후속 → 방호·링크 전이 피해 순, 사용자 2026-12-08) */
+  /** macro 끝 목록 실행 (권능·권능 보호막 등 → 방호·링크 전이 피해 순) */
   drainMacroEnd: (q: Array<() => void>) => void;
   currentSkillEnd: Array<() => void> | null;
   SCOPE_EQ: true;

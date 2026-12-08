@@ -22,10 +22,10 @@ export function setCatalog(raw: any) {
   };
 }
 
-/** "윤건" = 각성 6초월, "파이:6성" = 6성 6초월, "파이:각성:2" = 각성 2초월 */
+/** "윤건" = 각성 6초월, "파이:6성" = 6성 6초월, "파이:각성:2" = 각성 2초월, "팔라누스:각성:6:권능의 반지" = 장신구(base_name, 6등급) */
 function member(spec: string) {
-  const [name, form = "각성", tr = "6"] = spec.split(":");
-  return { heroId: "", heroName: name, form, transcendence: Number(tr), mainAccName: "", refAccName: "", position: "전열" };
+  const [name, form = "각성", tr = "6", acc = ""] = spec.split(":");
+  return { heroId: "", heroName: name, form, transcendence: Number(tr), mainAccName: acc, refAccName: "", position: "전열" };
 }
 function teamConfig(specs: string[], side: string) {
   const one = (part: string[]) => {
