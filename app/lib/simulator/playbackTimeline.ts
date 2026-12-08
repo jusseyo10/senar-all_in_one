@@ -280,9 +280,11 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const currElapsed = Math.max(prevElapsed, log.elapsedSec);
     const delta = Math.max(0, currElapsed - prevElapsed);
 
+    let assignedSelf = false;
     if (delta > 0.0001) {
       if (isPreElapsedLog(log)) {
         durations[i] += delta;
+        assignedSelf = true;
       } else if (log.kind === "cc_skip") {
         // CC skip takes 0s visual duration
       } else if (bestActionIdx >= 0) {
@@ -291,15 +293,18 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         bestActionPrio = 0;
       } else if (actionPriority(log) > 0) {
         durations[i] += delta;
+        assignedSelf = true;
       }
     }
 
     prevElapsed = currElapsed;
 
-    const prio = actionPriority(log);
-    if (prio > 0 && prio > bestActionPrio) {
-      bestActionIdx = i;
-      bestActionPrio = prio;
+    if (!assignedSelf) {
+      const prio = actionPriority(log);
+      if (prio > 0 && prio > bestActionPrio) {
+        bestActionIdx = i;
+        bestActionPrio = prio;
+      }
     }
   }
 
@@ -319,8 +324,16 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   for (let i = 0; i < logs.length; i++) {
     if (handledSkillIndices.has(i)) continue;
     const log = logs[i];
-    const budget = durations[i];
-    if (!log.skillMeta?.isCutInSkill || budget < 4.5) continue;
+    if (!log.skillMeta?.isCutInSkill) continue;
+    const isChainOrNestedCutIn = log.kind === "chain" || (log.depth ?? 0) > 0;
+    const rawBudget = durations[i];
+    if (rawBudget < 4.5 && !isChainOrNestedCutIn) continue;
+    const budget =
+      rawBudget >= 4.5
+        ? rawBudget
+        : log.skillMeta.skillSlot === "awakening"
+          ? 6.0
+          : 5.0;
 
     // Find contiguous skill window [winStart .. winEnd]
     let winStart = i;
@@ -332,7 +345,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       logs[winStart - 1].kind !== "init" &&
       logs[winStart - 1].kind !== "end" &&
       logs[winStart - 1].kind !== "death" &&
-      logs[winStart - 1].kind !== "survival"
+      logs[winStart - 1].kind !== "survival" &&
+      logs[winStart - 1].kind !== "chain"
     ) {
       winStart--;
     }
@@ -347,7 +361,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       logs[winEnd + 1].kind !== "death" &&
       logs[winEnd + 1].kind !== "basic" &&
       logs[winEnd + 1].kind !== "counter" &&
-      logs[winEnd + 1].kind !== "survival"
+      logs[winEnd + 1].kind !== "survival" &&
+      logs[winEnd + 1].kind !== "chain"
     ) {
       winEnd++;
     }
@@ -431,14 +446,14 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     });
     stepTimeSec.set(log.stepIdx, endSec);
 
-    if (log.kind === "skill") {
-      const aw = isAwakeningLog(log);
+    if (log.kind === "skill" || Boolean(log.skillMeta?.isCutInSkill)) {
+      const aw = isAwakeningLog(log) || log.skillMeta?.skillSlot === "awakening";
       markers.push({
         stepIdx: log.stepIdx,
         timeSec: startSec,
         kind: aw ? "awakening" : "skill",
         side: log.actorSide,
-        label: extractSkillName(log) ?? log.title,
+        label: log.skillMeta?.skillName ?? extractSkillName(log) ?? log.title,
       });
     } else if (log.kind === "survival" && /(?:부활|불굴|불사)/.test(log.title) && !/감소/.test(log.title)) {
       markers.push({
@@ -832,9 +847,10 @@ export function sampleTimelineAt(
 
   const breakdowns = currLog.breakdowns ?? [];
   const maxHitCount = Math.max(1, breakdowns.length);
-  const aw = isAwakeningLog(currLog);
-  const isSkill = currLog.kind === "skill";
-  const isBasicOrCounter = currLog.kind === "basic";
+  const activeSkillMeta = seg.cutInSkillMeta ?? currLog.skillMeta;
+  const aw = isAwakeningLog(currLog) || activeSkillMeta?.skillSlot === "awakening";
+  const isSkill = currLog.kind === "skill" || Boolean(activeSkillMeta?.isCutInSkill);
+  const isBasicOrCounter = currLog.kind === "basic" || currLog.kind === "counter";
   const isSurvival = currLog.kind === "survival";
 
   return {

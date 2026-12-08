@@ -914,8 +914,8 @@ export default function BattleStage25D({
         </div>
       </div>
 
-      {/* Main 2.5D Bright Sunlit Stone / Lavender-Gray Arena Viewport */}
-      <div className="relative min-h-[580px] lg:min-h-[640px] flex items-center justify-center px-4 sm:px-8 pt-12 pb-8 overflow-hidden">
+      {/* Main 2.5D Bright Sunlit Stone / Lavender-Gray Arena Viewport (generous top headroom for CRIT+WEAK popups) */}
+      <div className="relative min-h-[640px] lg:min-h-[680px] flex items-center justify-center px-4 sm:px-8 pt-24 pb-10 overflow-hidden">
         {/* Bright Atmospheric Sunlight & Soft Side Tints */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[540px] h-72 rounded-full bg-white/55 blur-3xl" />
@@ -1015,33 +1015,35 @@ export default function BattleStage25D({
             side: "ally" | "enemy",
             row: "front" | "back",
           ) => {
-            const compact = slots.length >= 4;
             return (
               <div
-                className={`flex flex-col items-center ${
+                className={`flex flex-col items-center -space-y-4 lg:-space-y-3 ${
                   row === "front" ? "translate-y-4" : "-translate-y-2"
-                } ${compact ? "gap-2.5" : "gap-6"}`}
+                }`}
               >
                 {slots.map((slotNum, idx) => {
                   const unit = rowUnits.find((u) => u.slot === slotNum);
-                  // Subtle 2.5D diagonal stagger: bottom slots sit slightly forward toward center, mirrored for enemy
-                  const distFromBottom = slots.length - 1 - idx;
-                  const staggerMagnitude = (slots.length - 1) * 5 - distFromBottom * 10;
-                  const staggerX = side === "ally" ? staggerMagnitude : -staggerMagnitude;
+                  // Compact uniform diagonal slant: top slots tucked inward/back, bottom slots forward/outward (mirrored for enemy)
+                  const centerIdx = (slots.length - 1) / 2;
+                  const stepOffset = (idx - centerIdx) * 18;
+                  const staggerX = side === "ally" ? stepOffset : -stepOffset;
                   return (
                     <div
                       key={`${side}-${row}-slot-${slotNum}`}
                       data-formation-slot={slotNum}
                       data-formation-row={row}
                       data-empty-slot={unit ? "false" : "true"}
-                      style={{ transform: `translateX(${staggerX}px)` }}
-                      className="flex items-center justify-center"
+                      style={{
+                        transform: `translateX(${staggerX}px)`,
+                        zIndex: 10 + idx,
+                      }}
+                      className="relative flex items-center justify-center min-h-[144px] lg:min-h-[154px]"
                     >
                       {unit ? (
                         renderStandee(unit, side)
                       ) : (
                         <div
-                          className="w-[116px] lg:w-[132px] h-[168px] lg:h-[184px] pointer-events-none"
+                          className="w-[116px] lg:w-[132px] h-[144px] lg:h-[154px] pointer-events-none"
                           aria-hidden="true"
                         />
                       )}
