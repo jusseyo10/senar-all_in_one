@@ -30,6 +30,8 @@ export interface TimelineSegment {
   cutInSkillMeta?: BattleEventLog["skillMeta"];
   /** Pre-skill snapshot log immediately before the skill window starts (used to freeze ALL hero HP/shield/buff/HP-swap state during cut-in) */
   cutInPreLog?: BattleEventLog;
+  /** Pre-basic-turn snapshot log so `basicTurnQueue` keeps the attacking unit at head until the basic-attack damage block begins */
+  basicQueuePreLog?: BattleEventLog;
   /** Post-cast skill snapshot log (first damage/effect log of the skill, used to start cooldowns immediately when cut-in begins) */
   cutInPostLog?: BattleEventLog;
   /** Elapsed seconds already ticked in this skill window before this segment starts (keeps cooldown countdown 100% continuous from cut-in -> Pre -> damage) */
@@ -358,6 +360,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   const cutInSkillMetas = new Array<BattleEventLog["skillMeta"] | undefined>(logs.length).fill(undefined);
   const cutInPreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const cutInPostLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
+  const basicQueuePreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const cooldownTickOffsets = new Array<number | undefined>(logs.length).fill(undefined);
   const firstSkillDamageIndices = new Set<number>();
   const handledSkillIndices = new Set<number>();
@@ -518,6 +521,23 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     }
 
     if (declIdx >= 0) {
+      // Find the log immediately before this basic turn started (where the attacking unit is still at head index 0)
+      let turnHeadIdx = declIdx;
+      while (
+        turnHeadIdx > 0 &&
+        !handledSkillIndices.has(turnHeadIdx - 1) &&
+        logs[turnHeadIdx - 1].kind !== "basic" &&
+        logs[turnHeadIdx - 1].kind !== "skill" &&
+        logs[turnHeadIdx - 1].kind !== "end"
+      ) {
+        turnHeadIdx--;
+        if (logs[turnHeadIdx].kind === "turn_start") break;
+      }
+      const preBasicLog = logs[Math.max(0, turnHeadIdx - 1)];
+      for (let m = turnHeadIdx; m < i; m++) {
+        basicQueuePreLogs[m] = preBasicLog;
+      }
+
       handledSkillIndices.add(declIdx);
       durations[declIdx] = 1.0;
       for (let m = declIdx + 1; m < i; m++) {
@@ -557,6 +577,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       cutInSkillMeta: cutInSkillMetas[i],
       cutInPreLog: cutInPreLogs[i],
       cutInPostLog: cutInPostLogs[i],
+      basicQueuePreLog: basicQueuePreLogs[i],
       cooldownTickOffsetSec: cooldownTickOffsets[i],
     };
     segments.push(seg);
@@ -629,8 +650,11 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     seg.basicPipsBefore = curBasicPips;
     seg.skillTurnSideBefore = curSkillTurnSide;
 
+    // Only genuine basic-turn attacks (`kind === "basic"` at `depth === 0`) increment hudTurn & basicPips.
+    // Counters/reactions/skills never trigger basic-turn head->tail rotation!
     const isBasicDmg =
-      (log.kind === "basic" || log.kind === "counter") &&
+      log.kind === "basic" &&
+      (log.depth ?? 0) === 0 &&
       (seg.durationSec > 0.05 || Boolean(log.breakdowns && log.breakdowns.length > 0));
     const isSkillDmg = firstSkillDamageIndices.has(i);
 
@@ -1156,9 +1180,13 @@ export function sampleTimelineAt(
     }
   }
 
+  const rawQueueSource =
+    (isCutInActive && seg.cutInPreLog?.basicTurnQueue) ||
+    seg.basicQueuePreLog?.basicTurnQueue ||
+    currLog.basicTurnQueue;
   const basicTurnQueue: string[] =
-    currLog.basicTurnQueue !== undefined
-      ? currLog.basicTurnQueue
+    rawQueueSource !== undefined
+      ? rawQueueSource
       : currLog.snapshot
           .filter((u) => u.alive)
           .sort((a, b) => {
