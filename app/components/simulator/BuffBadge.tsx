@@ -1,7 +1,7 @@
 "use client";
 // 전투 화면 버프·디버프 아이콘 (목업 A 배지 이식, 사용자 2026-12-08). 분류 = lib/simulator/buffClass.ts
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
-import { buffClassLabel } from "@/lib/simulator/buffClass";
+import { abbrevBuffName, buffClassLabel } from "@/lib/simulator/buffClass";
 
 const KIND_COLOR: Record<string, { bg: string; fg: string }> = {
   buff: { bg: "#ddf4ff", fg: "#0969da" },
@@ -35,7 +35,8 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
   };
   const countTxt =
     b.duration === "stack" && b.countLeft !== undefined ? `${b.countBasis === "strike" ? "타격" : "피격"} ${b.countLeft}회` : "";
-  const tail = b.duration === "turn" ? `${b.turns}T` : perm ? "상시" : "";
+  // 상시는 자물쇠·점선·'상시' 칸으로 이미 보이므로 글씨 없음 (사용자 2026-12-08)
+  const tail = b.duration === "turn" ? `${b.turns}T` : "";
   const title = `${b.name}${b.valueText ? ` ${b.valueText}` : ""} · ${buffClassLabel(b)}${
     b.duration === "turn" ? ` · ${b.turns}턴 남음` : ""
   }${countTxt ? ` · 남은 ${countTxt}` : ""}${b.stacks ? ` · ${b.stacks}중첩` : ""}${b.check ? " · 해제가능인데 턴 제한 없음(엔진·DB 확인 필요)" : ""}`;
@@ -51,12 +52,12 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
         </span>
       )}
       <em className="not-italic overflow-hidden text-ellipsis">
-        {b.name}
+        {abbrevBuffName(b.name)}
         {b.valueText ? ` ${b.valueText}` : ""}
       </em>
       {countTxt && <span className="font-extrabold tabular-nums">[{countTxt}]</span>}
       {tail && (
-        <span className="font-extrabold tabular-nums" style={perm ? { color: "#59636e" } : undefined}>
+        <span className="font-extrabold tabular-nums">
           {tail}
         </span>
       )}
@@ -68,7 +69,7 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
 /** 아이콘 뜻 (목업 A 범례) */
 export function BuffBadgeLegend() {
   const rows: Array<[BuffBadgeView, string]> = [
-    [{ name: "효과 적중 증가", valueText: "+49%", kind: "buff", undispellable: true, duration: "permanent" }, "해제불가 · 상시: 점선 테두리 + 자물쇠, '상시'"],
+    [{ name: "효과 적중 증가", valueText: "+49%", kind: "buff", undispellable: true, duration: "permanent" }, "해제불가 · 상시: 점선 테두리 + 자물쇠"],
     [{ name: "우위", kind: "buff", undispellable: true, duration: "turn", turns: 2 }, "해제불가 · 턴제: 실선 테두리 + 자물쇠, 남은 턴"],
     [{ name: "피해 무효화", kind: "buff", undispellable: true, duration: "stack", countLeft: 3, countBasis: "hit" }, "해제불가 · 스택형(피격 횟수): [피격 N회] + 자물쇠"],
     [{ name: "방어력 감소", valueText: "-36%", kind: "debuff", undispellable: false, duration: "turn", turns: 2 }, "해제가능 · 턴제: 기본 모양"],

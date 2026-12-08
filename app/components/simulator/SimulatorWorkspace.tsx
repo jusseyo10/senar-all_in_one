@@ -2,7 +2,8 @@
 
 import { QueueLanes } from "./QueueLanes";
 import { BuffBadge, BuffBadgeLegend } from "./BuffBadge";
-import { unitBuffBadges } from "@/lib/simulator/buffClass";
+import { splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
+import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
@@ -2377,57 +2378,56 @@ export default function SimulatorWorkspace({
                                       </div>
                                     )}
 
-                                    {/* Badges: 일반(상시·스택형) / 일반(턴제) / 전장 3칸 구분. 아이콘 = 목업 A 배지 (BuffBadge, 분류 lib/simulator/buffClass.ts) */}
+                                    {/* Badges: 해제가능(위) / 해제불가(스택형·턴제·상시) / 전장 (사용자 2026-12-08). 아이콘 = BuffBadge, 분류 lib/simulator/buffClass.ts */}
                                     {(() => {
                                       const bb = unitBuffBadges(u);
+                                      const sp = splitByDispel([...bb.lasting, ...bb.timed]);
+                                      const stock = (txt: string, cls: string, k: string) => (
+                                        <span key={k} className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${cls}`}>{txt}</span>
+                                      );
+                                      const stackExtra = [
+                                        u.authorityAvailable ? stock("권능 1회", "bg-amber-100 text-amber-800", "auth") : null,
+                                        u.reviveAvailable ? stock("부활 1회", "bg-emerald-100 text-emerald-800", "rev") : null,
+                                        u.indomitableHits > 0 ? stock(`불굴 ${u.indomitableHits}회`, "bg-orange-100 text-orange-800", "ind") : null,
+                                      ].filter(Boolean);
+                                      const turnExtra = u.immortalityTurns > 0 ? [stock(`불사 ${u.immortalityTurns}T`, "bg-amber-100 text-amber-800", "imm")] : [];
+                                      const subRow = (label: string, items: BuffBadgeView[], extra: React.ReactNode[]) => (
+                                        <div className="grid grid-cols-[40px_1fr] items-start gap-1">
+                                          <span className="text-[10px] font-bold text-slate-500 pt-0.5">{label}</span>
+                                          {items.length + extra.length === 0 ? (
+                                            <span className="text-[10px] text-slate-300 pt-0.5">없음</span>
+                                          ) : (
+                                            <div className="flex flex-wrap items-center gap-1">
+                                              {extra}
+                                              {items.map((x, xi) => (
+                                                <BuffBadge key={`${label}_${x.name}_${xi}`} b={x} />
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
                                       return (
                                     <div className="space-y-1.5 mt-2">
-                                      {/* 칸 1: 일반 - 상시·스택형 (턴 제한 없음) */}
-                                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-1.5 space-y-1">
-                                        <div className="text-[10px] font-bold text-slate-600">일반 · 상시 · 스택형</div>
-                                        <div className="flex flex-wrap items-center gap-1">
-                                          {u.authorityAvailable && (
-                                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
-                                              권능 1회
-                                            </span>
-                                          )}
-                                          {u.reviveAvailable && (
-                                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
-                                              부활 1회
-                                            </span>
-                                          )}
-                                          {bb.lasting.map((b, bi) => (
-                                            <BuffBadge key={`last_${b.name}_${bi}`} b={b} />
-                                          ))}
-                                        </div>
-                                      </div>
-
-                                      {/* 칸 2: 일반 - 턴제 (오래된 것 -> 최신 순) */}
-                                      <div className="rounded-lg border border-slate-700/60 bg-slate-900/95 p-1.5 space-y-1">
-                                        <div className="text-[10px] font-bold text-slate-300">
-                                          일반 · 턴제 (오래된 순 → 최신 순)
-                                        </div>
-                                        {bb.timed.length === 0 &&
-                                        u.immortalityTurns === 0 &&
-                                        u.indomitableHits === 0 ? (
-                                          <div className="text-[11px] text-slate-400">적용된 턴제 효과 없음</div>
+                                      {/* 칸 1: 해제가능 (턴제는 오래된 순 → 최신 순) */}
+                                      <div className="rounded-lg border border-sky-200 bg-white p-1.5 space-y-1">
+                                        <div className="text-[10px] font-bold text-sky-700">해제가능</div>
+                                        {sp.dispellable.length === 0 ? (
+                                          <div className="text-[10px] text-slate-300">없음</div>
                                         ) : (
                                           <div className="flex flex-wrap items-center gap-1">
-                                            {u.immortalityTurns > 0 && (
-                                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-amber-500/40 text-[11px] font-semibold">
-                                                불사 {u.immortalityTurns}T
-                                              </span>
-                                            )}
-                                            {u.indomitableHits > 0 && (
-                                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-orange-300 border border-orange-500/40 text-[11px] font-semibold">
-                                                불굴 {u.indomitableHits}회
-                                              </span>
-                                            )}
-                                            {bb.timed.map((b, bi) => (
-                                              <BuffBadge key={`timed_${b.name}_${bi}`} b={b} />
+                                            {sp.dispellable.map((x, xi) => (
+                                              <BuffBadge key={`disp_${x.name}_${xi}`} b={x} />
                                             ))}
                                           </div>
                                         )}
+                                      </div>
+
+                                      {/* 칸 2: 해제불가 = 스택형 · 턴제 · 상시 */}
+                                      <div className="rounded-lg border border-slate-300 bg-slate-50 p-1.5 space-y-1">
+                                        <div className="text-[10px] font-bold text-slate-700">해제불가</div>
+                                        {subRow("스택형", sp.lockedStack, stackExtra)}
+                                        {subRow("턴제", sp.lockedTurn, turnExtra)}
+                                        {subRow("상시", sp.lockedPerm, [])}
                                       </div>
 
                                       {/* 칸 3: 전장 (진형 / 펫) */}

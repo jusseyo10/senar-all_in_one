@@ -87,3 +87,70 @@ export function unitBuffBadges(u: UnitMiniSnapshot): { lasting: BuffBadgeView[];
   }
   return { lasting, timed };
 }
+
+/**
+ * 화면용 줄임말 (사용자 2026-12-08: 나중에 아이콘으로 바꿀 때까지). 예) 치명타 확률 증가 → 치확증, 막기 확률 감소 → 막확감.
+ * 스탯 말만 줄이고 고유명사(영웅 이름·보호막 이름·우위·표식 등)는 그대로. 툴팁에는 원래 이름.
+ */
+const ABBREV: Array<[RegExp, string]> = [
+  [/최대 생명력 비례 /g, "HP비례 "],
+  [/공격력 비례 /g, "공비례 "],
+  [/방어력 비례 /g, "방비례 "],
+  [/치명타 확률/g, "치확"],
+  [/치명타 피해/g, "치피"],
+  [/약점 공격 확률/g, "약확"],
+  [/약점 공격 피해량/g, "약피"],
+  [/막기 확률/g, "막확"],
+  [/효과 적중/g, "효적"],
+  [/효과 저항/g, "효저"],
+  [/효과 적용 확률/g, "효확"],
+  [/빗나감 확률/g, "빗확"],
+  [/반격 확률/g, "반확"],
+  [/협공 확률/g, "협확"],
+  [/엄호 확률/g, "엄확"],
+  [/물리 공격력/g, "물공"],
+  [/마법 공격력/g, "마공"],
+  [/모든 공격력/g, "모공"],
+  [/방어 무시 효율/g, "방무효율"],
+  [/방어 무시/g, "방무"],
+  [/물리 피해량/g, "물피"],
+  [/마법 피해량/g, "마피"],
+  [/모든 피해량/g, "모피"],
+  [/물리 피해 면역/g, "물면"],
+  [/마법 피해 면역/g, "마면"],
+  [/모든 피해 면역/g, "모면"],
+  [/행동 제어 면역/g, "CC면"],
+  [/쿨타임 증가 면역/g, "쿨증면"],
+  [/받는 회복량/g, "받회"],
+  [/받는 보호막량?/g, "받보"],
+  [/물리 취약/g, "물취"],
+  [/마법 취약/g, "마취"],
+  [/공격력/g, "공"],
+  [/방어력/g, "방"],
+  [/(^|\s)피해량/g, "$1피"],
+  [/ 증가/g, "증"],
+  [/ 감소/g, "감"],
+];
+
+export function abbrevBuffName(name: string): string {
+  let s = name;
+  for (const [re, to] of ABBREV) s = s.replace(re, to);
+  return s;
+}
+
+/** 버프 칸 나누기 (사용자 2026-12-08): 해제가능(위) / 해제불가(아래: 스택형 · 턴제 · 상시) */
+export function splitByDispel(list: BuffBadgeView[]): {
+  dispellable: BuffBadgeView[];
+  lockedStack: BuffBadgeView[];
+  lockedTurn: BuffBadgeView[];
+  lockedPerm: BuffBadgeView[];
+} {
+  const out = { dispellable: [] as BuffBadgeView[], lockedStack: [] as BuffBadgeView[], lockedTurn: [] as BuffBadgeView[], lockedPerm: [] as BuffBadgeView[] };
+  for (const b of list) {
+    if (!b.undispellable) out.dispellable.push(b);
+    else if (b.duration === "stack") out.lockedStack.push(b);
+    else if (b.duration === "turn") out.lockedTurn.push(b);
+    else out.lockedPerm.push(b);
+  }
+  return out;
+}
