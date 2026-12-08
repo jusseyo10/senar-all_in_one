@@ -36,6 +36,8 @@ export interface BattleQueueOp {
   actionId?: number;
   /** 행동 하나의 적재 묶음 표시(끝나면 이 목록을 큐 앞에) */
   scopeEq?: BattleQueueOp[];
+  /** 행동 정산 칸 번호 (화면 표시용) */
+  settleTier?: number;
 }
 export type TransferTally = (u: UnitState, how: "방호" | "링크", from: string, r: { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string }) => void;
 export type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void;

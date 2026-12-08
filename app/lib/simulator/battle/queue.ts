@@ -157,7 +157,7 @@ export function installQueue(ctx: BattleContext): void {
       keyed.map((k) => `${tierName[k.b.tier]} ${k.b.label}`).join(" → ")
     );
     queue.unshift(
-      ...keyed.map((k) => ({ source: "interrupt" as const, label: `[행동 정산${tierName[k.b.tier]}] ${k.b.label}`, run: k.b.run }))
+      ...keyed.map((k) => ({ source: "interrupt" as const, label: `[행동 정산${tierName[k.b.tier]}] ${k.b.label}`, run: k.b.run, settleTier: k.b.tier }))
     );
   };
   /**
@@ -252,7 +252,12 @@ export function installQueue(ctx: BattleContext): void {
       if (ctx.captureSnapshots && ctx.logs.length > startLogIdx) {
         const trace = {
           currentOp: { label: op.label ?? op.source, source: op.source },
-          remainingOps: queue.map((q) => ({ label: q.label ?? q.source, source: q.source })),
+          remainingOps: queue.map((q) => ({
+            label: q.label ?? q.source,
+            source: q.source,
+            ...(q.settleTier ? { tier: q.settleTier } : {}),
+            ...(q.scopeEq ? { scope: q.scopeEq.map((x) => ({ label: x.label ?? x.source, source: x.source })) } : {}),
+          })),
           addedInterrupts: intOps.length > 0 ? intOps.map((i) => i.label ?? "끼어들기 op") : undefined,
           addedEnqueues: enqOps.length > 0 ? enqOps.map((e) => e.label ?? "후속 enqueue op") : undefined,
         };

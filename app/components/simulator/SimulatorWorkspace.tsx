@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { QueueLanes } from "./QueueLanes";
 import { BuffBadge, BuffBadgeLegend } from "./BuffBadge";
 import { unitBuffBadges } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -2092,56 +2093,21 @@ export default function SimulatorWorkspace({
                             )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold text-slate-500 mr-0.5">
-                              {currentLog.queueTrace.currentOp ? "갱신된 대기 큐:" : "사전 적재 큐:"}
-                            </span>
-                            {currentLog.queueTrace.remainingOps.length === 0 ? (
-                              <span className="text-[10px] font-medium text-slate-400">
-                                대기 중인 op 없음 (턴 종료)
-                              </span>
-                            ) : (
-                              currentLog.queueTrace.remainingOps.map((qop, qIdx) => {
-                                const qCls =
-                                  qop.source === "interrupt"
-                                    ? "bg-rose-50 text-rose-800 border-rose-200"
-                                    : qop.source === "enqueue"
-                                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                    : "bg-slate-50 text-slate-700 border-slate-200";
-                                const qSrcLabel =
-                                  qop.source === "interrupt"
-                                    ? "Interrupt"
-                                    : qop.source === "enqueue"
-                                    ? "Enqueue"
-                                    : "Pre";
-                                const isJustAdded =
-                                  (qop.source === "interrupt" &&
-                                    currentLog.queueTrace?.addedInterrupts?.includes(qop.label)) ||
-                                  (qop.source === "enqueue" &&
-                                    currentLog.queueTrace?.addedEnqueues?.includes(qop.label));
-                                return (
-                                  <span
-                                    key={`rem_${qIdx}`}
-                                    className="inline-flex items-center gap-1"
-                                  >
-                                    {qIdx > 0 && (
-                                      <span className="text-slate-300 text-[10px] font-bold">→</span>
-                                    )}
-                                    <span
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${qCls} ${
-                                        isJustAdded ? "ring-1 ring-offset-1 ring-amber-400" : ""
-                                      }`}
-                                    >
-                                      <span className="text-[9px] font-bold opacity-75">
-                                        [{qSrcLabel}]
-                                      </span>
-                                      {qop.label}
-                                    </span>
-                                  </span>
-                                );
-                              })
-                            )}
-                          </div>
+                          {currentLog.queueTrace.remainingOps.length === 0 ? (
+                            <div className="text-[10px] font-medium text-slate-400">
+                              대기 중인 op 없음 (턴 종료)
+                            </div>
+                          ) : (
+                            <QueueLanes
+                              ops={currentLog.queueTrace.remainingOps}
+                              heroNames={(currentLog.snapshot ?? []).map((u) => u.name)}
+                              added={[
+                                ...(currentLog.queueTrace.addedInterrupts ?? []),
+                                ...(currentLog.queueTrace.addedEnqueues ?? []),
+                              ]}
+                              turnTitle={activeGrp?.title}
+                            />
+                          )}
                         </div>
                       )}
                     </div>
