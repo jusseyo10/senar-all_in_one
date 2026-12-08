@@ -465,4 +465,26 @@ export const CASES: Case[] = [
       return { lines: [], verdict: notes.length ? { ok: false, trail: [], notes } : { ok: true, trail: [`생존 ${JSON.stringify({ a: sv.authority, r: sv.revive, i: sv.immortality, o: sv.ringOverride })} 묶음 ${codes.join(",")}`], notes: [] } };
     },
   })),
+  {
+    id: "C31",
+    title: "파이(각성) + 6성 부활 반지 → 덮어씀: 자신 부활 시 무효화 3회·부활 발동 시 게이지 +180 없음",
+    source: "사용자 2026-12-08 09:36Z (부활에 딸린 '자신 부활 시'·'부활 발동 시' 전부 없어짐)",
+    expect: "윤건 2스로 공격형 둘 처치 → 연속 발동으로 파이 사망 → 부활 → 무효화 0, 게이지 증가 없음",
+    run: () => {
+      const s = L.scene(["윤건", "카일", "루리"], ["파이:각성:6:부활의 반지", "라이언", "여포"], 11);
+      L.stripSide(s, "enemy");
+      const yg = s.U("ally", "윤건");
+      L.boost(s, yg, 150);
+      for (const n of ["라이언", "여포"]) { const u = s.U("enemy", n); u.hp = 1; u.reviveAvailable = false; }
+      const pai = s.U("enemy", "파이");
+      pai.nullifyHitsRemaining = 3; // 개전 무효화 3회(공격형 3명) → 2스는 다 막고 연속 발동에 사망
+      pai.hp = 300;
+      const ls = L.castSkill(s, yg, "skill2");
+      return { lines: ls, verdict: L.all(
+        L.inOrder(ls, [/↳ 윤건 연속 발동 \[십연자포\]/, /파이 부활 발동!/]),
+        L.absent(ls, /파이 각성 게이지 증가/),
+        pai.nullifyHitsRemaining === 0 ? { ok: true, trail: ["부활 뒤 무효화 0"], notes: [] } : { ok: false, trail: [], notes: [`부활 뒤 무효화 ${pai.nullifyHitsRemaining}`] },
+      ) };
+    },
+  },
 ];
