@@ -227,6 +227,7 @@ function computeFloatMotion(
   lifetimeSec: number,
   isStationary: boolean,
   yJitter: number,
+  risePx = 56,
 ) {
   const safeLife = Math.max(0.2, lifetimeSec);
   const t = clamp01(ageSec / safeLife);
@@ -237,11 +238,11 @@ function computeFloatMotion(
       : t < 0.15
         ? 1.1 - ((t - 0.07) / 0.08) * 0.1
         : 1;
-  // Blocked hits stay stationary at (14 + yJitter); non-blocked hits & DoT/Heal rise 56px with strong ease-out deceleration
+  // Blocked hits and DoT/HoT stay stationary at (14 + yJitter); rising hits & direct heals rise with strong ease-out
   let translateY = 14 + yJitter;
   if (!isStationary) {
     const ease = 1 - Math.pow(1 - t, 3.2);
-    translateY = 14 + yJitter - ease * (56 + yJitter * 0.5);
+    translateY = 14 + yJitter - ease * (risePx + yJitter * 0.5);
   }
   // Stay 100% opaque until 65% of lifetime, then fade smoothly to 0 near max height
   const opacity = t < 0.65 ? 1 : clamp01(1 - (t - 0.65) / 0.35);
@@ -306,6 +307,7 @@ function renderFloatingHit(hit: FloatingDamageHit) {
     hit.lifetimeSec,
     isBlockedHit,
     yJitter,
+    isCritWeak ? 70 : 56,
   );
 
   return (
@@ -361,6 +363,7 @@ export default function DamageNumberOverlay({
       {/* DoT (white) & Heal/HoT (bright lime-green +NNN) Floating Numbers (+15% larger) */}
       {popups.slice(0, 4).map((p) => {
         const isHeal = p.kind === "hot" || p.kind === "heal";
+        const isStationaryPopup = p.kind === "dot" || p.kind === "hot";
         const text = isHeal
           ? `+${Math.max(0, Math.round(p.amount))}`
           : `${Math.max(0, Math.round(p.amount))}`;
@@ -368,7 +371,7 @@ export default function DamageNumberOverlay({
         const { translateY, scale, opacity } = computeFloatMotion(
           p.ageSec,
           p.lifetimeSec,
-          false,
+          isStationaryPopup,
           yJitter,
         );
         return (
