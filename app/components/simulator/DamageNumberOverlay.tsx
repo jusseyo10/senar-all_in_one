@@ -59,11 +59,11 @@ const ICON_BASE = "/image/battle-icons";
 const DIGIT_HEIGHT_EM = 0.74;
 
 const BATTLE_ICONS = {
-  block: { src: `${ICON_BASE}/battle-block.webp`, natW: 68, natH: 68, visTop: 6, visBottom: 64, padRight: 8, heightRatio: 1 },
+  block: { src: `${ICON_BASE}/battle-block.webp`, natW: 68, natH: 68, visTop: 6, visBottom: 64, padRight: 8, heightRatio: 1.1 },
   weak: { src: `${ICON_BASE}/battle-weak.webp`, natW: 68, natH: 68, visTop: 6, visBottom: 63, padRight: 6, heightRatio: 1 },
-  weakBlock: { src: `${ICON_BASE}/battle-weakblock.webp`, natW: 68, natH: 68, visTop: 1, visBottom: 68, padRight: 0, heightRatio: 1.05 },
-  crit: { src: `${ICON_BASE}/battle-crit.webp`, natW: 80, natH: 70, visTop: 0, visBottom: 70, padRight: 0, heightRatio: 0.88 },
-  weakCrit: { src: `${ICON_BASE}/battle-weakcrit.webp`, natW: 108, natH: 74, visTop: 0, visBottom: 73, padRight: 0, heightRatio: 0.88 },
+  weakBlock: { src: `${ICON_BASE}/battle-weakblock.webp`, natW: 68, natH: 68, visTop: 1, visBottom: 68, padRight: 0, heightRatio: 1.15 },
+  crit: { src: `${ICON_BASE}/battle-crit.webp`, natW: 80, natH: 70, visTop: 0, visBottom: 70, padRight: 0, heightRatio: 1.22 },
+  weakCrit: { src: `${ICON_BASE}/battle-weakcrit.webp`, natW: 108, natH: 74, visTop: 0, visBottom: 73, padRight: 0, heightRatio: 1.22 },
   // 회복: 초록 십자 꼭대기가 숫자 꼭대기보다 살짝 아래, 숫자와 2px 정도 띄움
   heal: { src: `${ICON_BASE}/battle-heal.webp`, natW: 68, natH: 68, visTop: 9, visBottom: 60, padRight: 10, heightRatio: 0.92, gapEm: 0.05, shiftEm: 0.02 },
 } satisfies Record<string, BattleIconSpec>;
