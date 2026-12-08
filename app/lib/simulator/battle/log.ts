@@ -11,11 +11,12 @@ export function installLog(ctx: BattleContext): void {
   let prevQueueLen = 0;
 
   const syncRevivedTail = () => {
+    const basicQueueLen = ctx.basicQueue?.length ?? 0;
     // If basicQueue was just refilled (length jumped up), clear revivedTailOrder for the new cycle
-    if (ctx.basicQueue.length > prevQueueLen + 1) {
+    if (basicQueueLen > prevQueueLen + 1) {
       revivedTailOrder = [];
     }
-    prevQueueLen = ctx.basicQueue.length;
+    prevQueueLen = basicQueueLen;
 
     for (const u of ctx.units) {
       const uid = u.spec.unitId;
