@@ -177,6 +177,30 @@ export const CASES: Case[] = [
     },
   },
   {
+    id: "C33",
+    title: "윤건 스킬로 아일린 처치 → 부활 청천벽력 → 밀리아 반격 → 윤건 연속 발동",
+    source: "사용자 인게임 2026-12-08 13:18Z·13:24Z (반격 = 피격도, 복제 스킬은 적중 아님)",
+    expect: "아일린 부활 → 청천벽력·진(윤건 편 피격) → 밀리아 반격 → 윤건 연속 발동",
+    run: () => {
+      const s = L.scene(["윤건", "밀리아", "루리", "에이스", "루디"], ["아일린", "태오", "리나", "유리", "제이브"], 11);
+      L.stripSide(s, "enemy"); L.stripSide(s, "ally");
+      const yg = s.U("ally", "윤건");
+      L.boost(s, yg, 1500);
+      yg.nullifyHitsRemaining = 30;
+      s.ctx.addPermMod(yg, { key: "case_res", groupKey: "case_res", label: "검사용 저항", stat: "effect_resist_pct", value: 999 });
+      const mi = s.U("ally", "밀리아");
+      mi.nullifyHitsRemaining = 30;
+      s.ctx.addPermMod(mi, { key: "case_res", groupKey: "case_res", label: "검사용 저항", stat: "effect_resist_pct", value: 999 });
+      s.ctx.addPermMod(mi, { key: "case_ctr", groupKey: "case_ctr", label: "검사용 반격", stat: "counter_rate_pct", value: 999 });
+      for (const n of ["루리", "에이스", "루디"]) s.U("ally", n).nullifyHitsRemaining = 30;
+      for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy" && u.spec.name !== "아일린")) u.nullifyHitsRemaining = 30;
+      s.U("enemy", "아일린").hp = 1;
+      L.boost(s, s.U("enemy", "아일린"), 1500);
+      const ls = L.castSkill(s, yg, "skill2");
+      return { lines: ls, verdict: L.inOrder(ls, [/아일린 부활 발동!/, /↳ 아일린 \[청천벽력·진/, /\[추가 행동: 반격\] 밀리아|밀리아 반격/, /\[추가 행동: 연속 발동\] 윤건/]) };
+    },
+  },
+  {
     id: "C09",
     title: "젠이츠 2스로 처치 → 상대 부활해도 방깎 X",
     source: "사용자 2026-12-06",

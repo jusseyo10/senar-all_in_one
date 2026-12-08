@@ -4732,7 +4732,9 @@ export function runNvsNBattle(params: {
    * 편당 차례(큐 한 번) 1회.
    */
   const judgeCounterOnStrike = (caster: UnitState, target: UnitState, reasonTag: string | undefined) => {
-    if (reasonTag === "passive" || reasonTag === "chain" || reasonTag === "counter") return;
+    // 반격 = 적중뿐 아니라 피격도 (사용자 2026-12-08 13:24Z: 아일린 부활 청천벽력에 맞고 밀리아 반격 → 윤건 연속 발동).
+    // 조건 발동(passive: 청천벽력 같은 복제 스킬·추가타)은 적중은 아니지만 피격이라 반격 O. 연속 발동·반격 자체는 그대로 X
+    if (reasonTag === "chain" || reasonTag === "counter") return;
     const side = target.spec.side;
     if (side === caster.spec.side || !activeTurnCounteredSides || activeTurnCounteredSides.has(side)) return;
     const rolled = activeHitTrack?.counterRolled;
