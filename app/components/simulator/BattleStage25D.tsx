@@ -468,14 +468,20 @@ export default function BattleStage25D({
   const allyLeader = allies.find((u) => u.alive) ?? allies[0];
   const enemyLeader = enemies.find((u) => u.alive) ?? enemies[0];
 
-  // Team total HP progress for Top HUD
-  const allyTotalMaxHp = Math.max(1, allies.reduce((s, u) => s + u.maxHp, 0));
-  const allyTotalHp = allies.reduce((s, u) => s + (u.alive ? u.hp : 0), 0);
-  const allyHpPct = Math.max(0, Math.min(100, Math.round((allyTotalHp / allyTotalMaxHp) * 100)));
+  // Team HP progress for Top HUD: equal-weight average of each hero's HP% (e.g. 20% per hero in 5v5, 33.3% in 3v3)
+  const allyAvgHpRatio =
+    allies.reduce(
+      (s, u) => s + (u.alive ? Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp))) : 0),
+      0,
+    ) / Math.max(1, allies.length);
+  const allyHpPct = Math.max(0, Math.min(100, Math.round(allyAvgHpRatio * 100)));
 
-  const enemyTotalMaxHp = Math.max(1, enemies.reduce((s, u) => s + u.maxHp, 0));
-  const enemyTotalHp = enemies.reduce((s, u) => s + (u.alive ? u.hp : 0), 0);
-  const enemyHpPct = Math.max(0, Math.min(100, Math.round((enemyTotalHp / enemyTotalMaxHp) * 100)));
+  const enemyAvgHpRatio =
+    enemies.reduce(
+      (s, u) => s + (u.alive ? Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp))) : 0),
+      0,
+    ) / Math.max(1, enemies.length);
+  const enemyHpPct = Math.max(0, Math.min(100, Math.round(enemyAvgHpRatio * 100)));
 
   // Left vertical basic-attack turn queue (head = top, tail = bottom)
   const unitById = new Map(units.map((u) => [u.unitId, u]));

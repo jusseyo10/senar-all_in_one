@@ -279,7 +279,7 @@ export default function SimulatorWorkspace({
   const [logFilter, setLogFilter] = useState<"all" | "skill" | "survival" | "control">("all");
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
-  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
+  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(2);
   const [selectedStageUnitId, setSelectedStageUnitId] = useState<string | null>(null);
   const [selectedSkillInfo, setSelectedSkillInfo] = useState<{
     unit: InterpolatedUnitState;
@@ -1500,9 +1500,10 @@ export default function SimulatorWorkspace({
                 <span>[A/D] 배속</span>
               </div>
 
-              <div className="relative flex items-stretch gap-3">
-                {/* Proportional Left Stage & Scrubber Column */}
-                <div className="flex-1 min-w-0">
+              {/* Integrated Single-Box Proportional Split Pane */}
+              <div className="rounded-2xl border border-slate-300 bg-white overflow-hidden flex items-stretch shadow-sm">
+                {/* Proportional Left Simulation Column (Stage + Scrubber + Bottom Skill Bar) */}
+                <div className="flex-1 min-w-0 p-2.5 space-y-2.5 bg-slate-50/40">
                   {playbackFrame && playbackTimeline && (
                     <div className="space-y-2.5">
                   <BattleStage25D
@@ -1575,28 +1576,30 @@ export default function SimulatorWorkspace({
                   )}
                 </div>
 
-                {/* Right-Edge Trapezoid Handle (toggles proportional split pane) */}
-                {!showSidePane && (
-                  <button
-                    type="button"
-                    onClick={() => setShowSidePane(true)}
-                    title="전투 로그 / 전장상태 열기"
-                    style={{ clipPath: "polygon(0 8%, 100% 0, 100% 100%, 0 92%)" }}
-                    className="self-center shrink-0 w-9 py-6 bg-slate-900 hover:bg-indigo-700 text-white border border-r-0 border-slate-600 shadow-lg flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                  >
+                {/* Sticky Fixed Right-Edge Midpoint Trapezoid Toggle Button (always visible even when scrolled) */}
+                <button
+                  type="button"
+                  onClick={() => setShowSidePane((v) => !v)}
+                  title={showSidePane ? "전투 로그 / 전장상태 접기" : "전투 로그 / 전장상태 열기"}
+                  style={{ clipPath: "polygon(0 8%, 100% 0, 100% 100%, 0 92%)" }}
+                  className="fixed right-0 top-1/2 -translate-y-1/2 z-40 w-9 py-6 bg-slate-900/95 hover:bg-indigo-700 text-white border border-r-0 border-slate-500 shadow-xl flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {showSidePane ? (
+                    <ChevronRight className="w-4 h-4 text-cyan-300" />
+                  ) : (
                     <ChevronLeft className="w-4 h-4 text-cyan-300" />
-                    <span
-                      className="text-xs font-extrabold tracking-widest text-slate-100"
-                      style={{ writingMode: "vertical-rl" }}
-                    >
-                      로그 / 전장상태
-                    </span>
-                  </button>
-                )}
+                  )}
+                  <span
+                    className="text-xs font-extrabold tracking-widest text-slate-100"
+                    style={{ writingMode: "vertical-rl" }}
+                  >
+                    {showSidePane ? "패널 닫기" : "로그 / 전장상태"}
+                  </span>
+                </button>
 
-                {/* Proportional Right-Side Split Pane (No blur, click-only tabs) */}
+                {/* Integrated Proportional Right-Side Split Panel (No blur, flush inside same outer box) */}
                 {showSidePane && (
-                  <div className="w-[400px] xl:w-[440px] shrink-0 rounded-2xl border border-slate-200 bg-white shadow-lg flex flex-col max-h-[820px] overflow-hidden">
+                  <div className="w-[500px] xl:w-[560px] shrink-0 border-l border-slate-200 bg-white flex flex-col max-h-[900px] overflow-hidden">
                     <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-slate-50 border-b border-slate-200">
                       <div className="flex items-center gap-1.5">
                         <button
@@ -2104,7 +2107,7 @@ export default function SimulatorWorkspace({
                     <BuffBadgeLegend />
                   </div>
                 </details>
-                <div className="grid grid-cols-1 gap-4">
+                <div className="grid grid-cols-2 gap-3">
                   {(["ally", "enemy"] as const).map((side) => {
                     const sideSnaps: UnitMiniSnapshot[] = currentLog.snapshot.filter(
                       (u) => u.side === side

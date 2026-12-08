@@ -390,14 +390,21 @@ export function installTurn(ctx: BattleContext): void {
     ctx.basicQueue = alive.map((u) => u.spec.unitId);
   };
 
+  const isOnlySurvivalRemaining = (aliveUnits: UnitState[]): boolean =>
+    aliveUnits.length > 0 &&
+    aliveUnits.every((u) => u.immortalityTurnsRemaining > 0 || u.indomitableHitsRemaining > 0);
+
   ctx.isBattleOver = (): boolean => {
-    const allyAlive = ctx.getAliveSide("ally").length;
-    const enemyAlive = ctx.getAliveSide("enemy").length;
+    const allyUnits = ctx.getAliveSide("ally");
+    const enemyUnits = ctx.getAliveSide("enemy");
+    const allyAlive = allyUnits.length;
+    const enemyAlive = enemyUnits.length;
     // 부활·불사·불굴 처리가 아직 남은 편은 전멸이 아님 (보통은 정산 ① 에서 이미 살아나 있음)
     const revivalPending = (allyAlive === 0 && ctx.sideStanding("ally")) || (enemyAlive === 0 && ctx.sideStanding("enemy"));
     if (revivalPending && ctx.elapsedSec < ctx.tuning.timeoutSec && ctx.turn < ctx.tuning.maxTurns) return false;
     if (allyAlive === 0 && enemyAlive === 0) {
-      ctx.resultOutcome.winner = "draw";
+      // 무승부 불가: 동시 전멸 시 선공/공격팀("ally") 승리
+      ctx.resultOutcome.winner = "ally";
       ctx.resultOutcome.reason = "wipeout";
       return true;
     }
@@ -412,15 +419,19 @@ export function installTurn(ctx: BattleContext): void {
       return true;
     }
     if (ctx.elapsedSec >= ctx.tuning.timeoutSec || ctx.turn >= ctx.tuning.maxTurns) {
-      // Timeout: compare surviving count, then total HP ratio
-      if (allyAlive !== enemyAlive) {
+      // Timeout (무승부 불가):
+      // 1) 양쪽 모두 불사/불굴 영웅만 남은 경우: 남은 생존(불사/불굴) 영웅 수가 많은 쪽 승리
+      // 2) 그 외: 각 영웅의 HP 비율 합이 높은 쪽 승리 (동률 시 공격팀 "ally" 승리)
+      if (isOnlySurvivalRemaining(allyUnits) && isOnlySurvivalRemaining(enemyUnits) && allyAlive !== enemyAlive) {
         ctx.resultOutcome.winner = allyAlive > enemyAlive ? "ally" : "enemy";
       } else {
-        const allyPct =
-          ctx.getAliveSide("ally").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
-        const enemyPct =
-          ctx.getAliveSide("enemy").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
-        ctx.resultOutcome.winner = allyPct > enemyPct ? "ally" : enemyPct > allyPct ? "enemy" : "draw";
+        const allyPct = allyUnits.reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        const enemyPct = enemyUnits.reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        if (Math.abs(allyPct - enemyPct) > 1e-9) {
+          ctx.resultOutcome.winner = allyPct > enemyPct ? "ally" : "enemy";
+        } else {
+          ctx.resultOutcome.winner = "ally";
+        }
       }
       ctx.resultOutcome.reason = "timeout";
       return true;
