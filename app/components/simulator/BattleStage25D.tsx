@@ -1030,7 +1030,6 @@ export default function BattleStage25D({
                         }
                       : isRevivedBatch
                         ? {
-                            transform: `translateY(${((1 - easeOut) * 22).toFixed(1)}px)`,
                             opacity: easeOut,
                           }
                         : isShiftingUp
