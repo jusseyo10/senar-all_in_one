@@ -493,9 +493,10 @@ export function createWatchTable(rt: WatchRuntime) {
       // 사망 횟수(deathCount)가 바뀌었으면 = 큐에 넣은 뒤 한 번 죽었음(부활했어도) → 실행 X, 쓴 횟수는 돌려줌
       const life = st.owner.deathCount;
       const diedSince = () => g.trigger !== "self_death" && st.owner.deathCount !== life;
-      // 같은 편(아군) 사망에 반응하는 '사망 시' (사용자 2026-12-08 10:39Z): 연속 발동 뒤(적재)로 밀고, 그 사이 주인이 죽었다 부활해도 유지
-      // (파이: 같은 편 공격형 둘 사망 → 연속 발동으로 파이 사망·부활 → 그 뒤 무효화 +2. 사망당 세는 카운터처럼 죽어도 안 사라짐)
-      const allyDeathLater = ev.type === "death" && ev.unit !== st.owner && ev.unit.spec.side === st.owner.spec.side;
+      // 다른 영웅(편 무관) 사망에 반응하는 '사망 시' (사용자 2026-12-08 10:39Z·13:13Z·13:29Z): 그 사망을 일으킨 행동의 적재(연속 발동 뒤)로 밀고,
+      // 그 사이 주인이 죽었다 부활해도 유지 (파이: 같은 편 둘 사망 → 연속 발동으로 파이 사망·부활 → 그 뒤 무효화 +2).
+      // 끼어든 행동(아일린 청천벽력)이 죽인 몫은 그 행동의 자기 적재라 바로(동영 +2, C08 태오). 자신 사망 시(C04 시노부 극독)는 정산 ② 그대로
+      const allyDeathLater = ev.type === "death" && ev.unit !== st.owner;
       const dropForDeath = (refund: boolean) => {
         if (refund) {
           st.firedBattle = Math.max(0, st.firedBattle - 1);
@@ -600,10 +601,9 @@ export function createWatchTable(rt: WatchRuntime) {
         const fn = d.checked ? runChecked : run;
         if (d.timing === "instant") fn();
         else if (d.timing === "settle_1") rt.pushActionIrq(1, fn, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
-        // 같은 편(아군) 사망에 반응하는 '사망 시' 효과는 연속 발동 뒤(적재)로 (사용자 2026-12-08 10:39Z 파이: 윤건 2스로 같은 편 공격형 둘 사망 →
-        // 연속 발동으로 파이 사망·부활 → 그 뒤에 무효화 +2). 적군 사망 반응(C07 윤건 편 파이 무효화)·자신 사망 시(C04 시노부 극독)는 정산 ② 그대로
+        // 다른 영웅 사망 반응 = 적재(연속 발동 뒤), 위 allyDeathLater 참고
         else if (d.timing === "settle_react" && allyDeathLater)
-          rt.enqueuePostAction(() => (st.owner.alive ? fn() : undefined), undefined, `${g.heroName} ${g.label} (아군 사망)`);
+          rt.enqueuePostAction(() => (st.owner.alive ? fn() : undefined), undefined, `${g.heroName} ${g.label} (사망 반응)`);
         else if (d.timing === "settle_react") rt.pushActionIrq(2, fn, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
         else rt.enqueuePostAction(fn, st.owner.spec.unitId, g.label);
       }
