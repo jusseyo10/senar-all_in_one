@@ -30,7 +30,7 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
   const style: React.CSSProperties = {
     color: c.fg,
     background: perm ? "#ffffff" : c.bg,
-    borderColor: lock || perm ? c.fg : "transparent",
+    borderColor: lock || perm || b.cls === "hits" ? c.fg : "transparent",
     borderStyle: perm || b.cls === "hits" ? "dashed" : "solid",
   };
   const tail =

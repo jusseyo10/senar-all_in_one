@@ -43,5 +43,5 @@ export function describeModApply(m: ModTextInput, opts: { valueText?: string; st
 export function describeStatusChance(effPct: number, baseChance: number): string {
   const eff = Math.round(effPct);
   const base = Math.round(baseChance);
-  return eff === base ? `적용 확률 ${eff}%` : `적용 확률 ${eff}% · 기본 ${base}%에 효과 적중·저항 반영`;
+  return eff === base ? `확률 ${eff}%` : `확률 ${eff}%, 기본 ${base}%`;
 }
