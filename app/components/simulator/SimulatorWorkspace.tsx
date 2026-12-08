@@ -1901,6 +1901,21 @@ export default function SimulatorWorkspace({
                                 <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">
                                   {log.detail}
                                 </div>
+                                {(() => {
+                                  // 피해 줄의 타격마다 판정되는 부가 효과(수정 결정 확률·폭발, 권능 등)는 effectNotes 에만 있어 안 보였음 → 한 줄 요약
+                                  if (!log.breakdowns?.length || !log.effectNotes?.length) return null;
+                                  const extra = log.effectNotes.filter((n) => !log.detail.includes(n.text));
+                                  if (!extra.length) return null;
+                                  const resisted = extra.filter((n) => /저항됨/.test(n.text)).length;
+                                  const shown = extra
+                                    .filter((n) => !/저항됨/.test(n.text))
+                                    .map((n) => n.text.replace(/\s*\(확률 [^)]*\)/, ""));
+                                  return (
+                                    <div className="text-[10px] text-violet-700 mt-0.5 line-clamp-2">
+                                      부가: {[...shown, ...(resisted ? [`저항 ${resisted}회`] : [])].join(" · ")}
+                                    </div>
+                                  );
+                                })()}
                                 {enqueueAddedAt.get(log.stepIdx) && (
                                   <div className="text-[10px] text-emerald-700 mt-0.5">
                                     ＋ 적재 등록: {enqueueAddedAt.get(log.stepIdx)!.join(" · ")}
