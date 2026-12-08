@@ -33,6 +33,8 @@ export interface BuffBadgeView {
   stacks?: number;
   /** 규칙에 안 맞는 조합(해제가능인데 상시 등) = 엔진·DB 확인 필요 */
   check?: boolean;
+  /** 중첩형(최대 중첩 2 이상) */
+  stackable?: boolean;
   /** 효과를 건 영웅 이름 (설명 창이 그 영웅 스킬의 수치를 찾음) */
   sourceName?: string;
 }
@@ -58,6 +60,7 @@ export function classifyFifoBadge(b: Fifo): BuffBadgeView {
     ...(duration === "turn" ? { turns: b.turns } : {}),
     ...(duration === "stack" ? { countLeft: b.countLeft, countBasis: b.countBasis } : {}),
     ...(b.stacks > 1 ? { stacks: b.stacks } : {}),
+    ...(b.stackable ? { stackable: true } : {}),
     ...(duration === "permanent" && !undispellable ? { check: true } : {}),
   };
 }
@@ -154,7 +157,8 @@ export function splitByDispel(list: BuffBadgeView[]): {
   const out = { dispellable: [] as BuffBadgeView[], lockedStack: [] as BuffBadgeView[], lockedTurn: [] as BuffBadgeView[], lockedPerm: [] as BuffBadgeView[] };
   for (const b of list) {
     if (!b.undispellable) out.dispellable.push(b);
-    else if (b.duration === "stack") out.lockedStack.push(b);
+    // 스택형 = 횟수로 사라지는 것 + 턴 없이 ×N 으로 쌓이는 것(아일린 방감 등, 사용자 2026-12-08)
+    else if (b.duration === "stack" || (b.duration === "permanent" && (b.stackable || b.stacks !== undefined))) out.lockedStack.push(b);
     else if (b.duration === "turn") out.lockedTurn.push(b);
     else out.lockedPerm.push(b);
   }

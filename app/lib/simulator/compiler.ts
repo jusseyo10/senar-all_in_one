@@ -2282,7 +2282,9 @@ function opTemplateModifier(
   else if (t.signed && pay.value !== undefined && Number(pay.value)) value = (t.value < 0 ? -1 : 1) * Math.abs(Number(pay.value));
   // op 에 지속 턴이 비어 있으면 op 글의 '[N턴 지속]' (녹스 각성 즉사)
   const txtTurns = (OP_BASE_TEXT.get(op) ?? txt).match(/\[(\d+)턴\s*지속\]/);
-  const turns = t.turns99 ? 99 : (pay.durationType ?? "turn") === "turn" && pay.durationValue ? Number(pay.durationValue) : pay.durationType === "always" ? 99 : txtTurns ? Number(txtTurns[1]) : 2;
+  // 지속 턴이 없는 '[최대 N중첩]' 효과(아일린 방어력 감소·받는 회복량 감소 등) = 턴으로 안 사라짐(상시, 사용자 2026-12-08). 예전 기본 2턴
+  const stackNoTurn = /최대\s*\d+\s*중첩/.test(OP_BASE_TEXT.get(op) ?? txt) && !/\d+\s*턴/.test(OP_BASE_TEXT.get(op) ?? txt);
+  const turns = t.turns99 ? 99 : (pay.durationType ?? "turn") === "turn" && pay.durationValue ? Number(pay.durationValue) : pay.durationType === "always" ? 99 : txtTurns ? Number(txtTurns[1]) : stackNoTurn ? 99 : 2;
   const stacksM = txt.match(/최대\s*(\d+)중첩/);
   return {
     side: (op.targetSide ?? "enemy") as CompiledSkillSpec["appliedModifiers"][number]["side"],
@@ -2337,7 +2339,8 @@ function opOnlyModifier(
     value = Number(pay.stacksPerApply ?? pay.amount ?? (tm ? tm[1] : 1));
   } else value = def.sign * Math.abs(Number(pay.value ?? 0));
   if (!value) return undefined;
-  const turns = (pay.durationType ?? "turn") === "turn" && pay.durationValue ? pay.durationValue : def.stat === "confusion" ? 99 : 2;
+  const stackNoTurn = /최대\s*\d+\s*중첩/.test(txt) && !/\d+\s*턴/.test(txt);
+  const turns = (pay.durationType ?? "turn") === "turn" && pay.durationValue ? pay.durationValue : def.stat === "confusion" || stackNoTurn ? 99 : 2;
   return {
     side: (op.targetSide ?? "enemy") as CompiledSkillSpec["appliedModifiers"][number]["side"],
     targetOverride: mapped.kind as CompiledSkillSpec["appliedModifiers"][number]["targetOverride"],
