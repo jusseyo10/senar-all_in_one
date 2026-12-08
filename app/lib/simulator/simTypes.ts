@@ -107,7 +107,7 @@ export const DEFAULT_SIM_TUNING: SimTuningConfig = {
   dtSkillSec: 5.0,
   dtAwakeningSec: 6.0,
   dtDotHotSec: 0.05,
-  dtSurvivalSec: 2.0,
+  dtSurvivalSec: 1.5,
   skillGaugeGain: 45,
   basicGaugeGain: 15,
   timeoutSec: 210,
