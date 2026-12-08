@@ -42,6 +42,12 @@ export interface TimelineSegment {
   skillTurnSideBefore?: "ally" | "enemy";
   skillTurnSideAfter?: "ally" | "enemy";
   hudTransitionAtSec?: number;
+  /** Pre-computed turn-queue animation event starting at this segment */
+  turnTransitionEvent?: {
+    startSec: number;
+    outgoingUnitId?: string;
+    revivedBatchIds: string[];
+  };
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
   deferredDeathUnitIds?: Set<string>;
 }
@@ -152,6 +158,11 @@ export interface PlaybackFrame {
   hudTurn: number;
   basicPips: 0 | 1 | 2;
   skillTurnSide: "ally" | "enemy";
+  turnTransition?: {
+    outgoingUnitId?: string;
+    revivedBatchIds: string[];
+    progress: number;
+  };
   queuePhase?: string;
 }
 
@@ -703,6 +714,38 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     }
   }
 
+  // Pass 2.3: Pre-compute deterministic turnTransition events (basic-turn head rotation + batch revivals)
+  for (let i = 1; i < segments.length; i++) {
+    const seg = segments[i];
+    const prevSeg = segments[i - 1];
+    const log = seg.log;
+
+    // 1. Basic-attack head rotation when hudTurn increments
+    if ((seg.hudTurnAfter ?? 0) > (seg.hudTurnBefore ?? 0) && seg.hudTransitionAtSec !== undefined) {
+      const prevQueue = prevSeg.log.basicTurnQueue ?? [];
+      const outgoingUnitId = extractUnitIdFromLog(log) ?? prevQueue[0];
+      seg.turnTransitionEvent = {
+        startSec: seg.hudTransitionAtSec,
+        outgoingUnitId,
+        revivedBatchIds: [],
+      };
+      continue;
+    }
+
+    // 2. Revived hero(es) entering basicTurnQueue after a survival/revive log
+    const prevAlive = new Set(prevSeg.log.snapshot.filter((u) => u.alive).map((u) => u.unitId));
+    const newlyRevived = log.snapshot
+      .filter((u) => u.alive && !prevAlive.has(u.unitId))
+      .map((u) => u.unitId);
+    if (newlyRevived.length > 0) {
+      // Group consecutive revivals within 1.8s into the same batch if a recent revive batch is active
+      seg.turnTransitionEvent = {
+        startSec: seg.startSec,
+        revivedBatchIds: newlyRevived,
+      };
+    }
+  }
+
   // Pass 2.5: Defer visual death until the unit's actual `kind === "death"` (`~사망`) block is reached.
   // If a unit becomes `alive: false` in a pre-death damage log and a `death` log for that unit exists
   // ahead before it revives, keep it visually alive (with hp dropping to 0) until that `death` block!
@@ -1141,6 +1184,26 @@ export function sampleTimelineAt(
   const skillTurnSide =
     (hudTransitionReached ? seg.skillTurnSideAfter : seg.skillTurnSideBefore) ?? "ally";
 
+  let turnTransition: PlaybackFrame["turnTransition"];
+  const TURN_TRANSITION_DUR_SEC = 0.6;
+  for (let i = activeIndex; i >= 0; i--) {
+    const ev = segments[i].turnTransitionEvent;
+    if (!ev) {
+      if (playheadSec - segments[i].endSec > TURN_TRANSITION_DUR_SEC) break;
+      continue;
+    }
+    const elapsed = playheadSec - ev.startSec;
+    if (elapsed >= 0 && elapsed < TURN_TRANSITION_DUR_SEC) {
+      turnTransition = {
+        outgoingUnitId: ev.outgoingUnitId,
+        revivedBatchIds: ev.revivedBatchIds,
+        progress: clamp01(elapsed / TURN_TRANSITION_DUR_SEC),
+      };
+      break;
+    }
+    if (elapsed >= TURN_TRANSITION_DUR_SEC) break;
+  }
+
   return {
     playheadSec,
     totalDurationSec,
@@ -1180,6 +1243,7 @@ export function sampleTimelineAt(
     hudTurn,
     basicPips,
     skillTurnSide,
+    turnTransition,
     queuePhase: currLog.queuePhase,
   };
 }

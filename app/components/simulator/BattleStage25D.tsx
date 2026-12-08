@@ -448,6 +448,7 @@ export default function BattleStage25D({
     hudTurn,
     basicPips,
     skillTurnSide,
+    turnTransition,
     queuePhase,
   } = frame;
 
@@ -965,65 +966,132 @@ export default function BattleStage25D({
             </div>
           </div>
 
-          {/* 평타순 Portrait Queue Directly Underneath 턴 / 스킬 */}
+          {/* 평타순 Portrait Queue Directly Underneath 턴 / 스킬 (60fps + scrub-deterministic) */}
           <div className="flex flex-col items-start gap-1.5 pl-1">
             <span className="px-2 py-0.5 rounded-md bg-slate-900/80 border border-slate-500/70 text-xs font-black text-slate-100 tracking-tight shadow">
               평타순
             </span>
-            <div className="relative flex flex-col items-start gap-1.5 pl-3.5">
-              {/* Vertical Rail Line */}
-              <div className="absolute left-1 top-2 bottom-2 w-0.5 bg-slate-600/70 rounded-full" aria-hidden="true" />
-              {turnQueueUnits.map((u, idx) => {
-                const isHead = idx === 0;
-                const isAlly = u.side === "ally";
-                return (
-                  <div key={`basic-q-${u.unitId}`} className="relative flex items-center">
-                    {/* Diamond Node on Vertical Rail */}
-                    <span
-                      className={`absolute -left-3.5 w-2 h-2 rotate-45 border ${
-                        isHead
-                          ? "bg-amber-300 border-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.9)]"
-                          : isAlly
-                            ? "bg-blue-400 border-blue-100"
-                            : "bg-rose-400 border-rose-100"
-                      }`}
-                      aria-hidden="true"
-                    />
+            {(() => {
+              const p = turnTransition ? Math.max(0, Math.min(1, turnTransition.progress)) : 1;
+              const easeOut = 1 - Math.pow(1 - p, 3);
+              const outgoingId = turnTransition?.outgoingUnitId;
+              const outgoingUnit = outgoingId ? unitById.get(outgoingId) : undefined;
+              const revivedSet = new Set(turnTransition?.revivedBatchIds ?? []);
+              const isTransitionActive = Boolean(turnTransition && p < 1);
+              return (
+                <div className="relative flex flex-col items-start gap-1.5 pl-3.5">
+                  {/* Vertical Rail Line */}
+                  <div className="absolute left-1 top-2 bottom-2 w-0.5 bg-slate-600/70 rounded-full" aria-hidden="true" />
+
+                  {/* Outgoing Head Ghost: glides rightward + decelerates + fades out */}
+                  {isTransitionActive && outgoingUnit && (
                     <div
-                      onClick={() => onSelectUnit?.(u)}
-                      title={`${isHead ? "[다음 평타] " : ""}${u.name} (${isAlly ? "아군" : "적군"} · 속공 ${u.liveStats?.speed ?? "-"})`}
-                      className={`relative w-11 h-11 rounded-tr-xl rounded-bl-2xl rounded-tl-sm rounded-br-sm border-2 overflow-hidden cursor-pointer transition-all shrink-0 shadow-md ${
-                        isAlly
-                          ? "bg-gradient-to-br from-blue-500/95 to-blue-800/95 border-sky-200/90"
-                          : "bg-gradient-to-br from-rose-500/95 to-red-800/95 border-rose-200/90"
-                      } ${
-                        isHead
-                          ? "ring-2 ring-amber-300 ring-offset-1 ring-offset-slate-900 scale-105 shadow-[0_0_12px_rgba(251,191,36,0.85)]"
-                          : "opacity-90 hover:opacity-100"
-                      }`}
+                      key={`basic-q-outgoing-${outgoingUnit.unitId}`}
+                      style={{
+                        transform: `translateX(${(easeOut * 68).toFixed(1)}px)`,
+                        opacity: Math.max(0, 1 - easeOut * 1.15),
+                      }}
+                      className="absolute top-0 left-3.5 z-30 pointer-events-none"
+                      aria-hidden="true"
                     >
-                      {u.imagePath ? (
-                        <img
-                          src={u.imagePath}
-                          alt={u.name}
-                          className="w-full h-full object-cover object-top"
-                          draggable={false}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
-                          {u.name.slice(0, 2)}
-                        </div>
-                      )}
-                      {isHead && (
-                        <span className="absolute top-0 right-0 px-1 bg-amber-400 text-slate-950 text-xs font-black leading-none rounded-bl">
-                          ▶
-                        </span>
-                      )}
+                      <div
+                        className={`relative w-11 h-11 rounded-tr-xl rounded-bl-2xl rounded-tl-sm rounded-br-sm border-2 overflow-hidden shrink-0 ring-2 ring-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.9)] ${
+                          outgoingUnit.side === "ally"
+                            ? "bg-gradient-to-br from-blue-500/95 to-blue-800/95 border-sky-200"
+                            : "bg-gradient-to-br from-rose-500/95 to-red-800/95 border-rose-200"
+                        }`}
+                      >
+                        {outgoingUnit.imagePath ? (
+                          <img
+                            src={outgoingUnit.imagePath}
+                            alt={outgoingUnit.name}
+                            className="w-full h-full object-cover object-top"
+                            draggable={false}
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
+                            {outgoingUnit.name.slice(0, 2)}
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  )}
+
+                  {turnQueueUnits.map((u, idx) => {
+                    const isHead = idx === 0;
+                    const isAlly = u.side === "ally";
+                    const isRequeuedTail = isTransitionActive && outgoingId === u.unitId;
+                    const isRevivedBatch = isTransitionActive && revivedSet.has(u.unitId);
+                    const isShiftingUp = isTransitionActive && Boolean(outgoingId) && !isRequeuedTail && !isRevivedBatch;
+                    const itemStyle: React.CSSProperties | undefined = isRequeuedTail
+                      ? {
+                          transform: `translateY(${((1 - easeOut) * 28).toFixed(1)}px)`,
+                          opacity: easeOut,
+                        }
+                      : isRevivedBatch
+                        ? {
+                            transform: `translateY(${((1 - easeOut) * 22).toFixed(1)}px)`,
+                            opacity: easeOut,
+                          }
+                        : isShiftingUp
+                          ? {
+                              transform: `translateY(${((1 - easeOut) * 50).toFixed(1)}px)`,
+                            }
+                          : undefined;
+                    return (
+                      <div
+                        key={`basic-q-${u.unitId}`}
+                        style={itemStyle}
+                        className="relative flex items-center will-change-transform"
+                      >
+                        {/* Diamond Node on Vertical Rail */}
+                        <span
+                          className={`absolute -left-3.5 w-2 h-2 rotate-45 border ${
+                            isHead
+                              ? "bg-amber-300 border-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.9)]"
+                              : isAlly
+                                ? "bg-blue-400 border-blue-100"
+                                : "bg-rose-400 border-rose-100"
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <div
+                          onClick={() => onSelectUnit?.(u)}
+                          title={`${isHead ? "[다음 평타] " : ""}${u.name} (${isAlly ? "아군" : "적군"} · 속공 ${u.liveStats?.speed ?? "-"})`}
+                          className={`relative w-11 h-11 rounded-tr-xl rounded-bl-2xl rounded-tl-sm rounded-br-sm border-2 overflow-hidden cursor-pointer shrink-0 shadow-md ${
+                            isAlly
+                              ? "bg-gradient-to-br from-blue-500/95 to-blue-800/95 border-sky-200/90"
+                              : "bg-gradient-to-br from-rose-500/95 to-red-800/95 border-rose-200/90"
+                          } ${
+                            isHead
+                              ? "ring-2 ring-amber-300 ring-offset-1 ring-offset-slate-900 scale-105 shadow-[0_0_12px_rgba(251,191,36,0.85)]"
+                              : "opacity-90 hover:opacity-100"
+                          }`}
+                        >
+                          {u.imagePath ? (
+                            <img
+                              src={u.imagePath}
+                              alt={u.name}
+                              className="w-full h-full object-cover object-top"
+                              draggable={false}
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
+                              {u.name.slice(0, 2)}
+                            </div>
+                          )}
+                          {isHead && (
+                            <span className="absolute top-0 right-0 px-1 bg-amber-400 text-slate-950 text-xs font-black leading-none rounded-bl">
+                              ▶
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </div>
         </div>
 

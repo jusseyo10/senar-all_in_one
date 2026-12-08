@@ -6,17 +6,48 @@ import { buildSnapshot } from "./unitState";
 import type { BattleContext } from "./context";
 
 export function installLog(ctx: BattleContext): void {
+  const prevAliveMap = new Map<string, boolean>();
+  let revivedTailOrder: string[] = [];
+  let prevQueueLen = 0;
+
+  const syncRevivedTail = () => {
+    // If basicQueue was just refilled (length jumped up), clear revivedTailOrder for the new cycle
+    if (ctx.basicQueue.length > prevQueueLen + 1) {
+      revivedTailOrder = [];
+    }
+    prevQueueLen = ctx.basicQueue.length;
+
+    for (const u of ctx.units) {
+      const uid = u.spec.unitId;
+      const wasAlive = prevAliveMap.get(uid);
+      if (wasAlive === undefined) {
+        prevAliveMap.set(uid, u.alive);
+        continue;
+      }
+      if (wasAlive && !u.alive) {
+        revivedTailOrder = revivedTailOrder.filter((id) => id !== uid);
+      } else if (!wasAlive && u.alive) {
+        if (!revivedTailOrder.includes(uid)) {
+          revivedTailOrder.push(uid);
+        }
+      }
+      prevAliveMap.set(uid, u.alive);
+    }
+  };
+
   // 지금 살아 있는 유닛의 기본 공격(평타) 턴 대기열 순서 (index 0 = 다음 평타 head, 끝 = tail). 재생 화면용
   ctx.getCurrentBasicTurnQueue = (): string[] => {
+    syncRevivedTail();
     const aliveById = new Map<string, UnitState>();
     for (const u of ctx.units) {
       if (u.alive) aliveById.set(u.spec.unitId, u);
     }
+    const revivedSet = new Set(revivedTailOrder.filter((id) => aliveById.has(id)));
     const result: string[] = [];
     const seen = new Set<string>();
-    // 1. 현재 basicQueue에 남아 있는 생존 유닛 (head 우선, 기존 순서 유지)
+    // 1. 현재 basicQueue에 남아 있는 생존 유닛 (방금 부활해 tail로 간 유닛 제외, head 우선)
     for (const uid of ctx.basicQueue ?? []) {
-      if (aliveById.has(uid) && !seen.has(uid)) {
+      if (aliveById.has(uid) && !revivedSet.has(uid) && !seen.has(uid)) {
         result.push(uid);
         seen.add(uid);
       }
@@ -24,7 +55,7 @@ export function installLog(ctx: BattleContext): void {
     // 2. 이미 이번 사이클에 행동했거나 아직 basicQueue가 채워지기 전인 생존 유닛 (속공 내림차순, 동속 시 슬롯·선공팀 순)
     const rest: UnitState[] = [];
     for (const u of ctx.units) {
-      if (u.alive && !seen.has(u.spec.unitId)) {
+      if (u.alive && !revivedSet.has(u.spec.unitId) && !seen.has(u.spec.unitId)) {
         rest.push(u);
       }
     }
@@ -47,6 +78,14 @@ export function installLog(ctx: BattleContext): void {
     });
     for (const u of rest) {
       result.push(u.spec.unitId);
+      seen.add(u.spec.unitId);
+    }
+    // 3. 방금 부활한 유닛들은 tail에 부활 -> 불사 -> 불굴 (발생 순, 동시 발동 시 슬롯 오름차순) 대로 배치
+    for (const uid of revivedTailOrder) {
+      if (aliveById.has(uid) && !seen.has(uid)) {
+        result.push(uid);
+        seen.add(uid);
+      }
     }
     return result;
   };

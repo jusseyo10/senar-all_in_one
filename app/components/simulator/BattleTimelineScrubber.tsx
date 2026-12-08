@@ -306,7 +306,7 @@ export default function BattleTimelineScrubber({
         </div>
 
         {/* Draggable Seekbar with Event Markers */}
-        <div className="pt-16 pb-1">
+        <div className="pt-20 pb-1">
           <div
             ref={trackRef}
             onPointerDown={handlePointerDown}
@@ -345,7 +345,7 @@ export default function BattleTimelineScrubber({
                     style={{ left: `${leftPct}%` }}
                     className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center"
                   >
-                    {/* Above-track Skill/Awakening Portrait + Skill Pill */}
+                    {/* Above-track Portrait-Only Skill/Awakening Badge (skill name in title tooltip) */}
                     {isSkillMarker && (m.heroImagePath || m.heroName || m.skillName) && (
                       <button
                         type="button"
@@ -355,33 +355,42 @@ export default function BattleTimelineScrubber({
                           onScrubSec(m.timeSec, m.stepIdx);
                         }}
                         title={`${m.timeSec.toFixed(2)}s · ${m.heroName ?? ""} ${m.skillName ?? m.label}`}
-                        className={`absolute bottom-full mb-2 flex items-center gap-1 px-1.5 py-0.5 rounded-md border shadow-md whitespace-nowrap transition-transform hover:scale-105 ${
+                        className={`absolute bottom-full mb-2 w-7 h-7 sm:w-8 sm:h-8 rounded-md overflow-hidden border-2 shadow-lg transition-transform hover:scale-110 hover:z-30 ${
                           m.kind === "awakening"
-                            ? "bg-purple-950/95 border-purple-300/90 text-purple-100"
+                            ? "border-purple-300 bg-purple-950 ring-2 ring-purple-400/60"
                             : m.side === "ally"
-                              ? "bg-blue-950/95 border-blue-300/85 text-blue-100"
-                              : "bg-rose-950/95 border-rose-300/85 text-rose-100"
+                              ? "border-sky-300 bg-blue-950 ring-1 ring-blue-400/50"
+                              : "border-rose-300 bg-rose-950 ring-1 ring-rose-400/50"
                         }`}
                       >
                         {m.heroImagePath ? (
                           <img
                             src={m.heroImagePath}
                             alt={m.heroName ?? ""}
-                            className="w-5 h-5 rounded-sm object-cover object-top shrink-0 border border-white/40"
+                            className="w-full h-full object-cover object-top"
                             draggable={false}
                           />
                         ) : (
-                          <span className="w-5 h-5 rounded-sm bg-slate-800 flex items-center justify-center text-xs font-black shrink-0">
-                            {(m.heroName ?? "?").slice(0, 1)}
+                          <span className="w-full h-full flex items-center justify-center text-xs font-black text-white">
+                            {(m.heroName ?? "?").slice(0, 2)}
                           </span>
                         )}
-                        <span className="text-xs font-bold leading-none max-w-[76px] truncate">
-                          {m.skillName ?? m.label}
+                        <span
+                          className={`absolute bottom-0 right-0 w-3 h-3 flex items-center justify-center text-[10px] font-black leading-none rounded-tl ${
+                            m.kind === "awakening"
+                              ? "bg-purple-400 text-slate-950"
+                              : m.side === "ally"
+                                ? "bg-blue-400 text-slate-950"
+                                : "bg-rose-400 text-slate-950"
+                          }`}
+                          aria-hidden="true"
+                        >
+                          {m.kind === "awakening" ? "✦" : "•"}
                         </span>
                       </button>
                     )}
 
-                    {/* Above-track Death Portraits (vertically stacked upward if multiple died together) */}
+                    {/* Above-track Portrait-Only Death Badges (vertically stacked upward if multiple died together) */}
                     {isDeathMarker && (
                       <button
                         type="button"
@@ -391,12 +400,12 @@ export default function BattleTimelineScrubber({
                           onScrubSec(m.timeSec, m.stepIdx);
                         }}
                         title={`${m.timeSec.toFixed(2)}s · 사망: ${m.deadHeroes!.map((d) => d.name).join(", ")}`}
-                        className="absolute bottom-full mb-2 flex flex-col-reverse items-center gap-1"
+                        className="absolute bottom-full mb-2 flex flex-col-reverse items-center gap-1 hover:z-30"
                       >
                         {m.deadHeroes!.map((dh) => (
                           <div
                             key={`dead-${m.stepIdx}-${dh.unitId}`}
-                            className="relative w-6 h-6 rounded-md overflow-hidden border border-rose-300 bg-slate-950 shadow-md shrink-0"
+                            className="relative w-7 h-7 sm:w-8 sm:h-8 rounded-md overflow-hidden border-2 border-rose-300 bg-slate-950 shadow-lg shrink-0"
                           >
                             {dh.imagePath ? (
                               <img
@@ -407,7 +416,7 @@ export default function BattleTimelineScrubber({
                               />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-xs font-black text-rose-200">
-                                {dh.name.slice(0, 1)}
+                                {dh.name.slice(0, 2)}
                               </div>
                             )}
                             <span className="absolute -bottom-0.5 -right-0.5 text-xs leading-none drop-shadow">
