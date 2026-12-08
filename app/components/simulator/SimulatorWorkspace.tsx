@@ -55,6 +55,7 @@ import { compileTeamSetup } from "@/lib/simulator/compiler";
 import { buildDebugTeamConfig, DEBUG_PRESETS_3V3, DebugPreset3v3 } from "@/lib/simulator/debugPresets";
 import { runNvsNBattle } from "@/lib/simulator/battleEngine";
 import { runMonteCarloBatch } from "@/lib/simulator/monteCarlo";
+import { compareHeroes } from "@/components/encyclopedia/heroReleaseDates";
 import {
   BattleEventLog,
   BattleResult,
@@ -948,12 +949,19 @@ export default function SimulatorWorkspace({
     });
   }, [savedDecks, deckBrowserTab, deckSearchQuery, heroMap]);
 
-  // Filtered hero & pet quick-assign lists (preserve exact /api/heroes DB order)
+  // Filtered hero & pet quick-assign lists (exact same order as 도감·스탯 DB `compareHeroes`)
   const quickAssignHeroes = useMemo(() => {
     const q = quickAssignQuery.trim().toLowerCase();
-    return heroes.filter(
-      (h) => !q || h.name.toLowerCase().includes(q) || h.role.toLowerCase().includes(q),
-    );
+    return [...heroes]
+      .sort((a, b) =>
+        compareHeroes(
+          { id: a.id, rar: a.rarity_label, forms: a.forms ?? [] },
+          { id: b.id, rar: b.rarity_label, forms: b.forms ?? [] },
+        ),
+      )
+      .filter(
+        (h) => !q || h.name.toLowerCase().includes(q) || h.role.toLowerCase().includes(q),
+      );
   }, [heroes, quickAssignQuery]);
 
   const quickAssignPets = useMemo(() => {
