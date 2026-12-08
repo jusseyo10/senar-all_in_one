@@ -414,7 +414,7 @@ export function settleSkillBody(r: SkillBodyRun): void {
   if (reasonTag !== "passive") {
     onPostActionInterruptHooks(ctx.hookRt, caster, isActiveSkillCast, hitTargets);
   }
-  while (exMacroEnd.length) exMacroEnd.shift()!();
+  ctx.queue.drainMacroEnd(exMacroEnd);
   while (exSkillEnd.length) exSkillEnd.shift()!();
   ctx.queue.currentMacroEnd = prevMacroEnd;
   ctx.queue.currentSkillEnd = prevSkillEnd;

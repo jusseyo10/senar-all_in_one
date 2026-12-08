@@ -295,6 +295,8 @@ export const CASES: Case[] = [
       const sp = s.U("ally", "스파이크");
       L.boost(s, sp, 800);
       for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.hp = 100;
+      // 빙결이 걸리면 HP 30% 이하 디버프 해제로 풀리며 빙결 해제 피해가 들어감 → 검사에선 저항 크게 (순서만 봄)
+      s.ctx.addPermMod(s.U("enemy", "팔라누스"), { key: "case_res", groupKey: "case_res", label: "검사용 저항", stat: "effect_resist_pct", value: 999 });
       const ls = L.castSkill(s, sp, "skill1");
       return { lines: ls, verdict: L.inOrder(ls, [/-데미지 :: 팔라누스/, /팔라누스 권능 발동!/, /팔라누스 .*자신의 생명력이 N% 이하가 되면 ::.*해제/, /팔라누스 생명력 교환/, /팔라누스: 피해 면역/, /-데미지 \(같은 열\)/]) };
     },

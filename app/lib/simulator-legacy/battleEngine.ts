@@ -595,10 +595,20 @@ export function runNvsNBattle(params: {
       if (currentMacroEnd) currentMacroEnd.push(fn);
       else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
     } else if (t === "settle_hp" && currentMacroEnd && laterDamageInAction) {
-      currentMacroEnd.push(fn);
+      // macro 끝 안에서도 정산 순서 그대로: 권능 → HP N% 이하·권능 후속 → 방호·링크 전이 피해 (drainMacroEnd, 사용자 2026-12-08)
+      currentMacroEnd.push(Object.assign(fn, { macroEndRank: 1 }));
     } else if (t in SETTLE_TIER) {
       pushActionIrq(SETTLE_TIER[t as keyof typeof SETTLE_TIER], fn, owner, label);
     } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ
+  };
+  /** macro 끝 목록 실행: 0 = 권능 등 → 1 = HP N% 이하·권능 후속 → 2 = 방호·링크 전이 피해, 같은 순위는 들어온 순서 */
+  const drainMacroEnd = (q: Array<() => void>) => {
+    const rank = (f: () => void) => (f as { macroEndRank?: number }).macroEndRank ?? 0;
+    while (q.length) {
+      let best = 0;
+      for (let i = 1; i < q.length; i++) if (rank(q[i]) < rank(q[best])) best = i;
+      q.splice(best, 1)[0]();
+    }
   };
   /** 부활·불사·불굴 처리를 기다리는 영웅 (사망 상태지만 곧 살아남) */
   const pendingRevival = new Set<UnitState>();
@@ -2417,7 +2427,7 @@ export function runNvsNBattle(params: {
         });
         pushLog("passive_proc", `${caster.spec.name} 방호·링크 피해 정산`, parts.join(" / "), caster, undefined, notes);
       };
-      if (currentMacroEnd) currentMacroEnd.push(settle);
+      if (currentMacroEnd) currentMacroEnd.push(Object.assign(settle, { macroEndRank: 2 }));
       else settle();
     };
   };
@@ -4664,7 +4674,7 @@ export function runNvsNBattle(params: {
         pushInterruptOp(
           () => {
             laterDamageInAction = laterDamage[idx];
-            while (macroEndQ.length) macroEndQ.shift()!(); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
+            drainMacroEnd(macroEndQ); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
             laterDamageInAction = false;
             if (currentMacroEnd === macroEndQ) currentMacroEnd = null;
             if (isLast) {
@@ -5544,7 +5554,7 @@ export function runNvsNBattle(params: {
     if (reasonTag !== "passive") {
       onPostActionInterruptHooks(hookRt, caster, isActiveSkillCast, hitTargets);
     }
-    while (exMacroEnd.length) exMacroEnd.shift()!();
+    drainMacroEnd(exMacroEnd);
     while (exSkillEnd.length) exSkillEnd.shift()!();
     currentMacroEnd = prevMacroEnd;
     currentSkillEnd = prevSkillEnd;

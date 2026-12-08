@@ -1,4 +1,4 @@
-# commit=f9294fd+수정중 date=2026-12-08T07:42:51.251Z node=v22.23.5 sql=d0194e64322e catalog=3104e7910c6a engine=2e195248088a(구 엔진) opts={"mixed":300,"five":100,"debug":true}
+# commit=ea660c3+수정중 date=2026-12-08T07:53:46.637Z node=v22.23.5 sql=d0194e64322e catalog=3104e7910c6a engine=438bc5acb07d(구 엔진) opts={"mixed":300,"five":100,"debug":true}
 key	set	ally	enemy	seed	units	winner	reason	turns	sec	lines	spec	log	result
 mix-0	섞음	serab_gw_cnt_40_1#0	serab_gw_cnt_19_1#0	1000	3:3	ally	wipeout	12	72.7	167	7c03da054b8b	93767c4601ac	f56c04c5b4cf
 mix-1	섞음	serab_gw_cnt_38_3#0	serab_gw_def_45#0	1001	3:3	ally	wipeout	24	99	229	cd6a5dfed08e	8c8cec00d348	d39516301eb0
@@ -77,7 +77,7 @@ mix-73	섞음	serab_gw_def_40#0	serab_gw_cnt_42_3#0	1073	3:3	ally	wipeout	16	78.
 mix-74	섞음	serab_gw_cnt_31_3#0	serab_gw_def_14#0	1074	3:3	enemy	wipeout	38	169.1	401	a883f0093837	a2b8666db534	edc0bba016f4
 mix-75	섞음	serab_gw_def_09#0	serab_gw_cnt_19_3#0	1075	3:3	enemy	wipeout	32	136.1	393	cfce149e6e21	07697fa5cef2	ac26e10c6e84
 mix-76	섞음	serab_gw_cnt_29_2#0	serab_gw_cnt_29_2#0	1076	3:3	ally	wipeout	12	56.6	164	41824a027eda	55aa38ead935	e808b301e6d0
-mix-77	섞음	serab_gw_cnt_08_3#0	serab_gw_def_25#0	1077	3:3	enemy	wipeout	32	145.6	502	b62ed1d9e892	85b46885eb22	41bc00100425
+mix-77	섞음	serab_gw_cnt_08_3#0	serab_gw_def_25#0	1077	3:3	enemy	wipeout	32	145.6	502	b62ed1d9e892	e599e3a06f81	41bc00100425
 mix-78	섞음	serab_gw_cnt_21_2#0	serab_gw_cnt_01_1#0	1078	3:3	enemy	timeout	42	210.1	454	4fb8172ec628	e026971f0078	b14ca5bcab1f
 mix-79	섞음	serab_gw_cnt_37_2#0	serab_gw_cnt_24_1#0	1079	3:3	ally	timeout	54	210	742	5251998cab5c	67d6e3c0591a	975ddee412ab
 mix-80	섞음	serab_gw_cnt_06_2#0	serab_gw_cnt_08_2#0	1080	3:3	ally	timeout	42	210.1	411	381ec965821c	4edf94cc004e	25a67f4e554a

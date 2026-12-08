@@ -23,6 +23,7 @@ import type {
 } from "./simTypes";
 import type { HookRuntime, OpTiming } from "./simTypes";
 import { OP_CLASS_DEFAULT_TIMING, type OpClass } from "./opClass";
+import { defaultWatchTiming } from "./opTiming";
 import { computeUnitCombatSnapshot } from "./formulas";
 import { dictEffectPlan, dictEffectStats, dictMechanicParams, getEffectEntry } from "./effectSubOps";
 import { detailFor, extractEffectDetails, parseDelayedBody, type EffectDetail } from "./effectDetail";
@@ -563,34 +564,29 @@ export function createWatchTable(rt: WatchRuntime) {
             };
       // 포털 '발동 시점' 에서 고른 시점이 있으면 그대로 (opTiming.ts), 없으면 아래 기본 규칙
       if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, runChecked, st.owner, g.label);
-      // '자신 부활 시' 자기에게 거는 효과(공격·스킬 호출 없음)는 부활과 한 번에 (시노부 위장·독 축적, 사용자 2026-12-06)
-      // 불사·불굴로 살아날 때도 같음: 살아남과 동시에 아이콘이 뜸 (사용자 2026-12-06)
-      else if (
-        (ev.type === "revive" || ev.type === "immortal" || ev.type === "indomitable") &&
-        (g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable") &&
-        !g.skill &&
-        !g.callSkill &&
-        g.directOps.every((o) => (o.targetSide ?? "self") === "self")
-      )
-        run();
-      // 평타·스킬 선언 (사용자 규칙 2026-12-05): 자기 공격 '1회 발동 시' 는 선언 순간 피해 전에 바로.
-      // 단 'N중첩' 효과(돼오·기유·프레이야)와 N회 발동은 카운터만 세고 끝난 뒤 enqueue
-      else if (ev.type === "self_action" && g.need === 1 && !g.stackType && /^self_(attack|basic|skill)_count$/.test(g.trigger)) run();
-      // '자신이 N회 적중당할 시' 도 별개 enqueue (스킬 전체 끝난 뒤 → enqueue 로 합침, 사용자 2026-12-05)
-      // 끼어들기 = 행동 정산 묶음 (사용자 2026-12-06·12-08): ① 생존 후속(부활·불사·불굴 시, CC 걸릴 시) ② 그 밖의 사망·상태 변화 반응
-      // 모아서 터지는 효과(운명의 실·마력 고치) 획득 = 행동 정산 ① (연속 발동 ④ 보다 먼저, 사용자 2026-12-08)
-      else if (isCollectGroup(g)) rt.pushActionIrq(1, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
-      else if (g.queueType === "Interrupt") {
-        // '자신 사망 시' = 죽는 순간 → ① (부활 실행·연속 발동보다 먼저, 사용자 2026-12-06 시노부 극독)
-        const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" || g.trigger === "self_death" ? 1 : 2;
-        // 판정 순서(docs/ENGINE_RESOLUTION_ORDER.md, 사용자 2026-12-07): 반응(②) 블록에서 조건이 채워진 '행동'(스킬 호출) 은
-        // 그 순간 적재에 등록 → 앞 블록들이 등록한 자원(사망 −10%·불굴 +40 등) 뒤에 실행 (태오 '적군 4명 사망 시' 흑익만월참)
-        // 기준 = 카운터로 채워지는 행동만 (사용자 2026-12-07: 태오·바엘 = 카운터, 아일린 '부활 시' = 사건 → 끼어들기 그대로)
-        if (tier === 2 && isCounterGroup(g) && watchGroupClass(g) === "action" && OP_CLASS_DEFAULT_TIMING.action === "enqueue")
-          rt.enqueuePostAction(runChecked, st.owner.spec.unitId, g.label);
-        else rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
+      // 시점을 안 골랐으면 기본 규칙 (opTiming.defaultWatchTiming 한 곳 — Dev-스킬 ops 표와 같음, 사용자 2026-12-08)
+      else {
+        const selfSurvival =
+          (ev.type === "revive" || ev.type === "immortal" || ev.type === "indomitable") &&
+          (g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable") &&
+          !g.skill &&
+          !g.callSkill &&
+          g.directOps.every((o) => (o.targetSide ?? "self") === "self");
+        const d = defaultWatchTiming({
+          code: g.trigger,
+          interrupt: g.queueType === "Interrupt",
+          below: false, // 아래 효과 부여 묶음은 compiler 가 시점(EQ)을 저장해 둠
+          survivalSelf: selfSurvival,
+          declare: ev.type === "self_action" && g.need === 1 && !g.stackType && /^self_(attack|basic|skill)_count$/.test(g.trigger),
+          collect: isCollectGroup(g),
+          counterAction: isCounterGroup(g) && watchGroupClass(g) === "action",
+        });
+        const fn = d.checked ? runChecked : run;
+        if (d.timing === "instant") fn();
+        else if (d.timing === "settle_1") rt.pushActionIrq(1, fn, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
+        else if (d.timing === "settle_react") rt.pushActionIrq(2, fn, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
+        else rt.enqueuePostAction(fn, st.owner.spec.unitId, g.label);
       }
-      else rt.enqueuePostAction(run, st.owner.spec.unitId, g.label);
   };
 
   const pickTargets = (owner: UnitState, op: EditableMicroOp): UnitState[] => {

@@ -198,7 +198,7 @@ export function installSkillOps(ctx: BattleContext): void {
         ctx.queue.pushInterruptOp(
           () => {
             ctx.queue.laterDamageInAction = laterDamage[idx];
-            while (macroEndQ.length) macroEndQ.shift()!(); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
+            ctx.queue.drainMacroEnd(macroEndQ); // 실행 중 더해진 것(권능 후속 → 권능 발동 시 묶음)도
             ctx.queue.laterDamageInAction = false;
             if (ctx.queue.currentMacroEnd === macroEndQ) ctx.queue.currentMacroEnd = null;
             if (isLast) {

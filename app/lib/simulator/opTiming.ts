@@ -12,6 +12,8 @@
 import type { EditableMicroOp, OpTiming, SurvivalKind } from "./simTypes";
 import { isBelowEffectOp } from "./belowEffect";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
+import { OP_CLASS_DEFAULT_TIMING } from "./opClass";
+import { effectDetailsOfOps } from "./effectDetail";
 
 /**
  * 발동 시점 (2026-12-06 확정 구조, docs/SIMULATOR_ENGINE.md '행동 정산'):
@@ -115,6 +117,54 @@ export function opTimingKeyOf(skillId: string, op: EditableMicroOp, raw?: string
 
 /** 권능 후속의 기본 시점 (사용자 규칙: 권능·라드그리드 후속은 앞선 macro op 가 끝난 뒤) */
 export const SURVIVAL_DEFAULT_TIMING: Partial<Record<SurvivalKind, OpTiming>> = { authority: "after_macro" };
+
+/**
+ * 조건 발동 묶음(감시표)의 기본 발동 시점 — 한 곳에 (사용자 2026-12-08). 엔진(compiler 가 저장하는 시점, opWatch 가 시점이 비었을 때
+ * 정하는 시점)과 Dev-스킬 ops 표가 모두 이 함수를 씀. 위에서부터 먼저 맞는 줄:
+ *  1. '~시 아래 효과 부여' 묶음 → 6 EQ
+ *  2. '권능 발동 시' · 'HP N% 이하' → 4 행동 정산 ③ (같은 행동에 피해 macro 가 더 남았으면 그 macro 끝)
+ *  3. '부활·불사·불굴 시' 자기 효과(공격·스킬 호출 없음) → 살아나는 순간 같이
+ *  4. 자기 공격 '1회 발동 시' (N중첩·N회 아님) → 1 선언 때 바로
+ *  5. 모아서 터지는 효과(운명의 실·마력 고치) 획득 → 4 행동 정산 ①
+ *  6. 끼어들기 묶음: 부활·불사·불굴·CC 걸릴 시·자신 사망 시 → ①, 카운터로 채워지는 스킬 호출(태오·바엘) → 6 EQ, 그 밖(사망·상태 반응) → ②
+ *  7. 나머지 → 6 EQ
+ */
+export interface WatchTimingFacts {
+  /** 조건 코드 (on_revive, on_authority, self_hp_below …) */
+  code: string;
+  /** DB 큐 칸이 Interrupt 이거나 조건 종류가 끼어들기 (compiler 가 정함) */
+  interrupt: boolean;
+  below: boolean;
+  survivalSelf: boolean;
+  declare: boolean;
+  collect: boolean;
+  /** N회·N명으로 채워지는(또는 '혹은 스킬 M회') 스킬 호출 묶음 */
+  counterAction: boolean;
+}
+/** compiler 가 묶음에 저장해 두는 시점 (1·2번 줄). 나머지는 undefined → opWatch 가 defaultWatchTiming 으로 */
+export function fixedWatchTiming(code: string, below: boolean): OpTiming | undefined {
+  if (below) return "enqueue";
+  if (code === "on_authority" || code === "self_hp_below") return "settle_hp";
+  return undefined;
+}
+const SETTLE_1_CODES = /^(on_(revive|immortal|indomitable|self_cc)|self_death)$/;
+export function defaultWatchTiming(f: WatchTimingFacts): { timing: OpTiming; label: string; checked: boolean } {
+  const fixed = fixedWatchTiming(f.code, f.below);
+  if (fixed === "enqueue") return { timing: "enqueue", label: "6 EQ (발동 시 아래 효과 부여)", checked: true };
+  if (fixed === "settle_hp")
+    return f.code === "on_authority"
+      ? { timing: "settle_hp", label: "4 행동 정산 ③ 권능 후속 (부활·사망 반응 뒤, 연속 발동 앞; 뒤에 피해 묶음 남으면 macro 끝)", checked: true }
+      : { timing: "settle_hp", label: "4 행동 정산 ③ HP N% 이하 (권능 후속보다 먼저; 뒤에 피해 묶음 남으면 macro 끝)", checked: true };
+  if (f.survivalSelf) return { timing: "instant", label: "살아나는 순간 같이 (자기 효과)", checked: false };
+  if (f.declare) return { timing: "instant", label: "1 선언 때 바로 (피해 전)", checked: false };
+  if (f.collect) return { timing: "settle_1", label: "4 행동 정산 ① (모아서 터지는 효과 획득)", checked: true };
+  if (f.interrupt) {
+    if (SETTLE_1_CODES.test(f.code)) return { timing: "settle_1", label: "4 행동 정산 ① 생존 후속", checked: true };
+    if (f.counterAction && OP_CLASS_DEFAULT_TIMING.action === "enqueue") return { timing: "enqueue", label: "6 EQ (카운터로 채워진 스킬 호출)", checked: true };
+    return { timing: "settle_react", label: "4 행동 정산 ② 사망·상태 반응", checked: true };
+  }
+  return { timing: "enqueue", label: "6 EQ", checked: false };
+}
 
 /** 묶음 안에 '~시 아래 효과 부여' 머리줄 밑의 op 가 있는지 */
 export function isBelowEffectGroup(raw: string | null | undefined, ops: Array<Pick<EditableMicroOp, "condition" | "coeffOrValue" | "triggerType" | "payload">>): boolean {
@@ -303,32 +353,19 @@ export function listOpTimingItems(
         .filter(Boolean)
         .sort((a, b) => b.length - a.length)[0];
       const code = t0code(g.ops) ?? "";
-      // 생존 후속(부활·불사·불굴 시, CC 걸릴 시)은 DB 큐 칸과 상관없이 행동 정산 ① (확정 규칙 2026-12-06)
-      // 사망 시·디버프 해제 시 = ② 사망·상태 반응, HP N% 이하·권능 발동 시 = ③ (사용자 2026-12-06·12-08)
+      // 기본 시점은 엔진과 같은 함수 (defaultWatchTiming)
       const isInt = g.ops.some((o) => o.queueType === "Interrupt") || /^(on_(revive|immortal|indomitable|self_cc|ally_death|enemy_death|any_death|dispel)|self_death|self_hp_below)$/.test(code);
       const below = isBelowEffectGroup(sk.raw_excerpt, g.ops);
       const need = g.ops[0] ? parseWatchTrigger(g.ops[0])?.count ?? g.ops[0].triggerCount ?? 1 : 1;
       const stackType = g.ops.some((o) => /\d+\s*(?:중첩|레벨\s*증가)/.test(String(o.coeffOrValue || "")));
       const declare = /^self_(attack|basic|skill)_count$/.test(code) && Number(need) === 1 && !stackType;
+      const callSkill = g.ops.some((o) => /callSkill:/.test(o.triggerParam || "") || o.payload?.effectName === "callSkill" || Boolean(parseWatchTrigger(o)?.callSkill));
+      const altSkill = g.ops.some((o) => /or_skill:\d+/.test(o.triggerParam || ""));
       const survivalSelf =
         /^on_(revive|immortal|indomitable)$/.test(code) &&
         g.ops.every((o) => (o.targetSide ?? "self") === "self" && !/callSkill:/.test(o.triggerParam || "") && o.payload?.effectName !== "callSkill");
-      // opWatch.schedule 과 같은 순서로 기본 시점을 정한다
-      const [dt, dl]: [OpTiming, string] = below
-        ? ["enqueue", "6 EQ (발동 시 아래 효과 부여)"]
-        : code === "on_authority"
-          ? ["settle_hp", "4 행동 정산 ③ 권능 후속 (부활·사망 반응 뒤, 연속 발동 앞; 뒤에 피해 묶음 남으면 macro 끝)"]
-          : code === "self_hp_below"
-            ? ["settle_hp", "4 행동 정산 ③ HP N% 이하 (권능 후속보다 먼저; 뒤에 피해 묶음 남으면 macro 끝)"]
-          : survivalSelf
-            ? ["instant", "살아나는 순간 같이 (자기 효과)"]
-            : declare
-              ? ["instant", "1 선언 때 바로 (피해 전)"]
-              : isInt
-                ? /^on_(revive|immortal|indomitable|self_cc)$/.test(code)
-                  ? ["settle_1", "4 행동 정산 ① 생존 후속"]
-                  : ["settle_react", "4 행동 정산 ② 사망·상태 반응"]
-                : ["enqueue", "6 EQ"];
+      const collect = Object.values(effectDetailsOfOps(ops)).some((d) => Boolean(d?.collect));
+      const { timing: dt, label: dl } = defaultWatchTiming({ code, interrupt: isInt, below, survivalSelf, declare, collect, counterAction: callSkill && (Number(need) > 1 || altSkill) });
       out.push({
         ...base,
         key,

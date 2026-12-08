@@ -19,7 +19,7 @@ import { dictMechanicParams, registerEffectDictionary } from "./effectSubOps";
 import { detailFor, effectDetailsOfOps } from "./effectDetail";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
-import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, normalizeOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
+import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, fixedWatchTiming, isBelowEffectGroup, normalizeOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 
 /** 포털에서 고른 생존 후속·횟수 발동 시점을 유닛 스펙에 붙인다 (없으면 엔진 기본) */
@@ -2841,11 +2841,8 @@ function buildWatchGroups(
         timing: (() => {
           const v = normalizeOpTiming(opTiming[g.timingKey]);
           if (v) return v;
-          // '~시 아래 효과 부여' 묶음은 기본 별개 enqueue (사용자 규칙)
-          if (isBelowEffectGroup(sk.raw_excerpt, g.ops)) return "enqueue" as const;
-          // '권능 발동 시 X'·'HP N% 이하' = 행동 정산 ③: 권능·권능 보호막(macro 끝) → ① 부활 → ② 사망 반응(파이 무효화 증가) → ③ HP 50% 이하 회복·보호막
-          // → 권능 후속(생명력 교환·회복 불가·버프 차단) → ④ 연속 발동 (사용자 2026-12-08 윤건 2스·하연 인게임). 같은 칸은 사건 순서(HP 반응이 먼저 등록)
-          return g.code === "on_authority" || g.code === "self_hp_below" ? ("settle_hp" as const) : undefined;
+          // 기본 시점 규칙은 opTiming.defaultWatchTiming 한 곳 (여기선 저장해 둘 1·2번 줄만: 아래 효과 부여 = EQ, 권능 후속·HP N% 이하 = 정산 ③)
+          return fixedWatchTiming(g.code, isBelowEffectGroup(sk.raw_excerpt, g.ops));
         })(),
         macroCondition: g.ops.find((o) => o.macroCondition)?.macroCondition,
         skill,

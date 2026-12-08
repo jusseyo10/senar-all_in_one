@@ -271,7 +271,7 @@ export function installDamage(ctx: BattleContext): void {
         });
         ctx.pushLog("passive_proc", `${caster.spec.name} 방호·링크 피해 정산`, parts.join(" / "), caster, undefined, notes);
       };
-      if (ctx.queue.currentMacroEnd) ctx.queue.currentMacroEnd.push(settle);
+      if (ctx.queue.currentMacroEnd) ctx.queue.currentMacroEnd.push(Object.assign(settle, { macroEndRank: 2 }));
       else settle();
     };
   };
