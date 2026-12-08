@@ -26,6 +26,10 @@ export interface TimelineSegment {
   cutInSkillMeta?: BattleEventLog["skillMeta"];
   /** Pre-skill snapshot log immediately before the skill window starts (used to freeze ALL hero HP/shield/buff/HP-swap state during cut-in) */
   cutInPreLog?: BattleEventLog;
+  /** Post-cast skill snapshot log (first damage/effect log of the skill, used to start cooldowns immediately when cut-in begins) */
+  cutInPostLog?: BattleEventLog;
+  /** Elapsed seconds already ticked in this skill window before this segment starts (keeps cooldown countdown 100% continuous from cut-in -> Pre -> damage) */
+  cooldownTickOffsetSec?: number;
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
   deferredDeathUnitIds?: Set<string>;
 }
@@ -327,6 +331,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   const immediateImpacts = new Array<boolean>(logs.length).fill(false);
   const cutInSkillMetas = new Array<BattleEventLog["skillMeta"] | undefined>(logs.length).fill(undefined);
   const cutInPreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
+  const cutInPostLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
+  const cooldownTickOffsets = new Array<number | undefined>(logs.length).fill(undefined);
   const handledSkillIndices = new Set<number>();
 
   for (let i = 0; i < logs.length; i++) {
@@ -426,6 +432,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     cutInDurations[cutInHostIdx] = cutInSec;
     cutInSkillMetas[cutInHostIdx] = log.skillMeta;
     cutInPreLogs[cutInHostIdx] = preWindowLog;
+    cutInPostLogs[cutInHostIdx] = logs[dmgIndices[dmgIndices.length - 1]];
 
     const cutInSeparateFromFirstDmg = cutInHostIdx !== dmgIndices[0];
     if (cutInSeparateFromFirstDmg) {
@@ -446,6 +453,52 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       }
       durations[dmgIndices[K - 1]] = Math.max(0.3, Math.round((remDmg - dmgAssigned) * 1000) / 1000);
       immediateImpacts[dmgIndices[K - 1]] = true;
+    }
+
+    // Track continuous cooldown offset across [winStart + 1 .. winEnd] so cooldowns never bounce back
+    let accOffset = cutInSeparateFromFirstDmg ? cutInSec : 0;
+    for (let m = winStart + (cutInSeparateFromFirstDmg ? 1 : 0); m <= winEnd; m++) {
+      cooldownTickOffsets[m] = Math.round(accOffset * 1000) / 1000;
+      accOffset += durations[m];
+    }
+  }
+
+  // Pass 1.6: Basic attack (`평타`) split: 0.9s declaration/motion + 0.05s Pre blocks + 0.9s damage block.
+  for (let i = 0; i < logs.length; i++) {
+    if (handledSkillIndices.has(i)) continue;
+    const log = logs[i];
+    if (log.kind !== "basic" || durations[i] < 1.0) continue;
+
+    // Look back for matching basic-attack `declare` block (not separated by another turn/action)
+    let declIdx = -1;
+    for (let j = i - 1; j >= 0; j--) {
+      if (handledSkillIndices.has(j) || durations[j] > 0.0001) break;
+      const lj = logs[j];
+      if (lj.kind === "declare" && lj.title.includes("기본 공격 선언")) {
+        declIdx = j;
+        break;
+      }
+      if (
+        lj.kind === "turn_start" ||
+        lj.kind === "basic" ||
+        lj.kind === "counter" ||
+        lj.kind === "skill" ||
+        lj.kind === "chain"
+      ) {
+        break;
+      }
+    }
+
+    if (declIdx >= 0) {
+      handledSkillIndices.add(declIdx);
+      durations[declIdx] = 0.9;
+      for (let m = declIdx + 1; m < i; m++) {
+        handledSkillIndices.add(m);
+        durations[m] = VISUAL_MICRO_STEP_SEC;
+      }
+      handledSkillIndices.add(i);
+      durations[i] = 0.9;
+      immediateImpacts[i] = true;
     }
   }
 
@@ -475,6 +528,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       immediateImpact: immediateImpacts[i] || undefined,
       cutInSkillMeta: cutInSkillMetas[i],
       cutInPreLog: cutInPreLogs[i],
+      cutInPostLog: cutInPostLogs[i],
+      cooldownTickOffsetSec: cooldownTickOffsets[i],
     });
     stepTimeSec.set(log.stepIdx, endSec);
 
@@ -791,18 +846,60 @@ export function sampleTimelineAt(
     isCutInActive && seg.cutInPreLog
       ? new Map(seg.cutInPreLog.snapshot.map((u) => [u.unitId, u]))
       : null;
+  const cutInPostById =
+    isCutInActive && seg.cutInPostLog
+      ? new Map(seg.cutInPostLog.snapshot.map((u) => [u.unitId, u]))
+      : null;
+  const cutInElapsedSec = cutInProgress * segCutInSec;
 
   const units: InterpolatedUnitState[] = currLog.snapshot.map((currU) => {
     // During the skill cut-in (`isCutInActive`), freeze ALL hero HP/shield/buff/HP-swap/alive state
-    // strictly at the pre-skill declaration snapshot (`cutInPreLog`)!
+    // strictly at the pre-skill declaration snapshot (`cutInPreLog`),
+    // EXCEPT cooldowns: the caster's used skill enters cooldown immediately at `cutInStart` and
+    // all active cooldowns tick down smoothly across `[cutInStart, cutInEnd]`!
     if (isCutInActive) {
       const frozenU = cutInPreById?.get(currU.unitId) ?? prevById.get(currU.unitId) ?? currU;
+      const postU = cutInPostById?.get(currU.unitId);
+      const isCasterAwakeningCast =
+        Boolean(postU) &&
+        (seg.cutInSkillMeta?.skillSlot === "awakening" || isAwakeningLog(currLog)) &&
+        (currLog.actorName === frozenU.name && (!currLog.actorSide || currLog.actorSide === frozenU.side)) &&
+        postU!.awakeningGauge < frozenU.awakeningGauge;
+      const awakeningGauge = isCasterAwakeningCast ? postU!.awakeningGauge : frozenU.awakeningGauge;
+
+      const cooldowns = frozenU.cooldowns.map((cd, idx) => {
+        const postCd = postU?.cooldowns[idx];
+        if (postCd && postCd.skillName === cd.skillName) {
+          // Newly triggered skill cooldown (0 -> >0.5s): start counting down immediately when cut-in begins
+          if (cd.remainingSec <= 0.05 && postCd.remainingSec > 0.5) {
+            return {
+              ...postCd,
+              remainingSec: Math.max(0, Math.round((postCd.remainingSec - cutInElapsedSec) * 10) / 10),
+            };
+          }
+          // Awakening used flag flipped immediately
+          if (postCd.awakeningUsed && !cd.awakeningUsed) {
+            return { ...postCd };
+          }
+        }
+        // Any already-active cooldown continues ticking down smoothly during cut-in
+        if (cd.remainingSec > 0.05) {
+          return {
+            ...cd,
+            remainingSec: Math.max(0, Math.round((cd.remainingSec - cutInElapsedSec) * 10) / 10),
+          };
+        }
+        return cd;
+      });
+
       return {
         ...frozenU,
+        awakeningGauge,
+        cooldowns,
         hpRatio: frozenU.maxHp > 0 ? clamp01(frozenU.hp / frozenU.maxHp) : 0,
         shieldRatio: frozenU.maxHp > 0 ? clamp01(frozenU.shield / frozenU.maxHp) : 0,
         awakeningRatio:
-          frozenU.awakeningMax > 0 ? clamp01(frozenU.awakeningGauge / frozenU.awakeningMax) : 0,
+          frozenU.awakeningMax > 0 ? clamp01(awakeningGauge / frozenU.awakeningMax) : 0,
       };
     }
 
@@ -818,6 +915,12 @@ export function sampleTimelineAt(
     const visualAlive = currU.alive ? true : isDeferredDeath ? true : false;
 
     const cooldowns = currU.cooldowns.map((cd, idx) => {
+      if (seg.cooldownTickOffsetSec !== undefined) {
+        const ticked = cd.remainingSec > 0.05
+          ? Math.max(0, Math.round((cd.remainingSec - (seg.cooldownTickOffsetSec + progress * seg.durationSec)) * 10) / 10)
+          : cd.remainingSec;
+        return { ...cd, remainingSec: ticked };
+      }
       const prevCd = prevU?.cooldowns[idx];
       const remainingSec =
         prevCd && prevCd.skillName === cd.skillName && Math.abs(prevCd.remainingSec - cd.remainingSec) <= seg.durationSec + 0.5
