@@ -12,6 +12,7 @@
     "sim:check": "node --no-warnings scripts/sim-regression/sim-regression.mjs check",
     "sim:vs": "node --no-warnings scripts/sim-regression/sim-regression.mjs vs",
     "sim:legacy": "node --no-warnings scripts/sim-regression/sim-regression.mjs legacy",
+    "sim:cases": "node --no-warnings scripts/order-cases/order-cases.mjs",
     "sim:all": "npm run sim:check && node scripts/verify-nvn-sim.mjs && node scripts/verify-replays.mjs"
   },
   "dependencies": {

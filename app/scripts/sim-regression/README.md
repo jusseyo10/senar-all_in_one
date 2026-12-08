@@ -12,6 +12,7 @@
 | `npm run sim:legacy` | 보관한 구 엔진(`lib/simulator-legacy`, D 전)과 지금 엔진을 같은 데이터로 바로 비교. 기준값 파일 필요 없음 |
 | `npm run sim:save -- --engine legacy` | **구 엔진으로 정답(기준값) 다시 만들기.** D 도중 main 에 데이터·엔진 변경이 들어오면 이걸로 정답을 새로 뽑는다 |
 | `npm run sim:all` | `sim:check` + `verify-nvn-sim` + `verify-replays` 한꺼번에 |
+| `npm run sim:cases` | 사용자가 확정한 발동 순서 사례(`scripts/order-cases/cases.ts`, 18개)를 실제 엔진으로 재현해 통과/실패 표. `--only C07` `--verbose C07` |
 | `SIM_STEP=1 npm run sim:check` | 엔진을 `Battle.step()` 으로 한 단계씩 돌려 비교 (D 4단계 입구 확인). 단계별 새 로그를 이으면 전체 로그와 같은지도 확인 |
 
 옵션: `--quick`(30판, 몇 초) · `--name <이름>`(기준값 여러 개) · `--dump mix-12`(그 판 로그 전체 꺼내기) · `--mixed N` `--five N` `--no-debug`
