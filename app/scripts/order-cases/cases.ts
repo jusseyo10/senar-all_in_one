@@ -467,9 +467,9 @@ export const CASES: Case[] = [
   })),
   {
     id: "C31",
-    title: "파이(각성) + 6성 부활 반지 → 덮어씀: 자신 부활 시 무효화 3회·부활 발동 시 게이지 +180 없음",
-    source: "사용자 2026-12-08 09:36Z (부활에 딸린 '자신 부활 시'·'부활 발동 시' 전부 없어짐)",
-    expect: "윤건 2스로 공격형 둘 처치 → 연속 발동으로 파이 사망 → 부활 → 무효화 0, 게이지 증가 없음",
+    title: "파이(각성) + 6성 부활 반지: 같은 편 사망 무효화는 연속 발동 뒤, 자신 부활 시·부활 발동 시 효과 없음",
+    source: "사용자 2026-12-08 09:36Z (부활에 딸린 '자신 부활 시'·'부활 발동 시' 전부 없어짐) + 10:39Z (같은 편 사망 무효화 +2 는 연속 발동 뒤, 인게임)",
+    expect: "윤건 2스로 공격형 둘 처치 → 연속 발동으로 파이 사망 → 부활 → 같은 편 사망 무효화 +1 +1 = 2회, 게이지 증가 없음",
     run: () => {
       const s = L.scene(["윤건", "카일", "루리"], ["파이:각성:6:부활의 반지", "라이언", "여포"], 11);
       L.stripSide(s, "enemy");
@@ -481,9 +481,9 @@ export const CASES: Case[] = [
       pai.hp = 300;
       const ls = L.castSkill(s, yg, "skill2");
       return { lines: ls, verdict: L.all(
-        L.inOrder(ls, [/↳ 윤건 연속 발동 \[십연자포\]/, /파이 부활 발동!/]),
+        L.inOrder(ls, [/↳ 윤건 연속 발동 \[십연자포\]/, /파이 부활 발동!/, /파이 아군, 적군 사망 시 :: 파이: 피해 무효화 → 남은 1회/, /파이 아군, 적군 사망 시 :: 파이: 피해 무효화 → 남은 2회/]),
         L.absent(ls, /파이 각성 게이지 증가/),
-        pai.nullifyHitsRemaining === 0 ? { ok: true, trail: ["부활 뒤 무효화 0"], notes: [] } : { ok: false, trail: [], notes: [`부활 뒤 무효화 ${pai.nullifyHitsRemaining}`] },
+        pai.nullifyHitsRemaining === 2 ? { ok: true, trail: ["부활 뒤 무효화 2"], notes: [] } : { ok: false, trail: [], notes: [`부활 뒤 무효화 ${pai.nullifyHitsRemaining}`] },
       ) };
     },
   },
