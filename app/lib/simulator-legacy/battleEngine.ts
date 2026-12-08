@@ -1028,7 +1028,7 @@ export function runNvsNBattle(params: {
   ) => {
     if (kind === "dot" || kind === "hot") {
       elapseHook?.(tuning.dtDotHotSec);
-    } else if (kind === "survival" && /(?:부활|불굴|불사)/.test(title) && !/감소/.test(title)) {
+    } else if (kind === "survival" && /(?:부활|불굴|불사)/.test(title) && !/(?:감소|강화|증가|해제)/.test(title)) {
       elapseHook?.(tuning.dtSurvivalSec);
     }
     if (!captureSnapshots && logs.length > 0 && kind !== "end") {
@@ -4799,10 +4799,10 @@ export function runNvsNBattle(params: {
         (skill.slot === "awakening" && !skill.isAwakeningPassive);
       if (reasonTag === "reaction") {
         // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
-        elapseHook?.(tuning.dtBasicSec);
+        elapseHook?.(tuning.dtCounterSec ?? 1.5);
         declareAttack(caster, false, false);
       } else if (reasonTag === "counter") {
-        elapseHook?.(tuning.dtBasicSec);
+        elapseHook?.(tuning.dtCounterSec ?? 1.5);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
@@ -4819,7 +4819,7 @@ export function runNvsNBattle(params: {
               : tuning.dtSkillSec
         );
       } else if (reasonTag === "passive" && skill.hits > 0) {
-        elapseHook?.(tuning.dtBasicSec);
+        elapseHook?.(tuning.dtCounterSec ?? 1.5);
       }
     }
 
@@ -6256,7 +6256,7 @@ export function runNvsNBattle(params: {
             .reduce((acc: string[], l, _i, all) => (acc.some((x) => x === l || x.startsWith(`${l} ×`)) ? acc : [...acc, all.filter((y) => y === l).length > 1 ? `${l} ×${all.filter((y) => y === l).length}` : l]), [])
             .join(", ");
           cancelReservedIfCCed();
-          elapseCooldowns(tuning.dtSkipSec);
+          elapseCooldowns(tuning.dtCcSkipSec ?? 1.0);
           ccSkipped = true;
           pushLog("cc_skip", `[행동] ${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
           // 기절 등으로 건너뛰어도 평타 턴은 강제로 진행 → 턴 종료(+15·턴 감소)는 그대로 (사용자 2026-12-07)
@@ -6411,14 +6411,21 @@ export function runNvsNBattle(params: {
     reason: "timeout",
   };
 
+  const isOnlySurvivalRemaining = (aliveUnits: UnitState[]): boolean =>
+    aliveUnits.length > 0 &&
+    aliveUnits.every((u) => u.immortalityTurnsRemaining > 0 || u.indomitableHitsRemaining > 0);
+
   const isBattleOver = (): boolean => {
-    const allyAlive = getAliveSide("ally").length;
-    const enemyAlive = getAliveSide("enemy").length;
+    const allyUnits = getAliveSide("ally");
+    const enemyUnits = getAliveSide("enemy");
+    const allyAlive = allyUnits.length;
+    const enemyAlive = enemyUnits.length;
     // 부활·불사·불굴 처리가 아직 남은 편은 전멸이 아님 (보통은 정산 ① 에서 이미 살아나 있음)
     const revivalPending = (allyAlive === 0 && sideStanding("ally")) || (enemyAlive === 0 && sideStanding("enemy"));
     if (revivalPending && elapsedSec < tuning.timeoutSec && turn < tuning.maxTurns) return false;
     if (allyAlive === 0 && enemyAlive === 0) {
-      resultOutcome.winner = "draw";
+      // 무승부 불가: 동시 전멸 시 공격팀("ally") 승리
+      resultOutcome.winner = "ally";
       resultOutcome.reason = "wipeout";
       return true;
     }
@@ -6433,15 +6440,19 @@ export function runNvsNBattle(params: {
       return true;
     }
     if (elapsedSec >= tuning.timeoutSec || turn >= tuning.maxTurns) {
-      // Timeout: compare surviving count, then total HP ratio
-      if (allyAlive !== enemyAlive) {
+      // Timeout (무승부 불가):
+      // 1) 양쪽 모두 불사/불굴 영웅만 남은 경우: 남은 영웅 수가 많은 쪽 승리
+      // 2) 그 외: 각 영웅의 HP 비율 합이 높은 쪽 승리 (같으면 공격팀 "ally" 승리)
+      if (isOnlySurvivalRemaining(allyUnits) && isOnlySurvivalRemaining(enemyUnits) && allyAlive !== enemyAlive) {
         resultOutcome.winner = allyAlive > enemyAlive ? "ally" : "enemy";
       } else {
-        const allyPct =
-          getAliveSide("ally").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
-        const enemyPct =
-          getAliveSide("enemy").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
-        resultOutcome.winner = allyPct > enemyPct ? "ally" : enemyPct > allyPct ? "enemy" : "draw";
+        const allyPct = allyUnits.reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        const enemyPct = enemyUnits.reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        if (Math.abs(allyPct - enemyPct) > 1e-9) {
+          resultOutcome.winner = allyPct > enemyPct ? "ally" : "enemy";
+        } else {
+          resultOutcome.winner = "ally";
+        }
       }
       resultOutcome.reason = "timeout";
       return true;

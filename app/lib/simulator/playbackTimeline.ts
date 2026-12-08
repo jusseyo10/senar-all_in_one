@@ -308,7 +308,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
 
   // Pass 1: Attribute elapsedSec jumps properly.
   // In battleEngine.ts, `dot`/`hot`/`cc_skip`/`survival` advance elapsedSec BEFORE pushLog,
-  // whereas `skill` (5.0s / 6.0s) and `basic` (1.5s) advance elapsedSec AFTER pushLog.
+  // whereas `skill` (5.0s / 6.0s) and `basic` (2.0s) advance elapsedSec AFTER pushLog.
   // Therefore, when a non-pre-elapsed log sees an elapsedSec jump, attribute that duration
   // back to the preceding action log (`skill` / `basic` / `counter` / `chain`).
   const durations = new Array<number>(logs.length).fill(0);
@@ -327,7 +327,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         durations[i] += delta;
         assignedSelf = true;
       } else if (log.kind === "counter" && delta <= 2.0) {
-        // Counters/reactions elapse dtBasicSec (1.5s) before pushLog; keep it on the counter itself
+        // Counters/reactions elapse dtCounterSec (1.5s) before pushLog; keep it on the counter itself
         // so it doesn't steal bestActionIdx from an outer skill turn!
         durations[i] += delta;
         assignedSelf = true;

@@ -245,7 +245,7 @@ export function installTurn(ctx: BattleContext): void {
             .reduce((acc: string[], l, _i, all) => (acc.some((x) => x === l || x.startsWith(`${l} ×`)) ? acc : [...acc, all.filter((y) => y === l).length > 1 ? `${l} ×${all.filter((y) => y === l).length}` : l]), [])
             .join(", ");
           ctx.cancelReservedIfCCed();
-          ctx.elapseCooldowns(ctx.tuning.dtSkipSec);
+          ctx.elapseCooldowns(ctx.tuning.dtCcSkipSec ?? 1.0);
           ccSkipped = true;
           ctx.pushLog("cc_skip", `[행동] ${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
           // 기절 등으로 건너뛰어도 평타 턴은 강제로 진행 → 턴 종료(+15·턴 감소)는 그대로 (사용자 2026-12-07)

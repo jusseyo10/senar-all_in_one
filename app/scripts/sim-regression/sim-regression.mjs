@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync
 import { gzipSync, gunzipSync } from "node:zlib";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(here, "../..");
@@ -130,7 +130,7 @@ async function runAt(app, label, engine = "current") {
   console.log(`SQL ${applied}개, 영웅 ${catalog.heroes.length}명, 덱 ${catalog.decks.length}개`);
   if (notLinked.length) console.log(`  ⚠ start-local.mjs 에 연결 안 된 SQL: ${notLinked.join(", ")}`);
 
-  const { build } = await import(path.join(appRoot, "node_modules/esbuild/lib/main.js"));
+  const { build } = await import(pathToFileURL(path.join(appRoot, "node_modules/esbuild/lib/main.js")).href);
   const bundle = path.join(work, "harness.cjs");
   await build({
     entryPoints: [path.join(here, "harness.ts")], bundle: true, platform: "node", format: "cjs", target: "node22",
