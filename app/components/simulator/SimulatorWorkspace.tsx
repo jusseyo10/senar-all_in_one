@@ -133,6 +133,27 @@ function getHeroCount(team: GuideTeamConfig): number {
   return team.slots.filter((s) => Boolean(s.heroId)).length;
 }
 
+const SIM_ALLY_STORAGE_KEY = "senari_sim_ally_team_v1";
+const SIM_ENEMY_STORAGE_KEY = "senari_sim_enemy_team_v1";
+const SIM_MODE_STORAGE_KEY = "senari_sim_mode_v1";
+
+function loadStoredTeam(key: string): GuideTeamConfig | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as GuideTeamConfig;
+    if (!parsed || !Array.isArray(parsed.slots) || parsed.slots.length === 0) return null;
+    return {
+      ...parsed,
+      reservedSkills: Array.isArray(parsed.reservedSkills) ? parsed.reservedSkills : [],
+      timelineSkills: Array.isArray(parsed.timelineSkills) ? parsed.timelineSkills : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default function SimulatorWorkspace({
   heroes,
   gearSets,
@@ -149,6 +170,9 @@ export default function SimulatorWorkspace({
   const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
   const [catalogError, setCatalogError] = useState<string>("");
 
+  // Workspace Sub-Tabs: 덱 편성 | 시뮬레이션 | 통계
+  const [workspaceTab, setWorkspaceTab] = useState<"deck" | "replay" | "montecarlo">("deck");
+
   // Battle Setup State
   const [modePreset, setModePreset] = useState<"gw_3v3" | "arena_5v5" | "custom_nvm">("gw_3v3");
   const [allyMaxSize, setAllyMaxSize] = useState<1 | 2 | 3 | 4 | 5>(3);
@@ -158,6 +182,73 @@ export default function SimulatorWorkspace({
 
   const [allyTeam, setAllyTeam] = useState<GuideTeamConfig>(() => makeDefaultTeam(0, "아군 (공격팀)", 3));
   const [enemyTeam, setEnemyTeam] = useState<GuideTeamConfig>(() => makeDefaultTeam(0, "적군 (방어팀)", 3));
+
+  const didHydrateStorageRef = useRef<boolean>(false);
+  const hasSavedDecksRef = useRef<{ ally: boolean; enemy: boolean }>({ ally: false, enemy: false });
+  const fallbackPropsRef = useRef({ gearSets, accessories, pets });
+  fallbackPropsRef.current = { gearSets, accessories, pets };
+
+  // Hydrate persisted decks & mode once on client mount (prevents SSR mismatch and deck resets)
+  useEffect(() => {
+    const savedAlly = loadStoredTeam(SIM_ALLY_STORAGE_KEY);
+    const savedEnemy = loadStoredTeam(SIM_ENEMY_STORAGE_KEY);
+    if (savedAlly) {
+      hasSavedDecksRef.current.ally = true;
+      setAllyTeam(savedAlly);
+    }
+    if (savedEnemy) {
+      hasSavedDecksRef.current.enemy = true;
+      setEnemyTeam(savedEnemy);
+    }
+    try {
+      const modeRaw = window.localStorage.getItem(SIM_MODE_STORAGE_KEY);
+      if (modeRaw) {
+        const m = JSON.parse(modeRaw) as {
+          modePreset?: "gw_3v3" | "arena_5v5" | "custom_nvm";
+          allyMaxSize?: 1 | 2 | 3 | 4 | 5;
+          enemyMaxSize?: 1 | 2 | 3 | 4 | 5;
+          controlMode?: "reservation_then_ai" | "full_ai";
+        };
+        if (m.modePreset) setModePreset(m.modePreset);
+        if (m.allyMaxSize) setAllyMaxSize(m.allyMaxSize);
+        if (m.enemyMaxSize) setEnemyMaxSize(m.enemyMaxSize);
+        if (m.controlMode) setControlMode(m.controlMode);
+      }
+    } catch {
+      // ignore storage errors
+    }
+    didHydrateStorageRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!didHydrateStorageRef.current) return;
+    try {
+      window.localStorage.setItem(SIM_ALLY_STORAGE_KEY, JSON.stringify(allyTeam));
+    } catch {
+      // ignore quota/private-mode errors
+    }
+  }, [allyTeam]);
+
+  useEffect(() => {
+    if (!didHydrateStorageRef.current) return;
+    try {
+      window.localStorage.setItem(SIM_ENEMY_STORAGE_KEY, JSON.stringify(enemyTeam));
+    } catch {
+      // ignore
+    }
+  }, [enemyTeam]);
+
+  useEffect(() => {
+    if (!didHydrateStorageRef.current) return;
+    try {
+      window.localStorage.setItem(
+        SIM_MODE_STORAGE_KEY,
+        JSON.stringify({ modePreset, allyMaxSize, enemyMaxSize, controlMode }),
+      );
+    } catch {
+      // ignore
+    }
+  }, [modePreset, allyMaxSize, enemyMaxSize, controlMode]);
 
   // Editing & Selection State
   const [activeSide, setActiveSide] = useState<"ally" | "enemy">("ally");
@@ -179,7 +270,6 @@ export default function SimulatorWorkspace({
   const [petModalSide, setPetModalSide] = useState<"ally" | "enemy" | null>(null);
 
   // Results State
-  const [resultView, setResultView] = useState<"replay" | "montecarlo">("replay");
   const [battleResult, setBattleResult] = useState<BattleResult | null>(null);
   const [selectedStepIdx, setSelectedStepIdx] = useState<number>(0);
   const [logFilter, setLogFilter] = useState<"all" | "skill" | "survival" | "control">("all");
@@ -258,7 +348,7 @@ export default function SimulatorWorkspace({
   >([]);
 
   useEffect(() => {
-    if (resultView !== "replay") return;
+    if (workspaceTab !== "replay") return;
     const container = timelineScrollRef.current;
     if (!container) return;
     const target = container.querySelector<HTMLElement>(`[data-step-idx="${selectedStepIdx}"]`);
@@ -271,7 +361,7 @@ export default function SimulatorWorkspace({
       top: Math.max(0, offsetInside - 72),
       behavior: "smooth",
     });
-  }, [selectedStepIdx, resultView]);
+  }, [selectedStepIdx, workspaceTab]);
 
   const heroMap = useMemo(() => {
     const m = new Map<string, HeroListItem>();
@@ -295,7 +385,7 @@ export default function SimulatorWorkspace({
     return m;
   }, [simCatalog]);
 
-  // Fetch Full Simulation Catalog (forms, raw skill excerpts, gear, accessories, pets, saved decks)
+  // Fetch Full Simulation Catalog ONCE on mount (never overwrite saved user decks on re-renders)
   useEffect(() => {
     let alive = true;
     setLoadingCatalog(true);
@@ -315,11 +405,12 @@ export default function SimulatorWorkspace({
       })
       .then((data) => {
         if (!alive) return;
+        const fb = fallbackPropsRef.current;
         setSimCatalog({
           heroes: data.heroes ?? [],
-          gearSets: data.gearSets ?? gearSets,
-          accessories: data.accessories ?? accessories,
-          pets: data.pets ?? pets,
+          gearSets: data.gearSets ?? fb.gearSets,
+          accessories: data.accessories ?? fb.accessories,
+          pets: data.pets ?? fb.pets,
           // 효과 사전(상세 수치·sub-op 기본값)과 해제 가능 규칙(16절)도 엔진에 넘김 (빠져 있던 것, 2026-12-06)
           effects: data.effects ?? [],
           // 발동 시점 검토 값 (Dev-engine architecture 15절)
@@ -329,25 +420,33 @@ export default function SimulatorWorkspace({
         const allDecks = data.decks ?? [];
         setSavedDecks(allDecks);
 
-        // Auto-load top Guild War Defense & Counter deck on first visit if available
+        // Only auto-load default Guild War Defense & Counter decks if user has no saved decks in localStorage
         const gwDefs = allDecks.filter((d) => d.content_type === "길드전" && d.role_kind === "defense");
         if (gwDefs.length > 0) {
           const topDef = gwDefs[0];
-          setSelectedDefenseDeckId(topDef.id);
-          setEnemyTeam({ ...hydrateDeckFirstTeam(topDef), teamLabel: `적군: ${topDef.title}` });
-          const linkedCounter = allDecks.find(
-            (d) => d.content_type === "길드전" && d.role_kind === "counter" && d.parent_deck_id === topDef.id
-          );
-          if (linkedCounter) {
-            setSelectedCounterDeckId(linkedCounter.id);
-            setAllyTeam({ ...hydrateDeckFirstTeam(linkedCounter), teamLabel: `아군: ${linkedCounter.title}` });
-          } else {
-            const anyDeck = allDecks.find((d) => d.id !== topDef.id);
-            if (anyDeck) setAllyTeam({ ...hydrateDeckFirstTeam(anyDeck), teamLabel: `아군: ${anyDeck.title}` });
+          if (!hasSavedDecksRef.current.enemy) {
+            setSelectedDefenseDeckId(topDef.id);
+            setEnemyTeam({ ...hydrateDeckFirstTeam(topDef), teamLabel: `적군: ${topDef.title}` });
+          }
+          if (!hasSavedDecksRef.current.ally) {
+            const linkedCounter = allDecks.find(
+              (d) => d.content_type === "길드전" && d.role_kind === "counter" && d.parent_deck_id === topDef.id
+            );
+            if (linkedCounter) {
+              setSelectedCounterDeckId(linkedCounter.id);
+              setAllyTeam({ ...hydrateDeckFirstTeam(linkedCounter), teamLabel: `아군: ${linkedCounter.title}` });
+            } else {
+              const anyDeck = allDecks.find((d) => d.id !== topDef.id);
+              if (anyDeck) setAllyTeam({ ...hydrateDeckFirstTeam(anyDeck), teamLabel: `아군: ${anyDeck.title}` });
+            }
           }
         } else if (allDecks.length >= 2) {
-          setAllyTeam({ ...hydrateDeckFirstTeam(allDecks[0]), teamLabel: `아군: ${allDecks[0].title}` });
-          setEnemyTeam({ ...hydrateDeckFirstTeam(allDecks[1]), teamLabel: `적군: ${allDecks[1].title}` });
+          if (!hasSavedDecksRef.current.ally) {
+            setAllyTeam({ ...hydrateDeckFirstTeam(allDecks[0]), teamLabel: `아군: ${allDecks[0].title}` });
+          }
+          if (!hasSavedDecksRef.current.enemy) {
+            setEnemyTeam({ ...hydrateDeckFirstTeam(allDecks[1]), teamLabel: `적군: ${allDecks[1].title}` });
+          }
         }
         setLoadingCatalog(false);
       })
@@ -359,7 +458,7 @@ export default function SimulatorWorkspace({
     return () => {
       alive = false;
     };
-  }, [gearSets, accessories, pets]);
+  }, []);
 
   // Real-time 2.5D playback loop (requestAnimationFrame)
   useEffect(() => {
@@ -397,7 +496,7 @@ export default function SimulatorWorkspace({
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
         return;
       }
-      if (e.code === "Space" && resultView === "replay" && playbackTimeline) {
+      if (e.code === "Space" && workspaceTab === "replay" && playbackTimeline) {
         e.preventDefault();
         if (!isAutoPlaying && playheadSec >= playbackTimeline.totalDurationSec - 0.01) {
           setPlayheadSec(0);
@@ -414,7 +513,7 @@ export default function SimulatorWorkspace({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [battleResult, selectedStepIdx, playbackTimeline, resultView, isAutoPlaying, playheadSec]);
+  }, [battleResult, selectedStepIdx, playbackTimeline, workspaceTab, isAutoPlaying, playheadSec]);
 
   // Switch preset mode
   const handleSelectModePreset = (preset: "gw_3v3" | "arena_5v5" | "custom_nvm") => {
@@ -584,7 +683,7 @@ export default function SimulatorWorkspace({
     setSelectedStepIdx(0);
     setPlayheadSec(0);
     setIsAutoPlaying(false);
-    setResultView("replay");
+    setWorkspaceTab("replay");
   };
 
   const applyDebugPreset = (preset: DebugPreset3v3, side: "ally" | "enemy") => {
@@ -624,7 +723,7 @@ export default function SimulatorWorkspace({
     setSelectedStepIdx(0);
     setPlayheadSec(0);
     setIsAutoPlaying(false);
-    setResultView("replay");
+    setWorkspaceTab("replay");
   };
 
   const runDebug5x4Batch = () => {
@@ -683,7 +782,7 @@ export default function SimulatorWorkspace({
     mcAbortRef.current = ctrl;
     setMcRunning(true);
     setMcProgress({ done: 0, total: runs });
-    setResultView("montecarlo");
+    setWorkspaceTab("montecarlo");
 
     const freshBaseSeed = Math.floor(1 + Math.random() * 9000000);
     try {
@@ -870,7 +969,7 @@ export default function SimulatorWorkspace({
 
   return (
     <div className="space-y-5">
-      {/* 1. Top Control Header */}
+      {/* 1. Top Control Header + 3 Sub-Tabs (덱 편성 / 시뮬레이션 / 통계) */}
       <div className="panel-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -880,6 +979,34 @@ export default function SimulatorWorkspace({
             <h2 className="text-lg font-bold text-slate-900">
               길드전(3v3) · 결투장(5v5) · 자유 N vs M 시뮬레이터
             </h2>
+          </div>
+
+          {/* 3 Clean Top-Level Sub-Tabs */}
+          <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+            {[
+              { id: "deck" as const, label: "덱 편성" },
+              {
+                id: "replay" as const,
+                label: `시뮬레이션${battleResult ? ` (${battleResult.totalTurns}턴)` : ""}`,
+              },
+              {
+                id: "montecarlo" as const,
+                label: `통계${mcSummary ? ` (${mcSummary.runs}회)` : ""}`,
+              },
+            ].map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setWorkspaceTab(t.id)}
+                className={`px-4 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                  workspaceTab === t.id
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
 
           {/* Battle Mode Switcher */}
@@ -1024,8 +1151,10 @@ export default function SimulatorWorkspace({
           </div>
         </div>
 
-        {/* Quick Browser Toggle & Side Swap */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+        {/* Quick Browser Toggle & Side Swap (shown in 덱 편성 tab) */}
+        {workspaceTab === "deck" && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
@@ -1198,6 +1327,8 @@ export default function SimulatorWorkspace({
             )}
           </div>
         )}
+          </>
+        )}
 
         {catalogError && (
           <div className="px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
@@ -1206,36 +1337,11 @@ export default function SimulatorWorkspace({
         )}
       </div>
 
-      {/* 4. Simulation Output Area: Switch between Single Battle Replay & Monte Carlo Summary */}
-      {(battleResult || mcSummary) && (
+      {/* TAB 2 & 3: Simulation Replay & Monte Carlo Statistics */}
+      {(workspaceTab === "replay" || workspaceTab === "montecarlo") && (
         <div className="panel-card p-5 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setResultView("replay")}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
-                  resultView === "replay"
-                    ? "bg-slate-900 text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                스텝별 리플레이 분석
-              </button>
-              <button
-                type="button"
-                onClick={() => setResultView("montecarlo")}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
-                  resultView === "montecarlo"
-                    ? "bg-indigo-600 text-white"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                }`}
-              >
-                몬테카를로 다회 통계 {mcSummary ? `(${mcSummary.runs}회)` : ""}
-              </button>
-            </div>
-
-            {battleResult && (
+          {battleResult && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <span
                   className={`px-3 py-1 rounded-full font-bold ${
@@ -1259,11 +1365,42 @@ export default function SimulatorWorkspace({
                   {battleResult.firstSkillSide === "ally" ? "아군" : "적군"}
                 </span>
               </div>
-            )}
-          </div>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab("deck")}
+                className="px-3 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700"
+              >
+                덱 편성으로 돌아가기
+              </button>
+            </div>
+          )}
 
           {/* VIEW A: Monte Carlo Win Rate Dashboard */}
-          {resultView === "montecarlo" && mcSummary && (
+          {workspaceTab === "montecarlo" && !mcSummary && (
+            <div className="py-12 text-center space-y-3">
+              <p className="text-sm font-bold text-slate-700">
+                {mcRunning
+                  ? `몬테카를로 시뮬레이션 진행 중... (${mcProgress.done}/${mcProgress.total}회)`
+                  : "아직 다회 측정 통계가 없습니다."}
+              </p>
+              {!mcRunning && (
+                <div className="flex items-center justify-center gap-2">
+                  {([100, 500, 1000] as const).map((runs) => (
+                    <button
+                      key={runs}
+                      type="button"
+                      disabled={!canSimulate}
+                      onClick={() => handleRunMonteCarlo(runs)}
+                      className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white text-xs font-bold shadow-xs"
+                    >
+                      <BarChart3 className="w-3.5 h-3.5" /> {runs}회 측정 실행
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          {workspaceTab === "montecarlo" && mcSummary && (
             <div className="space-y-5">
               <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                 <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
@@ -1382,7 +1519,22 @@ export default function SimulatorWorkspace({
           )}
 
           {/* VIEW B: Step-by-Step Replay Timeline & Battlefield Board Inspector */}
-          {resultView === "replay" && battleResult && currentLog && (
+          {workspaceTab === "replay" && !battleResult && (
+            <div className="py-12 text-center space-y-3">
+              <p className="text-sm font-bold text-slate-700">
+                아직 실행된 시뮬레이션 리플레이가 없습니다.
+              </p>
+              <button
+                type="button"
+                disabled={!canSimulate}
+                onClick={() => handleRunSingleBattle()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-40 text-white text-xs font-bold shadow-xs"
+              >
+                <Play className="w-3.5 h-3.5" /> 1회 정밀 시뮬레이션 실행
+              </button>
+            </div>
+          )}
+          {workspaceTab === "replay" && battleResult && currentLog && (
             <div className="space-y-4">
               {playbackFrame && playbackTimeline && (
                 <div className="space-y-2.5">
@@ -2393,8 +2545,11 @@ export default function SimulatorWorkspace({
         </div>
       )}
 
-      {/* 1.5. Content Deck & Guild War Defense <-> Counter Browser */}
-      {showDeckBrowser && (
+      {/* TAB 1: 덱 편성 (Deck Browser + Team Formation Boards + Loadout Editor) */}
+      {workspaceTab === "deck" && (
+        <>
+          {/* 1.5. Content Deck & Guild War Defense <-> Counter Browser */}
+          {showDeckBrowser && (
         <div className="panel-card p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -3045,6 +3200,8 @@ export default function SimulatorWorkspace({
             onOpenPetModal={() => setPetModalSide(activeSide)}
           />
         </div>
+      )}
+        </>
       )}
 
       {/* Modals for Hero Info / Formation / Skill Order / Pet Detail */}
