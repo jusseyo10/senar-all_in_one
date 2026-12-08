@@ -82,6 +82,8 @@ export interface BattleContext {
   elapsedSec: number;
   stepIdx: number;
   logExtraDepth: number;
+  /** 지금 실행 중인 추가 기본 공격의 종류 (엄호·협공·반격) → 로그 extraKind */
+  logExtraKind?: string;
   logPhasePrefix: string;
   phaseSeq: number;
   reactionDepth: number;
@@ -119,7 +121,7 @@ export interface BattleContext {
   mechCache: Map<string, Record<string, number>>;
   mp: (effect: string, slot: string, def: number) => number;
   superiorityGrantMods: () => CompiledModifierTemplate[];
-  applySuperiorityGrants: (caster: UnitState, holder: UnitState) => void;
+  applySuperiorityGrants: (caster: UnitState, holder: UnitState, via?: string) => void;
   GRANT_CC_STATS: Record<string, string>;
   GRANT_IMMUNITY_STATS: Record<string, string>;
   statusSrcSnap: (u: UnitState) => UnitCombatSnapshot;

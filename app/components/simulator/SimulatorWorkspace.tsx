@@ -858,6 +858,25 @@ export default function SimulatorWorkspace({
   };
 
   // Filtered replay logs
+  /**
+   * 적재(Enqueue) 등록 표시: 큐 op 하나가 끝날 때 적재에 새로 들어간 항목을 그 op 의 마지막 로그 줄 아래에 한 줄로 붙임 (로그 줄 수는 그대로).
+   * 엄호·반격 성공, 사망 반응, '~발동 시' 등 적재에 들어가는 모든 것에 같은 방식. stepIdx → 등록된 항목 이름들
+   */
+  const enqueueAddedAt = useMemo(() => {
+    const out = new Map<number, string[]>();
+    const logs = battleResult?.logs ?? [];
+    for (let i = 0; i < logs.length; i++) {
+      const tr = logs[i].queueTrace;
+      if (!tr?.addedEnqueues?.length) continue;
+      const nx = logs[i + 1]?.queueTrace;
+      const sameOp = !!nx && JSON.stringify(nx) === JSON.stringify(tr);
+      // '예약 취소' 는 행동 제어 때 예약을 지우는 내부 정리라 뺌
+      const shown = tr.addedEnqueues.filter((x) => !/예약 취소/.test(x));
+      if (!sameOp && shown.length) out.set(logs[i].stepIdx, shown);
+    }
+    return out;
+  }, [battleResult]);
+
   const filteredLogs = useMemo(() => {
     if (!battleResult) return [];
     return battleResult.logs.filter((l) => {
@@ -1834,7 +1853,7 @@ export default function SimulatorWorkspace({
                                 : log.kind === "chain"
                                 ? "연속 발동"
                                 : log.kind === "counter"
-                                ? "반격"
+                                ? (log.extraKind ?? "반격")
                                 : log.kind === "passive_proc"
                                 ? "패시브"
                                 : log.kind === "turn_tick"
@@ -1873,6 +1892,11 @@ export default function SimulatorWorkspace({
                                 <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">
                                   {log.detail}
                                 </div>
+                                {enqueueAddedAt.get(log.stepIdx) && (
+                                  <div className="text-[10px] text-emerald-700 mt-0.5">
+                                    ＋ 적재 등록: {enqueueAddedAt.get(log.stepIdx)!.join(" · ")}
+                                  </div>
+                                )}
                               </button>
                             );
                           })}
@@ -1946,7 +1970,7 @@ export default function SimulatorWorkspace({
                         { id: "death", label: "사망 처리" },
                         { id: "expire_proc", label: "만료·지연 발동" },
                         { id: "chain", label: "연속 발동·추가타" },
-                        { id: "counter", label: "반격" },
+                        { id: "counter", label: "반격·엄호·협공" },
                         { id: "passive_proc", label: "패시브 반응" },
                         { id: "reserve_cancel", label: "예약·상태 정리" },
                       ],

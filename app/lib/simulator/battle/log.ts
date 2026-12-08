@@ -75,6 +75,7 @@ export function installLog(ctx: BattleContext): void {
     ctx.logs.push({
       stepIdx: ctx.stepIdx++,
       depth: ctx.logExtraDepth > 0 ? ctx.logExtraDepth : undefined,
+      extraKind: kind === "counter" && (ctx.logExtraKind === "엄호" || ctx.logExtraKind === "협공") ? ctx.logExtraKind : undefined,
       turn: ctx.turn,
       elapsedSec: Math.round(ctx.elapsedSec * 100) / 100,
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : ctx.queue.activeQueuePhase,

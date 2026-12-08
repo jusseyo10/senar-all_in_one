@@ -419,13 +419,13 @@ export function runNvsNBattle(params: {
       baseChance: g.chance ?? 100,
     }));
   };
-  const applySuperiorityGrants = (caster: UnitState, holder: UnitState) => {
+  const applySuperiorityGrants = (caster: UnitState, holder: UnitState, via?: string) => {
     const mods = superiorityGrantMods();
     for (const m of mods) addFifoMod(caster, holder.spec.unitId, m);
     pushLog(
       "passive_proc",
       `${holder.spec.name} 우위 디버프 부여`,
-      `${caster.spec.name}에게 ${mods.map((m) => `${m.label.replace(/\(우위\)$/, "")} ${m.value > 0 ? "+" : ""}${m.value}% (${m.turns}턴)`).join(" · ")}`,
+      `${caster.spec.name}에게 ${mods.map((m) => `${m.label.replace(/\(우위\)$/, "")} ${m.value > 0 ? "+" : ""}${m.value}% (${m.turns}턴)`).join(" · ")}${via ? ` (${via} 빗나감)` : ""}`,
       holder
     );
   };
@@ -564,6 +564,7 @@ export function runNvsNBattle(params: {
   let stepIdx = 0;
   /** 로그 표시용: 추가 행동(엄호·반격·연속 발동 등) 안쪽 깊이, 차례 단계 머리말 */
   let logExtraDepth = 0;
+  let logExtraKind: string | undefined;
   let logPhasePrefix = "";
   /**
    * 행동 정산 (사용자 규칙 2026-12-06): 한 행동(자기 차례 기본 공격·스킬, 연속 발동·조건 발동·추가타·반격 등 끼어든 행동 하나하나)
@@ -1041,6 +1042,7 @@ export function runNvsNBattle(params: {
     logs.push({
       stepIdx: stepIdx++,
       depth: logExtraDepth > 0 ? logExtraDepth : undefined,
+      extraKind: kind === "counter" && (logExtraKind === "엄호" || logExtraKind === "협공") ? logExtraKind : undefined,
       turn,
       elapsedSec: Math.round(elapsedSec * 100) / 100,
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
@@ -4069,7 +4071,7 @@ export function runNvsNBattle(params: {
                   const targetRef = target;
                   hookRt.enqueuePostAction(() => {
                     if (caster.alive && targetRef.alive) {
-                      applySuperiorityGrants(caster, targetRef);
+                      applySuperiorityGrants(caster, targetRef, skill.slot === "basic" ? `${caster.spec.name} 기본 공격` : `${caster.spec.name} [${skill.name}]`);
                     }
                   }, targetRef.spec.unitId, `${targetRef.spec.name} 우위 디버프 부여`);
                 }
@@ -5319,7 +5321,7 @@ export function runNvsNBattle(params: {
               const targetRef = target;
               hookRt.enqueuePostAction(() => {
                 if (caster.alive && targetRef.alive) {
-                  applySuperiorityGrants(caster, targetRef);
+                  applySuperiorityGrants(caster, targetRef, skill.slot === "basic" ? `${caster.spec.name} 기본 공격` : `${caster.spec.name} [${skill.name}]`);
                 }
               }, targetRef.spec.unitId, `${targetRef.spec.name} 우위 디버프 부여`);
               effectNotes.push({
@@ -5623,10 +5625,13 @@ export function runNvsNBattle(params: {
       caster
     );
     logExtraDepth += 1;
+    const prevExtraKind = logExtraKind;
+    if (reasonTag === "counter") logExtraKind = kindName;
     try {
       executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
     } finally {
       logExtraDepth -= 1;
+      logExtraKind = prevExtraKind;
     }
   };
 

@@ -735,6 +735,8 @@ export interface BattleEventLog {
   stepIdx: number;
   /** 추가 행동(엄호·반격·협공·연속 발동·조건 발동·막기 반응) 안쪽 깊이. 없으면 자기 차례 본 행동 */
   depth?: number;
+  /** kind "counter" 줄의 실제 종류: 엄호·협공이면 그 이름 (없으면 반격). 엔진은 셋 다 '추가 기본 공격'(counter)으로 실행 */
+  extraKind?: "엄호" | "협공";
   turn: number;
   elapsedSec: number;
   queuePhase?: "init" | "start" | "combat" | "post" | "end";

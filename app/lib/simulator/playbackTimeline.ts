@@ -326,7 +326,15 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       if (isPreElapsedLog(log)) {
         durations[i] += delta;
         assignedSelf = true;
-      } else if (log.kind === "counter" && delta <= 2.5) {
+      } else if (
+        delta <= 2.5 &&
+        (log.kind === "counter" ||
+          // 추가 행동 안쪽의 피해 있는 조건 발동·연속 발동 타격(컷인 없는 것)도 자기 시간을 자기 줄에 (엔진은 이 줄 전에 시간을 씀)
+          ((log.depth ?? 0) > 0 &&
+            (log.kind === "skill" || log.kind === "chain") &&
+            !log.skillMeta?.isCutInSkill &&
+            Boolean(log.breakdowns && log.breakdowns.length > 0)))
+      ) {
         // Counters/reactions elapse dtCounterSec (2.0s) before pushLog; keep it on the counter itself
         // so it doesn't steal bestActionIdx from an outer skill turn!
         durations[i] += delta;
@@ -588,16 +596,43 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   // Pass 2: Build contiguous, monotonic segments from attributed durations.
   // `dot`/`hot`/`pre_passive` 0.05s steps apply on basic-attack turns (outside skill windows),
   // while non-damage micro-logs inside a skill window take 0s so skill damage blocks stay exact (4.5s / 5.0s / 6.0s).
+  const visDur = logs.map((log, i) =>
+    durations[i] > 0.0001
+      ? durations[i]
+      : !handledSkillIndices.has(i) && isPreAttributeBlock(log, false)
+        ? VISUAL_MICRO_STEP_SEC
+        : 0,
+  );
+  // Pass 1.9: 엔진 시간에 맞추기 (2026-12-08). 위 단계들은 화면용으로 시간을 다시 나누므로 조금씩 어긋나 쌓인다
+  // (시드 777: 마지막 스킬 엔진 206.9초 ↔ 재생 196.8초). 차례 시작([턴 시작]/[스킬 차례])·전투 끝 줄을 기준점으로,
+  // 기준점 사이 재생 시간의 합이 엔진 시간 차이와 같도록 그 구간 안의 시간을 같은 비율로 늘리거나 줄인다.
+  // 그래서 재생 바·시계·차례 시작 시각은 항상 엔진 로그 시각과 같다.
+  const anchors: number[] = [0];
+  for (let i = 1; i < logs.length; i++) if (logs[i].kind === "turn_start" || logs[i].kind === "end") anchors.push(i);
+  for (let k = 0; k < anchors.length; k++) {
+    const a = anchors[k];
+    const b = k + 1 < anchors.length ? anchors[k + 1] : logs.length;
+    const target = b < logs.length ? Math.max(0, logs[b].elapsedSec - logs[a].elapsedSec) : null;
+    if (target === null) continue; // 마지막 구간(전투 끝 줄 뒤)은 그대로
+    let sum = 0;
+    for (let m = a; m < b; m++) sum += visDur[m];
+    if (Math.abs(sum - target) < 0.0005) continue;
+    if (sum <= 0.0001) {
+      visDur[a] = target;
+      continue;
+    }
+    const f = target / sum;
+    for (let m = a; m < b; m++) {
+      visDur[m] *= f;
+      if (cutInDurations[m] > 0 && f < 1) cutInDurations[m] *= f; // 컷인 길이는 줄 때만 같이 줄임 (늘릴 땐 3초 그대로)
+      if (cooldownTickOffsets[m] !== undefined) cooldownTickOffsets[m] = cooldownTickOffsets[m]! * f;
+    }
+  }
+
   let cursor = 0;
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
-    const rawDur = durations[i];
-    const durationSec =
-      rawDur > 0.0001
-        ? Math.round(rawDur * 1000) / 1000
-        : !handledSkillIndices.has(i) && isPreAttributeBlock(log, false)
-          ? VISUAL_MICRO_STEP_SEC
-          : 0;
+    const durationSec = Math.round(visDur[i] * 1000) / 1000;
     const startSec = Math.round(cursor * 1000) / 1000;
     const endSec = Math.round((cursor + durationSec) * 1000) / 1000;
     cursor = endSec;

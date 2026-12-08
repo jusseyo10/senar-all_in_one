@@ -39,13 +39,13 @@ export function installEffectRules(ctx: BattleContext): void {
       baseChance: g.chance ?? 100,
     }));
   };
-  ctx.applySuperiorityGrants = (caster: UnitState, holder: UnitState) => {
+  ctx.applySuperiorityGrants = (caster: UnitState, holder: UnitState, via?: string) => {
     const mods = ctx.superiorityGrantMods();
     for (const m of mods) ctx.addFifoMod(caster, holder.spec.unitId, m);
     ctx.pushLog(
       "passive_proc",
       `${holder.spec.name} 우위 디버프 부여`,
-      `${caster.spec.name}에게 ${mods.map((m) => `${m.label.replace(/\(우위\)$/, "")} ${m.value > 0 ? "+" : ""}${m.value}% (${m.turns}턴)`).join(" · ")}`,
+      `${caster.spec.name}에게 ${mods.map((m) => `${m.label.replace(/\(우위\)$/, "")} ${m.value > 0 ? "+" : ""}${m.value}% (${m.turns}턴)`).join(" · ")}${via ? ` (${via} 빗나감)` : ""}`,
       holder
     );
   };

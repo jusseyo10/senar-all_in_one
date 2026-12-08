@@ -127,7 +127,7 @@ export function opDamage(r: SkillOpRun): void {
                 const targetRef = target;
                 ctx.hookRt.enqueuePostAction(() => {
                   if (caster.alive && targetRef.alive) {
-                    ctx.applySuperiorityGrants(caster, targetRef);
+                    ctx.applySuperiorityGrants(caster, targetRef, skill.slot === "basic" ? `${caster.spec.name} 기본 공격` : `${caster.spec.name} [${skill.name}]`);
                   }
                 }, targetRef.spec.unitId, `${targetRef.spec.name} 우위 디버프 부여`);
               }

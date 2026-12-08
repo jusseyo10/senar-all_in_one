@@ -25,7 +25,10 @@ import type { HookRuntime, OpTiming } from "./simTypes";
 import { OP_CLASS_DEFAULT_TIMING, type OpClass } from "./opClass";
 import { defaultWatchTiming } from "./opTiming";
 import { computeUnitCombatSnapshot } from "./formulas";
-import { dictEffectPlan, dictEffectStats, dictMechanicParams, getEffectEntry } from "./effectSubOps";
+import { dictEffectPlan, dictEffectStats, dictMechanicParams, getEffectEntry, statLabelKo } from "./effectSubOps";
+/** 로그 문구용: 스탯·동작 키 → 한글 (영문 키 그대로 보이지 않게) */
+const ACTION_KO: Record<string, string> = { cd_increase: "쿨타임 증가", cd_decrease: "쿨타임 감소", nullify_add: "피해 무효화", heal: "회복" };
+const logKo = (k: string) => ACTION_KO[k] ?? statLabelKo(k);
 import { detailFor, extractEffectDetails, parseDelayedBody, type EffectDetail } from "./effectDetail";
 
 /** 방호로 넘어간 피해 = 방호자의 별도 적중 1회 ('아군 N회 적중' 카운터). [잠정] 인게임 관찰(사용자 2026-12-06, 추가 확인 예정): 리 방호 중 전체기 1번 = 2회 */
@@ -580,7 +583,7 @@ export function createWatchTable(rt: WatchRuntime) {
               run();
             };
       // 포털 '발동 시점' 에서 고른 시점이 있으면 그대로 (opTiming.ts), 없으면 아래 기본 규칙
-      if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, runChecked, st.owner, g.label);
+      if (g.timing && rt.runAtTiming) rt.runAtTiming(g.timing, runChecked, st.owner, `${g.heroName} ${g.label}`);
       // 시점을 안 골랐으면 기본 규칙 (opTiming.defaultWatchTiming 한 곳 — Dev-스킬 ops 표와 같음, 사용자 2026-12-08)
       else {
         const selfSurvival =
@@ -605,7 +608,7 @@ export function createWatchTable(rt: WatchRuntime) {
         else if (d.timing === "settle_react" && allyDeathLater)
           rt.enqueuePostAction(() => (st.owner.alive ? fn() : undefined), undefined, `${g.heroName} ${g.label} (사망 반응)`);
         else if (d.timing === "settle_react") rt.pushActionIrq(2, fn, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
-        else rt.enqueuePostAction(fn, st.owner.spec.unitId, g.label);
+        else rt.enqueuePostAction(fn, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
       }
   };
 
@@ -861,7 +864,7 @@ export function createWatchTable(rt: WatchRuntime) {
               const mod = { key: `custom_${effName2}_${st.stat}`, label: effName2, kind: (st.value < 0 && !st.stat.includes("vuln") ? "debuff" : "buff") as "debuff" | "buff", stat: st.stat, value: st.value };
               if (tt && tt < 99) rt.addFifoMod(t, owner.spec.unitId, { ...mod, turns: tt, baseChance: 100 });
               else rt.addPermMod(t, { ...mod, groupKey: `custom_${effName2}` });
-              notes.push(`${st.stat} ${st.value}${tt && tt < 99 ? ` ${tt}턴` : ""}`);
+              notes.push(`${logKo(st.stat)} ${st.value}%${tt && tt < 99 ? ` ${tt}턴` : ""}`);
             }
             for (const a of plan.actions) {
               if (!rowOk(a.row)) continue;
@@ -876,7 +879,7 @@ export function createWatchTable(rt: WatchRuntime) {
                 const amount = Math.max(0, Math.floor(base * (a.value / 100) * Math.max(0, 1 + (tSnap.incomingHealPct + tSnap.regeneration - tSnap.healDownPct) / 100)));
                 rt.applyHeal(owner, t, amount, label);
               }
-              notes.push(a.key === "cd_reset" ? "쿨 초기화" : `${a.key} ${a.value}`);
+              notes.push(a.key === "cd_reset" ? "쿨 초기화" : a.key === "nullify_add" ? `${logKo(a.key)} +${a.value}회` : a.key === "heal" ? `${logKo(a.key)} ${a.value}%` : a.key === "cd_increase" || a.key === "cd_decrease" ? `${logKo(a.key)} ${a.value}초` : `${logKo(a.key)} ${a.value}`);
             }
             rt.pushLog("passive_proc", label, `${t.spec.name} ${effName2} (${notes.join(", ")})`, owner);
           }
@@ -956,7 +959,7 @@ export function createWatchTable(rt: WatchRuntime) {
               rt.addPermMod(t, { key: `${k}_${st.stat}`, groupKey: k, label: `${effName2} (${cur}중첩)`, kind: st.value < 0 && !st.stat.includes("vuln") ? "debuff" : "buff", stat: st.stat, value: st.value * cur });
             }
           }
-          rt.pushLog("passive_proc", label, `${effName2} ${targets.map((t) => `${t.spec.name} ${t.customCounters[`custom_${effName2}`]}중첩`).join(", ")} (${stats.map((x) => `${x.stat} ${x.value}%`).join(", ")} ×중첩)`, owner);
+          rt.pushLog("passive_proc", label, `${effName2} ${targets.map((t) => `${t.spec.name} ${t.customCounters[`custom_${effName2}`]}중첩`).join(", ")} (${stats.map((x) => `${logKo(x.stat)} ${x.value}%`).join(", ")} ×중첩)`, owner);
           for (const ev of emitLater.splice(0)) emit(ev);
           return;
         }
