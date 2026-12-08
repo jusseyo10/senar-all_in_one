@@ -419,13 +419,13 @@ export function runNvsNBattle(params: {
       baseChance: g.chance ?? 100,
     }));
   };
-  const applySuperiorityGrants = (caster: UnitState, holder: UnitState) => {
+  const applySuperiorityGrants = (caster: UnitState, holder: UnitState, via?: string) => {
     const mods = superiorityGrantMods();
     for (const m of mods) addFifoMod(caster, holder.spec.unitId, m);
     pushLog(
       "passive_proc",
       `${holder.spec.name} 우위 디버프 부여`,
-      `${caster.spec.name}에게 ${mods.map((m) => `${m.label.replace(/\(우위\)$/, "")} ${m.value > 0 ? "+" : ""}${m.value}% (${m.turns}턴)`).join(" · ")}`,
+      `${caster.spec.name}에게 ${mods.map((m) => `${m.label.replace(/\(우위\)$/, "")} ${m.value > 0 ? "+" : ""}${m.value}% (${m.turns}턴)`).join(" · ")}${via ? ` (${via} 빗나감)` : ""}`,
       holder
     );
   };
@@ -4071,7 +4071,7 @@ export function runNvsNBattle(params: {
                   const targetRef = target;
                   hookRt.enqueuePostAction(() => {
                     if (caster.alive && targetRef.alive) {
-                      applySuperiorityGrants(caster, targetRef);
+                      applySuperiorityGrants(caster, targetRef, skill.slot === "basic" ? `${caster.spec.name} 기본 공격` : `${caster.spec.name} [${skill.name}]`);
                     }
                   }, targetRef.spec.unitId, `${targetRef.spec.name} 우위 디버프 부여`);
                 }
@@ -5321,7 +5321,7 @@ export function runNvsNBattle(params: {
               const targetRef = target;
               hookRt.enqueuePostAction(() => {
                 if (caster.alive && targetRef.alive) {
-                  applySuperiorityGrants(caster, targetRef);
+                  applySuperiorityGrants(caster, targetRef, skill.slot === "basic" ? `${caster.spec.name} 기본 공격` : `${caster.spec.name} [${skill.name}]`);
                 }
               }, targetRef.spec.unitId, `${targetRef.spec.name} 우위 디버프 부여`);
               effectNotes.push({

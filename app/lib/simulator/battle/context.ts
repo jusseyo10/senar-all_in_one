@@ -121,7 +121,7 @@ export interface BattleContext {
   mechCache: Map<string, Record<string, number>>;
   mp: (effect: string, slot: string, def: number) => number;
   superiorityGrantMods: () => CompiledModifierTemplate[];
-  applySuperiorityGrants: (caster: UnitState, holder: UnitState) => void;
+  applySuperiorityGrants: (caster: UnitState, holder: UnitState, via?: string) => void;
   GRANT_CC_STATS: Record<string, string>;
   GRANT_IMMUNITY_STATS: Record<string, string>;
   statusSrcSnap: (u: UnitState) => UnitCombatSnapshot;
