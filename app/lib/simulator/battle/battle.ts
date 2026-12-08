@@ -1,0 +1,385 @@
+// 전투 엔진 D 4단계: 한 단계씩 진행하는 입구 (Battle.step)
+// - new Battle(params) 는 준비만 한다(유닛·팀 효과·감시표). 첫 step() 이 전투 시작(개전 큐)을 돌린다
+// - step() 한 번 = 전투 시작 / 스킬 차례 하나 / 기본 공격 차례 하나 / 전투 끝(결과 줄) 중 하나
+// - runNvsNBattle 은 step() 을 끝까지 부르는 껍데기. 계산·난수 순서는 예전 runNvsNBattle 과 한 줄도 다르지 않게 옮김
+// - 순서: [준비] → start → (skill → basic → basic → 턴+1) 반복 → end
+
+import { createWatchTable } from "../opWatch";
+import { SeededRng } from "../prng";
+import { BattleEventLog, BattleResult, CompiledTeamSpec, DEFAULT_SIM_TUNING, SimTuningConfig, UnitState } from "../simTypes";
+import { registerEffectDictionary } from "../effectSubOps";
+import { buildSnapshot, makeUnitState } from "./unitState";
+import type { BattleContext, BattleQueue } from "./context";
+import { installEffectRules } from "./effectRules";
+import { installQueue } from "./queue";
+import { installLog } from "./log";
+import { installMods } from "./mods";
+import { installSurvival } from "./survival";
+import { installRecovery } from "./recovery";
+import { installDispel } from "./dispel";
+import { installGauge } from "./gauge";
+import { installCounters } from "./counters";
+import { installDamage } from "./damage";
+import { installTransform } from "./transform";
+import { installTargeting } from "./targeting";
+import { installSkillOps } from "./skillOps";
+import { installSkillExec } from "./skillExec";
+import { installPets } from "./pets";
+import { installTurn } from "./turn";
+import { buildInitQueueOps } from "./battleStart";
+import { runBasicTurn, runSkillTurn } from "./turnLoop";
+
+export type BattleParams = {
+  allyTeam: CompiledTeamSpec;
+  enemyTeam: CompiledTeamSpec;
+  seed?: number;
+  tuning?: Partial<SimTuningConfig>;
+  captureSnapshots?: boolean;
+};
+
+/** step() 한 번이 한 일 */
+export type BattleStepKind = "start" | "skill" | "basic" | "end";
+export interface BattleStepResult {
+  kind: BattleStepKind;
+  /** 이 단계가 끝난 뒤의 턴 번호 */
+  turn: number;
+  /** 이 단계에서 새로 생긴 로그 줄 (사진 포함). 전체 로그는 battle.logs */
+  newLogs: BattleEventLog[];
+  /** true 면 전투 끝 (result() 로 결과를 받음) */
+  done: boolean;
+}
+
+type Phase = "start" | "loop" | "skill" | "basic0" | "basic1" | "end" | "done";
+
+export class Battle {
+  readonly ctx: BattleContext;
+  private phase: Phase = "start";
+  private finished: BattleResult | null = null;
+
+  constructor(params: BattleParams) {
+    const ctx = {} as BattleContext;
+    this.ctx = ctx;
+    ctx.params = params;
+    ctx.queue = {} as BattleQueue;
+    // 기능별 파일의 함수를 ctx 에 등록 (함수 만들기만 하고 실행은 안 함 → 순서 무관)
+    installEffectRules(ctx);
+    installQueue(ctx);
+    installLog(ctx);
+    installMods(ctx);
+    installSurvival(ctx);
+    installRecovery(ctx);
+    installDispel(ctx);
+    installGauge(ctx);
+    installCounters(ctx);
+    installDamage(ctx);
+    installTransform(ctx);
+    installTargeting(ctx);
+    installSkillOps(ctx);
+    installSkillExec(ctx);
+    installPets(ctx);
+    installTurn(ctx);
+    // 효과 사전: 팀 스펙에 실려 온 것으로 등록 (컴파일과 다른 번들·워커에서 돌 때도 같게)
+    ctx.dictList = [...(ctx.params.allyTeam.effectDict ?? []), ...(ctx.params.enemyTeam.effectDict ?? [])];
+    if (ctx.dictList.length) registerEffectDictionary(ctx.dictList);
+    // 시간 초과: 길드전 3대3 210초, 결투장 5대5 300초 (사용자 확인 2026-12-05)
+    ctx.bigTeam = Math.max(ctx.params.allyTeam.units.length, ctx.params.enemyTeam.units.length) > 3;
+    ctx.tuning = {
+      ...DEFAULT_SIM_TUNING,
+      timeoutSec: ctx.bigTeam ? 300 : 210,
+      ...(ctx.params.tuning ?? {}),
+    };
+    ctx.seed = ctx.params.seed ?? 12345;
+    ctx.rng = new SeededRng(ctx.seed);
+    ctx.captureSnapshots = ctx.params.captureSnapshots ?? true;
+    ctx.snapshotDispelRules = { ...(ctx.params.enemyTeam.dispelRules ?? {}), ...(ctx.params.allyTeam.dispelRules ?? {}) };
+
+    ctx.units = [
+      ...ctx.params.allyTeam.units.map(makeUnitState),
+      ...ctx.params.enemyTeam.units.map(makeUnitState),
+    ];
+
+    // Remaining pending reservations per side (mutated as cast or cancelled)
+    ctx.pendingReserved = {
+      ally:
+        ctx.params.allyTeam.controlMode === "full_ai"
+          ? []
+          : [...ctx.params.allyTeam.reservedSkillIds],
+      enemy:
+        ctx.params.enemyTeam.controlMode === "full_ai"
+          ? []
+          : [...ctx.params.enemyTeam.reservedSkillIds],
+    };
+
+    ctx.logs = [];
+    ctx.turn = 0;
+    // 감시표(CAM): hookRt 를 만든 뒤 채운다. 사건 지점에서 watch?.emit(...) 으로 알린다
+    ctx.watch = null;
+    ctx.elapsedSec = 0;
+    ctx.stepIdx = 0;
+    /** 로그 표시용: 추가 행동(엄호·반격·연속 발동 등) 안쪽 깊이, 차례 단계 머리말 */
+    ctx.logExtraDepth = 0;
+    ctx.logPhasePrefix = "";
+    /**
+     * 행동 정산 (사용자 규칙 2026-12-06): 한 행동(자기 차례 기본 공격·스킬, 연속 발동·조건 발동·추가타·반격 등 끼어든 행동 하나하나)
+     * 중에 생긴 반응은 바로 하지 않고 이 묶음에 모았다가, 그 행동이 끝난 직후 한꺼번에 큐 맨 앞(IRQ)에 올린다.
+     * 묶음 안 순서: ① 생존 후속(부활 실행·부활/불사/불굴 시 발동·CC 걸릴 시) ② 공격 쪽 후속(연속 발동) ③ 상태 변화 반응
+     * (아군·적군 사망 시, HP N% 이하 등). 같은 칸은 속공 높은 순 → 진형 순. 묶음에서 나온 일도 각자 하나의 행동이라
+     * 거기서 생긴 반응(파생 IRQ)은 다시 맨 위로. 'N회 발동/적중당할 시'·반격·엄호·협공·'발동 시 아래 효과'는 EQ(맨 뒤).
+     */
+    ctx.queue.actionBatch = [];
+    ctx.queue.actionSeq = 0;
+    /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
+    ctx.phaseSeq = 0;
+    ctx.reactionDepth = 0;
+
+    ctx.activeEffectNotes = null;
+    ctx.queue.activeStackQueue = null;
+    // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
+    ctx.queue.currentMacroEnd = null;
+    ctx.queue.currentSkillEnd = null;
+    ctx.queue.activeInterruptQueue = null;
+    ctx.queue.activePostQueue = null;
+    ctx.activeTurnCounteredSides = null;
+    ctx.activeCounterEligibleExtras = null;
+    /** 이번 행동의 적중 기록: 방호로 피해가 옮겨간 방호자(면역으로 0이어도), 피해를 실제로 받은 대상(보호막 포함) */
+    ctx.activeHitTrack = null;
+    ctx.queue.activeQueuePhase = "init";
+
+
+    ctx.queue.activeQueueSource = "stage0";
+    ctx.queue.activeInterruptTagged = null;
+    ctx.queue.activeEnqueueTagged = null;
+
+    ctx.queue.queueDepth = 0;
+    ctx.queue.opRanAction = false;
+
+    /**
+     * 방호·링크 전이 피해 정산 (사용자 2026-12-07): 피해 op 하나의 직접 타격이 모두 끝난 뒤, 그 macro op 끝 큐에서
+     * (권능 후속·HP N% 이하 반응 다음에) 타수 순서대로 넣는다. 권능의 '같은 공격 남은 피해로 사망 X' 는 직접 타격만 → 전이 피해는
+     * 권능 보호막을 깎고 넘치면 사망(부활·불사·불굴로 이어짐). 정산 중에 새로 터진 권능은 정산 안의 다음 전이 피해를 막음
+     */
+    ctx.activeTransferDefer = null;
+    /** 정산 시작 전에 이미 권능으로 버티던 영웅: 전이 피해는 권능 보호(권능 유지)를 받지 않음 */
+    ctx.transferBypass = null;
+
+    /** elapseCooldowns 는 아래에서 정의 (개전 큐에서 executeSkill 이 먼저 불릴 수 있어 훅으로 연결) */
+    ctx.elapseHook = null;
+
+    ctx.hookRt = {
+      applyEffectGrants: ctx.applyEffectGrants,
+      applyStatusMod: ctx.applyStatusMod,
+      units: ctx.units,
+      rng: ctx.rng,
+      turn: ctx.turn,
+      elapsedSec: ctx.elapsedSec,
+      addFifoMod: ctx.addFifoMod,
+      addPermMod: ctx.addPermMod,
+      applyHeal: ctx.applyHeal,
+      applyShield: ctx.applyShield,
+      applyDirectFixedDamage: ctx.applyDirectFixedDamage,
+      reduceCooldowns: ctx.reduceCooldowns,
+      increaseCooldowns: ctx.increaseCooldowns,
+      // 패시브·스킬 op 의 각성 게이지 증감 = 자원 → 발동 순간 적재에 등록 (opClass.ts, 사용자 2026-12-07)
+      gainAwakening: (target: UnitState, amount: number, label?: string) => ctx.queueEffectGaugeChange(target, amount, label ?? "효과"),
+      cleanseCC: ctx.cleanseCC,
+      triggerFreeSkill: ctx.triggerFreeSkill,
+      enqueueInterrupt: (fn, ownerUnitId, label) => {
+        ctx.queue.pushInterruptOp(fn, ownerUnitId, label);
+      },
+      enqueuePostAction: (fn, ownerUnitId, label) => {
+        ctx.queue.pushEnqueueOp(fn, ownerUnitId, label);
+      },
+      pushActionIrq: (tier, fn, ownerUnitId, label) => {
+        const u = ownerUnitId ? ctx.units.find((x) => x.spec.unitId === ownerUnitId) : undefined;
+        ctx.queue.pushActionIrq(tier, fn, u, label ?? "반응");
+      },
+      pushLog: (kind, title, detail, actor) => ctx.pushLog(kind, title, detail, actor),
+      addEffectNote: (kind, text) => {
+        ctx.activeEffectNotes?.push({ kind, text });
+      },
+    };
+    ctx.watch = createWatchTable({
+      ...ctx.hookRt,
+      getTurn: () => ctx.turn,
+      getPhase: () => ctx.phaseSeq,
+      dispelAllyDebuffs: ctx.dispelAllyDebuffs,
+      runAtTiming: ctx.queue.runAtTiming,
+    });
+
+    // =========================================================
+    // STAGE 0: Game Start Passives -> Starting Turn Buffs -> First Turn Coin
+    // =========================================================
+    ctx.allySpeed = ctx.params.allyTeam.totalSpeed;
+    ctx.enemySpeed = ctx.params.enemyTeam.totalSpeed;
+    /* ctx.firstSkillSide 는 아래에서 채움 */
+    if (ctx.allySpeed > ctx.enemySpeed) ctx.firstSkillSide = "ally";
+    else if (ctx.enemySpeed > ctx.allySpeed) ctx.firstSkillSide = "enemy";
+    else ctx.firstSkillSide = ctx.rng.chance(50) ? "ally" : "enemy";
+
+    ctx.secondSkillSide = ctx.firstSkillSide === "ally" ? "enemy" : "ally";
+    ctx.sideOrder =
+      ctx.tuning.sameSlotOrder === "first_turn_team"
+        ? [ctx.firstSkillSide, ctx.secondSkillSide]
+        : ["ally", "enemy"];
+
+    // 전투 시작 [상시] 패시브 적용 순서는 진형 슬롯 오름차순 -> sideOrder
+    // 사용자 규칙: 개전 때 속공이 높은 편이 진형 순서대로 버프 → 낮은 편 버프 → 모두 끝나면 서로 개전 디버프
+    ctx.initUnitsSorted = [...ctx.units].sort((a, b) => {
+      const so = ctx.sideOrder.indexOf(a.spec.side) - ctx.sideOrder.indexOf(b.spec.side);
+      if (so !== 0) return so;
+      return a.spec.slot - b.spec.slot;
+    });
+    ctx.applyTeamPetAndAuras(ctx.params.allyTeam);
+    ctx.applyTeamPetAndAuras(ctx.params.enemyTeam);
+  }
+
+  get done(): boolean {
+    return this.phase === "done";
+  }
+
+  get logs(): BattleEventLog[] {
+    return this.ctx.logs;
+  }
+
+  get turn(): number {
+    return this.ctx.turn;
+  }
+
+  /** 다음 단계 하나를 진행한다. 이미 끝났으면 아무것도 안 하고 done=true 를 돌려줌 */
+  step(): BattleStepResult {
+    const ctx = this.ctx;
+    const logStart = ctx.logs.length;
+    let kind: BattleStepKind = "end";
+    // "loop" 는 예전 while (!isBattleOver()) 확인 자리: 로그 없이 바로 다음 칸으로 넘어감
+    while (this.phase !== "done") {
+      const ph = this.phase;
+      if (ph === "start") {
+        kind = "start";
+        this.runStart();
+        this.phase = "loop";
+        break;
+      }
+      if (ph === "loop") {
+        this.phase = ctx.isBattleOver() ? "end" : "skill";
+        continue;
+      }
+      if (ph === "skill") {
+        kind = "skill";
+        runSkillTurn(ctx);
+        // 스킬 차례 뒤 끝났으면 턴 번호를 올리지 않고 바로 끝 (예전 while 몸통의 break)
+        this.phase = ctx.isBattleOver() ? "end" : "basic0";
+        break;
+      }
+      if (ph === "basic0" || ph === "basic1") {
+        kind = "basic";
+        const b = ph === "basic0" ? 0 : 1;
+        if (b === 1) {
+          ctx.turn += 1;
+          ctx.hookRt.turn = ctx.turn;
+        }
+        if (ctx.isBattleOver()) {
+          // 예전 for (b) 의 break → 턴 끝 처리 후 while 확인
+          this.endRound();
+          continue;
+        }
+        runBasicTurn(ctx);
+        if (b === 0) this.phase = "basic1";
+        else this.endRound();
+        break;
+      }
+      if (ph === "end") {
+        kind = "end";
+        this.finish();
+        break;
+      }
+    }
+    return { kind, turn: ctx.turn, newLogs: ctx.logs.slice(logStart), done: this.phase === "done" };
+  }
+
+  /** 끝날 때까지 진행하고 결과를 돌려줌 */
+  runToEnd(): BattleResult {
+    while (this.phase !== "done") this.step();
+    return this.result();
+  }
+
+  /** 전투 결과. 아직 안 끝났으면 오류 */
+  result(): BattleResult {
+    if (!this.finished) throw new Error("Battle.result(): 전투가 아직 끝나지 않음");
+    return this.finished;
+  }
+
+  /** 기본 공격 두 번이 끝난 뒤(또는 중간에 끝난 뒤) 턴 +1, 다음은 while 확인 */
+  private endRound(): void {
+    const ctx = this.ctx;
+    ctx.turn += 1;
+    ctx.hookRt.turn = ctx.turn;
+    this.phase = "loop";
+  }
+
+  private runStart(): void {
+    const ctx = this.ctx;
+    // =========================================================
+    // 전투 시작 페이즈: [상시] 패시브(Pre) -> 전투 시작 시 패시브·펫 응원(Enqueue) (턴 소모 없음)
+    // =========================================================
+    ctx.pushLog(
+      "init",
+      "전투 시작",
+      `아군 속공 ${ctx.allySpeed} vs 적군 속공 ${ctx.enemySpeed} -> 선공: ${ctx.firstSkillSide === "ally" ? "아군" : "적군"}`
+    );
+
+    ctx.initQueueOps = buildInitQueueOps(ctx);
+    ctx.queue.runSingleTurnQueue(ctx.initQueueOps);
+
+    // =========================================================
+    // Skill picker: Reservation FIFO (auto-cancel uncastable) -> AI Fallback
+    // =========================================================
+    ctx.teamAwakeningLockSkillTurns = { ally: 0, enemy: 0 };
+
+    ctx.elapseHook = ctx.elapseCooldowns;
+
+    // =========================================================
+    // MAIN LOOP: Skill -> Basic -> Basic (Speed Round-Robin)
+    // =========================================================
+    ctx.nextSkillSide = ctx.firstSkillSide;
+    ctx.basicQueue = [];
+
+    ctx.resultOutcome = {
+      winner: "draw",
+      reason: "timeout",
+    };
+
+  }
+
+  private finish(): void {
+    const ctx = this.ctx;
+    ctx.pushLog(
+      "end",
+      ctx.resultOutcome.winner === "ally" ? "아군 승리" : ctx.resultOutcome.winner === "enemy" ? "적군 승리" : "무승부",
+      `${ctx.resultOutcome.reason === "wipeout" ? "전멸" : "시간 초과"} (${ctx.turn}턴, ${Math.round(ctx.elapsedSec)}초)`
+    );
+
+    this.finished = {
+      seed: ctx.seed,
+      winner: ctx.resultOutcome.winner,
+      reason: ctx.resultOutcome.reason,
+      firstSkillSide: ctx.firstSkillSide,
+      totalTurns: ctx.turn,
+      elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
+      logs: ctx.logs,
+      finalSnapshots: buildSnapshot(ctx.units, ctx.snapshotDispelRules),
+      unitStats: ctx.units.map((u) => ({
+        unitId: u.spec.unitId,
+        side: u.spec.side,
+        name: u.spec.name,
+        imagePath: u.spec.imagePath,
+        alive: u.alive,
+        hpRatio: Math.round((u.hp / Math.max(1, u.maxHp)) * 1000) / 10,
+        damageDealt: u.totalDamageDealt,
+        healingDone: u.totalHealingDone,
+        damageTaken: u.totalDamageTaken,
+        kills: u.kills,
+      })),
+    };
+    this.phase = "done";
+  }
+}

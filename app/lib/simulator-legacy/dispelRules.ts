@@ -1,0 +1,34 @@
+/**
+ * 해제 가능 여부 (Dev-engine architecture 16절, 사용자 규칙 2026-12-05)
+ * - 기본: 턴제 효과는 해제 가능(피해 면역·피해 무효화 제외), 중첩형 버프는 해제 불가, 원문 [해제 불가] 는 해제 불가.
+ *   상시 효과(permanentMods)는 원래 해제 대상이 아님.
+ * - 효과 이름별로 포털에서 바꿀 수 있음: portal_meta dispel_rule_v1 = { "효과 이름": "dispellable" | "undispellable" }
+ */
+export const DISPEL_RULE_META_KEY = "dispel_rule_v1";
+export type DispelRule = "dispellable" | "undispellable";
+export const isDispelRule = (v: unknown): v is DispelRule => v === "dispellable" || v === "undispellable";
+
+/** 엔진 효과 표시 이름 → 효과 사전 이름 (괄호·숫자·중첩 표시 제거) */
+export function dispelEffectName(label: string): string {
+  return String(label || "")
+    .replace(/\(.*?\)|\[.*?\]/g, " ")
+    .replace(/[+\-]?\d+(?:\.\d+)?%?/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const NEVER_STATS = new Set(["all_immunity", "phys_immunity", "magic_immunity", "nullify"]);
+
+/** 이 효과 하나가 지금 해제 불가인지 */
+export function isUndispellableMod(
+  m: { label: string; stat: string; kind?: string; undispellable?: boolean; maxStacks?: number },
+  rules: Record<string, string> | undefined
+): boolean {
+  const r = rules?.[dispelEffectName(m.label)];
+  if (r === "dispellable") return NEVER_STATS.has(m.stat);
+  if (r === "undispellable") return true;
+  if (m.undispellable) return true;
+  // 중첩형 버프 (디버프 중첩은 기본 해제 가능 — 필요하면 16절에서 바꿈)
+  if ((m.maxStacks ?? 1) > 1 && (m.kind === "buff" || m.kind === "hot")) return true;
+  return false;
+}

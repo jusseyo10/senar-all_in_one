@@ -4,7 +4,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { compileTeamSetup } from "@/lib/simulator/compiler";
-import { runNvsNBattle } from "@/lib/simulator/battleEngine";
+import * as engine from "@/lib/simulator/battleEngine";
+const { runNvsNBattle } = engine;
 import { DEFAULT_SIM_TUNING } from "@/lib/simulator/simTypes";
 import { makeDefaultTeam, FORMATIONS_5, formationCounts } from "@/lib/guideCatalog";
 import { DEBUG_PRESETS_3V3, buildDebugTeamConfig } from "@/lib/simulator/debugPresets";
@@ -72,7 +73,18 @@ function runCase(c: Case, captureSnapshots = true) {
   const ce = compileTeamSetup({ side: "enemy", teamConfig: c.enemy.team, maxTeamSize: c.enemy.size, controlMode: "auto" } as any, catalog);
   // 5대5 는 tuning 을 안 넘겨 엔진 기본(5대5 300초)을 씀. 화면은 지금 DEFAULT_SIM_TUNING(210초)을 넘김 → 섞음·디버그는 화면과 같게
   const tuning = c.set === "5대5" ? undefined : DEFAULT_SIM_TUNING;
-  const r: any = runNvsNBattle({ allyTeam: ca, enemyTeam: ce, seed: c.seed, tuning, captureSnapshots });
+  const params = { allyTeam: ca, enemyTeam: ce, seed: c.seed, tuning, captureSnapshots };
+  // SIM_STEP=1: runNvsNBattle 대신 Battle.step() 을 하나씩 불러 돌림 (D 4단계 입구 확인). 단계별 newLogs 를 이으면 전체 로그와 같아야 함
+  const BattleCls = (engine as any).Battle;
+  if (process.env.SIM_STEP === "1" && BattleCls) {
+    const b = new BattleCls(params);
+    const joined: any[] = [];
+    while (!b.done) joined.push(...b.step().newLogs);
+    const r: any = b.result();
+    if (joined.length !== r.logs.length || joined.some((l, i) => l !== r.logs[i])) throw new Error(`${c.key}: step 로그 이음이 전체 로그와 다름`);
+    return { ca, ce, r };
+  }
+  const r: any = runNvsNBattle(params);
   return { ca, ce, r };
 }
 function summarize(c: Case) {
