@@ -105,7 +105,7 @@ function WeakCritSparkle() {
       style={{
         position: "absolute",
         // 왼쪽 여백(0.06em) + 첫 자리 너비 쯤
-        left: "0.68em",
+        left: "0.645em",
         top: "50%",
         width: "0.37em",
         height: "0.67em",
