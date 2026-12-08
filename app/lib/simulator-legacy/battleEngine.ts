@@ -564,6 +564,7 @@ export function runNvsNBattle(params: {
   let stepIdx = 0;
   /** 로그 표시용: 추가 행동(엄호·반격·연속 발동 등) 안쪽 깊이, 차례 단계 머리말 */
   let logExtraDepth = 0;
+  let logExtraKind: string | undefined;
   let logPhasePrefix = "";
   /**
    * 행동 정산 (사용자 규칙 2026-12-06): 한 행동(자기 차례 기본 공격·스킬, 연속 발동·조건 발동·추가타·반격 등 끼어든 행동 하나하나)
@@ -1041,6 +1042,7 @@ export function runNvsNBattle(params: {
     logs.push({
       stepIdx: stepIdx++,
       depth: logExtraDepth > 0 ? logExtraDepth : undefined,
+      extraKind: kind === "counter" && (logExtraKind === "엄호" || logExtraKind === "협공") ? logExtraKind : undefined,
       turn,
       elapsedSec: Math.round(elapsedSec * 100) / 100,
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
@@ -5623,10 +5625,13 @@ export function runNvsNBattle(params: {
       caster
     );
     logExtraDepth += 1;
+    const prevExtraKind = logExtraKind;
+    if (reasonTag === "counter") logExtraKind = kindName;
     try {
       executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
     } finally {
       logExtraDepth -= 1;
+      logExtraKind = prevExtraKind;
     }
   };
 

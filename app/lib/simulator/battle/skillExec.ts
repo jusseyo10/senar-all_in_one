@@ -135,10 +135,13 @@ export function installSkillExec(ctx: BattleContext): void {
       caster
     );
     ctx.logExtraDepth += 1;
+    const prevExtraKind = ctx.logExtraKind;
+    if (reasonTag === "counter") ctx.logExtraKind = kindName;
     try {
       ctx.executeSkillBody(caster, skill, reasonTag, overrideLabel, powerScale, forcedSingleTarget);
     } finally {
       ctx.logExtraDepth -= 1;
+      ctx.logExtraKind = prevExtraKind;
     }
   };
 

@@ -1834,7 +1834,7 @@ export default function SimulatorWorkspace({
                                 : log.kind === "chain"
                                 ? "연속 발동"
                                 : log.kind === "counter"
-                                ? "반격"
+                                ? (log.extraKind ?? "반격")
                                 : log.kind === "passive_proc"
                                 ? "패시브"
                                 : log.kind === "turn_tick"
@@ -1946,7 +1946,7 @@ export default function SimulatorWorkspace({
                         { id: "death", label: "사망 처리" },
                         { id: "expire_proc", label: "만료·지연 발동" },
                         { id: "chain", label: "연속 발동·추가타" },
-                        { id: "counter", label: "반격" },
+                        { id: "counter", label: "반격·엄호·협공" },
                         { id: "passive_proc", label: "패시브 반응" },
                         { id: "reserve_cancel", label: "예약·상태 정리" },
                       ],

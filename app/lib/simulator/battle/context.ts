@@ -82,6 +82,8 @@ export interface BattleContext {
   elapsedSec: number;
   stepIdx: number;
   logExtraDepth: number;
+  /** 지금 실행 중인 추가 기본 공격의 종류 (엄호·협공·반격) → 로그 extraKind */
+  logExtraKind?: string;
   logPhasePrefix: string;
   phaseSeq: number;
   reactionDepth: number;
