@@ -306,57 +306,139 @@ export default function BattleTimelineScrubber({
         </div>
 
         {/* Draggable Seekbar with Event Markers */}
-        <div
-          ref={trackRef}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          className="relative h-8 flex items-center cursor-ew-resize select-none touch-none"
-        >
-          {/* Base Track */}
-          <div className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden border border-slate-700">
+        <div className="pt-16 pb-1">
+          <div
+            ref={trackRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            className="relative h-8 flex items-center cursor-ew-resize select-none touch-none"
+          >
+            {/* Base Track */}
+            <div className="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden border border-slate-700">
+              <div
+                className="h-full bg-gradient-to-r from-cyan-400 to-indigo-400"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+
+            {/* Event Markers + Above-Track Rich Portrait/Skill/Death Badges */}
+            {markers
+              .filter((m) => m.kind !== "basic")
+              .map((m, idx) => {
+                const leftPct = Math.max(0, Math.min(100, (m.timeSec / Math.max(0.1, totalDurationSec)) * 100));
+                const color =
+                  m.kind === "awakening"
+                    ? "bg-purple-400 border-purple-100 w-3 h-3 rotate-45"
+                    : m.kind === "survival"
+                      ? "bg-emerald-400 border-emerald-100 w-2.5 h-2.5 rounded-full"
+                      : m.kind === "death"
+                        ? "bg-rose-500 border-rose-100 w-2.5 h-2.5 rounded-full"
+                        : m.side === "ally"
+                          ? "bg-blue-400 border-blue-200 w-2.5 h-2.5 rounded-full"
+                          : "bg-red-400 border-red-200 w-2.5 h-2.5 rounded-full";
+                const isSkillMarker = m.kind === "skill" || m.kind === "awakening";
+                const isDeathMarker = m.kind === "death" && (m.deadHeroes?.length ?? 0) > 0;
+                return (
+                  <div
+                    key={`mk-${m.stepIdx}-${m.kind}-${idx}`}
+                    style={{ left: `${leftPct}%` }}
+                    className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center"
+                  >
+                    {/* Above-track Skill/Awakening Portrait + Skill Pill */}
+                    {isSkillMarker && (m.heroImagePath || m.heroName || m.skillName) && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onScrubSec(m.timeSec, m.stepIdx);
+                        }}
+                        title={`${m.timeSec.toFixed(2)}s · ${m.heroName ?? ""} ${m.skillName ?? m.label}`}
+                        className={`absolute bottom-full mb-2 flex items-center gap-1 px-1.5 py-0.5 rounded-md border shadow-md whitespace-nowrap transition-transform hover:scale-105 ${
+                          m.kind === "awakening"
+                            ? "bg-purple-950/95 border-purple-300/90 text-purple-100"
+                            : m.side === "ally"
+                              ? "bg-blue-950/95 border-blue-300/85 text-blue-100"
+                              : "bg-rose-950/95 border-rose-300/85 text-rose-100"
+                        }`}
+                      >
+                        {m.heroImagePath ? (
+                          <img
+                            src={m.heroImagePath}
+                            alt={m.heroName ?? ""}
+                            className="w-5 h-5 rounded-sm object-cover object-top shrink-0 border border-white/40"
+                            draggable={false}
+                          />
+                        ) : (
+                          <span className="w-5 h-5 rounded-sm bg-slate-800 flex items-center justify-center text-xs font-black shrink-0">
+                            {(m.heroName ?? "?").slice(0, 1)}
+                          </span>
+                        )}
+                        <span className="text-xs font-bold leading-none max-w-[76px] truncate">
+                          {m.skillName ?? m.label}
+                        </span>
+                      </button>
+                    )}
+
+                    {/* Above-track Death Portraits (vertically stacked upward if multiple died together) */}
+                    {isDeathMarker && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onScrubSec(m.timeSec, m.stepIdx);
+                        }}
+                        title={`${m.timeSec.toFixed(2)}s · 사망: ${m.deadHeroes!.map((d) => d.name).join(", ")}`}
+                        className="absolute bottom-full mb-2 flex flex-col-reverse items-center gap-1"
+                      >
+                        {m.deadHeroes!.map((dh) => (
+                          <div
+                            key={`dead-${m.stepIdx}-${dh.unitId}`}
+                            className="relative w-6 h-6 rounded-md overflow-hidden border border-rose-300 bg-slate-950 shadow-md shrink-0"
+                          >
+                            {dh.imagePath ? (
+                              <img
+                                src={dh.imagePath}
+                                alt={dh.name}
+                                className="w-full h-full object-cover object-top grayscale brightness-75"
+                                draggable={false}
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-xs font-black text-rose-200">
+                                {dh.name.slice(0, 1)}
+                              </div>
+                            )}
+                            <span className="absolute -bottom-0.5 -right-0.5 text-xs leading-none drop-shadow">
+                              💀
+                            </span>
+                          </div>
+                        ))}
+                      </button>
+                    )}
+
+                    {/* Track Symbol */}
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onScrubSec(m.timeSec, m.stepIdx);
+                      }}
+                      title={`${m.timeSec.toFixed(2)}s · ${m.label}`}
+                      className={`border ${color} hover:scale-150 transition-transform`}
+                    />
+                  </div>
+                );
+              })}
+
+            {/* Playhead Thumb */}
             <div
-              className="h-full bg-gradient-to-r from-cyan-400 to-indigo-400"
-              style={{ width: `${pct}%` }}
+              style={{ left: `${pct}%` }}
+              className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-6 rounded-sm bg-white border-2 border-cyan-400 shadow-lg z-20 pointer-events-none"
             />
           </div>
-
-          {/* Event Markers */}
-          {markers
-            .filter((m) => m.kind !== "basic")
-            .map((m) => {
-              const leftPct = Math.max(0, Math.min(100, (m.timeSec / Math.max(0.1, totalDurationSec)) * 100));
-              const color =
-                m.kind === "awakening"
-                  ? "bg-purple-400 border-purple-100 w-3 h-3 rotate-45"
-                  : m.kind === "survival"
-                    ? "bg-emerald-400 border-emerald-100 w-2.5 h-2.5 rounded-full"
-                    : m.kind === "death"
-                      ? "bg-rose-500 border-rose-100 w-2.5 h-2.5 rounded-full"
-                      : m.side === "ally"
-                        ? "bg-blue-400 border-blue-200 w-2 h-2 rounded-full"
-                        : "bg-red-400 border-red-200 w-2 h-2 rounded-full";
-              return (
-                <button
-                  key={`mk-${m.stepIdx}`}
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onScrubSec(m.timeSec, m.stepIdx);
-                  }}
-                  title={`${m.timeSec.toFixed(2)}s · ${m.label}`}
-                  style={{ left: `${leftPct}%` }}
-                  className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 border ${color} hover:scale-150 transition-transform z-10`}
-                />
-              );
-            })}
-
-          {/* Playhead Thumb */}
-          <div
-            style={{ left: `${pct}%` }}
-            className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-6 rounded-sm bg-white border-2 border-cyan-400 shadow-lg z-20 pointer-events-none"
-          />
         </div>
       </div>
 

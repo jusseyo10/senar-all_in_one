@@ -10,6 +10,10 @@ export interface TimelineMarker {
   kind: "skill" | "awakening" | "survival" | "death" | "basic";
   side?: "ally" | "enemy";
   label: string;
+  heroName?: string;
+  heroImagePath?: string | null;
+  skillName?: string;
+  deadHeroes?: Array<{ unitId: string; name: string; imagePath: string | null }>;
 }
 
 export interface TimelineSegment {
@@ -30,6 +34,14 @@ export interface TimelineSegment {
   cutInPostLog?: BattleEventLog;
   /** Elapsed seconds already ticked in this skill window before this segment starts (keeps cooldown countdown 100% continuous from cut-in -> Pre -> damage) */
   cooldownTickOffsetSec?: number;
+  /** Pre-computed HUD state before & after this segment's transition point */
+  hudTurnBefore?: number;
+  hudTurnAfter?: number;
+  basicPipsBefore?: 0 | 1 | 2;
+  basicPipsAfter?: 0 | 1 | 2;
+  skillTurnSideBefore?: "ally" | "enemy";
+  skillTurnSideAfter?: "ally" | "enemy";
+  hudTransitionAtSec?: number;
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
   deferredDeathUnitIds?: Set<string>;
 }
@@ -137,6 +149,9 @@ export interface PlaybackFrame {
   recentHitPopups: HitPopup[];
   recentDotHotPopups: DotHotPopup[];
   turn: number;
+  hudTurn: number;
+  basicPips: 0 | 1 | 2;
+  skillTurnSide: "ally" | "enemy";
   queuePhase?: string;
 }
 
@@ -333,6 +348,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   const cutInPreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const cutInPostLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const cooldownTickOffsets = new Array<number | undefined>(logs.length).fill(undefined);
+  const firstSkillDamageIndices = new Set<number>();
   const handledSkillIndices = new Set<number>();
 
   for (let i = 0; i < logs.length; i++) {
@@ -433,6 +449,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     cutInSkillMetas[cutInHostIdx] = log.skillMeta;
     cutInPreLogs[cutInHostIdx] = preWindowLog;
     cutInPostLogs[cutInHostIdx] = logs[dmgIndices[dmgIndices.length - 1]];
+    firstSkillDamageIndices.add(dmgIndices[0]);
 
     const cutInSeparateFromFirstDmg = cutInHostIdx !== dmgIndices[0];
     if (cutInSeparateFromFirstDmg) {
@@ -518,7 +535,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const startSec = Math.round(cursor * 1000) / 1000;
     const endSec = Math.round((cursor + durationSec) * 1000) / 1000;
     cursor = endSec;
-    segments.push({
+    const seg: TimelineSegment = {
       stepIdx: log.stepIdx,
       startSec,
       endSec,
@@ -530,31 +547,34 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       cutInPreLog: cutInPreLogs[i],
       cutInPostLog: cutInPostLogs[i],
       cooldownTickOffsetSec: cooldownTickOffsets[i],
-    });
+    };
+    segments.push(seg);
     stepTimeSec.set(log.stepIdx, endSec);
 
-    if (log.kind === "skill" || Boolean(log.skillMeta?.isCutInSkill)) {
-      const aw = isAwakeningLog(log) || log.skillMeta?.skillSlot === "awakening";
+    if (seg.cutInDurationSec && seg.cutInDurationSec > 0) {
+      const meta = seg.cutInSkillMeta ?? log.skillMeta;
+      const aw = isAwakeningLog(log) || meta?.skillSlot === "awakening";
+      const casterUnit = log.actorName
+        ? log.snapshot.find(
+            (u) => u.name === log.actorName && (!log.actorSide || u.side === log.actorSide),
+          )
+        : undefined;
+      const skName = meta?.skillName ?? extractSkillName(log) ?? log.title;
       markers.push({
         stepIdx: log.stepIdx,
         timeSec: startSec,
         kind: aw ? "awakening" : "skill",
         side: log.actorSide,
-        label: log.skillMeta?.skillName ?? extractSkillName(log) ?? log.title,
+        label: skName,
+        heroName: log.actorName,
+        heroImagePath: casterUnit?.imagePath ?? null,
+        skillName: skName,
       });
     } else if (log.kind === "survival" && /(?:부활|불굴|불사)/.test(log.title) && !/감소/.test(log.title)) {
       markers.push({
         stepIdx: log.stepIdx,
         timeSec: endSec,
         kind: "survival",
-        side: log.actorSide,
-        label: log.title,
-      });
-    } else if (log.kind === "death") {
-      markers.push({
-        stepIdx: log.stepIdx,
-        timeSec: endSec,
-        kind: "death",
         side: log.actorSide,
         label: log.title,
       });
@@ -565,6 +585,120 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         kind: "basic",
         side: log.actorSide,
         label: log.title,
+      });
+    }
+  }
+
+  // Pass 2.2: Emit rich "death" markers on damage blocks where 1+ heroes die (or standalone death logs),
+  // AND pre-compute deterministic (hudTurn, basicPips, skillTurnSide) per segment.
+  const firstSkillTurnLog = logs.find(
+    (l) => l.kind === "turn_start" && l.title.includes("[스킬 차례]") && l.actorSide,
+  );
+  let initSkillSide: "ally" | "enemy" = firstSkillTurnLog?.actorSide ?? "ally";
+  if (!firstSkillTurnLog && logs[0]?.snapshot?.length) {
+    let allySpd = 0;
+    let enemySpd = 0;
+    for (const u of logs[0].snapshot) {
+      const spd = u.liveStats?.speed ?? 0;
+      if (u.side === "ally") allySpd += spd;
+      else enemySpd += spd;
+    }
+    initSkillSide = allySpd >= enemySpd ? "ally" : "enemy";
+  }
+
+  let curHudTurn = 0;
+  let curBasicPips: 0 | 1 | 2 = 0;
+  let curSkillTurnSide: "ally" | "enemy" = initSkillSide;
+  const accountedDeathLogIndices = new Set<number>();
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const log = seg.log;
+    seg.hudTurnBefore = curHudTurn;
+    seg.basicPipsBefore = curBasicPips;
+    seg.skillTurnSideBefore = curSkillTurnSide;
+
+    const isBasicDmg =
+      (log.kind === "basic" || log.kind === "counter") &&
+      (seg.durationSec > 0.05 || Boolean(log.breakdowns && log.breakdowns.length > 0));
+    const isSkillDmg = firstSkillDamageIndices.has(i);
+
+    if (isBasicDmg) {
+      curHudTurn += 1;
+      curBasicPips = Math.min(2, curBasicPips + 1) as 0 | 1 | 2;
+      seg.hudTransitionAtSec = computeImpactStartSec(seg);
+    } else if (isSkillDmg) {
+      curBasicPips = 0;
+      const castSide = log.actorSide ?? curSkillTurnSide;
+      curSkillTurnSide = castSide === "ally" ? "enemy" : "ally";
+      seg.hudTransitionAtSec = computeImpactStartSec(seg);
+    }
+
+    seg.hudTurnAfter = curHudTurn;
+    seg.basicPipsAfter = curBasicPips;
+    seg.skillTurnSideAfter = curSkillTurnSide;
+
+    // Rich death marker on damage blocks where 1+ heroes transition from alive -> dead
+    if (log.breakdowns && log.breakdowns.length > 0 && i > 0) {
+      const prevSnap = segments[i - 1].log.snapshot;
+      const prevAliveIds = new Set(prevSnap.filter((u) => u.alive).map((u) => u.unitId));
+      const deadList: Array<{ unitId: string; name: string; imagePath: string | null }> = [];
+      const seenDead = new Set<string>();
+
+      for (const u of log.snapshot) {
+        if (!u.alive && prevAliveIds.has(u.unitId) && !seenDead.has(u.unitId)) {
+          seenDead.add(u.unitId);
+          deadList.push({ unitId: u.unitId, name: u.name, imagePath: u.imagePath });
+        }
+      }
+      // Also check immediate death logs before the next damage/action segment
+      for (let j = i + 1; j < segments.length; j++) {
+        const nextLog = segments[j].log;
+        if (nextLog.kind === "death") {
+          accountedDeathLogIndices.add(j);
+          for (const u of nextLog.snapshot) {
+            if (!u.alive && prevAliveIds.has(u.unitId) && !seenDead.has(u.unitId)) {
+              seenDead.add(u.unitId);
+              deadList.push({ unitId: u.unitId, name: u.name, imagePath: u.imagePath });
+            }
+          }
+          continue;
+        }
+        if (
+          nextLog.kind === "turn_start" ||
+          nextLog.kind === "basic" ||
+          nextLog.kind === "skill" ||
+          nextLog.kind === "chain" ||
+          (nextLog.breakdowns && nextLog.breakdowns.length > 0)
+        ) {
+          break;
+        }
+      }
+      if (deadList.length > 0) {
+        markers.push({
+          stepIdx: log.stepIdx,
+          timeSec: seg.startSec,
+          kind: "death",
+          side: log.actorSide,
+          label: deadList.map((d) => `${d.name} 사망`).join(", "),
+          deadHeroes: deadList,
+        });
+      }
+    } else if (log.kind === "death" && !accountedDeathLogIndices.has(i)) {
+      const deadUnit = log.actorName
+        ? log.snapshot.find(
+            (u) => u.name === log.actorName && (!log.actorSide || u.side === log.actorSide),
+          )
+        : undefined;
+      markers.push({
+        stepIdx: log.stepIdx,
+        timeSec: seg.endSec,
+        kind: "death",
+        side: log.actorSide,
+        label: log.title,
+        deadHeroes: deadUnit
+          ? [{ unitId: deadUnit.unitId, name: deadUnit.name, imagePath: deadUnit.imagePath }]
+          : undefined,
       });
     }
   }
@@ -1000,6 +1134,13 @@ export function sampleTimelineAt(
   const isBasicOrCounter = currLog.kind === "basic" || currLog.kind === "counter";
   const isSurvival = currLog.kind === "survival";
 
+  const hudTransitionReached =
+    seg.hudTransitionAtSec === undefined || playheadSec >= seg.hudTransitionAtSec;
+  const hudTurn = (hudTransitionReached ? seg.hudTurnAfter : seg.hudTurnBefore) ?? 0;
+  const basicPips = (hudTransitionReached ? seg.basicPipsAfter : seg.basicPipsBefore) ?? 0;
+  const skillTurnSide =
+    (hudTransitionReached ? seg.skillTurnSideAfter : seg.skillTurnSideBefore) ?? "ally";
+
   return {
     playheadSec,
     totalDurationSec,
@@ -1036,6 +1177,9 @@ export function sampleTimelineAt(
     recentHitPopups,
     recentDotHotPopups,
     turn: currLog.turn,
+    hudTurn,
+    basicPips,
+    skillTurnSide,
     queuePhase: currLog.queuePhase,
   };
 }

@@ -174,8 +174,8 @@ export default function SimulatorWorkspace({
 
   // Workspace Sub-Tabs: 덱 편성 | 템 편성 | 시뮬레이션 | 통계
   const [workspaceTab, setWorkspaceTab] = useState<"deck" | "gear" | "replay" | "montecarlo">("deck");
-  const [showLogDrawer, setShowLogDrawer] = useState<boolean>(false);
-  const [showStateDrawer, setShowStateDrawer] = useState<boolean>(false);
+  const [showSidePane, setShowSidePane] = useState<boolean>(false);
+  const [sidePaneTab, setSidePaneTab] = useState<"log" | "state">("log");
 
   // Battle Setup State
   const [modePreset, setModePreset] = useState<"gw_3v3" | "arena_5v5" | "custom_nvm">("gw_3v3");
@@ -521,19 +521,10 @@ export default function SimulatorWorkspace({
           handleRunSingleBattle();
         }
       } else if (e.code === "Escape") {
-        if (!selectedSkillInfo && (showLogDrawer || showStateDrawer)) {
+        if (!selectedSkillInfo && showSidePane) {
           e.preventDefault();
-          setShowLogDrawer(false);
-          setShowStateDrawer(false);
+          setShowSidePane(false);
         }
-      } else if (e.code === "KeyW" && workspaceTab === "replay") {
-        e.preventDefault();
-        setShowLogDrawer((v) => !v);
-        setShowStateDrawer(false);
-      } else if (e.code === "KeyS" && workspaceTab === "replay") {
-        e.preventDefault();
-        setShowStateDrawer((v) => !v);
-        setShowLogDrawer(false);
       } else if (e.code === "KeyA" && workspaceTab === "replay") {
         e.preventDefault();
         setPlaybackSpeed((cur) => speeds[Math.max(0, speeds.indexOf(cur) - 1)]);
@@ -1499,56 +1490,21 @@ export default function SimulatorWorkspace({
             </div>
           )}
           {workspaceTab === "replay" && battleResult && currentLog && (
-            <div className="space-y-3">
-              {/* Zero-scroll FHD Drawer Controls & Left-Hand Shortcut Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowLogDrawer((v) => !v);
-                      setShowStateDrawer(false);
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold border transition ${
-                      showLogDrawer
-                        ? "bg-indigo-600 text-white border-indigo-600"
-                        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-                    }`}
-                  >
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 text-[10px] font-mono leading-none">
-                      W
-                    </kbd>
-                    전투 로그 ({battleResult.logs.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowStateDrawer((v) => !v);
-                      setShowLogDrawer(false);
-                    }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-extrabold border transition ${
-                      showStateDrawer
-                        ? "bg-indigo-600 text-white border-indigo-600"
-                        : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"
-                    }`}
-                  >
-                    <kbd className="px-1.5 py-0.5 rounded bg-slate-200/80 text-slate-700 text-[10px] font-mono leading-none">
-                      S
-                    </kbd>
-                    전장 상태 / 피해 계산
-                  </button>
-                </div>
-                <div className="hidden sm:flex items-center gap-2 text-[11px] font-semibold text-slate-500">
-                  <span>[Space] 재생/일시정지</span>
-                  <span>·</span>
-                  <span>[Q/E] 이전/다음 스텝</span>
-                  <span>·</span>
-                  <span>[A/D] 배속</span>
-                </div>
+            <div className="space-y-2.5">
+              {/* Left-Hand Playback Shortcut Bar */}
+              <div className="hidden sm:flex items-center justify-end gap-2 px-1 text-xs font-semibold text-slate-500">
+                <span>[Space] 재생/일시정지</span>
+                <span>·</span>
+                <span>[Q/E] 이전/다음 스텝</span>
+                <span>·</span>
+                <span>[A/D] 배속</span>
               </div>
 
-              {playbackFrame && playbackTimeline && (
-                <div className="space-y-2.5">
+              <div className="relative flex items-stretch gap-3">
+                {/* Proportional Left Stage & Scrubber Column */}
+                <div className="flex-1 min-w-0">
+                  {playbackFrame && playbackTimeline && (
+                    <div className="space-y-2.5">
                   <BattleStage25D
                     frame={playbackFrame}
                     allyFormation={allyTeam.formation}
@@ -1615,30 +1571,68 @@ export default function SimulatorWorkspace({
                       />
                     );
                   })()}
+                    </div>
+                  )}
                 </div>
-              )}
-              {/* Slide-over Drawer 1: Event Log ([W] / Esc) */}
-              {showLogDrawer && (
-                <div
-                  onClick={() => setShowLogDrawer(false)}
-                  className="fixed inset-0 z-40 bg-slate-950/35 backdrop-blur-[1px] flex justify-end"
-                >
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="w-full max-w-xl h-full bg-white shadow-2xl border-l border-slate-200 p-5 overflow-y-auto space-y-3"
+
+                {/* Right-Edge Trapezoid Handle (toggles proportional split pane) */}
+                {!showSidePane && (
+                  <button
+                    type="button"
+                    onClick={() => setShowSidePane(true)}
+                    title="전투 로그 / 전장상태 열기"
+                    style={{ clipPath: "polygon(0 8%, 100% 0, 100% 100%, 0 92%)" }}
+                    className="self-center shrink-0 w-9 py-6 bg-slate-900 hover:bg-indigo-700 text-white border border-r-0 border-slate-600 shadow-lg flex flex-col items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                      <span className="text-sm font-extrabold text-slate-900">
-                        전투 로그 ({battleResult.logs.length}스텝) · [W] / [Esc]
-                      </span>
+                    <ChevronLeft className="w-4 h-4 text-cyan-300" />
+                    <span
+                      className="text-xs font-extrabold tracking-widest text-slate-100"
+                      style={{ writingMode: "vertical-rl" }}
+                    >
+                      로그 / 전장상태
+                    </span>
+                  </button>
+                )}
+
+                {/* Proportional Right-Side Split Pane (No blur, click-only tabs) */}
+                {showSidePane && (
+                  <div className="w-[400px] xl:w-[440px] shrink-0 rounded-2xl border border-slate-200 bg-white shadow-lg flex flex-col max-h-[820px] overflow-hidden">
+                    <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-slate-50 border-b border-slate-200">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSidePaneTab("log")}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                            sidePaneTab === "log"
+                              ? "bg-slate-900 text-white shadow-sm"
+                              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          전투 로그 ({battleResult.logs.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSidePaneTab("state")}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-extrabold transition ${
+                            sidePaneTab === "state"
+                              ? "bg-slate-900 text-white shadow-sm"
+                              : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                          }`}
+                        >
+                          전장상태 · 피해계산
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setShowLogDrawer(false)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                        onClick={() => setShowSidePane(false)}
+                        title="패널 닫기"
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/70"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
+                    <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                    {sidePaneTab === "log" && (
                     <div className="space-y-3">
                 {/* Playback Controls */}
                 <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-100">
@@ -2097,41 +2091,20 @@ export default function SimulatorWorkspace({
                   );
                 })()}
                     </div>
-                  </div>
-                </div>
-              )}
+                    )}
 
-              {/* Slide-over Drawer 2: Live Unit State Snapshot Board + Damage Formula Breakdown ([S] / Esc) */}
-              {showStateDrawer && (
-                <div
-                  onClick={() => setShowStateDrawer(false)}
-                  className="fixed inset-0 z-40 bg-slate-950/35 backdrop-blur-[1px] flex justify-end"
-                >
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="w-full max-w-4xl h-full bg-white shadow-2xl border-l border-slate-200 p-5 overflow-y-auto space-y-4"
-                  >
-                    <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
-                      <span className="text-sm font-extrabold text-slate-900">
-                        전장 상태 & 피해 계산식 · [S] / [Esc]
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowStateDrawer(false)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
+              {/* Tab 2: Live Unit State Snapshot Board + Damage Formula Breakdown */}
+              {sidePaneTab === "state" && (
+                <div className="space-y-4">
                 <details className="rounded-xl border border-slate-200 bg-white px-3 py-1.5">
-                  <summary className="cursor-pointer text-[11px] font-bold text-slate-600">
+                  <summary className="cursor-pointer text-xs font-bold text-slate-600">
                     버프·디버프 아이콘 뜻 (해제불가·해제가능 × 턴제 / 스택형(피격·타격 횟수) / 상시)
                   </summary>
                   <div className="pt-2 pb-1">
                     <BuffBadgeLegend />
                   </div>
                 </details>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 gap-4">
                   {(["ally", "enemy"] as const).map((side) => {
                     const sideSnaps: UnitMiniSnapshot[] = currentLog.snapshot.filter(
                       (u) => u.side === side
@@ -2592,9 +2565,12 @@ export default function SimulatorWorkspace({
                     </div>
                   </div>
                 )}
-                  </div>
-                </div>
+                    </div>
               )}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

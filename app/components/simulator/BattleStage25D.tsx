@@ -41,7 +41,7 @@ function parsePopupNumeric(amountText: string, amountNum?: number): number {
 }
 
 function hasFieldAura(u: InterpolatedUnitState): boolean {
-  return u.alive && Boolean(u.fieldBadges && u.fieldBadges.length > 0);
+  return u.alive && Boolean(u.fieldBadges?.some((b) => b.label.includes("오오라")));
 }
 
 function hasCamouflage(u: InterpolatedUnitState): boolean {
@@ -445,6 +445,9 @@ export default function BattleStage25D({
     recentDotHotPopups,
     playheadSec,
     turn,
+    hudTurn,
+    basicPips,
+    skillTurnSide,
     queuePhase,
   } = frame;
 
@@ -781,25 +784,20 @@ export default function BattleStage25D({
   return (
     <div className="relative rounded-2xl border-2 border-slate-300 bg-gradient-to-b from-[#e4e9f4] via-[#d5ddeb] to-[#c4cee2] overflow-hidden shadow-xl">
       {/* Top In-Game Style HUD */}
-      <div className="relative z-20 grid grid-cols-1 xl:grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-3 bg-gradient-to-b from-slate-900/92 via-slate-900/85 to-slate-900/75 border-b border-slate-400/50 backdrop-blur-md">
-        {/* Top-Left: Speed Circle (x1/x2/x4) + Circular 턴 N Badge + Active Action Pill */}
+      <div className="relative z-20 grid grid-cols-1 xl:grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2.5 bg-gradient-to-b from-slate-900/92 via-slate-900/85 to-slate-900/75 border-b border-slate-400/50 backdrop-blur-md">
+        {/* Top-Left: Speed Circle (x0.5/x1/x2/x4) + Active Action Pill */}
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={cyclePlaybackSpeed}
             title="재생 배속 변경"
-            className="w-12 h-12 rounded-full bg-gradient-to-b from-amber-400/35 to-amber-700/50 border-2 border-amber-300 text-amber-100 text-sm font-black shadow-md flex items-center justify-center shrink-0 hover:brightness-110 transition"
+            className="w-11 h-11 rounded-full bg-gradient-to-b from-amber-400/35 to-amber-700/50 border-2 border-amber-300 text-amber-100 text-sm font-black shadow-md flex items-center justify-center shrink-0 hover:brightness-110 transition"
           >
             x{playbackSpeed}
           </button>
 
-          <div className="w-12 h-12 rounded-full bg-slate-950/90 border-2 border-slate-400 shadow-inner flex flex-col items-center justify-center shrink-0 leading-none">
-            <span className="text-xs font-bold text-slate-300">턴</span>
-            <span className="text-base font-black text-white tabular-nums">{turn}</span>
-          </div>
-
           <div
-            className={`px-3 py-1.5 rounded-full text-xs font-extrabold truncate border shadow-sm max-w-[240px] ${
+            className={`px-3 py-1.5 rounded-full text-xs font-extrabold truncate border shadow-sm max-w-[260px] ${
               actionCue.isAwakening
                 ? "bg-purple-600/45 text-purple-100 border-purple-300 shadow-[0_0_12px_rgba(192,132,252,0.5)]"
                 : actionCue.isSkill
@@ -814,10 +812,10 @@ export default function BattleStage25D({
           </div>
         </div>
 
-        {/* Top-Center: Sleek Tapered Ally HP Bar + Leader Portrait | MM:SS Clock | Enemy Leader Portrait + Tapered HP Bar */}
+        {/* Top-Center: 2x Wider Tapered Ally HP Bar + Leader Portrait | MM:SS Clock | Enemy Leader Portrait + Tapered HP Bar */}
         <div className="flex items-center justify-center gap-2.5">
           {/* Ally Team Tapered HP & Integrated Speed */}
-          <div className="flex flex-col items-end gap-1 w-[155px] sm:w-[220px]">
+          <div className="flex flex-col items-end gap-1 w-56 lg:w-80">
             <div
               className="w-full h-4 bg-slate-950/90 border border-slate-300/80 overflow-hidden shadow-inner"
               style={{ clipPath: "polygon(3% 0, 100% 0, 100% 100%, 0 100%)" }}
@@ -837,7 +835,7 @@ export default function BattleStage25D({
 
           {/* Ally Leader Portrait */}
           {allyLeader && (
-            <div className="hidden sm:block w-12 h-12 rounded-full p-[2.5px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg shrink-0">
+            <div className="hidden sm:block w-11 h-11 rounded-full p-[2px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg shrink-0">
               <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
                 {allyLeader.imagePath ? (
                   <img
@@ -857,14 +855,14 @@ export default function BattleStage25D({
 
           {/* Center Countdown Clock */}
           <div className="px-4 py-1.5 rounded-xl bg-slate-950 border-2 border-amber-300/80 shadow-[0_0_16px_rgba(0,0,0,0.65)] text-center shrink-0">
-            <div className="text-2xl sm:text-3xl font-black text-white tracking-wider tabular-nums leading-none">
+            <div className="text-2xl lg:text-3xl font-black text-white tracking-wider tabular-nums leading-none">
               {formatClock(remainingClockSec)}
             </div>
           </div>
 
           {/* Enemy Leader Portrait */}
           {enemyLeader && (
-            <div className="hidden sm:block w-12 h-12 rounded-full p-[2.5px] bg-gradient-to-b from-amber-200 via-yellow-400 to-red-500 shadow-lg shrink-0">
+            <div className="hidden sm:block w-11 h-11 rounded-full p-[2px] bg-gradient-to-b from-amber-200 via-yellow-400 to-red-500 shadow-lg shrink-0">
               <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
                 {enemyLeader.imagePath ? (
                   <img
@@ -883,7 +881,7 @@ export default function BattleStage25D({
           )}
 
           {/* Enemy Team Tapered HP & Integrated Speed */}
-          <div className="flex flex-col items-start gap-1 w-[155px] sm:w-[220px]">
+          <div className="flex flex-col items-start gap-1 w-56 lg:w-80">
             <div
               className="w-full h-4 bg-slate-950/90 border border-slate-300/80 overflow-hidden shadow-inner"
               style={{ clipPath: "polygon(0 0, 97% 0, 100% 100%, 0 100%)" }}
@@ -916,7 +914,7 @@ export default function BattleStage25D({
       </div>
 
       {/* Main 2.5D Bright Sunlit Stone / Lavender-Gray Arena Viewport (generous top headroom for CRIT+WEAK popups) */}
-      <div className="relative min-h-[640px] lg:min-h-[680px] flex items-center justify-center px-6 sm:px-8 lg:px-14 pt-24 pb-10 overflow-hidden">
+      <div className="relative min-h-[640px] lg:min-h-[680px] flex items-center justify-center px-6 sm:px-8 lg:pl-32 lg:pr-12 pt-24 pb-10 overflow-hidden">
         {/* Bright Atmospheric Sunlight & Soft Side Tints (clean uncluttered arena, no slanted floor board) */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[540px] h-72 rounded-full bg-white/55 blur-3xl" />
@@ -924,52 +922,109 @@ export default function BattleStage25D({
           <div className="absolute right-1/5 top-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-rose-300/25 blur-3xl" />
         </div>
 
-        {/* Left Vertical Basic-Attack Turn Queue (Square Blocks: Blue = Ally, Red = Enemy) */}
-        <div className="hidden md:flex flex-col items-center gap-1.5 z-20 mr-5 py-2.5 px-2 rounded-xl bg-slate-900/85 border border-slate-500/70 shadow-xl self-center">
-          <span className="text-xs font-black text-slate-100 tracking-tight px-1">평타순</span>
-          {turnQueueUnits.map((u, idx) => {
-            const isHead = idx === 0;
-            const isAlly = u.side === "ally";
-            return (
-              <div
-                key={`basic-q-${u.unitId}`}
-                onClick={() => onSelectUnit?.(u)}
-                title={`${isHead ? "[다음 평타] " : ""}${u.name} (${isAlly ? "아군" : "적군"} · 속공 ${u.liveStats?.speed ?? "-"})`}
-                className={`relative w-12 h-12 rounded-md border-2 overflow-hidden cursor-pointer transition-all shrink-0 ${
-                  isAlly
-                    ? "bg-blue-600/90 border-blue-300"
-                    : "bg-red-600/90 border-red-300"
-                } ${
-                  isHead
-                    ? "ring-2 ring-amber-300 ring-offset-2 ring-offset-slate-900 scale-105 shadow-[0_0_12px_rgba(251,191,36,0.85)]"
-                    : "opacity-90 hover:opacity-100"
-                }`}
-              >
-                {u.imagePath ? (
-                  <img
-                    src={u.imagePath}
-                    alt={u.name}
-                    className="w-full h-full object-cover object-top"
-                    draggable={false}
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
-                    {u.name.slice(0, 2)}
-                  </div>
-                )}
-                <div
-                  className={`absolute bottom-0 inset-x-0 h-1.5 ${
-                    isAlly ? "bg-blue-400" : "bg-red-400"
-                  }`}
-                />
-                {isHead && (
-                  <span className="absolute top-0 right-0 px-1 bg-amber-400 text-slate-950 text-xs font-black leading-none rounded-bl">
-                    ▶
-                  </span>
-                )}
+        {/* Top-Left In-Game Overlay: Frosted 턴 / 스킬 ✦✦ Panel + 평타순 Queue Directly Underneath */}
+        <div className="hidden md:flex flex-col items-start gap-2.5 absolute top-3.5 left-3.5 z-20">
+          {/* Frosted 턴 / 스킬 ✦✦ Banner */}
+          <div
+            className={`flex items-center gap-3 px-3.5 py-1.5 rounded-xl border backdrop-blur-md shadow-lg transition-colors duration-200 ${
+              skillTurnSide === "ally"
+                ? "bg-blue-600/70 border-sky-200/80 text-white shadow-[0_4px_16px_rgba(37,99,235,0.35)]"
+                : "bg-rose-600/70 border-rose-200/80 text-white shadow-[0_4px_16px_rgba(225,29,72,0.35)]"
+            }`}
+          >
+            <div className="flex items-center gap-1.5 pr-2.5 border-r border-white/30">
+              <svg viewBox="0 0 24 24" className="w-4 h-4 text-amber-200 shrink-0" fill="currentColor" aria-hidden="true">
+                <path d="M12 1L14.6 9.4L23 12L14.6 14.6L12 23L9.4 14.6L1 12L9.4 9.4L12 1Z" />
+              </svg>
+              <span className="text-xs font-extrabold tracking-tight text-white/90">턴</span>
+              <span className="text-base font-black tabular-nums leading-none">{hudTurn}</span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-extrabold tracking-tight text-white/95">스킬</span>
+              <div className="flex items-center gap-1" aria-label={`평타 게이지 ${basicPips}/2`}>
+                {[1, 2].map((pipIdx) => {
+                  const lit = basicPips >= pipIdx;
+                  return (
+                    <svg
+                      key={pipIdx}
+                      viewBox="0 0 24 24"
+                      className={`w-4 h-4 rotate-12 transition-all duration-150 ${
+                        lit
+                          ? "text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.95)] scale-110"
+                          : "text-white/30 scale-95"
+                      }`}
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 1L14.6 9.4L23 12L14.6 14.6L12 23L9.4 14.6L1 12L9.4 9.4L12 1Z" />
+                    </svg>
+                  );
+                })}
               </div>
-            );
-          })}
+            </div>
+          </div>
+
+          {/* 평타순 Portrait Queue Directly Underneath 턴 / 스킬 */}
+          <div className="flex flex-col items-start gap-1.5 pl-1">
+            <span className="px-2 py-0.5 rounded-md bg-slate-900/80 border border-slate-500/70 text-xs font-black text-slate-100 tracking-tight shadow">
+              평타순
+            </span>
+            <div className="relative flex flex-col items-start gap-1.5 pl-3.5">
+              {/* Vertical Rail Line */}
+              <div className="absolute left-1 top-2 bottom-2 w-0.5 bg-slate-600/70 rounded-full" aria-hidden="true" />
+              {turnQueueUnits.map((u, idx) => {
+                const isHead = idx === 0;
+                const isAlly = u.side === "ally";
+                return (
+                  <div key={`basic-q-${u.unitId}`} className="relative flex items-center">
+                    {/* Diamond Node on Vertical Rail */}
+                    <span
+                      className={`absolute -left-3.5 w-2 h-2 rotate-45 border ${
+                        isHead
+                          ? "bg-amber-300 border-amber-100 shadow-[0_0_8px_rgba(251,191,36,0.9)]"
+                          : isAlly
+                            ? "bg-blue-400 border-blue-100"
+                            : "bg-rose-400 border-rose-100"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <div
+                      onClick={() => onSelectUnit?.(u)}
+                      title={`${isHead ? "[다음 평타] " : ""}${u.name} (${isAlly ? "아군" : "적군"} · 속공 ${u.liveStats?.speed ?? "-"})`}
+                      className={`relative w-11 h-11 rounded-tr-xl rounded-bl-2xl rounded-tl-sm rounded-br-sm border-2 overflow-hidden cursor-pointer transition-all shrink-0 shadow-md ${
+                        isAlly
+                          ? "bg-gradient-to-br from-blue-500/95 to-blue-800/95 border-sky-200/90"
+                          : "bg-gradient-to-br from-rose-500/95 to-red-800/95 border-rose-200/90"
+                      } ${
+                        isHead
+                          ? "ring-2 ring-amber-300 ring-offset-1 ring-offset-slate-900 scale-105 shadow-[0_0_12px_rgba(251,191,36,0.85)]"
+                          : "opacity-90 hover:opacity-100"
+                      }`}
+                    >
+                      {u.imagePath ? (
+                        <img
+                          src={u.imagePath}
+                          alt={u.name}
+                          className="w-full h-full object-cover object-top"
+                          draggable={false}
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
+                          {u.name.slice(0, 2)}
+                        </div>
+                      )}
+                      {isHead && (
+                        <span className="absolute top-0 right-0 px-1 bg-amber-400 text-slate-950 text-xs font-black leading-none rounded-bl">
+                          ▶
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Fixed Formation & Bottom-to-Top Slot Placement Grid (Enemy = Exact Left-Right Mirror of Ally) */}
