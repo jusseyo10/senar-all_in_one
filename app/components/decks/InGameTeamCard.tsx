@@ -329,9 +329,9 @@ export default function InGameTeamCard({
               onOpenHeroInfo(idx);
             }}
             title="영웅 상세 정보 보기"
-            className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
+            className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
           >
-            <Search className="w-2.5 h-2.5" />
+            <Search className="w-[15px] h-[15px]" />
           </button>
         )}
       </div>
@@ -446,9 +446,9 @@ export default function InGameTeamCard({
                   onOpenPetModal?.();
                 }}
                 title="펫 스킬강화(0~3강) · 잠재능력 4슬롯 세부 설정"
-                className="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
+                className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
               >
-                <Settings2 className="w-2.5 h-2.5" />
+                <Settings2 className="w-[15px] h-[15px]" />
               </button>
             )}
           </div>
