@@ -337,4 +337,20 @@ export const CASES: Case[] = [
       return { lines: ls, verdict: L.inOrder(ls, [/↳ 윤건 \[신지의 관료\].*아리스/, /아리스: 부활 발동/, /\[행동 정산\] :: ① 아리스 부활/, /아리스 부활 발동!/, /\[턴 종료\] 윤건/]) };
     },
   },
+  {
+    id: "C19",
+    title: "쥬다스 각성 2스(생명력 전환 + 피해)로 하연 권능",
+    source: "사용자 인게임 2026-12-08 07:20Z (생명력 전환·피해는 macro 1개)",
+    expect: "생명력 전환 → 피해 → 하연 권능·권능 보호막 → 하연 50% 회복 → 생명력 교환",
+    run: () => {
+      const s = L.scene(["쥬다스", "카일", "루리"], ["하연", "리나", "유리"], 5);
+      L.stripSide(s, "enemy");
+      const j = s.U("ally", "쥬다스");
+      L.boost(s, j, 1500);
+      const hy = s.U("enemy", "하연");
+      hy.spec.maxHp = 99_999; hy.maxHp = 99_999; hy.hp = 99_999; // 최대 생명력 최고 → 생명력 전환 대상
+      const ls = L.castSkill(s, j, "skill2");
+      return { lines: ls, verdict: L.inOrder(ls, [/-생명력 전환/, /쥬다스 .*-데미지 :: .*하연/, /하연 권능 발동! :: .*보호막/, /하연 .*자신의 생명력이 N% 이하/, /하연 생명력 교환/]) };
+    },
+  },
 ];
