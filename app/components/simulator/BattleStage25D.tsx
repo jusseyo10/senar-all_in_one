@@ -916,25 +916,11 @@ export default function BattleStage25D({
 
       {/* Main 2.5D Bright Sunlit Stone / Lavender-Gray Arena Viewport (generous top headroom for CRIT+WEAK popups) */}
       <div className="relative min-h-[640px] lg:min-h-[680px] flex items-center justify-center px-4 sm:px-8 pt-24 pb-10 overflow-hidden">
-        {/* Bright Atmospheric Sunlight & Soft Side Tints */}
+        {/* Bright Atmospheric Sunlight & Soft Side Tints (clean uncluttered arena, no slanted floor board) */}
         <div className="absolute inset-0 pointer-events-none">
           <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[540px] h-72 rounded-full bg-white/55 blur-3xl" />
           <div className="absolute left-1/5 top-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-blue-300/25 blur-3xl" />
           <div className="absolute right-1/5 top-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-rose-300/25 blur-3xl" />
-        </div>
-
-        {/* 2.5D Tilted Clean Bright Stone Arena Floor (no grid lines or circle rings) */}
-        <div
-          className="absolute inset-x-8 bottom-4 top-16 pointer-events-none flex items-center justify-center"
-          style={{ perspective: "1050px" }}
-        >
-          <div
-            className="w-full h-full rounded-3xl border border-slate-400/35 bg-gradient-to-b from-[#eef2fa]/90 via-[#d8dfef]/90 to-[#c3cde3]/95 shadow-inner"
-            style={{
-              transform: "rotateX(34deg)",
-              transformOrigin: "center bottom",
-            }}
-          />
         </div>
 
         {/* Left Vertical Basic-Attack Turn Queue (Square Blocks: Blue = Ally, Red = Enemy) */}
@@ -1023,9 +1009,9 @@ export default function BattleStage25D({
               >
                 {slots.map((slotNum, idx) => {
                   const unit = rowUnits.find((u) => u.slot === slotNum);
-                  // Compact uniform diagonal slant: top slots tucked inward/back, bottom slots forward/outward (mirrored for enemy)
+                  // Flipped diagonal slant: Ally slants right-to-left (top further right toward center, bottom further left); Enemy mirrors left-to-right
                   const centerIdx = (slots.length - 1) / 2;
-                  const stepOffset = (idx - centerIdx) * 18;
+                  const stepOffset = (centerIdx - idx) * 18;
                   const staggerX = side === "ally" ? stepOffset : -stepOffset;
                   return (
                     <div
@@ -1060,7 +1046,7 @@ export default function BattleStage25D({
           const enemyBackSlots = descRange(enemyDims.front + 1, enemyDims.back);
 
           return (
-            <div className="relative z-10 flex-1 grid grid-cols-2 gap-10 lg:gap-16 items-center max-w-6xl mx-auto">
+            <div className="relative z-10 flex-1 grid grid-cols-2 gap-16 lg:gap-32 items-center max-w-6xl mx-auto">
               {/* Ally Side (Left: Back Column Left -> Front Column Right; slots bottom-to-top) */}
               <div className="flex items-center justify-center gap-8 sm:gap-12">
                 {renderFormationColumn(allyBackSlots, allyBack, "ally", "back")}
