@@ -136,7 +136,6 @@ export class Battle {
     ctx.queue.activeStackQueue = null;
     // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
     ctx.queue.currentMacroEnd = null;
-    ctx.queue.laterDamageInAction = false;
     ctx.queue.currentSkillEnd = null;
     ctx.queue.activeInterruptQueue = null;
     ctx.queue.activePostQueue = null;

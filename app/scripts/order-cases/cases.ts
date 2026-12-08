@@ -286,19 +286,23 @@ export const CASES: Case[] = [
   },
   {
     id: "C15",
-    title: "피해 묶음 2개 스킬 첫 묶음에서 권능 (팔라누스)",
-    source: "사용자 2026-12-08 06:46Z (뒤에 피해 묶음 남으면 macro 끝) + 06:01Z (권능·권능 보호막이 HP N% 이하보다 먼저)",
-    expect: "권능 발동 → HP 30% 이하(디버프 해제) → 생명력 교환·피해 면역 → 같은 열 피해(2번째 묶음)",
+    title: "스파이크 1스 첫 묶음에서 권능 → 같은 열 피해로 사망 (사례 a)",
+    source: "사용자 2026-12-08 08:16Z 인게임 (HP N% 이하·권능 후속은 항상 행동 끝 ③, 같은 열 피해는 주 대상 포함)",
+    expect: "팔라누스 권능 발동 → 같은 열 피해(팔라누스 포함) → 팔라누스 사망. 그 사이 디버프 해제·생명력 교환 없음",
     run: () => {
       const s = L.scene(["스파이크", "카일", "루리"], ["팔라누스", "리나", "유리"], 7);
       L.stripSide(s, "enemy");
       const sp = s.U("ally", "스파이크");
       L.boost(s, sp, 800);
       for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.hp = 100;
-      // 빙결이 걸리면 HP 30% 이하 디버프 해제로 풀리며 빙결 해제 피해가 들어감 → 검사에선 저항 크게 (순서만 봄)
-      s.ctx.addPermMod(s.U("enemy", "팔라누스"), { key: "case_res", groupKey: "case_res", label: "검사용 저항", stat: "effect_resist_pct", value: 999 });
       const ls = L.castSkill(s, sp, "skill1");
-      return { lines: ls, verdict: L.inOrder(ls, [/-데미지 :: 팔라누스/, /팔라누스 권능 발동!/, /팔라누스 .*자신의 생명력이 N% 이하가 되면 ::.*해제/, /팔라누스 생명력 교환/, /팔라누스: 피해 면역/, /-데미지 \(같은 열\)/]) };
+      const dead = ls.find((l) => /팔라누스 사망/.test(l.text));
+      const between = dead ? ls.filter((l) => l.i < dead.i && /N% 이하가 되면 ::.*해제|생명력 교환/.test(l.text)) : [];
+      return { lines: ls, verdict: L.all(
+        L.inOrder(ls, [/-데미지 :: 팔라누스/, /팔라누스 권능 발동!/, /-데미지 \(같은 열\) :: .*팔라누스/, /팔라누스 사망/]),
+        between.length ? { ok: false, trail: [], notes: [`사망 전에 나감: ${between.map((l) => l.text).join(" / ")}`] } : { ok: true, trail: ["사망 전 디버프 해제·교환 없음"], notes: [] },
+        L.absent(ls, /팔라누스 생명력 교환/),
+      ) };
     },
   },
   {
@@ -355,4 +359,110 @@ export const CASES: Case[] = [
       return { lines: ls, verdict: L.inOrder(ls, [/-생명력 전환/, /쥬다스 .*-데미지 :: .*하연/, /하연 권능 발동! :: .*보호막/, /하연 .*자신의 생명력이 N% 이하/, /하연 생명력 교환/]) };
     },
   },
+  {
+    id: "C20",
+    title: "빙결 중 평타로 권능 + 빙극 → HP 30% 이하 디버프 해제가 빙극을 풀어 사망 (사례 b)",
+    source: "사용자 2026-12-08 08:16Z 인게임",
+    expect: "빙결 해제 피해·평타로 팔라누스 권능 → 빙극 → 정산 ③ HP 30% 이하 디버프 해제 → 빙극 해제 피해로 사망 → 생명력 교환 없음",
+    run: () => {
+      const s = L.scene(["스파이크", "겔리두스", "루리"], ["팔라누스"], 7);
+      L.stripSide(s, "enemy");
+      L.castSkill(s, s.U("ally", "스파이크"), "skill1"); // 빙결 100%
+      const pal = s.U("enemy", "팔라누스");
+      L.stripSide(s, "enemy");
+      pal.hp = Math.floor(pal.maxHp * 0.45);
+      const gel = s.U("ally", "겔리두스");
+      L.boost(s, gel, 3000);
+      const ls = L.basicTurn(s, gel);
+      return { lines: ls, verdict: L.all(
+        L.inOrder(ls, [/빙결 해제 피해\] 팔라누스/, /팔라누스: 권능 발동/, /팔라누스: 빙극/, /팔라누스 권능 발동!/, /팔라누스 .*N% 이하가 되면 :: 조건 충족/, /팔라누스 사망/]),
+        L.absent(ls, /팔라누스 생명력 교환/),
+      ) };
+    },
+  },
+  {
+    id: "C21",
+    title: "자기 권능 영웅(팔라누스)이 권능 반지 → 반지 보호막 없음",
+    source: "사용자 2026-12-08 08:23Z (반지 원문 '영웅의 패시브와 중복 적용 불가')",
+    expect: "팔라누스 권능 발동! = 생명력 1로 생존, 보호막 없음",
+    run: () => {
+      const s = L.scene(["카일", "루리", "유리"], ["팔라누스:각성:6:권능의 반지"], 3);
+      L.stripSide(s, "enemy");
+      const ky = s.U("ally", "카일");
+      L.boost(s, ky, 5000);
+      const ls = L.basicTurn(s, ky);
+      return { lines: ls, verdict: L.all(L.inOrder(ls, [/팔라누스 권능 발동! :: 생명력 1로 생존$/]), L.absent(ls, /권능 보호막|보호막 .*획득/)) };
+    },
+  },
+  {
+    id: "C22",
+    title: "권능 보호막만 있는 영웅(실베스타)이 권능 반지 → 반지 보호막으로 덮어씀",
+    source: "사용자 2026-12-08 08:42Z (권능 패시브가 보호막뿐이면 반지 보호막 수치·턴·해제 불가로 덮어씀)",
+    expect: "실베스타 권능 발동! + 보호막 = 공격력 150%, 4턴, 해제 불가 (고급 권능의 반지)",
+    run: () => {
+      const s = L.scene(["카일", "루리", "유리"], ["실베스타:각성:6:권능의 반지"], 3);
+      L.stripSide(s, "enemy");
+      const sv = s.U("enemy", "실베스타");
+      const ring = sv.spec.survival.authority;
+      sv.hp = 100;
+      L.boost(s, s.U("ally", "카일"), 5000);
+      const ls = L.basicTurn(s, s.U("ally", "카일"));
+      const sh = sv.fifoMods.find((m: any) => m.stat === "active_shield" || /보호막/.test(m.label ?? ""));
+      const ok = ring?.shieldAtkRatio === 1.5 && ring?.shieldTurns === 4 && ring?.shieldUndispellable === true;
+      return { lines: ls, verdict: L.all(
+        L.inOrder(ls, [/실베스타 권능 발동! :: 생명력 1로 생존 \+ 보호막/]),
+        ok ? { ok: true, trail: [`반지 권능 150%·4턴·해제 불가, 걸린 보호막 ${JSON.stringify({ turns: sh?.turnsRemaining ?? sh?.turns, label: sh?.label })}`], notes: [] }
+           : { ok: false, trail: [], notes: [`권능 칸 ${JSON.stringify(ring)}`] },
+      ) };
+    },
+  },
+  {
+    id: "C23",
+    title: "사례 b 변형: 평타로는 안 죽고 빙결 해제 피해로 권능",
+    source: "사용자 2026-12-08 08:45Z (평타 피해 → 빙결 해제+피해 → 권능 발동 → 빙극 → 디버프 해제 → 빙극 해제 피해 → 사망 → 교환 취소)",
+    expect: "평타 피해 → 빙결 해제 피해 → 권능 → 빙극 → HP 30% 이하 해제 → 사망, 생명력 교환 없음",
+    run: () => {
+      const s = L.scene(["스파이크", "겔리두스", "루리"], ["팔라누스"], 7);
+      L.stripSide(s, "enemy");
+      L.castSkill(s, s.U("ally", "스파이크"), "skill1");
+      const pal = s.U("enemy", "팔라누스");
+      L.stripSide(s, "enemy");
+      pal.hp = Math.max(Math.floor(pal.maxHp * 0.31), 1700);
+      const gel = s.U("ally", "겔리두스");
+      L.boost(s, gel, 300);
+      const ls = L.basicTurn(s, gel);
+      return { lines: ls, verdict: L.all(
+        L.inOrder(ls, [/겔리두스 기본 공격 -데미지 :: 팔라누스/, /빙결 해제 피해\] 팔라누스: [\d,]+ \(실피해 [1-9]/, /팔라누스: 권능 발동/, /팔라누스: 빙극/, /팔라누스 권능 발동!/, /팔라누스 .*N% 이하가 되면 :: 조건 충족/, /팔라누스 사망/]),
+        L.absent(ls, /팔라누스 생명력 교환/),
+      ) };
+    },
+  },
+  // ---------- 장신구 반지 덮어쓰기 (사용자 2026-12-08 09:19Z): 컴파일된 생존 칸·감시 묶음 확인 ----------
+  ...([
+    ["C24", "하연 + 권능 반지 → 안 덮어씀 (생명력 교환 등 있음)", "하연:각성:6:권능의 반지", { auth: "hero" }, ["on_authority"], []],
+    ["C25", "브란즈&브란셀(강화) + 권능 반지 → 안 덮어씀 (피해 면역 있음)", "브란즈&브란셀:6성:6:권능의 반지", { auth: "hero" }, ["on_authority"], []],
+    ["C26", "미호 + 권능 반지 → 덮어씀 (회복만 있음, 유일한 예외)", "미호:6성:6:권능의 반지", { auth: "ring" }, [], ["on_authority"]],
+    ["C27", "레긴레이프 + 6성 불사 반지 → 덮어씀, 최후의 심판 X", "레긴레이프:6성:6:불사의 반지", { imm: 3 }, [], ["on_immortal"]],
+    ["C28", "레긴레이프 + 4성 불사 반지 → 안 덮어씀, 최후의 심판 O", "레긴레이프:6성:6:불사의 반지@4", { immHero: true }, ["on_immortal"], []],
+    ["C29", "시노부 + 6성 부활·뒷세공 불사 → 위장·독 축적 X", "코쵸우 시노부:각성:6:부활의 반지:불사의 반지", { revive: 1 }, [], ["on_revive"]],
+    ["C30", "선란 + 6성 부활 반지 → '부활 시 우위' 유지", "선란:각성:6:부활의 반지", { revive: 1 }, ["on_revive"], []],
+  ] as Array<[string, string, string, any, string[], string[]]>).map(([id, title, who, want, keep, gone]): Case => ({
+    id, title, source: "사용자 2026-12-08 09:19Z 장신구 규칙", expect: title,
+    run: () => {
+      const [w, grade] = who.split("@");
+      const s = L.scene([w], ["카일"], 3, grade ? Number(grade) : undefined);
+      const u = s.ctx.units.find((x: any) => x.spec.side === "ally");
+      const sv = u.spec.survival;
+      const codes = (u.spec.watchGroups ?? []).map((g: any) => g.trigger);
+      const notes: string[] = [];
+      if (want.auth === "ring" && !sv.ringOverride?.authority) notes.push(`권능 덮어쓰기 안 됨 ${JSON.stringify(sv.authority)}`);
+      if (want.auth === "hero" && sv.ringOverride?.authority) notes.push(`권능이 반지로 덮어써짐 ${JSON.stringify(sv.authority)}`);
+      if (want.imm && !(sv.ringOverride?.immortality && sv.immortality?.turns === want.imm)) notes.push(`불사 ${JSON.stringify(sv.immortality)} ${JSON.stringify(sv.ringOverride)}`);
+      if (want.immHero && sv.ringOverride?.immortality) notes.push(`불사가 반지로 덮어써짐 ${JSON.stringify(sv.immortality)}`);
+      if (want.revive && !(sv.ringOverride?.revive && sv.revive?.hpRatio === want.revive)) notes.push(`부활 ${JSON.stringify(sv.revive)} ${JSON.stringify(sv.ringOverride)}`);
+      for (const k of keep) if (!codes.includes(k)) notes.push(`${k} 묶음이 없어짐`);
+      for (const k of gone) if (codes.includes(k)) notes.push(`${k} 묶음이 남아 있음`);
+      return { lines: [], verdict: notes.length ? { ok: false, trail: [], notes } : { ok: true, trail: [`생존 ${JSON.stringify({ a: sv.authority, r: sv.revive, i: sv.immortality, o: sv.ringOverride })} 묶음 ${codes.join(",")}`], notes: [] } };
+    },
+  })),
 ];

@@ -2701,7 +2701,8 @@ function buildWatchGroups(
   compiledSkills: CompiledSkillSpec[],
   transcendence: number,
   attackType: SimAttackType,
-  opTiming: Record<string, string> = {}
+  opTiming: Record<string, string> = {},
+  ringOverride?: CompiledSurvivalSpec["ringOverride"]
 ): import("./simTypes").CompiledWatchGroup[] {
   type Op = import("./simTypes").EditableMicroOp;
   const out: import("./simTypes").CompiledWatchGroup[] = [];
@@ -2736,6 +2737,14 @@ function buildWatchGroups(
     let n = 0;
     for (const g of groups.values()) {
       n++;
+      // 반지가 패시브를 덮어쓰면 그 생존 효과에 묶인 '자신 부활 시'·'부활/불사 발동 시'·'권능 발동 시' 묶음은 발동 X (사용자 2026-12-08).
+      // 그냥 '부활 시'(선란 각성 우위)는 '자신' 조건이 아니라 유지
+      if (ringOverride) {
+        const plainRevive = g.ops.length > 0 && g.ops.every((o) => /(?:^|·\s*)부활\s*시/.test(String(o.condition ?? "")) && !/자신\s*부활\s*시/.test(String(o.condition ?? "")));
+        const survOver = ringOverride.revive || ringOverride.immortality;
+        if (survOver && ((g.code === "on_revive" && !plainRevive) || g.code === "on_immortal")) continue;
+        if (ringOverride.authority && g.code === "on_authority") continue;
+      }
       // 스킬 호출 뒤에 나열된 그 스킬의 설명 줄(적에게 거는 피해·감전·방깎 등)은 따로 실행하지 않음:
       // 호출된 스킬이 이미 그대로 쏨 (14절 규칙, 아일린 각성 청천벽력·진 두 번 나가던 것 2026-12-06)
       const hasSwap = g.ops.some((o) => o.opKind === "hp_swap");
@@ -2929,6 +2938,58 @@ export function survivalFromOps(pOps: import("./simTypes").EditableMicroOp[]): C
   return out;
 }
 
+/** 권능 반지를 덮어쓰지 못하게 막는 '권능 발동 시' 효과가 있는가 (보호막 말고). 미호는 회복이 있어도 덮어써짐 = 사용자가 준 유일한 예외 */
+const AUTHORITY_RING_OVERWRITE_EXCEPT = new Set(["미호"]);
+function heroAuthorityBlocksRing(passiveOps: import("./simTypes").EditableMicroOp[] | undefined, passiveText: string): boolean {
+  const after = (t: string) => /권능\s*발동\s*시/.test(t);
+  return passiveOps?.length
+    ? passiveOps.some((o) => after(`${o.condition ?? ""} ${o.coeffOrValue ?? ""}`) && !(o.opKind === "shield" && (!o.targetSide || o.targetSide === "self")))
+    : passiveText.split(/\n/).some((l) => after(l) && !/보호막/.test(l));
+}
+
+/**
+ * 장신구 반지 덮어쓰기 (사용자 2026-12-08). 반지는 영웅 패시브와 중복 적용 불가 → 덮어쓰거나 무시.
+ * - 권능: 패시브 권능에 묶인 효과가 권능·권능 보호막뿐이고 반지 보호막 수치가 더 높으면 덮어씀(수치·턴·해제 불가). 생명력 교환·면역·회복 등이 있으면 안 덮어씀 (미호만 예외)
+ * - 부활: 반지 생명력 % ≥ 패시브 부활 % → 덮어씀. 불사: 반지 턴 ≥ 패시브 불사 턴 → 덮어씀. 패시브가 없으면 반지 그대로
+ * - 덮어쓰면 '자신 부활 시'·'부활/불사 발동 시' 효과 전부 발동 X (ringOverride → buildWatchGroups 가 묶음 제외). '부활 시'(선란 우위)는 유지
+ */
+function applyRingOverrides(
+  survival: CompiledSurvivalSpec,
+  passiveOps: import("./simTypes").EditableMicroOp[] | undefined,
+  passiveText: string,
+  ringAuthority: CompiledSurvivalSpec["authority"] | undefined,
+  ringReviveRatio: number,
+  ringImmTurns: number,
+  heroName = ""
+): void {
+  const over: NonNullable<CompiledSurvivalSpec["ringOverride"]> = {};
+  if (ringAuthority) {
+    if (!survival.authority) survival.authority = ringAuthority;
+    else if (
+      (AUTHORITY_RING_OVERWRITE_EXCEPT.has(heroName) || !heroAuthorityBlocksRing(passiveOps, passiveText)) &&
+      ringAuthority.shieldAtkRatio > survival.authority.shieldAtkRatio
+    ) {
+      survival.authority = ringAuthority;
+      over.authority = true;
+    }
+  }
+  if (ringReviveRatio > 0) {
+    if (!survival.revive) survival.revive = { hpRatio: ringReviveRatio };
+    else if (ringReviveRatio >= survival.revive.hpRatio) {
+      survival.revive = { hpRatio: ringReviveRatio };
+      over.revive = true;
+    }
+  }
+  if (ringImmTurns > 0) {
+    if (!survival.immortality) survival.immortality = { turns: ringImmTurns };
+    else if (ringImmTurns >= survival.immortality.turns) {
+      survival.immortality = { turns: ringImmTurns };
+      over.immortality = true;
+    }
+  }
+  if (over.authority || over.revive || over.immortality) survival.ringOverride = over;
+}
+
 function compileHeroSurvivalAndPassives(params: {
   hero: SimHeroData;
   passiveText: string;
@@ -3025,6 +3086,10 @@ function compileHeroSurvivalAndPassives(params: {
   // Merge Main & Refined Ring Survival (never duplicate, highest grade wins!)
   // 반지 종류·수치는 DB 반지 설명(effect_text_6star)에서 읽음 (장신구 이름·성급 표 안 씀, 2026-12-07).
   // 사용자 2026-12-06: 권능 반지 보호막 = 발동 시점 공격력 N% [해제불가]. 설명 문형이 다르면 생존 효과 없음
+  // 장신구 반지 덮어쓰기 (사용자 2026-12-08, 반지 원문 '영웅의 패시브와 중복 적용 불가') → 아래 루프 끝에서 결정
+  let ringAuthority: CompiledSurvivalSpec["authority"] | undefined;
+  let ringReviveRatio = 0;
+  let ringImmTurns = 0;
   for (const rg of [params.mainAccText, params.refAccText]) {
     const txt = String(rg || "");
     if (!txt) continue;
@@ -3035,19 +3100,13 @@ function compileHeroSurvivalAndPassives(params: {
       const ratio = Number(auth[1]) / 100;
       const turns = Number(auth[2]);
       const undisp = /\[\s*해제\s*불가\s*\]/.test(txt);
-      if (!survival.authority || ratio > survival.authority.shieldAtkRatio) {
-        survival.authority = { shieldAtkRatio: ratio, shieldTurns: turns, ...(undisp ? { shieldUndispellable: true } : {}) };
+      if (!ringAuthority || ratio > ringAuthority.shieldAtkRatio) {
+        ringAuthority = { shieldAtkRatio: ratio, shieldTurns: turns, ...(undisp ? { shieldUndispellable: true } : {}) };
       }
     } else if (rev) {
-      const ratio = Number(rev[1]) / 100;
-      if (!survival.revive || ratio > survival.revive.hpRatio) {
-        survival.revive = { ...(survival.revive || {}), hpRatio: ratio };
-      }
+      ringReviveRatio = Math.max(ringReviveRatio, Number(rev[1]) / 100);
     } else if (imm) {
-      const turns = Number(imm[1]);
-      if (!survival.immortality || turns > survival.immortality.turns) {
-        survival.immortality = { turns };
-      }
+      ringImmTurns = Math.max(ringImmTurns, Number(imm[1]));
     }
   }
 
@@ -3548,6 +3607,7 @@ function compileHeroSurvivalAndPassives(params: {
     }
   }
 
+  applyRingOverrides(survival, params.passiveOps, passiveText, ringAuthority, ringReviveRatio, ringImmTurns, hero.name);
   return {
     survival,
     permanentMods,
@@ -5161,7 +5221,7 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       passiveSkill,
       passiveRawText,
       passivePermanentMods: passiveInfo.permanentMods,
-      watchGroups: buildWatchGroups(hero, formSkills, compiledSkills, sl.transcendence, attackType, catalog.opTiming ?? {}),
+      watchGroups: buildWatchGroups(hero, formSkills, compiledSkills, sl.transcendence, attackType, catalog.opTiming ?? {}, passiveInfo.survival.ringOverride),
       ...readUnitTimings(hero.id, sl.form, passiveSkill, catalog.opTiming ?? {}),
       passiveTeamAuras: passiveInfo.teamAuras,
       hasRoleSupportBonus: passiveInfo.hasRoleSupportBonus,

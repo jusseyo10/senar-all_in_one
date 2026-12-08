@@ -361,7 +361,7 @@ export interface CompiledSkillSpec {
     side: "self" | "ally" | "enemy";
     targetOverride?: TargetSelectorKind;
     targetCount?: number;
-    /** '주 스킬 대상과 동일 열 적군' 머리줄 아래 효과: 주 대상과 같은 열(주 대상 제외) */
+    /** '주 스킬 대상과 동일 열 적군' 머리줄 아래 효과: 주 대상과 같은 열(주 대상 포함, 사용자 2026-12-08) */
     rowOfMain?: boolean;
     /** '아군(마법형)' 처럼 머리줄에 형이 적힌 칸: 그 형 아군만 (자신 제외 = excludeSelf) */
     targetRoles?: string[];
@@ -377,6 +377,8 @@ export interface CompiledSurvivalSpec {
   authority?: { shieldAtkRatio: number; shieldTurns: number; hits?: number; shieldUndispellable?: boolean };
   revive?: { hpRatio: number; awGaugeGain?: number; nullifyHits?: number; camouflageTurns?: number };
   immortality?: { turns: number; fromRingOnly?: boolean };
+  /** 장신구 반지가 패시브를 덮어씀 (사용자 2026-12-08): 덮어쓴 종류의 '자신 부활/불사 시'·'권능 발동 시' 감시 묶음은 발동 X */
+  ringOverride?: { authority?: boolean; revive?: boolean; immortality?: boolean };
   indomitable?: { hits: number; healAtkCoeff?: number; selfHealTurns?: number; /** 적군 사망 시 불굴 피격 횟수 증가 (탄지로 상세 1회, 2초월 2회) */ gainOnEnemyDeath?: number };
   nullifyHits?: number;
   nullifyRequireAllyRole?: { role: string; minCount: number };

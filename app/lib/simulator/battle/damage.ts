@@ -87,6 +87,7 @@ export function installDamage(ctx: BattleContext): void {
           kind: "debuff",
           text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
         });
+        if (res.survivalTriggered === "권능") ctx.activeEffectNotes?.push({ kind: "survival", text: `${receiver.spec.name}: 권능 발동` });
       }
     }
 
@@ -126,6 +127,7 @@ export function installDamage(ctx: BattleContext): void {
           kind: "debuff",
           text: `[빙결 해제 피해] ${receiver.spec.name}: ${fDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
         });
+        if (res.survivalTriggered === "권능") ctx.activeEffectNotes?.push({ kind: "survival", text: `${receiver.spec.name}: 권능 발동` });
       }
     }
   };

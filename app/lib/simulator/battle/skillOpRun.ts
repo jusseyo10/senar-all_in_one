@@ -401,9 +401,9 @@ export function createSkillOpRun(ctx: BattleContext, caster: UnitState, skill: C
       } else if (app.side === "self") {
         modTargets = caster.alive ? [caster] : [];
       } else if (app.rowOfMain && app.side === "enemy") {
-        // '주 스킬 대상과 동일 열 적군' 효과 = 주 대상과 같은 열(주 대상 제외) (전엔 적 전체에 걸렸음)
+        // '주 스킬 대상과 동일 열 적군' 효과 = 주 대상과 같은 열(주 대상 포함, 사용자 2026-12-08) (전엔 적 전체에 걸렸음)
         const main = r.targets.find((t) => t.spec.side !== caster.spec.side);
-        modTargets = main ? ctx.getAliveSide(main.spec.side).filter((u) => u.spec.unitId !== main.spec.unitId && u.spec.row === main.spec.row) : [];
+        modTargets = main ? ctx.getAliveSide(main.spec.side).filter((u) => u.spec.row === main.spec.row) : [];
       } else if (app.targetOverride && app.targetOverride === skill.targetKind && (app.targetCount ?? 5) === skill.targetCount && app.side === "enemy") {
         // 스킬 대상과 같은 대상 칸이면 고른 주 대상 그대로 (전엔 다시 골라 다른 적에게 걸릴 수 있었음)
         modTargets = r.targets.filter((t) => t.spec.side !== caster.spec.side);

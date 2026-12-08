@@ -16,19 +16,14 @@ export function installQueue(ctx: BattleContext): void {
     else if (t === "after_macro") {
       if (ctx.queue.currentMacroEnd) ctx.queue.currentMacroEnd.push(fn);
       else ctx.hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
-    } else if (t === "settle_hp" && ctx.queue.currentMacroEnd && ctx.queue.laterDamageInAction) {
-      // HP N% 이하·권능 후속 (사용자 2026-12-08): 같은 행동에 피해 macro 가 더 남았으면 그 macro 끝 바로 (다음 피해 전에 면역·무효화·회복),
-      // 마지막 피해 macro 에서 생겼으면 행동 정산 ③ (부활·사망 반응 뒤, 연속 발동 앞: 윤건 2스·하연 사례).
-      // macro 끝 안에서도 정산 순서 그대로: 권능·권능 보호막 → HP N% 이하·권능 후속 → 방호·링크 전이 피해 (drainMacroEnd)
-      ctx.queue.currentMacroEnd.push(Object.assign(fn, { macroEndRank: 1 }));
     } else if (t in SETTLE_TIER) {
       ctx.queue.pushActionIrq(SETTLE_TIER[t as keyof typeof SETTLE_TIER], fn, owner, label);
     } else ctx.hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ
   };
 
   /**
-   * macro 끝 목록 실행: 정산 순서대로 (사용자 2026-12-08, 사례 C15). 0 = 권능 등 macro 끝 효과 → 1 = HP N% 이하·권능 후속 → 2 = 방호·링크 전이 피해.
-   * 같은 순위는 들어온 순서. 실행 중 더해진 것(권능 → 권능 발동 시 묶음)도 같은 규칙으로
+   * macro 끝 목록 실행: 0 = 권능·권능 보호막 등 macro 끝 효과 → 2 = 방호·링크 전이 피해. 같은 순위는 들어온 순서.
+   * HP N% 이하·권능 후속(settle_hp)은 피해 macro 가 더 남아도 항상 행동 정산 ③ (사용자 2026-12-08 사례 a: 스파이크 1스 첫 묶음 권능 → 둘째 묶음 맞고 사망)
    */
   ctx.queue.drainMacroEnd = (q: Array<() => void>) => {
     const rank = (f: () => void) => (f as { macroEndRank?: number }).macroEndRank ?? 0;
