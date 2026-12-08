@@ -10,6 +10,10 @@ export interface TimelineMarker {
   kind: "skill" | "awakening" | "survival" | "death" | "basic";
   side?: "ally" | "enemy";
   label: string;
+  heroName?: string;
+  heroImagePath?: string | null;
+  skillName?: string;
+  deadHeroes?: Array<{ unitId: string; name: string; imagePath: string | null }>;
 }
 
 export interface TimelineSegment {
@@ -26,6 +30,28 @@ export interface TimelineSegment {
   cutInSkillMeta?: BattleEventLog["skillMeta"];
   /** Pre-skill snapshot log immediately before the skill window starts (used to freeze ALL hero HP/shield/buff/HP-swap state during cut-in) */
   cutInPreLog?: BattleEventLog;
+  /** Pre-basic-turn snapshot log so `basicTurnQueue` keeps the attacking unit at head until the basic-attack damage block begins */
+  basicQueuePreLog?: BattleEventLog;
+  /** Post-cast skill snapshot log (first damage/effect log of the skill, used to start cooldowns immediately when cut-in begins) */
+  cutInPostLog?: BattleEventLog;
+  /** Elapsed seconds already ticked in this skill window before this segment starts (keeps cooldown countdown 100% continuous from cut-in -> Pre -> damage) */
+  cooldownTickOffsetSec?: number;
+  /** Pre-computed HUD state before & after this segment's transition point */
+  hudTurnBefore?: number;
+  hudTurnAfter?: number;
+  basicPipsBefore?: 0 | 1 | 2;
+  basicPipsAfter?: 0 | 1 | 2;
+  skillTurnSideBefore?: "ally" | "enemy";
+  skillTurnSideAfter?: "ally" | "enemy";
+  hudTransitionAtSec?: number;
+  /** Pre-computed turn-queue animation event starting at this segment */
+  turnTransitionEvent?: {
+    startSec: number;
+    outgoingUnitId?: string;
+    revivedBatchIds: string[];
+    shiftUpByUnitId?: Record<string, number>;
+    durationSec?: number;
+  };
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
   deferredDeathUnitIds?: Set<string>;
 }
@@ -133,6 +159,15 @@ export interface PlaybackFrame {
   recentHitPopups: HitPopup[];
   recentDotHotPopups: DotHotPopup[];
   turn: number;
+  hudTurn: number;
+  basicPips: 0 | 1 | 2;
+  skillTurnSide: "ally" | "enemy";
+  turnTransition?: {
+    outgoingUnitId?: string;
+    revivedBatchIds: string[];
+    shiftUpByUnitId?: Record<string, number>;
+    progress: number;
+  };
   queuePhase?: string;
 }
 
@@ -215,8 +250,8 @@ function computeImpactStartSec(seg: TimelineSegment): number {
   }
   if (seg.immediateImpact) return seg.startSec;
   if (seg.durationSec <= 0.05) return seg.endSec;
-  // Basic / counter / unnamed hit (1.5s): 0.9s attack motion + 0.6s damage block
-  return seg.startSec + Math.min(0.9, seg.durationSec * 0.6);
+  // Basic / counter / unnamed hit: 1.0s attack motion + 1.0s damage block
+  return seg.startSec + Math.min(1.0, seg.durationSec * 0.5);
 }
 
 function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
@@ -244,7 +279,7 @@ function isPreElapsedLog(log: BattleEventLog): boolean {
   if (
     log.kind === "survival" &&
     /(?:부활|불굴|불사)/.test(log.title) &&
-    !/감소/.test(log.title)
+    !/(?:감소|강화|증가|해제)/.test(log.title)
   ) {
     return true;
   }
@@ -257,11 +292,11 @@ function actionPriority(log: BattleEventLog): number {
     if ((log.depth ?? 0) === 0) return hasDmg ? 6 : 5;
     return hasDmg ? 4 : 3;
   }
-  if (log.kind === "basic") {
-    return (log.depth ?? 0) === 0 ? 3 : 2;
+  if (log.kind === "basic" && (log.depth ?? 0) === 0) {
+    return 3;
   }
-  if (log.kind === "counter" || log.kind === "chain") {
-    return 1;
+  if (log.kind === "chain" && log.skillMeta?.isCutInSkill) {
+    return 2;
   }
   return 0;
 }
@@ -273,7 +308,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
 
   // Pass 1: Attribute elapsedSec jumps properly.
   // In battleEngine.ts, `dot`/`hot`/`cc_skip`/`survival` advance elapsedSec BEFORE pushLog,
-  // whereas `skill` (5.0s / 6.0s) and `basic` (1.5s) advance elapsedSec AFTER pushLog.
+  // whereas `skill` (5.0s / 6.0s) and `basic` (2.0s) advance elapsedSec AFTER pushLog.
   // Therefore, when a non-pre-elapsed log sees an elapsedSec jump, attribute that duration
   // back to the preceding action log (`skill` / `basic` / `counter` / `chain`).
   const durations = new Array<number>(logs.length).fill(0);
@@ -291,8 +326,13 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       if (isPreElapsedLog(log)) {
         durations[i] += delta;
         assignedSelf = true;
+      } else if (log.kind === "counter" && delta <= 2.0) {
+        // Counters/reactions elapse dtCounterSec (1.5s) before pushLog; keep it on the counter itself
+        // so it doesn't steal bestActionIdx from an outer skill turn!
+        durations[i] += delta;
+        assignedSelf = true;
       } else if (log.kind === "cc_skip") {
-        // CC skip takes 0s visual duration
+        // CC skip takes 0s in Pass 1 (handled by Pass 1.7 1.0s)
       } else if (bestActionIdx >= 0) {
         durations[bestActionIdx] += delta;
         bestActionIdx = -1;
@@ -327,15 +367,16 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   const immediateImpacts = new Array<boolean>(logs.length).fill(false);
   const cutInSkillMetas = new Array<BattleEventLog["skillMeta"] | undefined>(logs.length).fill(undefined);
   const cutInPreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
+  const cutInPostLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
+  const basicQueuePreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
+  const cooldownTickOffsets = new Array<number | undefined>(logs.length).fill(undefined);
+  const firstSkillDamageIndices = new Set<number>();
   const handledSkillIndices = new Set<number>();
 
   for (let i = 0; i < logs.length; i++) {
     if (handledSkillIndices.has(i)) continue;
     const log = logs[i];
     if (!log.skillMeta?.isCutInSkill) continue;
-    const isChainOrNestedCutIn = log.kind === "chain" || (log.depth ?? 0) > 0;
-    const rawBudget = durations[i];
-    if (rawBudget < 4.0 && !isChainOrNestedCutIn) continue;
     const isAwakeningSkill = log.skillMeta.skillSlot === "awakening" || isAwakeningLog(log);
     const baseSkillBudget = isAwakeningSkill
       ? 6.0
@@ -344,17 +385,26 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         : 5.0;
 
     // Find contiguous skill window [winStart .. winEnd]
+    // Walk backward to include `[스킬 차례]` (`turn_start`) or the start of this skill/chain cast.
+    // Do NOT stop on intermediate `dot` (`0.05s`) or `passive_proc` logs inside the same skill turn!
     let winStart = i;
     while (
       winStart > 0 &&
-      durations[winStart - 1] <= 0.0001 &&
       !handledSkillIndices.has(winStart - 1) &&
       logs[winStart - 1].kind !== "turn_start" &&
       logs[winStart - 1].kind !== "init" &&
       logs[winStart - 1].kind !== "end" &&
-      logs[winStart - 1].kind !== "death" &&
-      logs[winStart - 1].kind !== "survival" &&
+      logs[winStart - 1].kind !== "basic" &&
+      logs[winStart - 1].kind !== "counter" &&
       logs[winStart - 1].kind !== "chain"
+    ) {
+      winStart--;
+    }
+    if (
+      winStart > 0 &&
+      !handledSkillIndices.has(winStart - 1) &&
+      logs[winStart - 1].kind === "turn_start" &&
+      logs[winStart - 1].title.includes("[스킬 차례]")
     ) {
       winStart--;
     }
@@ -362,7 +412,6 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     let winEnd = i;
     while (
       winEnd + 1 < logs.length &&
-      durations[winEnd + 1] <= 0.0001 &&
       !handledSkillIndices.has(winEnd + 1) &&
       logs[winEnd + 1].kind !== "turn_start" &&
       logs[winEnd + 1].kind !== "end" &&
@@ -372,6 +421,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       logs[winEnd + 1].kind !== "survival" &&
       logs[winEnd + 1].kind !== "chain"
     ) {
+      if ((logs[winEnd + 1].depth ?? 0) > 0 && logs[winEnd + 1].kind === "declare") break;
       winEnd++;
     }
 
@@ -386,28 +436,41 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     }
 
     const K = dmgIndices.length;
-    // Exact calibrated timing budgets (do NOT subtract dot/hot/pre from skill damage blocks):
-    // - `skill1`: 4.5s base (3.0s cut-in + 1.5s damage) + 1.0s per extra split damage block
-    // - `skill2`: 5.0s base (3.0s cut-in + 2.0s damage) + 1.0s per extra split damage block
-    // - `awakening`: 6.0s base (4.0s cut-in + 2.0s damage) + 1.0s per extra split damage block
-    // - Place the cut-in at `winStart` (declaration / start of skill window) with `preWindowLog`
-    //   so ALL hero HP/shield/buff/HP-swap states stay 100% frozen during the cut-in!
     const preWindowLog = logs[Math.max(0, winStart - 1)];
-    const totalBudget = Math.max(rawBudget, baseSkillBudget + Math.max(0, K - 1) * 1.0);
+    const preIndices: number[] = [];
+    let windowRawBudget = 0;
+    for (let m = winStart; m <= winEnd; m++) {
+      if (!isPreElapsedLog(logs[m])) {
+        windowRawBudget += durations[m];
+      }
+    }
+    for (let m = winStart + 1; m < dmgIndices[0]; m++) {
+      if (!isPreElapsedLog(logs[m])) {
+        preIndices.push(m);
+      }
+    }
+    const totalBudget = Math.max(windowRawBudget, baseSkillBudget + Math.max(0, K - 1) * 1.0);
     const baseCutInSec = isAwakeningSkill ? AWAKENING_CUTIN_DURATION_SEC : SKILL_CUTIN_DURATION_SEC;
     const cutInSec = Math.max(1.0, baseCutInSec - Math.max(0, K - 1) * 1.0);
     const remDmg = Math.max(0.3, totalBudget - cutInSec);
 
-    // Redistribute budget across [winStart .. winEnd]
+    // Redistribute budget across [winStart .. winEnd] (preserving any pre-elapsed dot/hot/survival durations)
     for (let m = winStart; m <= winEnd; m++) {
       handledSkillIndices.add(m);
-      durations[m] = 0;
+      if (!isPreElapsedLog(logs[m])) {
+        durations[m] = 0;
+      }
+    }
+    for (const m of preIndices) {
+      durations[m] = VISUAL_MICRO_STEP_SEC;
     }
 
     const cutInHostIdx = winStart;
     cutInDurations[cutInHostIdx] = cutInSec;
     cutInSkillMetas[cutInHostIdx] = log.skillMeta;
     cutInPreLogs[cutInHostIdx] = preWindowLog;
+    cutInPostLogs[cutInHostIdx] = logs[dmgIndices[dmgIndices.length - 1]];
+    firstSkillDamageIndices.add(dmgIndices[0]);
 
     const cutInSeparateFromFirstDmg = cutInHostIdx !== dmgIndices[0];
     if (cutInSeparateFromFirstDmg) {
@@ -429,6 +492,97 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       durations[dmgIndices[K - 1]] = Math.max(0.3, Math.round((remDmg - dmgAssigned) * 1000) / 1000);
       immediateImpacts[dmgIndices[K - 1]] = true;
     }
+
+    // Track continuous cooldown offset across [winStart + 1 .. winEnd] so cooldowns never bounce back
+    let accOffset = cutInSeparateFromFirstDmg ? cutInSec : 0;
+    for (let m = winStart + (cutInSeparateFromFirstDmg ? 1 : 0); m <= winEnd; m++) {
+      cooldownTickOffsets[m] = Math.round(accOffset * 1000) / 1000;
+      accOffset += durations[m];
+    }
+  }
+
+  // Pass 1.6: Basic attack (`평타`) split: 0.9s declaration/motion + 0.05s Pre blocks + 0.9s damage block.
+  for (let i = 0; i < logs.length; i++) {
+    if (handledSkillIndices.has(i)) continue;
+    const log = logs[i];
+    if (log.kind !== "basic" || durations[i] < 1.0) continue;
+
+    // Look back for matching basic-attack `declare` block (not separated by another turn/action)
+    let declIdx = -1;
+    for (let j = i - 1; j >= 0; j--) {
+      if (handledSkillIndices.has(j) || durations[j] > 0.0001) break;
+      const lj = logs[j];
+      if (lj.kind === "declare" && lj.title.includes("기본 공격 선언")) {
+        declIdx = j;
+        break;
+      }
+      if (
+        lj.kind === "turn_start" ||
+        lj.kind === "basic" ||
+        lj.kind === "counter" ||
+        lj.kind === "skill" ||
+        lj.kind === "chain"
+      ) {
+        break;
+      }
+    }
+
+    if (declIdx >= 0) {
+      // Find the log immediately before this basic turn started (where the attacking unit is still at head index 0)
+      let turnHeadIdx = declIdx;
+      while (
+        turnHeadIdx > 0 &&
+        !handledSkillIndices.has(turnHeadIdx - 1) &&
+        logs[turnHeadIdx - 1].kind !== "basic" &&
+        logs[turnHeadIdx - 1].kind !== "skill" &&
+        logs[turnHeadIdx - 1].kind !== "end"
+      ) {
+        turnHeadIdx--;
+        if (logs[turnHeadIdx].kind === "turn_start") break;
+      }
+      const preBasicLog = logs[Math.max(0, turnHeadIdx - 1)];
+      for (let m = turnHeadIdx; m < i; m++) {
+        basicQueuePreLogs[m] = preBasicLog;
+      }
+
+      handledSkillIndices.add(declIdx);
+      durations[declIdx] = 1.0;
+      for (let m = declIdx + 1; m < i; m++) {
+        handledSkillIndices.add(m);
+        durations[m] = VISUAL_MICRO_STEP_SEC;
+      }
+      handledSkillIndices.add(i);
+      durations[i] = 1.0;
+      immediateImpacts[i] = true;
+    }
+  }
+
+  // Pass 1.7: CC-skipped basic-attack turn (`cc_skip`):
+  // Allocate 1.0s wait while keeping the CC'd unit at `head` (`basicQueuePreLogs`),
+  // then at `seg.endSec` increment `hudTurn`, `basicPips`, and rotate `basicTurnQueue` + `turnTransition`.
+  for (let i = 0; i < logs.length; i++) {
+    if (handledSkillIndices.has(i)) continue;
+    const log = logs[i];
+    if (log.kind !== "cc_skip") continue;
+
+    let turnHeadIdx = i;
+    while (
+      turnHeadIdx > 0 &&
+      !handledSkillIndices.has(turnHeadIdx - 1) &&
+      logs[turnHeadIdx - 1].kind !== "basic" &&
+      logs[turnHeadIdx - 1].kind !== "skill" &&
+      logs[turnHeadIdx - 1].kind !== "cc_skip" &&
+      logs[turnHeadIdx - 1].kind !== "end"
+    ) {
+      turnHeadIdx--;
+      if (logs[turnHeadIdx].kind === "turn_start") break;
+    }
+    const preBasicLog = logs[Math.max(0, turnHeadIdx - 1)];
+    for (let m = turnHeadIdx; m <= i; m++) {
+      basicQueuePreLogs[m] = preBasicLog;
+    }
+    handledSkillIndices.add(i);
+    durations[i] = 1.0;
   }
 
   // Pass 2: Build contiguous, monotonic segments from attributed durations.
@@ -447,7 +601,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const startSec = Math.round(cursor * 1000) / 1000;
     const endSec = Math.round((cursor + durationSec) * 1000) / 1000;
     cursor = endSec;
-    segments.push({
+    const seg: TimelineSegment = {
       stepIdx: log.stepIdx,
       startSec,
       endSec,
@@ -457,31 +611,37 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       immediateImpact: immediateImpacts[i] || undefined,
       cutInSkillMeta: cutInSkillMetas[i],
       cutInPreLog: cutInPreLogs[i],
-    });
+      cutInPostLog: cutInPostLogs[i],
+      basicQueuePreLog: basicQueuePreLogs[i],
+      cooldownTickOffsetSec: cooldownTickOffsets[i],
+    };
+    segments.push(seg);
     stepTimeSec.set(log.stepIdx, endSec);
 
-    if (log.kind === "skill" || Boolean(log.skillMeta?.isCutInSkill)) {
-      const aw = isAwakeningLog(log) || log.skillMeta?.skillSlot === "awakening";
+    if (seg.cutInDurationSec && seg.cutInDurationSec > 0) {
+      const meta = seg.cutInSkillMeta ?? log.skillMeta;
+      const aw = isAwakeningLog(log) || meta?.skillSlot === "awakening";
+      const casterUnit = log.actorName
+        ? log.snapshot.find(
+            (u) => u.name === log.actorName && (!log.actorSide || u.side === log.actorSide),
+          )
+        : undefined;
+      const skName = meta?.skillName ?? extractSkillName(log) ?? log.title;
       markers.push({
         stepIdx: log.stepIdx,
         timeSec: startSec,
         kind: aw ? "awakening" : "skill",
         side: log.actorSide,
-        label: log.skillMeta?.skillName ?? extractSkillName(log) ?? log.title,
+        label: skName,
+        heroName: log.actorName,
+        heroImagePath: casterUnit?.imagePath ?? null,
+        skillName: skName,
       });
-    } else if (log.kind === "survival" && /(?:부활|불굴|불사)/.test(log.title) && !/감소/.test(log.title)) {
+    } else if (log.kind === "survival" && /(?:부활|불굴|불사)/.test(log.title) && !/(?:감소|강화|증가|해제)/.test(log.title)) {
       markers.push({
         stepIdx: log.stepIdx,
         timeSec: endSec,
         kind: "survival",
-        side: log.actorSide,
-        label: log.title,
-      });
-    } else if (log.kind === "death") {
-      markers.push({
-        stepIdx: log.stepIdx,
-        timeSec: endSec,
-        kind: "death",
         side: log.actorSide,
         label: log.title,
       });
@@ -493,6 +653,178 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         side: log.actorSide,
         label: log.title,
       });
+    }
+  }
+
+  // Pass 2.2: Emit rich "death" markers on damage blocks where 1+ heroes die (or standalone death logs),
+  // AND pre-compute deterministic (hudTurn, basicPips, skillTurnSide) per segment.
+  const firstSkillTurnLog = logs.find(
+    (l) => l.kind === "turn_start" && l.title.includes("[스킬 차례]") && l.actorSide,
+  );
+  let initSkillSide: "ally" | "enemy" = firstSkillTurnLog?.actorSide ?? "ally";
+  if (!firstSkillTurnLog && logs[0]?.snapshot?.length) {
+    let allySpd = 0;
+    let enemySpd = 0;
+    for (const u of logs[0].snapshot) {
+      const spd = u.liveStats?.speed ?? 0;
+      if (u.side === "ally") allySpd += spd;
+      else enemySpd += spd;
+    }
+    initSkillSide = allySpd >= enemySpd ? "ally" : "enemy";
+  }
+
+  let curHudTurn = 0;
+  let curBasicPips: 0 | 1 | 2 = 0;
+  let curSkillTurnSide: "ally" | "enemy" = initSkillSide;
+  const accountedDeathLogIndices = new Set<number>();
+
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    const log = seg.log;
+    seg.hudTurnBefore = curHudTurn;
+    seg.basicPipsBefore = curBasicPips;
+    seg.skillTurnSideBefore = curSkillTurnSide;
+
+    // Only genuine basic-turn attacks (`kind === "basic"` at `depth === 0`) or CC-skipped basic turns (`kind === "cc_skip"`)
+    // increment hudTurn & basicPips. Counters/reactions/skills never trigger basic-turn head->tail rotation!
+    const isBasicDmg =
+      log.kind === "basic" &&
+      (log.depth ?? 0) === 0 &&
+      (seg.durationSec > 0.05 || Boolean(log.breakdowns && log.breakdowns.length > 0));
+    const isCcSkip = log.kind === "cc_skip";
+    const isSkillDmg = firstSkillDamageIndices.has(i);
+
+    if (isBasicDmg || isCcSkip) {
+      curHudTurn += 1;
+      curBasicPips = Math.min(2, curBasicPips + 1) as 0 | 1 | 2;
+      seg.hudTransitionAtSec = isCcSkip ? seg.endSec : computeImpactStartSec(seg);
+    } else if (isSkillDmg) {
+      curBasicPips = 0;
+      const castSide = log.actorSide ?? curSkillTurnSide;
+      curSkillTurnSide = castSide === "ally" ? "enemy" : "ally";
+      seg.hudTransitionAtSec = computeImpactStartSec(seg);
+    }
+
+    seg.hudTurnAfter = curHudTurn;
+    seg.basicPipsAfter = curBasicPips;
+    seg.skillTurnSideAfter = curSkillTurnSide;
+
+    // Rich death marker on damage blocks where 1+ heroes transition from alive -> dead
+    if (log.breakdowns && log.breakdowns.length > 0 && i > 0) {
+      const prevSnap = segments[i - 1].log.snapshot;
+      const prevAliveIds = new Set(prevSnap.filter((u) => u.alive).map((u) => u.unitId));
+      const deadList: Array<{ unitId: string; name: string; imagePath: string | null }> = [];
+      const seenDead = new Set<string>();
+
+      for (const u of log.snapshot) {
+        if (!u.alive && prevAliveIds.has(u.unitId) && !seenDead.has(u.unitId)) {
+          seenDead.add(u.unitId);
+          deadList.push({ unitId: u.unitId, name: u.name, imagePath: u.imagePath });
+        }
+      }
+      // Also check immediate death logs before the next damage/action segment
+      for (let j = i + 1; j < segments.length; j++) {
+        const nextLog = segments[j].log;
+        if (nextLog.kind === "death") {
+          accountedDeathLogIndices.add(j);
+          for (const u of nextLog.snapshot) {
+            if (!u.alive && prevAliveIds.has(u.unitId) && !seenDead.has(u.unitId)) {
+              seenDead.add(u.unitId);
+              deadList.push({ unitId: u.unitId, name: u.name, imagePath: u.imagePath });
+            }
+          }
+          continue;
+        }
+        if (
+          nextLog.kind === "turn_start" ||
+          nextLog.kind === "basic" ||
+          nextLog.kind === "skill" ||
+          nextLog.kind === "chain" ||
+          (nextLog.breakdowns && nextLog.breakdowns.length > 0)
+        ) {
+          break;
+        }
+      }
+      if (deadList.length > 0) {
+        markers.push({
+          stepIdx: log.stepIdx,
+          timeSec: seg.startSec,
+          kind: "death",
+          side: log.actorSide,
+          label: deadList.map((d) => `${d.name} 사망`).join(", "),
+          deadHeroes: deadList,
+        });
+      }
+    } else if (log.kind === "death" && !accountedDeathLogIndices.has(i)) {
+      const deadUnit = log.actorName
+        ? log.snapshot.find(
+            (u) => u.name === log.actorName && (!log.actorSide || u.side === log.actorSide),
+          )
+        : undefined;
+      markers.push({
+        stepIdx: log.stepIdx,
+        timeSec: seg.endSec,
+        kind: "death",
+        side: log.actorSide,
+        label: log.title,
+        deadHeroes: deadUnit
+          ? [{ unitId: deadUnit.unitId, name: deadUnit.name, imagePath: deadUnit.imagePath }]
+          : undefined,
+      });
+    }
+  }
+
+  // Pass 2.3: Pre-compute deterministic turnTransition events (basic-turn head rotation + batch revivals)
+  for (let i = 1; i < segments.length; i++) {
+    const seg = segments[i];
+    const prevSeg = segments[i - 1];
+    const log = seg.log;
+
+    // 1. Basic-attack head rotation when hudTurn increments
+    if ((seg.hudTurnAfter ?? 0) > (seg.hudTurnBefore ?? 0) && seg.hudTransitionAtSec !== undefined) {
+      const prevQueue = prevSeg.log.basicTurnQueue ?? [];
+      const outgoingUnitId = extractUnitIdFromLog(log) ?? prevQueue[0];
+      seg.turnTransitionEvent = {
+        startSec: seg.hudTransitionAtSec,
+        outgoingUnitId,
+        revivedBatchIds: [],
+      };
+      continue;
+    }
+
+    // 2. Revived hero(es) entering basicTurnQueue after a survival/revive log
+    const prevAlive = new Set(prevSeg.log.snapshot.filter((u) => u.alive).map((u) => u.unitId));
+    const newlyRevived = log.snapshot
+      .filter((u) => u.alive && !prevAlive.has(u.unitId))
+      .map((u) => u.unitId);
+    if (newlyRevived.length > 0) {
+      seg.turnTransitionEvent = {
+        startSec: seg.startSec,
+        revivedBatchIds: newlyRevived,
+      };
+      continue;
+    }
+
+    // 3. Unit(s) removed from basicTurnQueue on death -> smooth 0.3s upward slide for surviving tiles below
+    const prevQueue = prevSeg.log.basicTurnQueue ?? [];
+    const currQueue = log.basicTurnQueue ?? [];
+    if (prevQueue.length > currQueue.length && currQueue.length > 0) {
+      const shiftUpByUnitId: Record<string, number> = {};
+      for (let currIdx = 0; currIdx < currQueue.length; currIdx++) {
+        const uid = currQueue[currIdx];
+        const prevIdx = prevQueue.indexOf(uid);
+        if (prevIdx > currIdx) {
+          shiftUpByUnitId[uid] = prevIdx - currIdx;
+        }
+      }
+      if (Object.keys(shiftUpByUnitId).length > 0) {
+        seg.turnTransitionEvent = {
+          startSec: seg.startSec,
+          revivedBatchIds: [],
+          shiftUpByUnitId,
+          durationSec: 0.3,
+        };
+      }
     }
   }
 
@@ -773,18 +1105,60 @@ export function sampleTimelineAt(
     isCutInActive && seg.cutInPreLog
       ? new Map(seg.cutInPreLog.snapshot.map((u) => [u.unitId, u]))
       : null;
+  const cutInPostById =
+    isCutInActive && seg.cutInPostLog
+      ? new Map(seg.cutInPostLog.snapshot.map((u) => [u.unitId, u]))
+      : null;
+  const cutInElapsedSec = cutInProgress * segCutInSec;
 
   const units: InterpolatedUnitState[] = currLog.snapshot.map((currU) => {
     // During the skill cut-in (`isCutInActive`), freeze ALL hero HP/shield/buff/HP-swap/alive state
-    // strictly at the pre-skill declaration snapshot (`cutInPreLog`)!
+    // strictly at the pre-skill declaration snapshot (`cutInPreLog`),
+    // EXCEPT cooldowns: the caster's used skill enters cooldown immediately at `cutInStart` and
+    // all active cooldowns tick down smoothly across `[cutInStart, cutInEnd]`!
     if (isCutInActive) {
       const frozenU = cutInPreById?.get(currU.unitId) ?? prevById.get(currU.unitId) ?? currU;
+      const postU = cutInPostById?.get(currU.unitId);
+      const isCasterAwakeningCast =
+        Boolean(postU) &&
+        (seg.cutInSkillMeta?.skillSlot === "awakening" || isAwakeningLog(currLog)) &&
+        (currLog.actorName === frozenU.name && (!currLog.actorSide || currLog.actorSide === frozenU.side)) &&
+        postU!.awakeningGauge < frozenU.awakeningGauge;
+      const awakeningGauge = isCasterAwakeningCast ? postU!.awakeningGauge : frozenU.awakeningGauge;
+
+      const cooldowns = frozenU.cooldowns.map((cd, idx) => {
+        const postCd = postU?.cooldowns[idx];
+        if (postCd && postCd.skillName === cd.skillName) {
+          // Newly triggered skill cooldown (0 -> >0.5s): start counting down immediately when cut-in begins
+          if (cd.remainingSec <= 0.05 && postCd.remainingSec > 0.5) {
+            return {
+              ...postCd,
+              remainingSec: Math.max(0, Math.round((postCd.remainingSec - cutInElapsedSec) * 10) / 10),
+            };
+          }
+          // Awakening used flag flipped immediately
+          if (postCd.awakeningUsed && !cd.awakeningUsed) {
+            return { ...postCd };
+          }
+        }
+        // Any already-active cooldown continues ticking down smoothly during cut-in
+        if (cd.remainingSec > 0.05) {
+          return {
+            ...cd,
+            remainingSec: Math.max(0, Math.round((cd.remainingSec - cutInElapsedSec) * 10) / 10),
+          };
+        }
+        return cd;
+      });
+
       return {
         ...frozenU,
+        awakeningGauge,
+        cooldowns,
         hpRatio: frozenU.maxHp > 0 ? clamp01(frozenU.hp / frozenU.maxHp) : 0,
         shieldRatio: frozenU.maxHp > 0 ? clamp01(frozenU.shield / frozenU.maxHp) : 0,
         awakeningRatio:
-          frozenU.awakeningMax > 0 ? clamp01(frozenU.awakeningGauge / frozenU.awakeningMax) : 0,
+          frozenU.awakeningMax > 0 ? clamp01(awakeningGauge / frozenU.awakeningMax) : 0,
       };
     }
 
@@ -800,6 +1174,12 @@ export function sampleTimelineAt(
     const visualAlive = currU.alive ? true : isDeferredDeath ? true : false;
 
     const cooldowns = currU.cooldowns.map((cd, idx) => {
+      if (seg.cooldownTickOffsetSec !== undefined) {
+        const ticked = cd.remainingSec > 0.05
+          ? Math.max(0, Math.round((cd.remainingSec - (seg.cooldownTickOffsetSec + progress * seg.durationSec)) * 10) / 10)
+          : cd.remainingSec;
+        return { ...cd, remainingSec: ticked };
+      }
       const prevCd = prevU?.cooldowns[idx];
       const remainingSec =
         prevCd && prevCd.skillName === cd.skillName && Math.abs(prevCd.remainingSec - cd.remainingSec) <= seg.durationSec + 0.5
@@ -858,9 +1238,16 @@ export function sampleTimelineAt(
     }
   }
 
+  const usePreBasicQueue =
+    Boolean(seg.basicQueuePreLog?.basicTurnQueue) &&
+    (seg.hudTransitionAtSec === undefined || playheadSec < seg.hudTransitionAtSec);
+  const rawQueueSource =
+    (isCutInActive && seg.cutInPreLog?.basicTurnQueue) ||
+    (usePreBasicQueue ? seg.basicQueuePreLog?.basicTurnQueue : undefined) ||
+    currLog.basicTurnQueue;
   const basicTurnQueue: string[] =
-    currLog.basicTurnQueue !== undefined
-      ? currLog.basicTurnQueue
+    rawQueueSource !== undefined
+      ? rawQueueSource
       : currLog.snapshot
           .filter((u) => u.alive)
           .sort((a, b) => {
@@ -878,6 +1265,35 @@ export function sampleTimelineAt(
   const isSkill = currLog.kind === "skill" || Boolean(activeSkillMeta?.isCutInSkill);
   const isBasicOrCounter = currLog.kind === "basic" || currLog.kind === "counter";
   const isSurvival = currLog.kind === "survival";
+
+  const hudTransitionReached =
+    seg.hudTransitionAtSec === undefined || playheadSec >= seg.hudTransitionAtSec;
+  const hudTurn = (hudTransitionReached ? seg.hudTurnAfter : seg.hudTurnBefore) ?? 0;
+  const basicPips = (hudTransitionReached ? seg.basicPipsAfter : seg.basicPipsBefore) ?? 0;
+  const skillTurnSide =
+    (hudTransitionReached ? seg.skillTurnSideAfter : seg.skillTurnSideBefore) ?? "ally";
+
+  let turnTransition: PlaybackFrame["turnTransition"];
+  const MAX_TURN_TRANSITION_DUR_SEC = 0.6;
+  for (let i = activeIndex; i >= 0; i--) {
+    const ev = segments[i].turnTransitionEvent;
+    if (!ev) {
+      if (playheadSec - segments[i].endSec > MAX_TURN_TRANSITION_DUR_SEC) break;
+      continue;
+    }
+    const dur = ev.durationSec ?? MAX_TURN_TRANSITION_DUR_SEC;
+    const elapsed = playheadSec - ev.startSec;
+    if (elapsed >= 0 && elapsed < dur) {
+      turnTransition = {
+        outgoingUnitId: ev.outgoingUnitId,
+        revivedBatchIds: ev.revivedBatchIds,
+        shiftUpByUnitId: ev.shiftUpByUnitId,
+        progress: clamp01(elapsed / dur),
+      };
+      break;
+    }
+    if (elapsed >= dur) break;
+  }
 
   return {
     playheadSec,
@@ -915,6 +1331,10 @@ export function sampleTimelineAt(
     recentHitPopups,
     recentDotHotPopups,
     turn: currLog.turn,
+    hudTurn,
+    basicPips,
+    skillTurnSide,
+    turnTransition,
     queuePhase: currLog.queuePhase,
   };
 }

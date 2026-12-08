@@ -1,6 +1,7 @@
 // 사용자가 인게임으로 확정한 순서 사례 모음. 각 사례 = 실제 DB 영웅으로 작은 전투를 만들고 행동 하나를 강제 실행 → 로그 순서 확인.
 // 새 사례를 확정하면 여기에 한 줄씩 더한다. 실행: npm run sim:cases (app 폴더), 자세히: npm run sim:cases -- --verbose C07
 import * as L from "./lib";
+import { computeUnitCombatSnapshot } from "@/lib/simulator/formulas";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export interface Case {
@@ -94,12 +95,33 @@ export const CASES: Case[] = [
   },
   {
     id: "C03",
-    title: "시노부·선란 등 동시 사망 → 부활 순서",
-    source: "사용자 2026-12-08 05:52Z (부활+위장 → 부활 → 불사 → 불굴, 같은 종류는 진형 순)",
-    expect: "시노부(부활+위장) 부활 → 파이 → 선란 → 여포 → 아리스 부활 (진형 순)",
+    title: "시노부·선란 등 동시 사망 → 부활 순서 + 평타 대기열 재진입",
+    source: "사용자 2026-12-08 15:09Z (부활 → 불사 → 불굴, 같은 종류는 속공 → 진형 → 무작위, 위장 우선 없음 / 살아난 순서대로 평타 대기열)",
+    expect: "5명 부활이 속공 높은 순(같으면 진형 순), 평타 대기열 끝 5명 = 부활한 순서",
     run: () => {
-      const ls = multiKill();
-      return { lines: ls, verdict: L.inOrder(ls, [/코쵸우 시노부 부활 발동!/, /파이 부활 발동!/, /선란 부활 발동!/, /여포 부활 발동!/, /아리스 부활 발동!/]) };
+      const s = L.scene(["윤건", "카일", "루리", "에이스", "루디"], ["파이", "코쵸우 시노부", "선란", "여포", "아리스"], 7);
+      L.stripSide(s, "enemy");
+      const yg = s.U("ally", "윤건");
+      L.boost(s, yg, 1500);
+      const foes = s.ctx.units.filter((u: any) => u.spec.side === "enemy");
+      for (const u of foes) u.hp = 1;
+      const ls = L.castSkill(s, yg, "skill2");
+      const revived = ls.map((l) => /^\[적\] (.+) 부활 발동!/.exec(l.text)?.[1]).filter(Boolean) as string[];
+      const sp = (n: string) => computeUnitCombatSnapshot(s.U("enemy", n)).speed;
+      const notes: string[] = [];
+      if (revived.length !== 5) notes.push(`부활 ${revived.length}명`);
+      for (let i = 1; i < revived.length; i++) {
+        const [a, b] = [revived[i - 1], revived[i]];
+        if (sp(a) < sp(b) || (sp(a) === sp(b) && s.U("enemy", a).spec.slot > s.U("enemy", b).spec.slot)) notes.push(`${a}(속공 ${sp(a)}) → ${b}(속공 ${sp(b)}) 순서 틀림`);
+      }
+      // 연속 발동에 다시 죽은 영웅은 대기열에서 빠짐 → 남은 적군은 부활한 순서 그대로, 대기열 맨 뒤
+      const q = s.ctx.basicQueue.map((id: string) => s.ctx.units.find((u: any) => u.spec.unitId === id)).filter((u: any) => u.spec.side === "enemy");
+      const aliveRevived = revived.filter((n) => s.U("enemy", n).alive);
+      if (q.map((u: any) => u.spec.name).join(",") !== aliveRevived.join(",")) notes.push(`대기열 적군 ${q.map((u: any) => u.spec.name).join(" → ")} (기대 ${aliveRevived.join(" → ")})`);
+      if (q.some((u: any) => !u.alive)) notes.push("죽은 영웅이 대기열에 있음");
+      const tail = s.ctx.basicQueue.slice(-q.length);
+      if (q.length && tail.join(",") !== q.map((u: any) => u.spec.unitId).join(",")) notes.push("살아난 적군이 대기열 맨 뒤가 아님");
+      return { lines: ls, verdict: notes.length ? { ok: false, trail: [], notes } : { ok: true, trail: [`부활 순서 ${revived.map((n) => `${n}(${sp(n)})`).join(" → ")}, 대기열 끝 ${aliveRevived.join(" → ")}`], notes: [] } };
     },
   },
   {
@@ -135,8 +157,8 @@ export const CASES: Case[] = [
   {
     id: "C07",
     title: "윤건 2스로 2명 처치 + 상대 하연 권능",
-    source: "사용자 인게임 2026-12-08 06:01Z",
-    expect: "권능+권능 보호막 → 부활 → 파이 무효화 +1 → 하연 50% 회복·보호막 → 생명력 교환(+회복 불가·버프 차단) → 윤건 연속 발동",
+    source: "사용자 인게임 2026-12-08 06:01Z, 13:29Z 정정(파이 무효화는 연속 발동 뒤)",
+    expect: "권능+권능 보호막 → 부활 → 하연 50% 회복·보호막 → 생명력 교환(+회복 불가·버프 차단) → 윤건 연속 발동 → 파이 무효화 +1",
     run: () => {
       const s = L.scene(["윤건", "파이", "카마도 탄지로", "선란", "여포"], ["하연", "선란", "아리스", "루디", "델론즈"], 4242);
       for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) {
@@ -150,8 +172,8 @@ export const CASES: Case[] = [
       s.ctx.addPermMod(yg, { key: "test_atk", groupKey: "test_atk", label: "테스트 공격력", stat: "magic_atk_pct", value: 600 });
       const ls = L.castSkill(s, yg, "skill2");
       return { lines: ls, verdict: L.inOrder(ls, [
-        /하연 권능 발동! :: .*보호막/, /\[적\] 선란 부활 발동!/, /\[적\] 아리스 부활 발동!/, /\[아\] 파이 아군, 적군 사망 시 :: 파이: 피해 무효화/,
-        /하연 \[심연의 고행자\] 자신의 생명력이 N% 이하/, /하연 생명력 교환/, /\[추가 행동: 연속 발동\] 윤건/,
+        /하연 권능 발동! :: .*보호막/, /\[적\] 선란 부활 발동!/, /\[적\] 아리스 부활 발동!/,
+        /하연 \[심연의 고행자\] 자신의 생명력이 N% 이하/, /하연 생명력 교환/, /\[추가 행동: 연속 발동\] 윤건/, /\[아\] 파이 아군, 적군 사망 시 :: 파이: 피해 무효화/,
       ]) };
     },
   },
@@ -174,6 +196,30 @@ export const CASES: Case[] = [
       s.U("enemy", "태오").nullifyHitsRemaining = 30;
       const ls = L.castSkill(s, yg, "skill2");
       return { lines: ls, verdict: L.inOrder(ls, [/아일린 부활 발동!/, /↳ 아일린 \[청천벽력·진/, /태오 \[까마귀 눈동자\] 적군 4명 사망 시 :: 조건 충족/, /↳ 태오 \[흑익만월참\]/, /\[추가 행동: 연속 발동\] 윤건/]) };
+    },
+  },
+  {
+    id: "C33",
+    title: "윤건 스킬로 아일린 처치 → 부활 청천벽력 → 밀리아 반격 → 윤건 연속 발동",
+    source: "사용자 인게임 2026-12-08 13:18Z·13:24Z (반격 = 피격도, 복제 스킬은 적중 아님)",
+    expect: "아일린 부활 → 청천벽력·진(윤건 편 피격) → 밀리아 반격 → 윤건 연속 발동",
+    run: () => {
+      const s = L.scene(["윤건", "밀리아", "루리", "에이스", "루디"], ["아일린", "태오", "리나", "유리", "제이브"], 11);
+      L.stripSide(s, "enemy"); L.stripSide(s, "ally");
+      const yg = s.U("ally", "윤건");
+      L.boost(s, yg, 1500);
+      yg.nullifyHitsRemaining = 30;
+      s.ctx.addPermMod(yg, { key: "case_res", groupKey: "case_res", label: "검사용 저항", stat: "effect_resist_pct", value: 999 });
+      const mi = s.U("ally", "밀리아");
+      mi.nullifyHitsRemaining = 30;
+      s.ctx.addPermMod(mi, { key: "case_res", groupKey: "case_res", label: "검사용 저항", stat: "effect_resist_pct", value: 999 });
+      s.ctx.addPermMod(mi, { key: "case_ctr", groupKey: "case_ctr", label: "검사용 반격", stat: "counter_rate_pct", value: 999 });
+      for (const n of ["루리", "에이스", "루디"]) s.U("ally", n).nullifyHitsRemaining = 30;
+      for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy" && u.spec.name !== "아일린")) u.nullifyHitsRemaining = 30;
+      s.U("enemy", "아일린").hp = 1;
+      L.boost(s, s.U("enemy", "아일린"), 1500);
+      const ls = L.castSkill(s, yg, "skill2");
+      return { lines: ls, verdict: L.inOrder(ls, [/아일린 부활 발동!/, /↳ 아일린 \[청천벽력·진/, /\[추가 행동: 반격\] 밀리아|밀리아 반격/, /\[추가 행동: 연속 발동\] 윤건/]) };
     },
   },
   {
@@ -467,9 +513,9 @@ export const CASES: Case[] = [
   })),
   {
     id: "C31",
-    title: "파이(각성) + 6성 부활 반지 → 덮어씀: 자신 부활 시 무효화 3회·부활 발동 시 게이지 +180 없음",
-    source: "사용자 2026-12-08 09:36Z (부활에 딸린 '자신 부활 시'·'부활 발동 시' 전부 없어짐)",
-    expect: "윤건 2스로 공격형 둘 처치 → 연속 발동으로 파이 사망 → 부활 → 무효화 0, 게이지 증가 없음",
+    title: "파이(각성) + 6성 부활 반지: 같은 편 사망 무효화는 연속 발동 뒤, 자신 부활 시·부활 발동 시 효과 없음",
+    source: "사용자 2026-12-08 09:36Z (부활에 딸린 '자신 부활 시'·'부활 발동 시' 전부 없어짐) + 10:39Z (같은 편 사망 무효화 +2 는 연속 발동 뒤, 인게임)",
+    expect: "윤건 2스로 공격형 둘 처치 → 연속 발동으로 파이 사망 → 부활 → 같은 편 사망 무효화 +1 +1 = 2회, 게이지 증가 없음",
     run: () => {
       const s = L.scene(["윤건", "카일", "루리"], ["파이:각성:6:부활의 반지", "라이언", "여포"], 11);
       L.stripSide(s, "enemy");
@@ -481,10 +527,109 @@ export const CASES: Case[] = [
       pai.hp = 300;
       const ls = L.castSkill(s, yg, "skill2");
       return { lines: ls, verdict: L.all(
-        L.inOrder(ls, [/↳ 윤건 연속 발동 \[십연자포\]/, /파이 부활 발동!/]),
+        L.inOrder(ls, [/↳ 윤건 연속 발동 \[십연자포\]/, /파이 부활 발동!/, /파이 아군, 적군 사망 시 :: 파이: 피해 무효화 → 남은 1회/, /파이 아군, 적군 사망 시 :: 파이: 피해 무효화 → 남은 2회/]),
         L.absent(ls, /파이 각성 게이지 증가/),
-        pai.nullifyHitsRemaining === 0 ? { ok: true, trail: ["부활 뒤 무효화 0"], notes: [] } : { ok: false, trail: [], notes: [`부활 뒤 무효화 ${pai.nullifyHitsRemaining}`] },
+        pai.nullifyHitsRemaining === 2 ? { ok: true, trail: ["부활 뒤 무효화 2"], notes: [] } : { ok: false, trail: [], notes: [`부활 뒤 무효화 ${pai.nullifyHitsRemaining}`] },
       ) };
     },
   },
+  {
+    id: "C32",
+    title: "윤건 2스로 파이 편 3명 사망 → 연속 발동 → 파이 무효화 +3 → 바엘 검은 밤의 탄식",
+    source: "사용자 인게임 2026-12-08 11:25Z (같은 편 사망 반응·카운터 스킬 호출 둘 다 연속 발동 뒤)",
+    expect: "윤건 평타로 1명 사망 → 파이 +1 / 윤건 2스로 3명 사망 → 윤건 연속 발동 → 파이 무효화 +3 → 바엘 [검은 밤의 탄식]",
+    run: () => {
+      const s = L.scene(["윤건", "바엘", "루리"], ["파이", "라이언", "여포", "유리", "아멜리아"], 11);
+      L.stripSide(s, "enemy");
+      for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.reviveAvailable = false;
+      const yg = s.U("ally", "윤건");
+      const pai = s.U("enemy", "파이");
+      // 1) 윤건 평타로 1명 사망 → 파이 +1 (평타 대상이 누구든 체력 1)
+      for (const n of ["라이언", "여포", "유리", "아멜리아"]) s.U("enemy", n).hp = 1;
+      pai.nullifyHitsRemaining = 99;
+      const first = L.basicTurn(s, yg);
+      L.stripSide(s, "enemy");
+      // 남은 기본 공격 차례는 상대 전원 무효화로 넘김 → 스킬 차례에서 윤건 2스로 남은 3명 사망
+      for (let i = 0; i < 8 && /^basic/.test((s.b as any).phase); i++) {
+        for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.nullifyHitsRemaining = 99;
+        L.basicTurn(s, s.U("ally", "루리"));
+      }
+      L.stripSide(s, "enemy");
+      for (const n of ["라이언", "여포", "유리", "아멜리아"]) { const u = s.U("enemy", n); if (u.alive) u.hp = 1; }
+      pai.nullifyHitsRemaining = 50;
+      L.boost(s, yg, 150);
+      const ls = L.castSkill(s, yg, "skill2");
+      const plus = ls.filter((l) => /파이 아군, 적군 사망 시 :: 파이: 피해 무효화/.test(l.text)).length;
+      return { lines: [...first, ...ls], verdict: L.all(
+        L.inOrder(first, [/사망 ::/, /파이 아군, 적군 사망 시 :: 파이: 피해 무효화/]),
+        L.inOrder(ls, [/\[추가 행동: 연속 발동\] 윤건/, /파이 아군, 적군 사망 시 :: 파이: 피해 무효화/, /바엘 \[.*\] 적군 4명 사망 시/, /↳ 바엘 \[검은 밤의 탄식\]/]),
+        plus === 3 ? { ok: true, trail: ["파이 +3"], notes: [] } : { ok: false, trail: [], notes: [`파이 무효화 +${plus}`] },
+      ) };
+    },
+  },
+  // ---------- 타임오버·평타 대기열 (사용자 2026-12-08 14:36Z) ----------
+  {
+    id: "C34",
+    title: "타임오버 1초 전 윤건 2스 → 스킬·연속 발동·부활까지 다 끝난 뒤 시간 초과 판정",
+    source: "사용자 2026-12-08 14:36Z (타임오버 전에 나간 스킬은 시전 시간·후속 처리 다 진행 후 결과 계산)",
+    expect: "209초에 2스 → 피해·사망 → 연속 발동 → 부활 → (214초) 시간 초과 판정",
+    run: () => {
+      const s = L.scene(["윤건", "카일", "루리"], ["파이:각성:6:부활의 반지", "라이언", "여포"], 11);
+      L.stripSide(s, "enemy");
+      const yg = s.U("ally", "윤건");
+      L.boost(s, yg, 1500);
+      for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.hp = 1;
+      s.ctx.elapsedSec = s.ctx.tuning.timeoutSec - 1;
+      const ls = L.castSkill(s, yg, "skill2");
+      const end = L.lines(s.b.step().newLogs);
+      const all = [...ls, ...end].map((l, i) => ({ ...l, i }));
+      return { lines: all, verdict: L.all(
+        L.inOrder(all, [/윤건 스킬 선언 \[/, /사망/, /연속 발동/, /파이 부활 발동!/, /(승리|무승부) :: 시간 초과/]),
+        s.ctx.elapsedSec > s.ctx.tuning.timeoutSec ? { ok: true, trail: [`끝 ${s.ctx.elapsedSec}초`], notes: [] } : { ok: false, trail: [], notes: [`끝 ${s.ctx.elapsedSec}초`] },
+      ) };
+    },
+  },
+  ...(() => {
+    const ids = (s: L.Scene) => s.ctx.basicQueue.map((id: string) => s.ctx.units.find((u: any) => u.spec.unitId === id).spec.name as string);
+    const eq = (got: string[], want: string[], what: string): L.Verdict =>
+      got.join(",") === want.join(",") ? { ok: true, trail: [`${what}: ${got.join(" → ")}`], notes: [] } : { ok: false, trail: [], notes: [`${what}: ${got.join(" → ")} (기대 ${want.join(" → ")})`] };
+    /** 스킬 차례를 넘기고 다음 기본 공격 차례를 queue 순서 그대로 돌린다 */
+    const basicStep = (s: L.Scene) => {
+      const orig = s.ctx.pickSkillForSide;
+      s.ctx.pickSkillForSide = () => null;
+      for (let g = 0; g < 4; g++) {
+        const r = s.b.step();
+        if (r.kind === "basic") { s.ctx.pickSkillForSide = orig; return L.lines(r.newLogs); }
+      }
+      throw new Error("기본 공격 차례를 못 만남");
+    };
+    return [
+      {
+        id: "C35",
+        title: "평타로 처치 → 부활 → 평타 친 영웅 뒤에 살아난 영웅, 계속 죽은 영웅은 대기열에서 빠짐",
+        source: "사용자 2026-12-08 14:36Z (평타로 죽으면 친 사람 먼저) + 15:09Z (살아나 전장에 돌아온 순서대로 다시 들어감)",
+        expect: "대기열 [윤건, 라이언, 여포, 카일, 유리, 루리] → 윤건 평타로 처치 → [남은 순서, 윤건, 부활한 영웅] (부활 못 한 영웅은 없음)",
+        run: () => {
+          const s = L.scene(["윤건", "카일", "루리"], ["라이언:각성:6:부활의 반지", "여포", "유리"], 5);
+          L.stripSide(s, "enemy");
+          const yg = s.U("ally", "윤건");
+          L.boost(s, yg, 1500);
+          const yuri = s.U("enemy", "유리");
+          yuri.spec.maxHp = 9_999_999; yuri.hp = 9_999_999;
+          for (const n of ["라이언", "여포"]) s.U("enemy", n).hp = 1;
+          s.U("enemy", "여포").reviveAvailable = false;
+          const order = ["윤건", "라이언", "여포", "카일", "유리", "루리"];
+          s.ctx.basicQueue = order.map((n) => s.ctx.units.find((u: any) => u.spec.name === n).spec.unitId);
+          const ls = basicStep(s);
+          const died = order.filter((n) => ls.some((l) => new RegExp(`${n} (사망|부활 발동!)`).test(l.text)));
+          const back = ls.map((l) => /^\[적\] (.+) 부활 발동!/.exec(l.text)?.[1]).filter(Boolean) as string[];
+          const want = [...order.filter((n) => n !== "윤건" && !died.includes(n)), "윤건", ...back];
+          return { lines: ls, verdict: L.all(
+            L.inOrder(ls, [/윤건 기본 공격 선언/, /(라이언|여포) (사망|부활 발동!)/]),
+            eq(ids(s), want, "대기열"),
+          ) };
+        },
+      },
+    ] as Case[];
+  })(),
 ];

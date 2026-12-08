@@ -62,7 +62,7 @@ export function installLog(ctx: BattleContext): void {
   ) => {
     if (kind === "dot" || kind === "hot") {
       ctx.elapseHook?.(ctx.tuning.dtDotHotSec);
-    } else if (kind === "survival" && /(?:부활|불굴|불사)/.test(title) && !/감소/.test(title)) {
+    } else if (kind === "survival" && /(?:부활|불굴|불사)/.test(title) && !/(?:감소|강화|증가|해제)/.test(title)) {
       ctx.elapseHook?.(ctx.tuning.dtSurvivalSec);
     }
     if (!ctx.captureSnapshots && ctx.logs.length > 0 && kind !== "end") {

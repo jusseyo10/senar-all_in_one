@@ -736,6 +736,7 @@ export function runNvsNBattle(params: {
    * - '(전투당 1회)' 사용 기록은 유지
    */
   const resetOnRevival = (u: UnitState) => {
+    basicQueueOnRevive(u);
     const passiveKeys = new Set(u.spec.passivePermanentMods.map((m) => m.key));
     u.permanentMods = u.permanentMods.filter((m) => !m.groupKey.startsWith("custom_") || passiveKeys.has(m.key));
     const kept: Record<string, number> = {};
@@ -793,13 +794,11 @@ export function runNvsNBattle(params: {
       if (dx !== dy) return dx - dy;
       return x.i - y.i;
     });
-    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활+위장 → 부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07·12-08, 인게임 관찰).
-    // 부활+위장 = '자신 부활 시 위장' 이 있는 부활(시노부): 같은 행동에 부활 영웅이 여럿이면 가장 먼저 (사용자 2026-12-08).
+    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활 → 불사 → 불굴), 같은 종류는 속공 → 진형 → 무작위 (사용자 2026-12-08 15:09Z, 위장 우선 없음).
     // 살아나는 영웅의 다른 ① 항목(자신 사망 시 등)은 그 영웅의 살아나기와 함께 움직임(영웅 안 순서는 그대로). 나머지 ① 항목 자리는 그대로
     const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 1, immortality: 2, indomitable: 3 };
     type BatchItem = (typeof keyed)[number]["b"];
-    const reviveRank = (b: BatchItem) =>
-      b.revive === "revive" && b.unit?.spec.survival?.revive?.camouflageTurns ? 0 : REVIVE_RANK[b.revive!]!;
+    const reviveRank = (b: BatchItem) => REVIVE_RANK[b.revive!]!;
     const reviving = new Map<UnitState, { rank: number; first: number }>();
     keyed.forEach((k, i) => {
       if (k.b.tier !== 1 || !k.b.unit || !k.b.revive || REVIVE_RANK[k.b.revive] === undefined) return;
@@ -807,17 +806,23 @@ export function runNvsNBattle(params: {
       const rank = reviveRank(k.b);
       reviving.set(k.b.unit, { rank: prev ? Math.min(prev.rank, rank) : rank, first: prev ? prev.first : i });
     });
+    // 같은 종류 = 속공 높은 순 → 진형 번호 순 → 둘 다 같으면(아군 1번 vs 적군 1번) 무작위 (사용자 2026-12-08 15:09Z)
+    const tie = new Map<UnitState, number>();
+    const tieKey = (u: UnitState) => {
+      if (!tie.has(u)) tie.set(u, rng.next());
+      return tie.get(u)!;
+    };
     if (reviving.size > 1) {
       const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.unit && reviving.has(k.b.unit) ? i : -1)).filter((i) => i >= 0);
       const order = [...reviving.keys()].sort((ux, uy) => {
         const rx = reviving.get(ux)!;
         const ry = reviving.get(uy)!;
         if (rx.rank !== ry.rank) return rx.rank - ry.rank;
+        const sx = speedOf(ux);
+        const sy = speedOf(uy);
+        if (sy !== sx) return sy - sx;
         if (ux.spec.slot !== uy.spec.slot) return ux.spec.slot - uy.spec.slot;
-        const dx = sideOrder.indexOf(ux.spec.side);
-        const dy = sideOrder.indexOf(uy.spec.side);
-        if (dx !== dy) return dx - dy;
-        return rx.first - ry.first;
+        return tieKey(ux) - tieKey(uy);
       });
       const items = order.flatMap((u) => slots.map((i) => keyed[i]).filter((k) => k.b.unit === u));
       slots.forEach((pos, j) => (keyed[pos] = items[j]));
@@ -955,6 +960,19 @@ export function runNvsNBattle(params: {
   };
 
   let basicQueue: string[] = [];
+  // 평타 대기열 = 계속 도는 줄, 사망 시 빠지고 살아난 순간 맨 뒤로 (사용자 2026-12-08, 지금 엔진 battle/turn.ts 와 같게)
+  // refillBasicQueue 는 아래에서 정의 (호출은 전투 중이라 괜찮음)
+  const basicQueueOnDeath = (u: UnitState) => {
+    if (basicQueue.length === 0) refillBasicQueue();
+    const at = basicQueue.indexOf(u.spec.unitId);
+    if (at >= 0) basicQueue.splice(at, 1);
+  };
+  const basicQueueOnRevive = (u: UnitState) => {
+    if (basicQueue.length === 0) refillBasicQueue();
+    const at = basicQueue.indexOf(u.spec.unitId);
+    if (at >= 0) basicQueue.splice(at, 1);
+    basicQueue.push(u.spec.unitId);
+  };
 
   const getCurrentBasicTurnQueue = (): string[] => {
     const aliveById = new Map<string, UnitState>();
@@ -1010,7 +1028,7 @@ export function runNvsNBattle(params: {
   ) => {
     if (kind === "dot" || kind === "hot") {
       elapseHook?.(tuning.dtDotHotSec);
-    } else if (kind === "survival" && /(?:부활|불굴|불사)/.test(title) && !/감소/.test(title)) {
+    } else if (kind === "survival" && /(?:부활|불굴|불사)/.test(title) && !/(?:감소|강화|증가|해제)/.test(title)) {
       elapseHook?.(tuning.dtSurvivalSec);
     }
     if (!captureSnapshots && logs.length > 0 && kind !== "end") {
@@ -1644,6 +1662,7 @@ export function runNvsNBattle(params: {
     ) {
       target.immortalityTurnsRemaining = 0;
       wipeOnDeath(target);
+      basicQueueOnDeath(target);
       applyDeathAwakeningLoss(target);
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
@@ -1662,6 +1681,7 @@ export function runNvsNBattle(params: {
     const deadBackflows = target.fifoMods.filter((m) => m.stat === "mana_backflow");
     target.fifoMods = [];
     if (deadBackflows.length) transferBackflow(target, deadBackflows, "사망");
+    basicQueueOnDeath(target);
     applyDeathAwakeningLoss(target);
     if (killer) killer.kills += 1;
     const emit = () => {
@@ -2743,6 +2763,7 @@ export function runNvsNBattle(params: {
         defender.alive = false;
         defender.hp = 0;
         wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
+        basicQueueOnDeath(defender);
         applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = () => {
@@ -2782,6 +2803,7 @@ export function runNvsNBattle(params: {
           defender.alive = false;
           defender.hp = 0;
           wipeOnDeath(defender);
+          basicQueueOnDeath(defender);
           applyDeathAwakeningLoss(defender);
           emitSelfDeath(defender);
           const emit = () => {
@@ -2812,6 +2834,7 @@ export function runNvsNBattle(params: {
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
         wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
+        basicQueueOnDeath(defender);
         applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = activateIndomitable(defender);
@@ -2828,6 +2851,7 @@ export function runNvsNBattle(params: {
       const deadBackflows = defender.fifoMods.filter((m) => m.stat === "mana_backflow");
       defender.fifoMods = [];
       if (deadBackflows.length) transferBackflow(defender, deadBackflows, "사망");
+      basicQueueOnDeath(defender);
       applyDeathAwakeningLoss(defender);
       if (attacker) {
         attacker.totalDamageDealt += prevHp;
@@ -4732,7 +4756,9 @@ export function runNvsNBattle(params: {
    * 편당 차례(큐 한 번) 1회.
    */
   const judgeCounterOnStrike = (caster: UnitState, target: UnitState, reasonTag: string | undefined) => {
-    if (reasonTag === "passive" || reasonTag === "chain" || reasonTag === "counter") return;
+    // 반격 = 적중뿐 아니라 피격도 (사용자 2026-12-08 13:24Z: 아일린 부활 청천벽력에 맞고 밀리아 반격 → 윤건 연속 발동).
+    // 조건 발동(passive: 청천벽력 같은 복제 스킬·추가타)은 적중은 아니지만 피격이라 반격 O. 연속 발동·반격 자체는 그대로 X
+    if (reasonTag === "chain" || reasonTag === "counter") return;
     const side = target.spec.side;
     if (side === caster.spec.side || !activeTurnCounteredSides || activeTurnCounteredSides.has(side)) return;
     const rolled = activeHitTrack?.counterRolled;
@@ -4773,10 +4799,10 @@ export function runNvsNBattle(params: {
         (skill.slot === "awakening" && !skill.isAwakeningPassive);
       if (reasonTag === "reaction") {
         // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
-        elapseHook?.(tuning.dtBasicSec);
+        elapseHook?.(tuning.dtCounterSec ?? 1.5);
         declareAttack(caster, false, false);
       } else if (reasonTag === "counter") {
-        elapseHook?.(tuning.dtBasicSec);
+        elapseHook?.(tuning.dtCounterSec ?? 1.5);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
@@ -4793,7 +4819,7 @@ export function runNvsNBattle(params: {
               : tuning.dtSkillSec
         );
       } else if (reasonTag === "passive" && skill.hits > 0) {
-        elapseHook?.(tuning.dtBasicSec);
+        elapseHook?.(tuning.dtCounterSec ?? 1.5);
       }
     }
 
@@ -6230,7 +6256,7 @@ export function runNvsNBattle(params: {
             .reduce((acc: string[], l, _i, all) => (acc.some((x) => x === l || x.startsWith(`${l} ×`)) ? acc : [...acc, all.filter((y) => y === l).length > 1 ? `${l} ×${all.filter((y) => y === l).length}` : l]), [])
             .join(", ");
           cancelReservedIfCCed();
-          elapseCooldowns(tuning.dtSkipSec);
+          elapseCooldowns(tuning.dtCcSkipSec ?? 1.0);
           ccSkipped = true;
           pushLog("cc_skip", `[행동] ${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
           // 기절 등으로 건너뛰어도 평타 턴은 강제로 진행 → 턴 종료(+15·턴 감소)는 그대로 (사용자 2026-12-07)
@@ -6385,14 +6411,21 @@ export function runNvsNBattle(params: {
     reason: "timeout",
   };
 
+  const isOnlySurvivalRemaining = (aliveUnits: UnitState[]): boolean =>
+    aliveUnits.length > 0 &&
+    aliveUnits.every((u) => u.immortalityTurnsRemaining > 0 || u.indomitableHitsRemaining > 0);
+
   const isBattleOver = (): boolean => {
-    const allyAlive = getAliveSide("ally").length;
-    const enemyAlive = getAliveSide("enemy").length;
+    const allyUnits = getAliveSide("ally");
+    const enemyUnits = getAliveSide("enemy");
+    const allyAlive = allyUnits.length;
+    const enemyAlive = enemyUnits.length;
     // 부활·불사·불굴 처리가 아직 남은 편은 전멸이 아님 (보통은 정산 ① 에서 이미 살아나 있음)
     const revivalPending = (allyAlive === 0 && sideStanding("ally")) || (enemyAlive === 0 && sideStanding("enemy"));
     if (revivalPending && elapsedSec < tuning.timeoutSec && turn < tuning.maxTurns) return false;
     if (allyAlive === 0 && enemyAlive === 0) {
-      resultOutcome.winner = "draw";
+      // 무승부 불가: 동시 전멸 시 공격팀("ally") 승리
+      resultOutcome.winner = "ally";
       resultOutcome.reason = "wipeout";
       return true;
     }
@@ -6407,15 +6440,19 @@ export function runNvsNBattle(params: {
       return true;
     }
     if (elapsedSec >= tuning.timeoutSec || turn >= tuning.maxTurns) {
-      // Timeout: compare surviving count, then total HP ratio
-      if (allyAlive !== enemyAlive) {
+      // Timeout (무승부 불가):
+      // 1) 양쪽 모두 불사/불굴 영웅만 남은 경우: 남은 영웅 수가 많은 쪽 승리
+      // 2) 그 외: 각 영웅의 HP 비율 합이 높은 쪽 승리 (같으면 공격팀 "ally" 승리)
+      if (isOnlySurvivalRemaining(allyUnits) && isOnlySurvivalRemaining(enemyUnits) && allyAlive !== enemyAlive) {
         resultOutcome.winner = allyAlive > enemyAlive ? "ally" : "enemy";
       } else {
-        const allyPct =
-          getAliveSide("ally").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
-        const enemyPct =
-          getAliveSide("enemy").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
-        resultOutcome.winner = allyPct > enemyPct ? "ally" : enemyPct > allyPct ? "enemy" : "draw";
+        const allyPct = allyUnits.reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        const enemyPct = enemyUnits.reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        if (Math.abs(allyPct - enemyPct) > 1e-9) {
+          resultOutcome.winner = allyPct > enemyPct ? "ally" : "enemy";
+        } else {
+          resultOutcome.winner = "ally";
+        }
       }
       resultOutcome.reason = "timeout";
       return true;
@@ -6526,20 +6563,16 @@ export function runNvsNBattle(params: {
       }
       if (isBattleOver()) break;
       if (basicQueue.length === 0) refillBasicQueue();
+      for (const u of units) if (u.alive && !basicQueue.includes(u.spec.unitId)) basicQueue.push(u.spec.unitId);
 
       let nextUnit: UnitState | undefined;
-      while (basicQueue.length > 0) {
+      while (!nextUnit && basicQueue.length > 0) {
         const uid = basicQueue.shift()!;
         const found = units.find((u) => u.spec.unitId === uid && u.alive);
         if (found) {
+          basicQueue.push(uid);
           nextUnit = found;
-          break;
         }
-      }
-      if (!nextUnit) {
-        refillBasicQueue();
-        const uid = basicQueue.shift();
-        if (uid) nextUnit = units.find((u) => u.spec.unitId === uid && u.alive);
       }
       if (nextUnit) {
         phaseSeq += 1; // 기본 공격 턴

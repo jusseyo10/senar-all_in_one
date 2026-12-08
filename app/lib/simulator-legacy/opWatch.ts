@@ -365,7 +365,16 @@ export function createWatchTable(rt: WatchRuntime) {
   };
 
   /** 모아서 터지는 효과(운명의 실·마력 고치) 묶음: 효과 상세에 collect(N개 보유 시) 가 있음 */
-  const isCollectGroup = (g: CompiledWatchGroup) => Object.values(g.details ?? {}).some((d) => Boolean(d?.collect));
+  // g.details 는 스킬 전체 op 의 효과 상세 → 묶음 자기 op 가 부여하는 효과만 봄 (바엘: 마력 고치는 collect,
+  // '적군 4명 사망 시 검은 밤의 탄식' 묶음은 아님 → 적재. 사용자 인게임 2026-12-08 11:25Z)
+  const isCollectGroup = (g: CompiledWatchGroup) =>
+    g.directOps.some((op) => {
+      const p = (op.payload ?? {}) as { effectName?: string };
+      const bracket = [...String(op.coeffOrValue ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]);
+      return [p.effectName, effName(op), ...bracket]
+        .filter((n): n is string => Boolean(n))
+        .some((n) => Boolean(detailFor(g.details, n.replace(/\s*\d+\s*(?:중첩|레벨).*$/, "").trim())?.collect));
+    });
   /** 카운터를 채워야 발동하는 묶음 (HP N% 이하 제외) */
   const counterHeld = (g: CompiledWatchGroup) => isCounterGroup(g) && g.trigger !== "self_hp_below";
   const isQueued = (st: WatchState) => st.queuedLife !== undefined && st.queuedLife === st.owner.deathCount;
@@ -484,6 +493,10 @@ export function createWatchTable(rt: WatchRuntime) {
       // 사망 횟수(deathCount)가 바뀌었으면 = 큐에 넣은 뒤 한 번 죽었음(부활했어도) → 실행 X, 쓴 횟수는 돌려줌
       const life = st.owner.deathCount;
       const diedSince = () => g.trigger !== "self_death" && st.owner.deathCount !== life;
+      // 다른 영웅(편 무관) 사망에 반응하는 '사망 시' (사용자 2026-12-08 10:39Z·13:13Z·13:29Z): 그 사망을 일으킨 행동의 적재(연속 발동 뒤)로 밀고,
+      // 그 사이 주인이 죽었다 부활해도 유지 (파이: 같은 편 둘 사망 → 연속 발동으로 파이 사망·부활 → 그 뒤 무효화 +2).
+      // 끼어든 행동(아일린 청천벽력)이 죽인 몫은 그 행동의 자기 적재라 바로(동영 +2, C08 태오). 자신 사망 시(C04 시노부 극독)는 정산 ② 그대로
+      const allyDeathLater = ev.type === "death" && ev.unit !== st.owner;
       const dropForDeath = (refund: boolean) => {
         if (refund) {
           st.firedBattle = Math.max(0, st.firedBattle - 1);
@@ -551,6 +564,10 @@ export function createWatchTable(rt: WatchRuntime) {
               run();
             }
           : () => {
+              if (diedSince() && allyDeathLater && st.owner.alive) {
+                run();
+                return;
+              }
               if (diedSince()) {
                 if (viaCounter) {
                   st.queuedLife = undefined;
@@ -584,6 +601,9 @@ export function createWatchTable(rt: WatchRuntime) {
         const fn = d.checked ? runChecked : run;
         if (d.timing === "instant") fn();
         else if (d.timing === "settle_1") rt.pushActionIrq(1, fn, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
+        // 다른 영웅 사망 반응 = 적재(연속 발동 뒤), 위 allyDeathLater 참고
+        else if (d.timing === "settle_react" && allyDeathLater)
+          rt.enqueuePostAction(() => (st.owner.alive ? fn() : undefined), undefined, `${g.heroName} ${g.label} (사망 반응)`);
         else if (d.timing === "settle_react") rt.pushActionIrq(2, fn, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
         else rt.enqueuePostAction(fn, st.owner.spec.unitId, g.label);
       }

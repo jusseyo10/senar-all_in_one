@@ -10,7 +10,7 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(here, "../..");
@@ -26,7 +26,7 @@ mkdirSync(tmp, { recursive: true });
 const cat = spawnSync(process.execPath, ["--no-warnings", path.join(appRoot, "scripts/sim-regression/sim-regression.mjs"), "catalog"], { cwd: appRoot, stdio: ["ignore", "pipe", "inherit"] });
 if (cat.status !== 0) { console.error("catalog 만들기 실패"); process.exit(1); }
 
-const { build } = await import(path.join(appRoot, "node_modules/esbuild/lib/main.js"));
+const { build } = await import(pathToFileURL(path.join(appRoot, "node_modules/esbuild/lib/main.js")).href);
 const bundle = path.join(tmp, `order-cases-${engine}.cjs`);
 await build({
   entryPoints: [path.join(here, "run.ts")], bundle: true, platform: "node", format: "cjs", target: "node22",

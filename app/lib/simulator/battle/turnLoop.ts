@@ -103,20 +103,18 @@ export function runSkillTurn(ctx: BattleContext): void {
 /** 기본 공격 차례 하나: 기본 공격 대기열에서 다음 살아 있는 영웅을 꺼내 개인 턴 진행. 예전 for (b) 몸통 뒷부분 그대로 */
 export function runBasicTurn(ctx: BattleContext): void {
   if (ctx.basicQueue.length === 0) ctx.refillBasicQueue();
+  // 줄에 없는 살아 있는 영웅(있다면)은 맨 뒤에
+  for (const u of ctx.units) if (u.alive && !ctx.basicQueue.includes(u.spec.unitId)) ctx.basicQueue.push(u.spec.unitId);
 
+  // 계속 도는 줄 (사용자 2026-12-08): 맨 앞 영웅이 평타 → 맨 뒤로. 죽은 영웅은 줄에 없음(살아날 때 맨 뒤로 들어옴)
   let nextUnit: UnitState | undefined;
-  while (ctx.basicQueue.length > 0) {
+  while (!nextUnit && ctx.basicQueue.length > 0) {
     const uid = ctx.basicQueue.shift()!;
     const found = ctx.units.find((u) => u.spec.unitId === uid && u.alive);
     if (found) {
+      ctx.basicQueue.push(uid);
       nextUnit = found;
-      break;
     }
-  }
-  if (!nextUnit) {
-    ctx.refillBasicQueue();
-    const uid = ctx.basicQueue.shift();
-    if (uid) nextUnit = ctx.units.find((u) => u.spec.unitId === uid && u.alive);
   }
   if (nextUnit) {
     ctx.phaseSeq += 1; // 기본 공격 턴

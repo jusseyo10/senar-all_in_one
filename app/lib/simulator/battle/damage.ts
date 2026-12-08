@@ -592,6 +592,7 @@ export function installDamage(ctx: BattleContext): void {
         defender.alive = false;
         defender.hp = 0;
         ctx.wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
+        ctx.basicQueueOnDeath(defender);
         ctx.applyDeathAwakeningLoss(defender);
         ctx.emitSelfDeath(defender);
         const emit = () => {
@@ -631,6 +632,7 @@ export function installDamage(ctx: BattleContext): void {
           defender.alive = false;
           defender.hp = 0;
           ctx.wipeOnDeath(defender);
+          ctx.basicQueueOnDeath(defender);
           ctx.applyDeathAwakeningLoss(defender);
           ctx.emitSelfDeath(defender);
           const emit = () => {
@@ -661,6 +663,7 @@ export function installDamage(ctx: BattleContext): void {
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
         ctx.wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
+        ctx.basicQueueOnDeath(defender);
         ctx.applyDeathAwakeningLoss(defender);
         ctx.emitSelfDeath(defender);
         const emit = ctx.activateIndomitable(defender);
@@ -677,6 +680,7 @@ export function installDamage(ctx: BattleContext): void {
       const deadBackflows = defender.fifoMods.filter((m) => m.stat === "mana_backflow");
       defender.fifoMods = [];
       if (deadBackflows.length) ctx.transferBackflow(defender, deadBackflows, "사망");
+      ctx.basicQueueOnDeath(defender);
       ctx.applyDeathAwakeningLoss(defender);
       if (attacker) {
         attacker.totalDamageDealt += prevHp;

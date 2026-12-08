@@ -86,10 +86,10 @@ export function beginSkillBody(
       (skill.slot === "awakening" && !skill.isAwakeningPassive);
     if (reasonTag === "reaction") {
       // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
-      ctx.elapseHook?.(ctx.tuning.dtBasicSec);
+      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 1.5);
       ctx.declareAttack(caster, false, false);
     } else if (reasonTag === "counter") {
-      ctx.elapseHook?.(ctx.tuning.dtBasicSec);
+      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 1.5);
       // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
       ctx.declareAttack(caster, true, false);
       const nd = caster.spec.nullifyOnDeclare;
@@ -106,7 +106,7 @@ export function beginSkillBody(
             : ctx.tuning.dtSkillSec
       );
     } else if (reasonTag === "passive" && skill.hits > 0) {
-      ctx.elapseHook?.(ctx.tuning.dtBasicSec);
+      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 1.5);
     }
   }
 

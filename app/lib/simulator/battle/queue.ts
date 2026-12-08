@@ -117,13 +117,11 @@ export function installQueue(ctx: BattleContext): void {
       if (dx !== dy) return dx - dy;
       return x.i - y.i;
     });
-    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활+위장 → 부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07·12-08, 인게임 관찰).
-    // 부활+위장 = '자신 부활 시 위장' 이 있는 부활(시노부): 같은 행동에 부활 영웅이 여럿이면 가장 먼저 (사용자 2026-12-08).
+    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활 → 불사 → 불굴), 같은 종류는 속공 → 진형 → 무작위 (사용자 2026-12-08 15:09Z, 위장 우선 없음).
     // 살아나는 영웅의 다른 ① 항목(자신 사망 시 등)은 그 영웅의 살아나기와 함께 움직임(영웅 안 순서는 그대로). 나머지 ① 항목 자리는 그대로
     const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 1, immortality: 2, indomitable: 3 };
     type BatchItem = (typeof keyed)[number]["b"];
-    const reviveRank = (b: BatchItem) =>
-      b.revive === "revive" && b.unit?.spec.survival?.revive?.camouflageTurns ? 0 : REVIVE_RANK[b.revive!]!;
+    const reviveRank = (b: BatchItem) => REVIVE_RANK[b.revive!]!;
     const reviving = new Map<UnitState, { rank: number; first: number }>();
     keyed.forEach((k, i) => {
       if (k.b.tier !== 1 || !k.b.unit || !k.b.revive || REVIVE_RANK[k.b.revive] === undefined) return;
@@ -131,17 +129,23 @@ export function installQueue(ctx: BattleContext): void {
       const rank = reviveRank(k.b);
       reviving.set(k.b.unit, { rank: prev ? Math.min(prev.rank, rank) : rank, first: prev ? prev.first : i });
     });
+    // 같은 종류 = 속공 높은 순 → 진형 번호 순 → 둘 다 같으면(아군 1번 vs 적군 1번) 무작위 (사용자 2026-12-08 15:09Z)
+    const tie = new Map<UnitState, number>();
+    const tieKey = (u: UnitState) => {
+      if (!tie.has(u)) tie.set(u, ctx.rng.next());
+      return tie.get(u)!;
+    };
     if (reviving.size > 1) {
       const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.unit && reviving.has(k.b.unit) ? i : -1)).filter((i) => i >= 0);
       const order = [...reviving.keys()].sort((ux, uy) => {
         const rx = reviving.get(ux)!;
         const ry = reviving.get(uy)!;
         if (rx.rank !== ry.rank) return rx.rank - ry.rank;
+        const sx = speedOf(ux);
+        const sy = speedOf(uy);
+        if (sy !== sx) return sy - sx;
         if (ux.spec.slot !== uy.spec.slot) return ux.spec.slot - uy.spec.slot;
-        const dx = ctx.sideOrder.indexOf(ux.spec.side);
-        const dy = ctx.sideOrder.indexOf(uy.spec.side);
-        if (dx !== dy) return dx - dy;
-        return rx.first - ry.first;
+        return tieKey(ux) - tieKey(uy);
       });
       const items = order.flatMap((u) => slots.map((i) => keyed[i]).filter((k) => k.b.unit === u));
       slots.forEach((pos, j) => (keyed[pos] = items[j]));

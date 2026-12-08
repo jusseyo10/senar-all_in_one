@@ -245,7 +245,7 @@ export function installTurn(ctx: BattleContext): void {
             .reduce((acc: string[], l, _i, all) => (acc.some((x) => x === l || x.startsWith(`${l} ×`)) ? acc : [...acc, all.filter((y) => y === l).length > 1 ? `${l} ×${all.filter((y) => y === l).length}` : l]), [])
             .join(", ");
           ctx.cancelReservedIfCCed();
-          ctx.elapseCooldowns(ctx.tuning.dtSkipSec);
+          ctx.elapseCooldowns(ctx.tuning.dtCcSkipSec ?? 1.0);
           ccSkipped = true;
           ctx.pushLog("cc_skip", `[행동] ${actor.spec.name} 행동 불가`, `${ccs} 상태로 기본 공격 건너뜀`, actor);
           // 기절 등으로 건너뛰어도 평타 턴은 강제로 진행 → 턴 종료(+15·턴 감소)는 그대로 (사용자 2026-12-07)
@@ -379,6 +379,10 @@ export function installTurn(ctx: BattleContext): void {
     ]);
   };
 
+  /**
+   * 평타 대기열 처음 줄 세우기: 살아 있는 영웅 속공 순 (같으면 무작위). 사용자 2026-12-08: 대기열은 계속 도는 줄이라
+   * 처음 한 번만 세우고(전투 중 속공은 안 바뀜), 그 뒤로는 평타 친 영웅 맨 뒤 / 사망 시 빠짐 / 살아난 순간 맨 뒤로만 바뀜
+   */
   ctx.refillBasicQueue = () => {
     const alive = ctx.units.filter((u) => u.alive);
     alive.sort((a, b) => {
@@ -390,14 +394,39 @@ export function installTurn(ctx: BattleContext): void {
     ctx.basicQueue = alive.map((u) => u.spec.unitId);
   };
 
+  /** 사망 = 평타 대기열에서 바로 빠짐 (사용자 2026-12-08 15:09Z: 살아나 전장에 돌아온 순서대로 다시 들어감) */
+  ctx.basicQueueOnDeath = (u: UnitState) => {
+    if (ctx.basicQueue.length === 0) ctx.refillBasicQueue();
+    const at = ctx.basicQueue.indexOf(u.spec.unitId);
+    if (at >= 0) ctx.basicQueue.splice(at, 1);
+  };
+  /**
+   * 부활·불사·불굴·아군 부활 스킬로 전장에 돌아온 순간 = 평타 대기열 맨 뒤.
+   * 동시에 살아나면 정산 ① 순서(부활 → 불사 → 불굴, 같은 종류는 속공 → 진형 → 무작위) 그대로 들어감.
+   * 평타로 죽였으면 평타 친 영웅은 차례 시작 때 이미 맨 뒤로 갔으므로 살아난 영웅이 그 뒤
+   */
+  ctx.basicQueueOnRevive = (u: UnitState) => {
+    if (ctx.basicQueue.length === 0) ctx.refillBasicQueue();
+    const at = ctx.basicQueue.indexOf(u.spec.unitId);
+    if (at >= 0) ctx.basicQueue.splice(at, 1);
+    ctx.basicQueue.push(u.spec.unitId);
+  };
+
+  const isOnlySurvivalRemaining = (aliveUnits: UnitState[]): boolean =>
+    aliveUnits.length > 0 &&
+    aliveUnits.every((u) => u.immortalityTurnsRemaining > 0 || u.indomitableHitsRemaining > 0);
+
   ctx.isBattleOver = (): boolean => {
-    const allyAlive = ctx.getAliveSide("ally").length;
-    const enemyAlive = ctx.getAliveSide("enemy").length;
+    const allyUnits = ctx.getAliveSide("ally");
+    const enemyUnits = ctx.getAliveSide("enemy");
+    const allyAlive = allyUnits.length;
+    const enemyAlive = enemyUnits.length;
     // 부활·불사·불굴 처리가 아직 남은 편은 전멸이 아님 (보통은 정산 ① 에서 이미 살아나 있음)
     const revivalPending = (allyAlive === 0 && ctx.sideStanding("ally")) || (enemyAlive === 0 && ctx.sideStanding("enemy"));
     if (revivalPending && ctx.elapsedSec < ctx.tuning.timeoutSec && ctx.turn < ctx.tuning.maxTurns) return false;
     if (allyAlive === 0 && enemyAlive === 0) {
-      ctx.resultOutcome.winner = "draw";
+      // 무승부 불가: 동시 전멸 시 선공/공격팀("ally") 승리
+      ctx.resultOutcome.winner = "ally";
       ctx.resultOutcome.reason = "wipeout";
       return true;
     }
@@ -412,15 +441,19 @@ export function installTurn(ctx: BattleContext): void {
       return true;
     }
     if (ctx.elapsedSec >= ctx.tuning.timeoutSec || ctx.turn >= ctx.tuning.maxTurns) {
-      // Timeout: compare surviving count, then total HP ratio
-      if (allyAlive !== enemyAlive) {
+      // Timeout (무승부 불가):
+      // 1) 양쪽 모두 불사/불굴 영웅만 남은 경우: 남은 생존(불사/불굴) 영웅 수가 많은 쪽 승리
+      // 2) 그 외: 각 영웅의 HP 비율 합이 높은 쪽 승리 (동률 시 공격팀 "ally" 승리)
+      if (isOnlySurvivalRemaining(allyUnits) && isOnlySurvivalRemaining(enemyUnits) && allyAlive !== enemyAlive) {
         ctx.resultOutcome.winner = allyAlive > enemyAlive ? "ally" : "enemy";
       } else {
-        const allyPct =
-          ctx.getAliveSide("ally").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
-        const enemyPct =
-          ctx.getAliveSide("enemy").reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
-        ctx.resultOutcome.winner = allyPct > enemyPct ? "ally" : enemyPct > allyPct ? "enemy" : "draw";
+        const allyPct = allyUnits.reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        const enemyPct = enemyUnits.reduce((s, u) => s + u.hp / Math.max(1, u.maxHp), 0);
+        if (Math.abs(allyPct - enemyPct) > 1e-9) {
+          ctx.resultOutcome.winner = allyPct > enemyPct ? "ally" : "enemy";
+        } else {
+          ctx.resultOutcome.winner = "ally";
+        }
       }
       ctx.resultOutcome.reason = "timeout";
       return true;

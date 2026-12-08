@@ -94,7 +94,10 @@ export interface BattleContext {
   elapseHook: ((dtSec: number) => void) | null;
   firstSkillSide: SimSide;
   nextSkillSide: SimSide;
+  /** 평타 대기열 (계속 도는 줄, 살아 있는 영웅만). 0 = 다음 평타 */
   basicQueue: string[];
+  basicQueueOnDeath: (u: UnitState) => void;
+  basicQueueOnRevive: (u: UnitState) => void;
   // D 2a: 예전 runNvsNBattle 안 const·함수
   params: {
     allyTeam: CompiledTeamSpec;
