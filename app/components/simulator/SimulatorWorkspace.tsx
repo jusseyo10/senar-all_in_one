@@ -47,7 +47,6 @@ import {
   GuideTeamConfig,
   makeDefaultSlotGear,
   makeDefaultTeam,
-  sortHeroesOfficial,
   swapSlotHeroWithReserve,
   swapTeamPetWithReserve,
 } from "@/lib/guideCatalog";
@@ -949,14 +948,13 @@ export default function SimulatorWorkspace({
     });
   }, [savedDecks, deckBrowserTab, deckSearchQuery, heroMap]);
 
-  // Filtered hero & pet quick-assign lists (strictly sorted by sortHeroesOfficial)
-  const sortedHeroes = useMemo(() => sortHeroesOfficial(heroes), [heroes]);
+  // Filtered hero & pet quick-assign lists (preserve exact /api/heroes DB order)
   const quickAssignHeroes = useMemo(() => {
     const q = quickAssignQuery.trim().toLowerCase();
-    return sortedHeroes.filter(
+    return heroes.filter(
       (h) => !q || h.name.toLowerCase().includes(q) || h.role.toLowerCase().includes(q),
     );
-  }, [sortedHeroes, quickAssignQuery]);
+  }, [heroes, quickAssignQuery]);
 
   const quickAssignPets = useMemo(() => {
     const q = petAssignQuery.trim().toLowerCase();
@@ -2852,10 +2850,10 @@ export default function SimulatorWorkspace({
           </div>
         </div>
 
-        {/* Hero Horizontal Portrait Strip (~12 visible across FHD, sorted by sortHeroesOfficial, wheel -> horizontal scroll) */}
+        {/* Hero Horizontal Portrait Strip (exact Hero DB order, wheel -> horizontal scroll) */}
         <div className="space-y-1.5">
           <div className="text-xs font-extrabold text-slate-700">
-            영웅 선택 (등급·각성·최신순 · 마우스 휠로 가로 스크롤)
+            영웅 선택 (도감 DB 순 · 마우스 휠로 가로 스크롤)
           </div>
           <div
             ref={heroStripRef}
@@ -2872,27 +2870,28 @@ export default function SimulatorWorkspace({
                   type="button"
                   onClick={() => handleAssignHeroToSelected(h.id)}
                   title={h.name}
-                  className={`w-[106px] shrink-0 rounded-xl border-2 overflow-hidden bg-white transition flex flex-col ${
+                  className={`w-[106px] shrink-0 rounded-xl border-2 overflow-hidden bg-white/20 backdrop-blur-sm transition flex flex-col ${
                     isAssigned
                       ? "border-amber-400 ring-2 ring-amber-300/60"
-                      : "border-slate-200 hover:border-indigo-400"
+                      : "border-slate-200/80 hover:border-indigo-400"
                   }`}
                 >
-                  <div className={`w-full h-[104px] overflow-hidden ${rs.cardBg}`}>
+                  <div className="relative w-full h-[104px] overflow-hidden">
+                    <div className={`absolute inset-0 ${rs.cardBg} opacity-25 pointer-events-none`} aria-hidden="true" />
                     {h.image_path ? (
                       <img
                         src={h.image_path}
                         alt={h.name}
-                        className="w-full h-full object-cover object-top"
+                        className="relative w-full h-full object-cover object-top"
                         draggable={false}
                       />
                     ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs font-bold text-slate-500">
+                      <div className="relative w-full h-full flex items-center justify-center text-xs font-bold text-slate-500">
                         {h.name.slice(0, 3)}
                       </div>
                     )}
                   </div>
-                  <div className="w-full px-1.5 py-1.5 bg-white text-center text-xs font-extrabold text-slate-900 truncate border-t border-slate-100">
+                  <div className="w-full px-1.5 py-1.5 bg-white/70 backdrop-blur-sm text-center text-[14.5px] font-bold text-slate-900 truncate border-t border-slate-200/60">
                     {h.name}
                   </div>
                 </button>
@@ -2921,10 +2920,10 @@ export default function SimulatorWorkspace({
                   type="button"
                   onClick={() => updateSideTeam(activeSide, (t) => ({ ...t, petName: p.name }))}
                   title={p.name}
-                  className={`w-[106px] shrink-0 rounded-xl border-2 overflow-hidden bg-white transition flex flex-col ${
+                  className={`w-[106px] shrink-0 rounded-xl border-2 overflow-hidden bg-white/25 backdrop-blur-sm transition flex flex-col ${
                     isSelPet
                       ? "border-amber-400 ring-2 ring-amber-300/60"
-                      : "border-slate-200 hover:border-amber-300"
+                      : "border-slate-200/80 hover:border-amber-300"
                   }`}
                 >
                   <div className="w-full h-[92px] bg-slate-900/95 flex items-center justify-center p-1.5 overflow-hidden">
@@ -2939,7 +2938,7 @@ export default function SimulatorWorkspace({
                       <span className="text-xs font-bold text-slate-300">{p.name.slice(0, 3)}</span>
                     )}
                   </div>
-                  <div className="w-full px-1.5 py-1.5 bg-white text-center text-xs font-extrabold text-slate-900 truncate border-t border-slate-100">
+                  <div className="w-full px-1.5 py-1.5 bg-white/75 backdrop-blur-sm text-center text-[14.5px] font-bold text-slate-900 truncate border-t border-slate-200/60">
                     {p.name}
                   </div>
                 </button>
