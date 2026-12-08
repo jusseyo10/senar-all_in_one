@@ -1,6 +1,9 @@
 ﻿"use client";
 
 import { QueueLanes } from "./QueueLanes";
+import { EffectGlossaryContext } from "./effectTooltip";
+import type { SimEffectEntry } from "@/lib/simulator/simTypes";
+const EMPTY_EFFECTS: SimEffectEntry[] = [];
 import { BuffBadge, BuffBadgeLegend } from "./BuffBadge";
 import { splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
@@ -1556,6 +1559,7 @@ export default function SimulatorWorkspace({
                 <span>[A/D] 배속</span>
               </div>
 
+              <EffectGlossaryContext.Provider value={simCatalog?.effects ?? EMPTY_EFFECTS}>
               {/* Integrated Single-Box Proportional Split Pane */}
               <div className="rounded-2xl border border-slate-300 bg-white overflow-hidden flex items-stretch shadow-sm">
                 {/* Proportional Left Simulation Column (Stage + Scrubber + Bottom Skill Bar) */}
@@ -2642,6 +2646,7 @@ export default function SimulatorWorkspace({
                   </div>
                 )}
               </div>
+              </EffectGlossaryContext.Provider>
             </div>
           )}
         </div>

@@ -2,6 +2,9 @@
 // 전투 화면 버프·디버프 아이콘 (목업 A 배지 이식, 사용자 2026-12-08). 분류 = lib/simulator/buffClass.ts
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import { abbrevBuffName, buffClassLabel } from "@/lib/simulator/buffClass";
+import { useContext, useState } from "react";
+import { createPortal } from "react-dom";
+import { EffectGlossaryContext, effectDescription, findEffect } from "./effectTooltip";
 
 const KIND_COLOR: Record<string, { bg: string; fg: string }> = {
   buff: { bg: "#ddf4ff", fg: "#0969da" },
@@ -40,9 +43,16 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
   const title = `${b.name}${b.valueText ? ` ${b.valueText}` : ""} · ${buffClassLabel(b)}${
     b.duration === "turn" ? ` · ${b.turns}턴 남음` : ""
   }${countTxt ? ` · 남은 ${countTxt}` : ""}${b.stacks ? ` · ${b.stacks}중첩` : ""}${b.check ? " · 해제가능인데 턴 제한 없음(엔진·DB 확인 필요)" : ""}`;
+  const glossary = useContext(EffectGlossaryContext);
+  const [tip, setTip] = useState<{ x: number; y: number } | null>(null);
+  const eff = tip ? findEffect(glossary, b.name) : null;
   return (
     <span
-      title={title}
+      onMouseEnter={(e) => {
+        const r = e.currentTarget.getBoundingClientRect();
+        setTip({ x: r.left, y: r.bottom });
+      }}
+      onMouseLeave={() => setTip(null)}
       style={style}
       className="inline-flex items-center gap-[3px] text-[12px] leading-[18px] px-1.5 rounded-[5px] border whitespace-nowrap max-w-full font-semibold"
     >
@@ -62,6 +72,31 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
         </span>
       )}
       {b.undispellable && <Lock />}
+      {tip &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            style={{ left: Math.max(8, Math.min(tip.x, window.innerWidth - 328)), top: tip.y + 6 }}
+            className="fixed z-[100] w-[320px] rounded-lg border border-slate-300 bg-white shadow-xl p-2.5 text-[11px] leading-relaxed text-slate-700 pointer-events-none"
+          >
+            <div className="font-extrabold text-slate-900 text-[12px]">
+              {b.name}
+              {b.valueText ? ` ${b.valueText}` : ""}
+            </div>
+            <div className="text-[10px] font-bold text-slate-500 mb-1">{title.slice(title.indexOf(" · ") + 3)}</div>
+            {eff ? (
+              <>
+                {eff.name.replace(/[\[\]]/g, "") !== b.name && (
+                  <div className="text-[10px] text-slate-400">효과 사전: {eff.name}</div>
+                )}
+                <div className="whitespace-pre-wrap">{effectDescription(eff, b.valueText)}</div>
+              </>
+            ) : (
+              <div className="text-slate-400">효과 사전에 설명이 없어요.</div>
+            )}
+          </div>,
+          document.body,
+        )}
     </span>
   );
 }
