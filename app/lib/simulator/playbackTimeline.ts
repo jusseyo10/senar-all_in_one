@@ -60,7 +60,7 @@ export interface PlaybackTimeline {
 
 export const POPUP_LIFETIME_SEC = 2.0;
 export const POPUP_UNIT_STAGGER_SEC = 0.3;
-export const SKILL_CUTIN_DURATION_SEC = 4.0;
+export const SKILL_CUTIN_DURATION_SEC = 3.0;
 export const VISUAL_MICRO_STEP_SEC = 0.05;
 
 export interface DotHotPopup {
@@ -209,7 +209,8 @@ function computeImpactStartSec(seg: TimelineSegment): number {
     return seg.startSec + seg.cutInDurationSec;
   }
   if (seg.durationSec <= 0.05) return seg.endSec;
-  return seg.startSec + Math.min(0.35, seg.durationSec * 0.25);
+  // Basic / counter / unnamed hit (1.5s): 1.0s motion + 0.5s damage
+  return seg.startSec + Math.min(1.0, seg.durationSec * 0.67);
 }
 
 function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
@@ -219,9 +220,10 @@ function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
   return log.title.includes(u.name);
 }
 
-function shouldHaveMicroStep(log: BattleEventLog): boolean {
-  if (log.kind === "init" || log.kind === "end" || log.kind === "turn_start") return false;
-  return true;
+function isPreAttributeBlock(log: BattleEventLog, insideSkillWindow = false): boolean {
+  if (log.kind === "pre_passive") return true;
+  if (insideSkillWindow && (log.kind === "declare" || log.kind === "skill")) return true;
+  return false;
 }
 
 function extractCutInSubtitle(log: BattleEventLog): string | undefined {
@@ -232,7 +234,7 @@ function extractCutInSubtitle(log: BattleEventLog): string | undefined {
 }
 
 function isPreElapsedLog(log: BattleEventLog): boolean {
-  if (log.kind === "dot" || log.kind === "hot" || log.kind === "cc_skip") return true;
+  if (log.kind === "dot" || log.kind === "hot") return true;
   if (
     log.kind === "survival" &&
     /(?:부활|불굴|불사)/.test(log.title) &&
@@ -281,11 +283,13 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     if (delta > 0.0001) {
       if (isPreElapsedLog(log)) {
         durations[i] += delta;
+      } else if (log.kind === "cc_skip") {
+        // CC skip takes 0s visual duration
       } else if (bestActionIdx >= 0) {
         durations[bestActionIdx] += delta;
         bestActionIdx = -1;
         bestActionPrio = 0;
-      } else {
+      } else if (actionPriority(log) > 0) {
         durations[i] += delta;
       }
     }
@@ -361,7 +365,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const dmgSet = new Set(dmgIndices);
     const preIndices: number[] = [];
     for (let m = winStart; m <= winEnd; m++) {
-      if (!dmgSet.has(m) && shouldHaveMicroStep(logs[m])) {
+      if (!dmgSet.has(m) && isPreAttributeBlock(logs[m], true)) {
         preIndices.push(m);
       }
     }
@@ -369,8 +373,12 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const K = dmgIndices.length;
     const P = preIndices.length;
     const preSec = P * VISUAL_MICRO_STEP_SEC;
+    // Cut-in reduced by 1.0s (4.0 -> 3.0 base) WITHOUT lengthening the damage block:
+    // normal skill damage stays (1.0 - preSec) for K=1 / (2.0 - preSec) for K=2;
+    // awakening damage stays (2.0 - preSec) for K=1 / (3.0 - preSec) for K=2.
     const cutInSec = Math.max(1.0, SKILL_CUTIN_DURATION_SEC - Math.max(0, K - 1) * 1.0);
-    const remDmg = Math.max(0.3, budget - cutInSec - preSec);
+    const baseDamageAnchor = Math.max(1.0, 4.0 - Math.max(0, K - 1) * 1.0);
+    const remDmg = Math.max(0.3, budget - baseDamageAnchor - preSec);
 
     // Redistribute budget across [winStart .. winEnd]
     for (let m = winStart; m <= winEnd; m++) {
@@ -398,8 +406,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   }
 
   // Pass 2: Build contiguous, monotonic segments from attributed durations.
-  // Give zero-delta micro-blocks (pre_passive, declare, buff/debuff/cc micro-ops, death, etc.)
-  // a crisp 0.05s visual step so they advance smoothly instead of piling up at 0.00s.
+  // Only mentioned blocks consume visual time (0.05s for pre_passive / skill pre-blocks; 0s for start/end/turn_tick/death/skip/info logs).
   let cursor = 0;
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
@@ -407,7 +414,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const durationSec =
       rawDur > 0.0001
         ? Math.round(rawDur * 1000) / 1000
-        : shouldHaveMicroStep(log)
+        : isPreAttributeBlock(log, false)
           ? VISUAL_MICRO_STEP_SEC
           : 0;
     const startSec = Math.round(cursor * 1000) / 1000;
