@@ -18,6 +18,10 @@ export interface TimelineSegment {
   endSec: number;
   durationSec: number;
   log: BattleEventLog;
+  /** Exact per-skill cut-in duration in seconds (`max(1, 4 - (K - 1))` for named skills) */
+  cutInDurationSec?: number;
+  /** Skill metadata for the cut-in banner (preserved even if the first damage block in a multi-damage skill is a pre-damage log) */
+  cutInSkillMeta?: BattleEventLog["skillMeta"];
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
   deferredDeathUnitIds?: Set<string>;
 }
@@ -197,11 +201,13 @@ function resolveDefenderUnitId(log: BattleEventLog, defenderName: string): strin
 }
 
 function hasSkillCutIn(seg: TimelineSegment): boolean {
-  return Boolean(seg.log.skillMeta?.isCutInSkill) && seg.durationSec >= 4.5;
+  return (seg.cutInDurationSec ?? 0) > 0;
 }
 
 function computeImpactStartSec(seg: TimelineSegment): number {
-  if (hasSkillCutIn(seg)) return seg.startSec + SKILL_CUTIN_DURATION_SEC;
+  if (seg.cutInDurationSec && seg.cutInDurationSec > 0) {
+    return seg.startSec + seg.cutInDurationSec;
+  }
   if (seg.durationSec <= 0.05) return seg.endSec;
   return seg.startSec + Math.min(0.35, seg.durationSec * 0.25);
 }
@@ -293,6 +299,104 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     }
   }
 
+  // Pass 1.5: Exact skill budget allocation (5.0s normal skill / 6.0s awakening).
+  // For each named skill (`isCutInSkill`) with budget B >= 4.5:
+  //   - P = count of 0.05s pre/non-damage micro-blocks in its contiguous skill window (preSec = P * 0.05)
+  //   - K = count of damage blocks belonging to that skill cast (K >= 1)
+  //   - cutInSec = max(1.0, 4.0 - max(0, K - 1) * 1.0)
+  //   - remDmg = max(0.3, B - cutInSec - preSec)
+  //   - If K === 1: dmg[0] gets cutInSec + remDmg
+  //   - If K >= 2: dmg[0..K-2] each get dEach = min(1.0, remDmg / K) (with dmg[0] also owning cutInSec),
+  //     and dmg[K-1] gets max(0.3, remDmg - dEach * (K - 1)).
+  const cutInDurations = new Array<number>(logs.length).fill(0);
+  const cutInSkillMetas = new Array<BattleEventLog["skillMeta"] | undefined>(logs.length).fill(undefined);
+  const handledSkillIndices = new Set<number>();
+
+  for (let i = 0; i < logs.length; i++) {
+    if (handledSkillIndices.has(i)) continue;
+    const log = logs[i];
+    const budget = durations[i];
+    if (!log.skillMeta?.isCutInSkill || budget < 4.5) continue;
+
+    // Find contiguous skill window [winStart .. winEnd]
+    let winStart = i;
+    while (
+      winStart > 0 &&
+      durations[winStart - 1] <= 0.0001 &&
+      !handledSkillIndices.has(winStart - 1) &&
+      logs[winStart - 1].kind !== "turn_start" &&
+      logs[winStart - 1].kind !== "init" &&
+      logs[winStart - 1].kind !== "end" &&
+      logs[winStart - 1].kind !== "death" &&
+      logs[winStart - 1].kind !== "survival"
+    ) {
+      winStart--;
+    }
+
+    let winEnd = i;
+    while (
+      winEnd + 1 < logs.length &&
+      durations[winEnd + 1] <= 0.0001 &&
+      !handledSkillIndices.has(winEnd + 1) &&
+      logs[winEnd + 1].kind !== "turn_start" &&
+      logs[winEnd + 1].kind !== "end" &&
+      logs[winEnd + 1].kind !== "death" &&
+      logs[winEnd + 1].kind !== "basic" &&
+      logs[winEnd + 1].kind !== "counter" &&
+      logs[winEnd + 1].kind !== "survival"
+    ) {
+      winEnd++;
+    }
+
+    const dmgIndices: number[] = [];
+    for (let m = winStart; m <= winEnd; m++) {
+      if (logs[m].breakdowns && logs[m].breakdowns!.length > 0) {
+        dmgIndices.push(m);
+      }
+    }
+    if (dmgIndices.length === 0) {
+      dmgIndices.push(i);
+    }
+
+    const dmgSet = new Set(dmgIndices);
+    const preIndices: number[] = [];
+    for (let m = winStart; m <= winEnd; m++) {
+      if (!dmgSet.has(m) && shouldHaveMicroStep(logs[m])) {
+        preIndices.push(m);
+      }
+    }
+
+    const K = dmgIndices.length;
+    const P = preIndices.length;
+    const preSec = P * VISUAL_MICRO_STEP_SEC;
+    const cutInSec = Math.max(1.0, SKILL_CUTIN_DURATION_SEC - Math.max(0, K - 1) * 1.0);
+    const remDmg = Math.max(0.3, budget - cutInSec - preSec);
+
+    // Redistribute budget across [winStart .. winEnd]
+    for (let m = winStart; m <= winEnd; m++) {
+      handledSkillIndices.add(m);
+      durations[m] = 0;
+    }
+    for (const m of preIndices) {
+      durations[m] = VISUAL_MICRO_STEP_SEC;
+    }
+
+    cutInDurations[dmgIndices[0]] = cutInSec;
+    cutInSkillMetas[dmgIndices[0]] = log.skillMeta;
+    if (K === 1) {
+      durations[dmgIndices[0]] = cutInSec + remDmg;
+    } else {
+      const dEach = Math.min(1.0, remDmg / K);
+      let dmgAssigned = 0;
+      for (let k = 0; k < K - 1; k++) {
+        const d = Math.round(dEach * 1000) / 1000;
+        durations[dmgIndices[k]] = (k === 0 ? cutInSec : 0) + d;
+        dmgAssigned += d;
+      }
+      durations[dmgIndices[K - 1]] = Math.max(0.3, Math.round((remDmg - dmgAssigned) * 1000) / 1000);
+    }
+  }
+
   // Pass 2: Build contiguous, monotonic segments from attributed durations.
   // Give zero-delta micro-blocks (pre_passive, declare, buff/debuff/cc micro-ops, death, etc.)
   // a crisp 0.05s visual step so they advance smoothly instead of piling up at 0.00s.
@@ -315,6 +419,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       endSec,
       durationSec,
       log,
+      cutInDurationSec: cutInDurations[i] > 0 ? cutInDurations[i] : undefined,
+      cutInSkillMeta: cutInSkillMetas[i],
     });
     stepTimeSec.set(log.stepIdx, endSec);
 
@@ -606,12 +712,13 @@ export function sampleTimelineAt(
       ? clamp01((playheadSec - seg.startSec) / seg.durationSec)
       : 1;
 
-  const cutInEnabled = hasSkillCutIn(seg);
-  const cutInEndSec = seg.startSec + SKILL_CUTIN_DURATION_SEC;
+  const segCutInSec = seg.cutInDurationSec ?? 0;
+  const cutInEnabled = segCutInSec > 0;
+  const cutInEndSec = seg.startSec + segCutInSec;
   const isCutInActive =
     cutInEnabled && playheadSec >= seg.startSec && playheadSec < cutInEndSec;
   const cutInProgress = cutInEnabled
-    ? clamp01((playheadSec - seg.startSec) / SKILL_CUTIN_DURATION_SEC)
+    ? clamp01((playheadSec - seg.startSec) / segCutInSec)
     : 0;
 
   // Interpolate unit HP, shield, awakening gauge, and cooldowns
@@ -738,14 +845,18 @@ export function sampleTimelineAt(
       actorName: currLog.actorName,
       actorSide: currLog.actorSide,
       actorUnitId: extractUnitIdFromLog(currLog),
-      skillName: currLog.skillMeta?.skillName ?? extractSkillName(currLog),
-      isAwakening: aw,
+      skillName: (seg.cutInSkillMeta ?? currLog.skillMeta)?.skillName ?? extractSkillName(currLog),
+      isAwakening: aw || (seg.cutInSkillMeta?.skillSlot === "awakening"),
       isSkill,
       isBasicOrCounter,
       isSurvival,
       isCutInActive,
       cutInProgress,
-      cutInSubtitle: cutInEnabled ? extractCutInSubtitle(currLog) : undefined,
+      cutInSubtitle: cutInEnabled
+        ? ((seg.cutInSkillMeta ?? currLog.skillMeta)?.effectTitles?.length
+            ? (seg.cutInSkillMeta ?? currLog.skillMeta)!.effectTitles.join(", ")
+            : extractCutInSubtitle(currLog))
+        : undefined,
       title: currLog.title,
       detail: currLog.detail,
       progress,
