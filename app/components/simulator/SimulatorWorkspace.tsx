@@ -209,7 +209,7 @@ export default function SimulatorWorkspace({
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   };
-  const [sidePaneTab, setSidePaneTab] = useState<"log" | "state">("log");
+  const [sidePaneTab, setSidePaneTab] = useState<"log" | "state">("state");
 
   // Battle Setup State
   const [modePreset, setModePreset] = useState<"gw_3v3" | "arena_5v5" | "custom_nvm">("gw_3v3");
