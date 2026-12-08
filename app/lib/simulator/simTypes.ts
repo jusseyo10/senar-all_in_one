@@ -76,7 +76,9 @@ export interface SimTuningConfig {
   dtBasicSec: number;
   /** Real-time cooldown seconds elapsed when basic attack is skipped by CC */
   dtSkipSec: number;
-  /** Real-time cooldown seconds elapsed per skill cast */
+  /** Real-time cooldown seconds elapsed per skill1 cast */
+  dtSkill1Sec: number;
+  /** Real-time cooldown seconds elapsed per skill2 / default skill cast */
   dtSkillSec: number;
   /** Real-time cooldown seconds elapsed per awakening skill cast */
   dtAwakeningSec: number;
@@ -101,6 +103,7 @@ export interface SimTuningConfig {
 export const DEFAULT_SIM_TUNING: SimTuningConfig = {
   dtBasicSec: 1.5,
   dtSkipSec: 0.1,
+  dtSkill1Sec: 4.5,
   dtSkillSec: 5.0,
   dtAwakeningSec: 6.0,
   dtDotHotSec: 0.05,

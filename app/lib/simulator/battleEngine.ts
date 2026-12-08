@@ -4233,6 +4233,8 @@ export function runNvsNBattle(params: {
             breakdowns,
             notes
           );
+          // 분할 추가 피해 블록(+1.0s)
+          elapseHook?.(1.0);
           activeEffectNotes = prevNotes;
           activeStackQueue = prevStack;
           endTransfer();
@@ -4725,7 +4727,13 @@ export function runNvsNBattle(params: {
           pushLog("pre_passive", `${caster.spec.name} 피해 무효화 증가`, `기본 공격 선언 → 피해 무효화 +${nd.basic} (${caster.nullifyHitsRemaining}/${nd.max})`, caster);
         }
       } else if (isRealSkill) {
-        elapseHook?.(skill.slot === "awakening" ? tuning.dtAwakeningSec : tuning.dtSkillSec);
+        elapseHook?.(
+          skill.slot === "awakening"
+            ? tuning.dtAwakeningSec
+            : skill.slot === "skill1"
+              ? (tuning.dtSkill1Sec ?? 4.5)
+              : tuning.dtSkillSec
+        );
       } else if (reasonTag === "passive" && skill.hits > 0) {
         elapseHook?.(tuning.dtBasicSec);
       }
@@ -6431,7 +6439,13 @@ export function runNvsNBattle(params: {
           teamAwakeningLockSkillTurns[nextSkillSide] -= 1;
         }
       }
-      elapseCooldowns(skillChoice.skill.slot === "awakening" ? tuning.dtAwakeningSec : tuning.dtSkillSec);
+      elapseCooldowns(
+        skillChoice.skill.slot === "awakening"
+          ? tuning.dtAwakeningSec
+          : skillChoice.skill.slot === "skill1"
+            ? (tuning.dtSkill1Sec ?? 4.5)
+            : tuning.dtSkillSec
+      );
       nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
     } else {
       // 사용 가능한 스킬이 없거나 예약 스킬이 쿨타임 중이면 스킬 턴을 넘기고 글로벌 쿨타임을 진행

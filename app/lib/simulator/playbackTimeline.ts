@@ -213,8 +213,8 @@ function computeImpactStartSec(seg: TimelineSegment): number {
   }
   if (seg.immediateImpact) return seg.startSec;
   if (seg.durationSec <= 0.05) return seg.endSec;
-  // Basic / counter / unnamed hit (1.5s): 1.0s motion + 0.5s damage
-  return seg.startSec + Math.min(1.0, seg.durationSec * 0.67);
+  // Basic / counter / unnamed hit (1.5s): 0.9s attack motion + 0.6s damage block
+  return seg.startSec + Math.min(0.9, seg.durationSec * 0.6);
 }
 
 function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
@@ -332,13 +332,13 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     if (!log.skillMeta?.isCutInSkill) continue;
     const isChainOrNestedCutIn = log.kind === "chain" || (log.depth ?? 0) > 0;
     const rawBudget = durations[i];
-    if (rawBudget < 4.5 && !isChainOrNestedCutIn) continue;
-    const budget =
-      rawBudget >= 4.5
-        ? rawBudget
-        : log.skillMeta.skillSlot === "awakening"
-          ? 6.0
-          : 5.0;
+    if (rawBudget < 4.0 && !isChainOrNestedCutIn) continue;
+    const isAwakeningSkill = log.skillMeta.skillSlot === "awakening" || isAwakeningLog(log);
+    const baseSkillBudget = isAwakeningSkill
+      ? 6.0
+      : log.skillMeta.skillSlot === "skill1"
+        ? 4.5
+        : 5.0;
 
     // Find contiguous skill window [winStart .. winEnd]
     let winStart = i;
@@ -393,15 +393,15 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const K = dmgIndices.length;
     const P = preIndices.length;
     const preSec = P * VISUAL_MICRO_STEP_SEC;
-    // Exact timing rules:
-    // - Awakening (`각성기`): 4.0s base cut-in (-1s per extra split damage block) + (2.0s - preSec) damage = 6.0s total.
-    // - Normal & Chain (`일반/연쇄스킬`): identical 3.0s base cut-in (-1s per extra split damage block) + (1.0s - preSec) damage (K=1) or (2.0s - preSec) (K=2).
+    // Exact calibrated timing budgets:
+    // - `skill1`: 4.5s base (3.0s cut-in + 1.5s - preSec damage) + 1.0s per extra split damage block
+    // - `skill2`: 5.0s base (3.0s cut-in + 2.0s - preSec damage) + 1.0s per extra split damage block
+    // - `awakening`: 6.0s base (4.0s cut-in + 2.0s - preSec damage) + 1.0s per extra split damage block
     // - Cut-in ALWAYS attaches to `dmgIndices[0]` and completes before any damage block (`dmg1`, `dmg2`, ...) spawns!
-    const isAwakeningSkill = log.skillMeta.skillSlot === "awakening" || isAwakeningLog(log);
+    const totalBudget = Math.max(rawBudget, baseSkillBudget + Math.max(0, K - 1) * 1.0);
     const baseCutInSec = isAwakeningSkill ? AWAKENING_CUTIN_DURATION_SEC : SKILL_CUTIN_DURATION_SEC;
     const cutInSec = Math.max(1.0, baseCutInSec - Math.max(0, K - 1) * 1.0);
-    const baseDamageAnchor = Math.max(1.0, 4.0 - Math.max(0, K - 1) * 1.0);
-    const remDmg = Math.max(0.3, budget - baseDamageAnchor - preSec);
+    const remDmg = Math.max(0.3, totalBudget - cutInSec - preSec);
 
     // Redistribute budget across [winStart .. winEnd]
     for (let m = winStart; m <= winEnd; m++) {
