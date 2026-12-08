@@ -19,7 +19,7 @@ import { dictMechanicParams, registerEffectDictionary } from "./effectSubOps";
 import { detailFor, effectDetailsOfOps } from "./effectDetail";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, customEffectStats, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { parseTargetStatusReq } from "./targetStatus";
-import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, isBelowEffectGroup, normalizeOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
+import { conditionTail, COUNT_TIMING_TRIGGERS, SURVIVAL_KINDS, opTimingKeyOf, countTimingKey, fixedWatchTiming, isBelowEffectGroup, normalizeOpTiming, watchGroupSuffix, survivalTimingKey, watchTimingKey } from "./opTiming";
 import type { OpTiming, SurvivalKind } from "./opTiming";
 
 /** 포털에서 고른 생존 후속·횟수 발동 시점을 유닛 스펙에 붙인다 (없으면 엔진 기본) */
@@ -2227,6 +2227,13 @@ function withOpRoles<T extends CompiledSkillSpec["appliedModifiers"][number] | u
   if (roles.length) Object.assign(m, { targetRoles: roles, ...(/자신\s*제외/.test(f) ? { excludeSelf: true } : {}) });
   return m;
 }
+/** 지속이 '[피격 N회]' 인 효과의 N (op 칸 durationType count 우선, 없으면 op 글) */
+function countHitsOf(pay: { durationType?: string; durationValue?: number | string }, hitsM: RegExpMatchArray | null): number | undefined {
+  if (pay.durationType === "count" && Number(pay.durationValue) > 0) return Number(pay.durationValue);
+  if (pay.durationType === "always" || (pay.durationType === "turn" && pay.durationValue)) return undefined;
+  return hitsM ? Number(hitsM[1]) : undefined;
+}
+
 function opTemplateModifier(
   op: import("./simTypes").EditableMicroOp,
   name: string,
@@ -2302,6 +2309,8 @@ function opTemplateModifier(
         : mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
       ...(t.stat === "crystal" ? { crystalHits: value } : {}),
       ...(t.extra ?? {}),
+      // '[피격 N회]' 지속 (감쇄 등, 사용자 2026-12-08): 턴 대신 피격 횟수로 사라짐. 수정 결정·악성 채무·무효화는 value 가 횟수라 따로
+      ...(countHitsOf(pay, hitsM) && !["nullify", "debt", "crystal"].includes(t.stat) ? { turns: 99, countHits: countHitsOf(pay, hitsM) } : {}),
     } as CompiledSkillSpec["appliedModifiers"][number]["mod"],
   };
 }
@@ -2743,7 +2752,8 @@ function buildWatchGroups(
       const condTexts = g.ops
         .map((o) => (o.condition && o.condition !== "즉시" ? conditionTail(o.condition) : ""))
         .filter(Boolean);
-      const condLabel = condTexts.sort((a, b) => b.length - a.length)[0] || WATCH_LABEL[g.code] || g.code;
+      // 기본 이름표의 'N회'·'N명' 은 실제 횟수로 (로그에 '자신의 기본 공격 N회 발동 시' 가 그대로 뜨던 것, 2026-12-08)
+      const condLabel = (condTexts.sort((a, b) => b.length - a.length)[0] || WATCH_LABEL[g.code] || g.code).replace(/N(회|명)/, (m, u) => (g.count ? `${g.count}${u}` : m));
       let skill: CompiledSkillSpec | undefined;
       if (pipeOps.length > 0) {
         const strip = (txt: string, cond: string) => {
@@ -2807,7 +2817,7 @@ function buildWatchGroups(
         maxPerTurn: g.ops.find((o) => o.maxPerTurn)?.maxPerTurn ?? (g.code === "on_block_count" ? 1 : undefined),
         // '자신이 행동 제어에 걸릴 시' 는 무조건 끼어들기: 줄 선 연속 발동보다 먼저 해제 (사용자 2026-12-05)
         // 부활·불사·불굴 시도 생존 후속 = 행동 정산 ① (DB Enqueue 여도, 확정 규칙 2026-12-06: 아일린·칼 헤론·카구라)
-        // 사망 시·HP N% 이하·디버프 해제 시 = 행동 정산 ③ (DB Enqueue 여도, 사용자 결정 2026-12-06). '아래 효과 부여' 묶음은 timing 이 enqueue 로 먼저 잡음
+        // 사망 시·HP N% 이하·디버프 해제 시 = 행동 정산 ②(HP N% 이하는 아래 timing 으로 ③) (DB Enqueue 여도, 사용자 결정 2026-12-06·12-08). '아래 효과 부여' 묶음은 timing 이 enqueue 로 먼저 잡음
         queueType: /^(on_(self_cc|revive|immortal|indomitable|ally_death|enemy_death|any_death|dispel)|self_death|self_hp_below)$/.test(g.code) || g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         hpPct: g.hpPct,
         // 원문이 '자신 부활 시' 가 아니라 그냥 '부활 시 X' 인 줄(선란 각성 우위·파이 6성 보호막)은 진짜 부활 때만:
@@ -2831,11 +2841,8 @@ function buildWatchGroups(
         timing: (() => {
           const v = normalizeOpTiming(opTiming[g.timingKey]);
           if (v) return v;
-          // '~시 아래 효과 부여' 묶음은 기본 별개 enqueue (사용자 규칙)
-          if (isBelowEffectGroup(sk.raw_excerpt, g.ops)) return "enqueue" as const;
-          // '권능 발동 시 X' 는 권능 보호막과 같게 그 macro op 끝난 뒤 (사용자 규칙 2026-12-05: 무효화가 같은 macro op 남은 타를 막으면 안 됨)
-          // 'HP N% 이하' 도 macro 끝 (사용자 2026-12-07: 하연 권능 → 50% 회복·보호막 → 생명력 교환 순서)
-          return g.code === "on_authority" || g.code === "self_hp_below" ? ("after_macro" as const) : undefined;
+          // 기본 시점 규칙은 opTiming.defaultWatchTiming 한 곳 (여기선 저장해 둘 1·2번 줄만: 아래 효과 부여 = EQ, 권능 후속·HP N% 이하 = 정산 ③)
+          return fixedWatchTiming(g.code, isBelowEffectGroup(sk.raw_excerpt, g.ops));
         })(),
         macroCondition: g.ops.find((o) => o.macroCondition)?.macroCondition,
         skill,

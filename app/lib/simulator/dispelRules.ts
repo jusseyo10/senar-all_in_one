@@ -18,17 +18,22 @@ export function dispelEffectName(label: string): string {
 }
 
 const NEVER_STATS = new Set(["all_immunity", "phys_immunity", "magic_immunity", "nullify"]);
+/** 고유 효과 고정 특성: 16절 편집보다 우선 */
+const FIXED_UNDISPELLABLE_STATS = new Set(["superiority"]);
 
 /** 이 효과 하나가 지금 해제 불가인지 */
 export function isUndispellableMod(
   m: { label: string; stat: string; kind?: string; undispellable?: boolean; maxStacks?: number },
   rules: Record<string, string> | undefined
 ): boolean {
+  // 고유 효과는 특성 고정 (사용자 2026-12-08): 우위 = 해제불가 턴제. (독 축적은 중첩형이라 아래 중첩형 규칙으로 해제불가)
+  if (FIXED_UNDISPELLABLE_STATS.has(m.stat)) return true;
   const r = rules?.[dispelEffectName(m.label)];
   if (r === "dispellable") return NEVER_STATS.has(m.stat);
   if (r === "undispellable") return true;
   if (m.undispellable) return true;
-  // 중첩형 버프 (디버프 중첩은 기본 해제 가능 — 필요하면 16절에서 바꿈)
-  if ((m.maxStacks ?? 1) > 1 && (m.kind === "buff" || m.kind === "hot")) return true;
+  // 중첩형 = 해제불가 (버프·디버프 모두, 사용자 2026-12-08: 방어력 감소·받는 회복량 감소 중첩도 해제불가).
+  // 지속 피해(출혈 등)는 하나하나 따로 걸리는 효과라 중첩형이 아님
+  if ((m.maxStacks ?? 1) > 1 && m.kind !== "dot") return true;
   return false;
 }

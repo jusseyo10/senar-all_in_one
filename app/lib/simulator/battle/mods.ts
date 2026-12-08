@@ -250,6 +250,17 @@ export function installMods(ctx: BattleContext): void {
       if (target.fifoMods.filter((m) => m.stat === "mana_backflow").length >= cap) return false;
       tpl = { ...tpl, key: `mana_backflow_${modSeq.n}`, maxStacks: 1 };
     }
+    // 운명의 실·마력 고치 (사용자 2026-12-08): 적중마다 따로 얻는 해제 가능한 턴제 버프 하나씩 (중첩형 아님, 각자 남은 턴)
+    if (tpl.stat === "collect_stack") tpl = { ...tpl, key: `${tpl.key}#${modSeq.n}`, maxStacks: 1 };
+    // 혼란 [타격 N회] (사용자 2026-12-08): 걸릴 때마다 남은 타격 횟수가 더해짐 (따로 아이콘이 아니라 하나에 누적)
+    if (tpl.stat === "confusion") {
+      const cur = target.fifoMods.find((m) => m.stat === "confusion");
+      if (cur) {
+        cur.value += tpl.value;
+        cur.sourceUnitId = sourceUnitId;
+        return true;
+      }
+    }
     const defaultMaxStacks =
       tpl.stat === "bomb"
         ? 3
@@ -265,6 +276,7 @@ export function installMods(ctx: BattleContext): void {
           (m.maxStacks ?? 1) === 1 &&
           tpl.stat !== "shield" &&
           tpl.stat !== "mana_backflow" &&
+          tpl.stat !== "collect_stack" &&
           tpl.kind !== "dot" &&
           tpl.kind !== "cc")
     );
@@ -282,6 +294,13 @@ export function installMods(ctx: BattleContext): void {
         existing.label = tpl.label;
         existing.value = tpl.value;
         existing.turnsRemaining = tpl.turns;
+        if (tpl.countHits) {
+          existing.countLeft = tpl.countHits;
+          existing.countBasis = "hit";
+        } else if (existing.countLeft !== undefined) {
+          existing.countLeft = undefined;
+          existing.countBasis = undefined;
+        }
         existing.sourceUnitId = sourceUnitId;
       }
       syncUnitMaxHp(target);
@@ -312,6 +331,7 @@ export function installMods(ctx: BattleContext): void {
       crystalFixedDmg: tpl.crystalFixedDmg,
       crystalCdIncSec: tpl.crystalCdIncSec,
       auraFixedAtkPct: tpl.auraFixedAtkPct,
+      ...(tpl.countHits ? { countLeft: tpl.countHits, countBasis: "hit" as const } : {}),
     });
     syncUnitMaxHp(target);
     ctx.syncUnitImmortalityAndImmunity(target);

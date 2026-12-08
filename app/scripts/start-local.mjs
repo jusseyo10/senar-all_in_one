@@ -323,6 +323,8 @@ const extraMigrations = [
   { marker: ".seeded-v84", file: "0062_op_only_fields.sql", msg: "엔진이 op 만 읽도록 op 칸(초월 쿨타임·중첩 소모·쿨 감소 대상 등)을 채웁니다 (v84)..." },
   { marker: ".seeded-v85", file: "0063_op_effect_details.sql", msg: "스킬 부가효과 상세 수치를 op 칸(payload.detail)으로 옮깁니다 (v85)..." },
   { marker: ".seeded-v86", file: "0064_name_hardcode_to_db.sql", msg: "표식 발동 효과·루시 신내림 사용 조건·펫 응원 키를 DB 로 옮깁니다 (v86)..." },
+  { marker: ".seeded-v87", file: "0065_judas_awakened_single_macro.sql", msg: "쥬다스 각성 최후의 권좌 op 를 macro 1개로 합칩니다 (v87)..." },
+  { marker: ".seeded-v88", file: "0066_macro_groups_single.sql", msg: "macro op 나누기를 정리합니다 (스킬 1개 = macro 1개, 사용자 확인 스킬만 나눔, v88)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);

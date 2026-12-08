@@ -1,5 +1,6 @@
 "use client";
 
+import { buffClassLabel, classifyFifoBadge } from "@/lib/simulator/buffClass";
 import React from "react";
 import { formationCounts } from "../../lib/guideCatalog";
 import type {
@@ -755,7 +756,11 @@ export default function BattleStage25D({
                 {t.label}
               </span>
             ))}
-            {u.fifoBadges.slice(0, 2).map((b, idx) => (
+            {u.fifoBadges.slice(0, 2).map((b, idx) => {
+              // 턴 표시는 턴제만 (예전엔 상시 효과도 9997 같은 숫자가 붙었음). 분류 = lib/simulator/buffClass.ts
+              const v = classifyFifoBadge(b);
+              const tail = v.turns ?? (v.countLeft !== undefined ? `[${v.countLeft}]` : v.stacks !== undefined ? `×${v.stacks}` : "");
+              return (
               <span
                 key={`${b.label}-${idx}`}
                 className={`px-1.5 py-0.5 rounded text-xs font-bold leading-none shadow-sm ${
@@ -765,12 +770,13 @@ export default function BattleStage25D({
                       ? "bg-rose-700 text-white"
                       : "bg-emerald-700 text-white"
                 }`}
-                title={`${b.label}${b.valueText ? ` (${b.valueText})` : ""} · ${b.turns}턴`}
+                title={`${b.label}${b.valueText ? ` (${b.valueText})` : ""} · ${buffClassLabel(v)}${v.turns !== undefined ? ` · ${v.turns}턴` : ""}`}
               >
                 {b.label.slice(0, 3)}
-                {b.turns > 0 ? b.turns : ""}
+                {tail}
               </span>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

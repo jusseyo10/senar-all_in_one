@@ -122,8 +122,8 @@ export class Battle {
     /**
      * 행동 정산 (사용자 규칙 2026-12-06): 한 행동(자기 차례 기본 공격·스킬, 연속 발동·조건 발동·추가타·반격 등 끼어든 행동 하나하나)
      * 중에 생긴 반응은 바로 하지 않고 이 묶음에 모았다가, 그 행동이 끝난 직후 한꺼번에 큐 맨 앞(IRQ)에 올린다.
-     * 묶음 안 순서: ① 생존 후속(부활 실행·부활/불사/불굴 시 발동·CC 걸릴 시) ② 공격 쪽 후속(연속 발동) ③ 상태 변화 반응
-     * (아군·적군 사망 시, HP N% 이하 등). 같은 칸은 속공 높은 순 → 진형 순. 묶음에서 나온 일도 각자 하나의 행동이라
+     * 묶음 안 순서(사용자 2026-12-08): ① 생존 후속(부활 실행·부활/불사/불굴 시 발동·자신 사망 시·CC 걸릴 시) ② 사망·상태 변화 반응
+     * (아군·적군 사망 시 등) ③ HP N% 이하·권능 후속(생명력 교환 등) ④ 공격 쪽 후속(연속 발동·처치 시). 같은 칸은 속공 높은 순 → 진형 순. 묶음에서 나온 일도 각자 하나의 행동이라
      * 거기서 생긴 반응(파생 IRQ)은 다시 맨 위로. 'N회 발동/적중당할 시'·반격·엄호·협공·'발동 시 아래 효과'는 EQ(맨 뒤).
      */
     ctx.queue.actionBatch = [];
@@ -136,6 +136,7 @@ export class Battle {
     ctx.queue.activeStackQueue = null;
     // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
     ctx.queue.currentMacroEnd = null;
+    ctx.queue.laterDamageInAction = false;
     ctx.queue.currentSkillEnd = null;
     ctx.queue.activeInterruptQueue = null;
     ctx.queue.activePostQueue = null;
