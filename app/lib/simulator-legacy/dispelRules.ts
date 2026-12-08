@@ -33,7 +33,8 @@ export function isUndispellableMod(
   if (r === "dispellable") return NEVER_STATS.has(m.stat);
   if (r === "undispellable") return true;
   if (m.undispellable) return true;
-  // 중첩형 버프 (디버프 중첩은 기본 해제 가능 — 필요하면 16절에서 바꿈)
-  if ((m.maxStacks ?? 1) > 1 && (m.kind === "buff" || m.kind === "hot")) return true;
+  // 중첩형 = 해제불가 (버프·디버프 모두, 사용자 2026-12-08: 방어력 감소·받는 회복량 감소 중첩도 해제불가).
+  // 지속 피해(출혈 등)는 하나하나 따로 걸리는 효과라 중첩형이 아님
+  if ((m.maxStacks ?? 1) > 1 && m.kind !== "dot") return true;
   return false;
 }
