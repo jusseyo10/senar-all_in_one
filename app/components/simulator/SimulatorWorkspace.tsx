@@ -176,7 +176,36 @@ export default function SimulatorWorkspace({
 
   // Workspace Sub-Tabs: 덱 편성 | 템 편성 | 시뮬레이션 | 통계
   const [workspaceTab, setWorkspaceTab] = useState<"deck" | "gear" | "replay" | "montecarlo">("deck");
-  const [showSidePane, setShowSidePane] = useState<boolean>(false);
+  // 로그 패널: 기본 펼침, 폭은 가운데 손잡이로 끌어서 조절(사용자 2026-12-08), 마지막 폭은 브라우저에 저장
+  const [showSidePane, setShowSidePane] = useState<boolean>(true);
+  const [sidePaneWidth, setSidePaneWidth] = useState<number>(680);
+  useEffect(() => {
+    const v = Number(window.localStorage.getItem("sim.sidePaneWidth"));
+    if (v >= 360 && v <= 2000) setSidePaneWidth(v);
+  }, []);
+  const startSidePaneResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidePaneWidth;
+    const box = (e.currentTarget.parentElement as HTMLElement | null)?.getBoundingClientRect();
+    const maxW = Math.max(360, (box?.width ?? 1600) - 420);
+    let last = startW;
+    const move = (ev: PointerEvent) => {
+      last = Math.min(maxW, Math.max(360, startW + (startX - ev.clientX)));
+      setSidePaneWidth(last);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.localStorage.setItem("sim.sidePaneWidth", String(Math.round(last)));
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
   const [sidePaneTab, setSidePaneTab] = useState<"log" | "state">("log");
 
   // Battle Setup State
@@ -1635,7 +1664,23 @@ export default function SimulatorWorkspace({
 
                 {/* Integrated Proportional Right-Side Split Panel (No blur, flush inside same outer box) */}
                 {showSidePane && (
-                  <div className="w-[500px] xl:w-[560px] shrink-0 border-l border-slate-200 bg-white flex flex-col max-h-[900px] overflow-hidden">
+                  <div
+                    onPointerDown={startSidePaneResize}
+                    onDoubleClick={() => {
+                      setSidePaneWidth(680);
+                      window.localStorage.removeItem("sim.sidePaneWidth");
+                    }}
+                    title="끌어서 로그 패널 폭 조절 (두 번 누르면 기본 폭)"
+                    className="w-2 shrink-0 cursor-col-resize bg-slate-100 hover:bg-indigo-200 active:bg-indigo-300 border-l border-slate-200 flex items-center justify-center group"
+                  >
+                    <div className="w-0.5 h-10 rounded bg-slate-400 group-hover:bg-indigo-500" />
+                  </div>
+                )}
+                {showSidePane && (
+                  <div
+                    style={{ width: sidePaneWidth }}
+                    className="shrink-0 bg-white flex flex-col max-h-[900px] overflow-hidden"
+                  >
                     <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-slate-50 border-b border-slate-200">
                       <div className="flex items-center gap-1.5">
                         <button
