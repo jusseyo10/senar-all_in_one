@@ -444,6 +444,7 @@ export default function BattleStage25D({
     recentHitPopups,
     recentDotHotPopups,
     playheadSec,
+    totalDurationSec,
     turn,
     hudTurn,
     basicPips,
@@ -495,6 +496,9 @@ export default function BattleStage25D({
           .sort((a, b) => (b.liveStats?.speed ?? 0) - (a.liveStats?.speed ?? 0));
 
   const remainingClockSec = Math.max(0, timeoutSec - playheadSec);
+  // 시간 초과 (사용자 2026-12-08): 시계가 0초가 돼도 재생은 끝나지 않음. 엔진은 차례가 끝날 때 시간 초과를 판정하므로
+  // 마지막 스킬·평타 차례가 끝날 때까지 시계는 00:00 에 두고 '시간 초과' 를 띄운 채 남은 애니메이션을 끝까지 재생
+  const isOvertime = playheadSec >= timeoutSec - 0.0005;
   const showCutIn = actionCue.isCutInActive && Boolean(actionCue.actorName);
   const isLungeWindow =
     !showCutIn &&
@@ -861,10 +865,23 @@ export default function BattleStage25D({
           )}
 
           {/* Center Countdown Clock */}
-          <div className="px-4 py-1.5 rounded-xl bg-slate-950 border-2 border-amber-300/80 shadow-[0_0_16px_rgba(0,0,0,0.65)] text-center shrink-0">
-            <div className="text-2xl lg:text-3xl font-black text-white tracking-wider tabular-nums leading-none">
+          <div
+            className={`relative px-4 py-1.5 rounded-xl bg-slate-950 border-2 shadow-[0_0_16px_rgba(0,0,0,0.65)] text-center shrink-0 ${
+              isOvertime ? "border-rose-500" : "border-amber-300/80"
+            }`}
+          >
+            <div
+              className={`text-2xl lg:text-3xl font-black tracking-wider tabular-nums leading-none ${
+                isOvertime ? "text-rose-400" : "text-white"
+              }`}
+            >
               {formatClock(remainingClockSec)}
             </div>
+            {isOvertime && (
+              <div className="absolute left-1/2 -translate-x-1/2 top-full mt-1 whitespace-nowrap px-2 py-0.5 rounded-md bg-rose-600 text-white text-[11px] font-black tracking-wide shadow animate-pulse">
+                {playheadSec >= totalDurationSec - 0.01 ? "시간 초과" : "시간 초과 · 마지막 차례 마무리 중"}
+              </div>
+            )}
           </div>
 
           {/* Enemy Leader Portrait */}

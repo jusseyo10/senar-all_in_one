@@ -692,6 +692,8 @@ export interface UnitMiniSnapshot {
   }>;
   fifoBadges: Array<{
     label: string;
+    /** 건 영웅 unitId */
+    sourceUnitId?: string;
     valueText?: string;
     kind: FifoModifier["kind"];
     turns: number;
@@ -729,6 +731,10 @@ export interface BattleEffectNote {
 export interface QueueOpTraceItem {
   label: string;
   source: "stage0" | "declare" | "interrupt" | "enqueue";
+  /** 행동 정산 칸 (1 생존 후속 · 2 사망·상태 반응 · 3 HP N% 이하·권능 후속 · 4 연속 발동·처치 시) */
+  tier?: number;
+  /** 끼어든 추가 행동의 자기 적재(내부 큐): 그 안에 든 항목 */
+  scope?: QueueOpTraceItem[];
 }
 
 export interface BattleEventLog {

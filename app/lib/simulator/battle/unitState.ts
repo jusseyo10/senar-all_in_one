@@ -174,6 +174,8 @@ export function buildSnapshot(units: UnitState[], dispelRules?: Record<string, s
         const ruleUndisp = isUndispellableMod(m, dispelRules);
         return {
           label: m.label,
+          // 건 영웅 (화면 설명 창이 그 영웅 스킬의 효과 수치를 찾는 데 씀)
+          sourceUnitId: m.sourceUnitId,
           valueText: formatModValueText(m.stat, m.value, m.stacks),
           kind: m.kind,
           turns: m.turnsRemaining,

@@ -1,7 +1,10 @@
 ﻿"use client";
 
-import { BuffBadge, BuffBadgeLegend } from "./BuffBadge";
-import { unitBuffBadges } from "@/lib/simulator/buffClass";
+import { QueueLanes } from "./QueueLanes";
+import { EffectGlossaryContext } from "./effectTooltip";
+import { BuffBadge, BuffBadgeLegend, PetBadge } from "./BuffBadge";
+import { splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
+import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
@@ -174,8 +177,37 @@ export default function SimulatorWorkspace({
 
   // Workspace Sub-Tabs: 덱 편성 | 템 편성 | 시뮬레이션 | 통계
   const [workspaceTab, setWorkspaceTab] = useState<"deck" | "gear" | "replay" | "montecarlo">("deck");
-  const [showSidePane, setShowSidePane] = useState<boolean>(false);
-  const [sidePaneTab, setSidePaneTab] = useState<"log" | "state">("log");
+  // 로그 패널: 기본 펼침, 폭은 가운데 손잡이로 끌어서 조절(사용자 2026-12-08), 마지막 폭은 브라우저에 저장
+  const [showSidePane, setShowSidePane] = useState<boolean>(true);
+  const [sidePaneWidth, setSidePaneWidth] = useState<number>(680);
+  useEffect(() => {
+    const v = Number(window.localStorage.getItem("sim.sidePaneWidth"));
+    if (v >= 360 && v <= 2000) setSidePaneWidth(v);
+  }, []);
+  const startSidePaneResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = sidePaneWidth;
+    const box = (e.currentTarget.parentElement as HTMLElement | null)?.getBoundingClientRect();
+    const maxW = Math.max(360, (box?.width ?? 1600) - 420);
+    let last = startW;
+    const move = (ev: PointerEvent) => {
+      last = Math.min(maxW, Math.max(360, startW + (startX - ev.clientX)));
+      setSidePaneWidth(last);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.localStorage.setItem("sim.sidePaneWidth", String(Math.round(last)));
+    };
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+  const [sidePaneTab, setSidePaneTab] = useState<"log" | "state">("state");
 
   // Battle Setup State
   const [modePreset, setModePreset] = useState<"gw_3v3" | "arena_5v5" | "custom_nvm">("gw_3v3");
@@ -720,6 +752,20 @@ export default function SimulatorWorkspace({
       return null;
     }
   }, [simCatalog, allyTeam, enemyTeam, allyMaxSize, enemyMaxSize, controlMode]);
+
+  const glossaryCtx = useMemo(
+    () => ({
+      effects: simCatalog?.effects ?? [],
+      heroes: simCatalog?.heroes ?? [],
+      pets: simCatalog?.pets ?? [],
+      petLevels: Object.fromEntries(
+        [compiledPair?.compiledAlly, compiledPair?.compiledEnemy]
+          .filter((t): t is NonNullable<typeof t> => Boolean(t?.petName))
+          .map((t) => [t.petName, t.petSkillLevel]),
+      ) as Record<string, number>,
+    }),
+    [simCatalog, compiledPair],
+  );
 
   const handleRunSingleBattle = (customSeed?: number) => {
     if (!compiledPair) return;
@@ -1525,6 +1571,7 @@ export default function SimulatorWorkspace({
                 <span>[A/D] 배속</span>
               </div>
 
+              <EffectGlossaryContext.Provider value={glossaryCtx}>
               {/* Integrated Single-Box Proportional Split Pane */}
               <div className="rounded-2xl border border-slate-300 bg-white overflow-hidden flex items-stretch shadow-sm">
                 {/* Proportional Left Simulation Column (Stage + Scrubber + Bottom Skill Bar) */}
@@ -1541,7 +1588,16 @@ export default function SimulatorWorkspace({
                     enemyTeamSpeed={playbackFrame.units
                       .filter((u) => u.side === "enemy" && u.alive)
                       .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0)}
-                    timeoutSec={DEFAULT_SIM_TUNING.timeoutSec}
+                    timeoutSec={
+                      // 엔진과 같은 기준: 한쪽이라도 4명 이상이면 5대5 시간 300초 (battle.ts bigTeam)
+                      Math.max(
+                        ...(["ally", "enemy"] as const).map(
+                          (sd) => (battleResult?.logs[0]?.snapshot ?? []).filter((u) => u.side === sd).length,
+                        ),
+                      ) > 3
+                        ? 300
+                        : DEFAULT_SIM_TUNING.timeoutSec
+                    }
                     playbackSpeed={playbackSpeed}
                     onChangeSpeed={setPlaybackSpeed}
                     selectedUnitId={selectedStageUnitId}
@@ -1624,7 +1680,23 @@ export default function SimulatorWorkspace({
 
                 {/* Integrated Proportional Right-Side Split Panel (No blur, flush inside same outer box) */}
                 {showSidePane && (
-                  <div className="w-[500px] xl:w-[560px] shrink-0 border-l border-slate-200 bg-white flex flex-col max-h-[900px] overflow-hidden">
+                  <div
+                    onPointerDown={startSidePaneResize}
+                    onDoubleClick={() => {
+                      setSidePaneWidth(680);
+                      window.localStorage.removeItem("sim.sidePaneWidth");
+                    }}
+                    title="끌어서 로그 패널 폭 조절 (두 번 누르면 기본 폭)"
+                    className="w-2 shrink-0 cursor-col-resize bg-slate-100 hover:bg-indigo-200 active:bg-indigo-300 border-l border-slate-200 flex items-center justify-center group"
+                  >
+                    <div className="w-0.5 h-10 rounded bg-slate-400 group-hover:bg-indigo-500" />
+                  </div>
+                )}
+                {showSidePane && (
+                  <div
+                    style={{ width: sidePaneWidth }}
+                    className="shrink-0 bg-white flex flex-col max-h-[900px] overflow-hidden"
+                  >
                     <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-slate-50 border-b border-slate-200">
                       <div className="flex items-center gap-1.5">
                         <button
@@ -1892,6 +1964,21 @@ export default function SimulatorWorkspace({
                                 <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2">
                                   {log.detail}
                                 </div>
+                                {(() => {
+                                  // 피해 줄의 타격마다 판정되는 부가 효과(수정 결정 확률·폭발, 권능 등)는 effectNotes 에만 있어 안 보였음 → 한 줄 요약
+                                  if (!log.breakdowns?.length || !log.effectNotes?.length) return null;
+                                  const extra = log.effectNotes.filter((n) => !log.detail.includes(n.text));
+                                  if (!extra.length) return null;
+                                  const resisted = extra.filter((n) => /저항됨/.test(n.text)).length;
+                                  const shown = extra
+                                    .filter((n) => !/저항됨/.test(n.text))
+                                    .map((n) => n.text.replace(/\s*\(확률 [^)]*\)/, ""));
+                                  return (
+                                    <div className="text-[10px] text-violet-700 mt-0.5 line-clamp-2">
+                                      부가: {[...shown, ...(resisted ? [`저항 ${resisted}회`] : [])].join(" · ")}
+                                    </div>
+                                  );
+                                })()}
                                 {enqueueAddedAt.get(log.stepIdx) && (
                                   <div className="text-[10px] text-emerald-700 mt-0.5">
                                     ＋ 적재 등록: {enqueueAddedAt.get(log.stepIdx)!.join(" · ")}
@@ -2068,56 +2155,21 @@ export default function SimulatorWorkspace({
                             )}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] font-bold text-slate-500 mr-0.5">
-                              {currentLog.queueTrace.currentOp ? "갱신된 대기 큐:" : "사전 적재 큐:"}
-                            </span>
-                            {currentLog.queueTrace.remainingOps.length === 0 ? (
-                              <span className="text-[10px] font-medium text-slate-400">
-                                대기 중인 op 없음 (턴 종료)
-                              </span>
-                            ) : (
-                              currentLog.queueTrace.remainingOps.map((qop, qIdx) => {
-                                const qCls =
-                                  qop.source === "interrupt"
-                                    ? "bg-rose-50 text-rose-800 border-rose-200"
-                                    : qop.source === "enqueue"
-                                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                    : "bg-slate-50 text-slate-700 border-slate-200";
-                                const qSrcLabel =
-                                  qop.source === "interrupt"
-                                    ? "Interrupt"
-                                    : qop.source === "enqueue"
-                                    ? "Enqueue"
-                                    : "Pre";
-                                const isJustAdded =
-                                  (qop.source === "interrupt" &&
-                                    currentLog.queueTrace?.addedInterrupts?.includes(qop.label)) ||
-                                  (qop.source === "enqueue" &&
-                                    currentLog.queueTrace?.addedEnqueues?.includes(qop.label));
-                                return (
-                                  <span
-                                    key={`rem_${qIdx}`}
-                                    className="inline-flex items-center gap-1"
-                                  >
-                                    {qIdx > 0 && (
-                                      <span className="text-slate-300 text-[10px] font-bold">→</span>
-                                    )}
-                                    <span
-                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${qCls} ${
-                                        isJustAdded ? "ring-1 ring-offset-1 ring-amber-400" : ""
-                                      }`}
-                                    >
-                                      <span className="text-[9px] font-bold opacity-75">
-                                        [{qSrcLabel}]
-                                      </span>
-                                      {qop.label}
-                                    </span>
-                                  </span>
-                                );
-                              })
-                            )}
-                          </div>
+                          {currentLog.queueTrace.remainingOps.length === 0 ? (
+                            <div className="text-[10px] font-medium text-slate-400">
+                              대기 중인 op 없음 (턴 종료)
+                            </div>
+                          ) : (
+                            <QueueLanes
+                              ops={currentLog.queueTrace.remainingOps}
+                              heroNames={(currentLog.snapshot ?? []).map((u) => u.name)}
+                              added={[
+                                ...(currentLog.queueTrace.addedInterrupts ?? []),
+                                ...(currentLog.queueTrace.addedEnqueues ?? []),
+                              ]}
+                              turnTitle={activeGrp?.title}
+                            />
+                          )}
                         </div>
                       )}
                     </div>
@@ -2178,21 +2230,24 @@ export default function SimulatorWorkspace({
                                   u.alive ? "border-slate-200" : "border-slate-200 opacity-50 grayscale"
                                 }`}
                               >
-                                <div className="flex items-center gap-2.5">
-                                  {u.imagePath && (
-                                    <img
-                                      src={u.imagePath}
-                                      alt={u.name}
-                                      className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
-                                    />
-                                  )}
-                                  <div className="flex-1 min-w-0">
+                                {/* 사진은 이름 왼쪽, 아래 칸(HP·버프)은 카드 가로폭 전체 (사용자 2026-12-08) */}
+                                <div>
+                                  <div className="min-w-0">
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="text-xs font-bold text-slate-900 truncate">
-                                        {u.name} ({u.row === "front" ? "전" : "후"})
+                                      <span className="flex items-center gap-1.5 min-w-0">
+                                        {u.imagePath && (
+                                          <img
+                                            src={u.imagePath}
+                                            alt={u.name}
+                                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+                                          />
+                                        )}
+                                        <span className="text-xs font-bold text-slate-900 truncate">
+                                          {u.name} ({u.row === "front" ? "전" : "후"})
+                                        </span>
                                       </span>
-                                      <div className="flex items-center gap-1.5">
-                                        <span className="text-xs font-mono font-semibold text-slate-700">
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <span className="text-xs font-mono font-semibold text-slate-700 whitespace-nowrap">
                                           {u.alive
                                             ? `${u.hp.toLocaleString()}/${u.maxHp.toLocaleString()} (${hpPct.toFixed(1)}%)`
                                             : "사망 (0%)"}
@@ -2387,57 +2442,56 @@ export default function SimulatorWorkspace({
                                       </div>
                                     )}
 
-                                    {/* Badges: 일반(상시·스택형) / 일반(턴제) / 전장 3칸 구분. 아이콘 = 목업 A 배지 (BuffBadge, 분류 lib/simulator/buffClass.ts) */}
+                                    {/* Badges: 해제가능(위) / 해제불가(스택형·턴제·상시) / 전장 (사용자 2026-12-08). 아이콘 = BuffBadge, 분류 lib/simulator/buffClass.ts */}
                                     {(() => {
-                                      const bb = unitBuffBadges(u);
+                                      const bb = unitBuffBadges(u, currentLog.snapshot);
+                                      const sp = splitByDispel([...bb.lasting, ...bb.timed]);
+                                      const stock = (txt: string, cls: string, k: string) => (
+                                        <span key={k} className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${cls}`}>{txt}</span>
+                                      );
+                                      const stackExtra = [
+                                        u.authorityAvailable ? stock("권능 1회", "bg-amber-100 text-amber-800", "auth") : null,
+                                        u.reviveAvailable ? stock("부활 1회", "bg-emerald-100 text-emerald-800", "rev") : null,
+                                        u.indomitableHits > 0 ? stock(`불굴 ${u.indomitableHits}회`, "bg-orange-100 text-orange-800", "ind") : null,
+                                      ].filter(Boolean);
+                                      const turnExtra = u.immortalityTurns > 0 ? [stock(`불사 ${u.immortalityTurns}T`, "bg-amber-100 text-amber-800", "imm")] : [];
+                                      const subRow = (label: string, items: BuffBadgeView[], extra: React.ReactNode[]) => (
+                                        <div className="grid grid-cols-[40px_1fr] items-start gap-1">
+                                          <span className="text-[10px] font-bold text-slate-500 pt-0.5">{label}</span>
+                                          {items.length + extra.length === 0 ? (
+                                            <span className="text-[10px] text-slate-300 pt-0.5">없음</span>
+                                          ) : (
+                                            <div className="flex flex-wrap items-center gap-1">
+                                              {extra}
+                                              {items.map((x, xi) => (
+                                                <BuffBadge key={`${label}_${x.name}_${xi}`} b={x} />
+                                              ))}
+                                            </div>
+                                          )}
+                                        </div>
+                                      );
                                       return (
                                     <div className="space-y-1.5 mt-2">
-                                      {/* 칸 1: 일반 - 상시·스택형 (턴 제한 없음) */}
-                                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-1.5 space-y-1">
-                                        <div className="text-[10px] font-bold text-slate-600">일반 · 상시 · 스택형</div>
-                                        <div className="flex flex-wrap items-center gap-1">
-                                          {u.authorityAvailable && (
-                                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
-                                              권능 1회
-                                            </span>
-                                          )}
-                                          {u.reviveAvailable && (
-                                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[11px] font-semibold">
-                                              부활 1회
-                                            </span>
-                                          )}
-                                          {bb.lasting.map((b, bi) => (
-                                            <BuffBadge key={`last_${b.name}_${bi}`} b={b} />
-                                          ))}
-                                        </div>
-                                      </div>
-
-                                      {/* 칸 2: 일반 - 턴제 (오래된 것 -> 최신 순) */}
-                                      <div className="rounded-lg border border-slate-700/60 bg-slate-900/95 p-1.5 space-y-1">
-                                        <div className="text-[10px] font-bold text-slate-300">
-                                          일반 · 턴제 (오래된 순 → 최신 순)
-                                        </div>
-                                        {bb.timed.length === 0 &&
-                                        u.immortalityTurns === 0 &&
-                                        u.indomitableHits === 0 ? (
-                                          <div className="text-[11px] text-slate-400">적용된 턴제 효과 없음</div>
+                                      {/* 칸 1: 해제가능 (턴제는 오래된 순 → 최신 순) */}
+                                      <div className="rounded-lg border border-sky-200 bg-white p-1.5 space-y-1">
+                                        <div className="text-[10px] font-bold text-sky-700">해제가능</div>
+                                        {sp.dispellable.length === 0 ? (
+                                          <div className="text-[10px] text-slate-300">없음</div>
                                         ) : (
                                           <div className="flex flex-wrap items-center gap-1">
-                                            {u.immortalityTurns > 0 && (
-                                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-amber-300 border border-amber-500/40 text-[11px] font-semibold">
-                                                불사 {u.immortalityTurns}T
-                                              </span>
-                                            )}
-                                            {u.indomitableHits > 0 && (
-                                              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-orange-300 border border-orange-500/40 text-[11px] font-semibold">
-                                                불굴 {u.indomitableHits}회
-                                              </span>
-                                            )}
-                                            {bb.timed.map((b, bi) => (
-                                              <BuffBadge key={`timed_${b.name}_${bi}`} b={b} />
+                                            {sp.dispellable.map((x, xi) => (
+                                              <BuffBadge key={`disp_${x.name}_${xi}`} b={x} />
                                             ))}
                                           </div>
                                         )}
+                                      </div>
+
+                                      {/* 칸 2: 해제불가 = 스택형 · 턴제 · 상시 */}
+                                      <div className="rounded-lg border border-slate-300 bg-slate-50 p-1.5 space-y-1">
+                                        <div className="text-[10px] font-bold text-slate-700">해제불가</div>
+                                        {subRow("스택형", sp.lockedStack, stackExtra)}
+                                        {subRow("턴제", sp.lockedTurn, turnExtra)}
+                                        {subRow("상시", sp.lockedPerm, [])}
                                       </div>
 
                                       {/* 칸 3: 전장 (진형 / 펫) */}
@@ -2447,19 +2501,23 @@ export default function SimulatorWorkspace({
                                           <div className="text-[11px] text-indigo-400">전장 버프 없음</div>
                                         ) : (
                                           <div className="flex flex-wrap items-center gap-1">
-                                            {(u.fieldBadges || []).map((fb, fi) => (
-                                              <span
-                                                key={`field_${fb.label}_${fi}`}
-                                                className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border ${
-                                                  fb.kind === "buff"
-                                                    ? "bg-white text-indigo-800 border-indigo-200"
-                                                    : "bg-rose-50 text-rose-800 border-rose-200"
-                                                }`}
-                                              >
-                                                {fb.label}
-                                                {fb.valueText ? ` ${fb.valueText}` : ""}
-                                              </span>
-                                            ))}
+                                            {(u.fieldBadges || []).map((fb, fi) =>
+                                              /응원$|약화$/.test(fb.label) ? (
+                                                <PetBadge key={`field_${fb.label}_${fi}`} label={fb.label} valueText={fb.valueText} kind={fb.kind} />
+                                              ) : (
+                                                <span
+                                                  key={`field_${fb.label}_${fi}`}
+                                                  className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border ${
+                                                    fb.kind === "buff"
+                                                      ? "bg-white text-indigo-800 border-indigo-200"
+                                                      : "bg-rose-50 text-rose-800 border-rose-200"
+                                                  }`}
+                                                >
+                                                  {fb.label}
+                                                  {fb.valueText ? ` ${fb.valueText}` : ""}
+                                                </span>
+                                              ),
+                                            )}
                                           </div>
                                         )}
                                       </div>
@@ -2604,6 +2662,7 @@ export default function SimulatorWorkspace({
                   </div>
                 )}
               </div>
+              </EffectGlossaryContext.Provider>
             </div>
           )}
         </div>

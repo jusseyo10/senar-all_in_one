@@ -219,6 +219,8 @@ function buildSnapshot(units: UnitState[], dispelRules?: Record<string, string>)
         const ruleUndisp = isUndispellableMod(m, dispelRules);
         return {
           label: m.label,
+          // 건 영웅 (화면 설명 창이 그 영웅 스킬의 효과 수치를 찾는 데 씀)
+          sourceUnitId: m.sourceUnitId,
           valueText: formatModValueText(m.stat, m.value, m.stacks),
           kind: m.kind,
           turns: m.turnsRemaining,
@@ -723,6 +725,7 @@ export function runNvsNBattle(params: {
     actionId?: number;
     /** 행동 하나의 적재 묶음 표시(끝나면 이 목록을 큐 앞에) */
     scopeEq?: BattleQueueOp[];
+    settleTier?: number;
   }
 
   let activeQueueSource: BattleEventLog["queueSource"] = "stage0";
@@ -835,7 +838,7 @@ export function runNvsNBattle(params: {
       keyed.map((k) => `${tierName[k.b.tier]} ${k.b.label}`).join(" → ")
     );
     queue.unshift(
-      ...keyed.map((k) => ({ source: "interrupt" as const, label: `[행동 정산${tierName[k.b.tier]}] ${k.b.label}`, run: k.b.run }))
+      ...keyed.map((k) => ({ source: "interrupt" as const, label: `[행동 정산${tierName[k.b.tier]}] ${k.b.label}`, run: k.b.run, settleTier: k.b.tier }))
     );
   };
 
@@ -933,7 +936,12 @@ export function runNvsNBattle(params: {
       if (captureSnapshots && logs.length > startLogIdx) {
         const trace = {
           currentOp: { label: op.label ?? op.source, source: op.source },
-          remainingOps: queue.map((q) => ({ label: q.label ?? q.source, source: q.source })),
+          remainingOps: queue.map((q) => ({
+            label: q.label ?? q.source,
+            source: q.source,
+            ...(q.settleTier ? { tier: q.settleTier } : {}),
+            ...(q.scopeEq ? { scope: q.scopeEq.map((x) => ({ label: x.label ?? x.source, source: x.source })) } : {}),
+          })),
           addedInterrupts: intOps.length > 0 ? intOps.map((i) => i.label ?? "끼어들기 op") : undefined,
           addedEnqueues: enqOps.length > 0 ? enqOps.map((e) => e.label ?? "후속 enqueue op") : undefined,
         };
