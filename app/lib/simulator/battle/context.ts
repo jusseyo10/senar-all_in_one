@@ -24,7 +24,8 @@ import {
 } from "../simTypes";
 
 // D 1단계: runNvsNBattle 안에 있던 타입 (BattleContext 에서 씀)
-export type ActionIrqTier = 1 | 2 | 3;
+/** 행동 정산 칸 (사용자 2026-12-08): 1 생존 후속 → 2 사망·상태 반응 → 3 HP N% 이하·권능 후속 → 4 연속 발동·처치 시 */
+export type ActionIrqTier = 1 | 2 | 3 | 4;
 export type HitTrack = { guards: Set<UnitState>; damaged: Set<UnitState>; counterRolled?: Set<SimSide> };
 export interface BattleQueueOp {
   source: "stage0" | "declare" | "interrupt" | "enqueue";
@@ -40,7 +41,7 @@ export type TransferTally = (u: UnitState, how: "방호" | "링크", from: strin
 export type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void;
 
 /**
- * 큐 객체 (D 2c): 끼어들기(IRQ)·적재(EQ)·행동 정산 묶음(①②③)·macro/스킬 끝 대기열과 그 함수들을 한곳에.
+ * 큐 객체 (D 2c): 끼어들기(IRQ)·적재(EQ)·행동 정산 묶음(①②③④)·macro/스킬 끝 대기열과 그 함수들을 한곳에.
  * 함수 본체는 battle/queue.ts. ctx.queue.<이름> 으로 쓴다 (예전 ctx.<이름> 과 같은 값·같은 순서).
  */
 export interface BattleQueue {

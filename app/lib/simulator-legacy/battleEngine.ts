@@ -24,7 +24,7 @@ import {
   getPreHitConditionalMult,
 } from "./heroHooks";
 import { createWatchTable } from "./opWatch";
-import { SURVIVAL_DEFAULT_TIMING, countTimingKey, normalizeOpTiming } from "./opTiming";
+import { SETTLE_TIER, SURVIVAL_DEFAULT_TIMING, countTimingKey, normalizeOpTiming } from "./opTiming";
 import { isUndispellableMod } from "./dispelRules";
 import { unitHasStatus } from "./targetStatus";
 import type { OpTiming, SurvivalKind } from "./opTiming";
@@ -568,11 +568,12 @@ export function runNvsNBattle(params: {
   /**
    * 행동 정산 (사용자 규칙 2026-12-06): 한 행동(자기 차례 기본 공격·스킬, 연속 발동·조건 발동·추가타·반격 등 끼어든 행동 하나하나)
    * 중에 생긴 반응은 바로 하지 않고 이 묶음에 모았다가, 그 행동이 끝난 직후 한꺼번에 큐 맨 앞(IRQ)에 올린다.
-   * 묶음 안 순서: ① 생존 후속(부활 실행·부활/불사/불굴 시 발동·CC 걸릴 시) ② 공격 쪽 후속(연속 발동) ③ 상태 변화 반응
-   * (아군·적군 사망 시, HP N% 이하 등). 같은 칸은 속공 높은 순 → 진형 순. 묶음에서 나온 일도 각자 하나의 행동이라
+   * 묶음 안 순서(사용자 2026-12-08): ① 생존 후속(부활 실행·부활/불사/불굴 시 발동·자신 사망 시·CC 걸릴 시) ② 사망·상태 변화 반응
+   * (아군·적군 사망 시 등) ③ HP N% 이하·권능 후속(생명력 교환 등) ④ 공격 쪽 후속(연속 발동·처치 시). 같은 칸은 속공 높은 순 → 진형 순. 묶음에서 나온 일도 각자 하나의 행동이라
    * 거기서 생긴 반응(파생 IRQ)은 다시 맨 위로. 'N회 발동/적중당할 시'·반격·엄호·협공·'발동 시 아래 효과'는 EQ(맨 뒤).
    */
-  type ActionIrqTier = 1 | 2 | 3;
+  /** 행동 정산 칸 (사용자 2026-12-08): 1 생존 후속 → 2 사망·상태 반응 → 3 HP N% 이하·권능 후속 → 4 연속 발동·처치 시 */
+  type ActionIrqTier = 1 | 2 | 3 | 4;
   let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }> = [];
   let actionSeq = 0;
   /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
@@ -584,15 +585,15 @@ export function runNvsNBattle(params: {
   // 발동 시점 검토(opTiming.ts): 지금 실행 중인 상대 스킬의 macro op 끝 / 스킬 전체 끝에 실행할 일
   let currentMacroEnd: Array<() => void> | null = null;
   let currentSkillEnd: Array<() => void> | null = null;
-  /** 포털에서 고른 시점에 fn 을 실행한다 (opTiming.ts: 사건 순간 / macro 끝 / 행동 정산 ①②③ / EQ, 예전 값은 변환) */
+  /** 포털에서 고른 시점에 fn 을 실행한다 (opTiming.ts: 사건 순간 / macro 끝 / 행동 정산 ①②③④ / EQ, 예전 값은 변환) */
   const runAtTiming = (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => {
     const t = normalizeOpTiming(timing) ?? "enqueue";
     if (t === "instant") fn();
     else if (t === "after_macro") {
       if (currentMacroEnd) currentMacroEnd.push(fn);
       else hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
-    } else if (t === "settle_1" || t === "settle_2" || t === "settle_3") {
-      pushActionIrq(Number(t.slice(-1)) as ActionIrqTier, fn, owner, label);
+    } else if (t in SETTLE_TIER) {
+      pushActionIrq(SETTLE_TIER[t as keyof typeof SETTLE_TIER], fn, owner, label);
     } else hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ
   };
   /** 부활·불사·불굴 처리를 기다리는 영웅 (사망 상태지만 곧 살아남) */
@@ -615,7 +616,7 @@ export function runNvsNBattle(params: {
     if (t) runAtTiming(t, emit, u, `${u.spec.name} ${kind} 후속`);
     // 부활 실행·불사·불굴 처리 = 행동 정산 ① (그때까지 사망 상태: 젠이츠 2스로 처치 → 부활해도 같은 스킬 방깎 안 걸림)
     else pushActionIrq(1, emit, u, `${u.spec.name} ${SURVIVAL_NAME[kind] ?? kind}`, kind);
-    // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ③ 에서 (부활 실행 뒤 따로 세지 않음)
+    // 살아난 것도 '사망': 다른 영웅의 사망 반응은 죽은 행동의 정산 ② 에서 (부활 실행 뒤 따로 세지 않음)
     if (kind !== "authority") queueDeathSettle(u);
   };
   let activeInterruptQueue: Array<() => void> | null = null;
@@ -737,18 +738,18 @@ export function runNvsNBattle(params: {
   };
   /** 지금 행동의 정산 묶음에 넣는다 (큐 밖이면 바로 실행) */
   const pushActionIrq = (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string, revive?: SurvivalKind) => {
-    // ② 공격 쪽 후속(연속 발동 등)은 대기 중 시전자가 죽으면 제거. ①(생존 후속)·③(사망 반응 등)은 죽어서 생기는 일이라 그대로
-    const fn = tier === 2 && unit ? dropIfOwnerDied(fnRaw, unit.spec.unitId, label) : fnRaw;
+    // ④ 공격 쪽 후속(연속 발동 등)은 대기 중 시전자가 죽으면 제거. ①(생존 후속)·②(사망 반응 등)·③(HP N% 이하·권능 후속, 꺼낼 때 따로 확인)은 그대로
+    const fn = tier === 4 && unit ? dropIfOwnerDied(fnRaw, unit.spec.unitId, label) : fnRaw;
     if (!activeInterruptTagged && !activeInterruptQueue) {
       fn();
       return;
     }
     actionBatch.push({ tier, unit, run: fn, label, revive });
   };
-  /** 사망(부활·불사·불굴로 살아난 것 포함)에 대한 다른 영웅의 '사망 시' 반응 = 행동 정산 ③ */
+  /** 사망(부활·불사·불굴로 살아난 것 포함)에 대한 다른 영웅의 '사망 시' 반응 = 행동 정산 ② */
   const queueDeathSettle = (dead: UnitState) => {
     pushActionIrq(
-      3,
+      2,
       () => {
         onAnyUnitDiedHeroHook(hookRt, dead);
         watch?.emit({ type: "death", unit: dead, scope: "others" });
@@ -757,7 +758,7 @@ export function runNvsNBattle(params: {
       `${dead.spec.name} 사망 반응`
     );
   };
-  /** 행동이 끝났으면 모아 둔 반응을 ①②③ 순서로 큐 맨 앞에 올린다 */
+  /** 행동이 끝났으면 모아 둔 반응을 ①②③④ 순서로 큐 맨 앞에 올린다 (① 생존 → ② 사망·상태 반응 → ③ HP N% 이하·권능 후속 → ④ 연속 발동·처치 시, 사용자 2026-12-08) */
   const flushActionBatch = (queue: BattleQueueOp[]) => {
     if (actionBatch.length === 0) return;
     const batch = actionBatch;
@@ -783,26 +784,36 @@ export function runNvsNBattle(params: {
       if (dx !== dy) return dx - dy;
       return x.i - y.i;
     });
-    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07, 인게임 관찰).
-    // 살아나기 항목끼리만 자리를 바꾸고 다른 ① 항목(자신 사망 시 등)의 자리는 그대로
-    const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 0, immortality: 1, indomitable: 2 };
-    const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.revive && REVIVE_RANK[k.b.revive] !== undefined ? i : -1)).filter((i) => i >= 0);
-    if (slots.length > 1) {
-      const items = slots.map((i) => keyed[i]).sort((x, y) => {
-        const rx = REVIVE_RANK[x.b.revive!]!;
-        const ry = REVIVE_RANK[y.b.revive!]!;
-        if (rx !== ry) return rx - ry;
-        const px = x.b.unit?.spec.slot ?? 99;
-        const py = y.b.unit?.spec.slot ?? 99;
-        if (px !== py) return px - py;
-        const dx = x.b.unit ? sideOrder.indexOf(x.b.unit.spec.side) : 9;
-        const dy = y.b.unit ? sideOrder.indexOf(y.b.unit.spec.side) : 9;
+    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활+위장 → 부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07·12-08, 인게임 관찰).
+    // 부활+위장 = '자신 부활 시 위장' 이 있는 부활(시노부): 같은 행동에 부활 영웅이 여럿이면 가장 먼저 (사용자 2026-12-08).
+    // 살아나는 영웅의 다른 ① 항목(자신 사망 시 등)은 그 영웅의 살아나기와 함께 움직임(영웅 안 순서는 그대로). 나머지 ① 항목 자리는 그대로
+    const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 1, immortality: 2, indomitable: 3 };
+    type BatchItem = (typeof keyed)[number]["b"];
+    const reviveRank = (b: BatchItem) =>
+      b.revive === "revive" && b.unit?.spec.survival?.revive?.camouflageTurns ? 0 : REVIVE_RANK[b.revive!]!;
+    const reviving = new Map<UnitState, { rank: number; first: number }>();
+    keyed.forEach((k, i) => {
+      if (k.b.tier !== 1 || !k.b.unit || !k.b.revive || REVIVE_RANK[k.b.revive] === undefined) return;
+      const prev = reviving.get(k.b.unit);
+      const rank = reviveRank(k.b);
+      reviving.set(k.b.unit, { rank: prev ? Math.min(prev.rank, rank) : rank, first: prev ? prev.first : i });
+    });
+    if (reviving.size > 1) {
+      const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.unit && reviving.has(k.b.unit) ? i : -1)).filter((i) => i >= 0);
+      const order = [...reviving.keys()].sort((ux, uy) => {
+        const rx = reviving.get(ux)!;
+        const ry = reviving.get(uy)!;
+        if (rx.rank !== ry.rank) return rx.rank - ry.rank;
+        if (ux.spec.slot !== uy.spec.slot) return ux.spec.slot - uy.spec.slot;
+        const dx = sideOrder.indexOf(ux.spec.side);
+        const dy = sideOrder.indexOf(uy.spec.side);
         if (dx !== dy) return dx - dy;
-        return x.i - y.i;
+        return rx.first - ry.first;
       });
+      const items = order.flatMap((u) => slots.map((i) => keyed[i]).filter((k) => k.b.unit === u));
       slots.forEach((pos, j) => (keyed[pos] = items[j]));
     }
-    const tierName = ["", "①", "②", "③"];
+    const tierName = ["", "①", "②", "③", "④"];
     pushLog(
       "passive_proc",
       `[행동 정산]`,
@@ -816,7 +827,7 @@ export function runNvsNBattle(params: {
   let queueDepth = 0;
   let opRanAction = false;
   /**
-   * 행동마다 자기 적재 (사용자 2026-12-07): 정산(①②③)이나 끼어들기에서 나간 추가 행동(연속 발동, '부활 시' 청천벽력 같은 사건형 조건 발동)이
+   * 행동마다 자기 적재 (사용자 2026-12-07): 정산(①②③④)이나 끼어들기에서 나간 추가 행동(연속 발동, '부활 시' 청천벽력 같은 사건형 조건 발동)이
    * 등록한 적재는 그 행동 가지(행동 + 그 정산)가 끝나면 바로 처리하고 바깥 정산으로 돌아감 (청천벽력 처치 → 태오 → 윤건 연속 발동).
    * 적재에서 나간 행동(추가타·태오·반격)의 적재는 차례 적재 줄 끝 그대로 (동영 −10% → 불굴 +40 → 태오)
    */
@@ -3306,8 +3317,8 @@ export function runNvsNBattle(params: {
           (caster.customCounters[`start_role_${rok.requireAllyRoleAtStart.role}`] || 0) >=
             rok.requireAllyRoleAtStart.minCount;
         if (roleOk) {
-          // '처치 시 사망한 대상을 부활' = 행동 정산 ② (처치 시), 같은 대상 칸의 버프(효과 저항·물리 공격력 증가 등)는 부활한 아군에게 (이브, 사용자 2026-12-06)
-          hookRt.pushActionIrq(2, () => {
+          // '처치 시 사망한 대상을 부활' = 행동 정산 ④ (처치 시), 같은 대상 칸의 버프(효과 저항·물리 공격력 증가 등)는 부활한 아군에게 (이브, 사용자 2026-12-06)
+          hookRt.pushActionIrq(4, () => {
             if (!caster.alive) return;
             const deadAllies = units.filter((u) => !u.alive && u.spec.side === caster.spec.side);
             const revived = deadAllies.slice(0, rok.count);

@@ -3,7 +3,7 @@
 /**
  * 스킬 단위 편집 보기 (Dev-스킬 ops 탭, 사용자 2026-12-06 "스킬 단위, 스킬 attribute 기반으로 판단")
  * - 머리: 이 스킬이 불리는 호출 방식마다 공격 속성 (docs/SIMULATOR_ENGINE.md '호출 방식별 공격 속성' 표와 같음) = 행동 단위
- * - 본체: 1 선언 → 2 macro 실행 macro 묶음(M1, M2 …: 대상·처치 판정·macro 끝이 macro 단위) → 3 macro 끝 → 4 행동 정산 ①②③ → 6 EQ
+ * - 본체: 1 선언 → 2 macro 실행 macro 묶음(M1, M2 …: 대상·처치 판정·macro 끝이 macro 단위) → 3 macro 끝 → 4 행동 정산 ①②③④ → 6 EQ
  * - 시점을 고를 수 있는 묶음은 칸 머리에서 바로 고름 (/api/op-timing)
  */
 import React from "react";
@@ -355,7 +355,7 @@ export function buildSections(params: {
     }
     if (!macros.length) for (let i = m1Start; i < out.length; i++) out[i].group = "M1";
     // 4 행동 정산
-    for (const lane of ["4_1", "4_2", "4_3"] as FlowLane[]) {
+    for (const lane of ["4_1", "4_2", "4_3", "4_4"] as FlowLane[]) {
       const its = itemSecs(lane);
       if (!ids(lane).length && !its.length) {
         empty(lane, "4", `행동 정산 ${LANE_SHORT[lane].slice(1)}`);
@@ -397,10 +397,11 @@ export function buildSections(params: {
       const mm = key.match(/^m(\d+)$/);
       if (mm) return { triggerType: "immediate", condition: "즉시", macroGroupId: firstMacroGid(mm[1]) };
       if (key === "m0" || k === "2" || key === "s2j") return { triggerType: "immediate", condition: "즉시" };
-      if (/^m\d+end$/.test(key) || k === "3") return { triggerType: "condition", triggerParam: "on_authority", condition: "권능 발동 시" };
+      if (/^m\d+end$/.test(key) || k === "3") return null; // macro 끝 = 권능 보호막·같은 열 처형 (엔진 고정, '권능 발동 시' 후속은 4③)
       if (k === "4_1") return { triggerType: "condition", triggerParam: "on_revive", condition: "자신 부활 시" };
-      if (k === "4_2") return { triggerType: "on_kill", condition: "적군 처치 시" };
-      if (k === "4_3") return { triggerType: "condition", triggerParam: "on_enemy_death", condition: "적군 사망 시" };
+      if (k === "4_2") return { triggerType: "condition", triggerParam: "on_enemy_death", condition: "적군 사망 시" };
+      if (k === "4_3") return { triggerType: "condition", triggerParam: "on_authority", condition: "권능 발동 시" };
+      if (k === "4_4") return { triggerType: "on_kill", condition: "적군 처치 시" };
       if (k === "6") return { triggerType: "on_hit_received_count", triggerCount: 3, queueType: "Enqueue", condition: "자신이 적의 공격 3회 적중 당할 시" };
       return null;
     };

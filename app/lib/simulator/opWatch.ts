@@ -192,8 +192,8 @@ export type WatchEvent =
   | { type: "authority" | "revive" | "immortal" | "indomitable" | "self_cc"; unit: UnitState }
   | { type: "dispel"; unit: UnitState; count: number }
   /**
-   * 사망. scope self = '자신 사망 시' 만(바로), others = 다른 영웅의 '사망 시' 반응(행동 정산 ③).
-   * 사용자 규칙 2026-12-06: 사망을 일으킨 행동이 끝난 직후 ①생존 후속 ②연속 발동 다음에 정산
+   * 사망. scope self = '자신 사망 시' 만(바로), others = 다른 영웅의 '사망 시' 반응(행동 정산 ②).
+   * 사용자 규칙 2026-12-08: 사망을 일으킨 행동이 끝난 직후 ①생존 후속 다음, ③HP·권능 후속·④연속 발동 앞에 정산
    */
   | { type: "death"; unit: UnitState; scope?: "self" | "others" }
   | { type: "skill_cast"; unit: UnitState }
@@ -577,16 +577,16 @@ export function createWatchTable(rt: WatchRuntime) {
       // 단 'N중첩' 효과(돼오·기유·프레이야)와 N회 발동은 카운터만 세고 끝난 뒤 enqueue
       else if (ev.type === "self_action" && g.need === 1 && !g.stackType && /^self_(attack|basic|skill)_count$/.test(g.trigger)) run();
       // '자신이 N회 적중당할 시' 도 별개 enqueue (스킬 전체 끝난 뒤 → enqueue 로 합침, 사용자 2026-12-05)
-      // 끼어들기 = 행동 정산 묶음 (사용자 2026-12-06): ① 생존 후속(부활·불사·불굴 시, CC 걸릴 시) ③ 그 밖의 상태 변화 반응
-      // 모아서 터지는 효과(운명의 실·마력 고치) 획득 = 행동 정산 ① (연속 발동 ② 보다 먼저, 사용자 2026-12-08)
+      // 끼어들기 = 행동 정산 묶음 (사용자 2026-12-06·12-08): ① 생존 후속(부활·불사·불굴 시, CC 걸릴 시) ② 그 밖의 사망·상태 변화 반응
+      // 모아서 터지는 효과(운명의 실·마력 고치) 획득 = 행동 정산 ① (연속 발동 ④ 보다 먼저, 사용자 2026-12-08)
       else if (isCollectGroup(g)) rt.pushActionIrq(1, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
       else if (g.queueType === "Interrupt") {
         // '자신 사망 시' = 죽는 순간 → ① (부활 실행·연속 발동보다 먼저, 사용자 2026-12-06 시노부 극독)
-        const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" || g.trigger === "self_death" ? 1 : 3;
-        // 판정 순서(docs/ENGINE_RESOLUTION_ORDER.md, 사용자 2026-12-07): 반응(③) 블록에서 조건이 채워진 '행동'(스킬 호출) 은
+        const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" || g.trigger === "self_death" ? 1 : 2;
+        // 판정 순서(docs/ENGINE_RESOLUTION_ORDER.md, 사용자 2026-12-07): 반응(②) 블록에서 조건이 채워진 '행동'(스킬 호출) 은
         // 그 순간 적재에 등록 → 앞 블록들이 등록한 자원(사망 −10%·불굴 +40 등) 뒤에 실행 (태오 '적군 4명 사망 시' 흑익만월참)
         // 기준 = 카운터로 채워지는 행동만 (사용자 2026-12-07: 태오·바엘 = 카운터, 아일린 '부활 시' = 사건 → 끼어들기 그대로)
-        if (tier === 3 && isCounterGroup(g) && watchGroupClass(g) === "action" && OP_CLASS_DEFAULT_TIMING.action === "enqueue")
+        if (tier === 2 && isCounterGroup(g) && watchGroupClass(g) === "action" && OP_CLASS_DEFAULT_TIMING.action === "enqueue")
           rt.enqueuePostAction(runChecked, st.owner.spec.unitId, g.label);
         else rt.pushActionIrq(tier, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
       }
@@ -635,6 +635,15 @@ export function createWatchTable(rt: WatchRuntime) {
     }
   };
 
+  /** op 기준(basis)이 비었을 때 원문 '…N%만큼 보호막/회복' 앞 구절에서 기준을 읽음 (최대 생명력·방어력, 그 밖은 공격력) */
+  const basisFromText = (text: string | undefined, word: string): string | undefined => {
+    const m = String(text || "").match(new RegExp(`([^,()]*?)\\d+(?:\\.\\d+)?\\s*%\\s*만큼\\s*(?:[^,()]*?)${word}`));
+    const head = m?.[1] ?? "";
+    if (/대상/.test(head)) return undefined;
+    if (/최대\s*생명력/.test(head)) return "caster_max_hp";
+    if (/방어력/.test(head)) return "def";
+    return undefined;
+  };
   const basisValue = (owner: UnitState, basis: string | undefined) => {
     const snap = computeUnitCombatSnapshot(owner);
     if (basis === "def") return snap.def;
@@ -706,8 +715,9 @@ export function createWatchTable(rt: WatchRuntime) {
         return;
       }
       case "shield": {
-        const amount = Math.floor(basisValue(owner, p.basis) * ((p.value ?? 0) / 100));
-        // 보호막 아이콘 이름 = '[스킬 이름] 보호막' (예전엔 감시 조건 글 '라드그리드 자신이 적의 공격 3회에 적중당할 시' 가 이름으로 떴음)
+        // 기준이 비어 있으면 원문에서 읽음: 하연 2초월 '시전자 최대 생명력 25%만큼 보호막' 이 공격력 기준으로 들어가던 문제 (사용자 2026-12-08)
+        const amount = Math.floor(basisValue(owner, p.basis ?? basisFromText(op.coeffOrValue, "보호막")) * ((p.value ?? 0) / 100));
+        // 보호막 아이콘 이름 = '[스킬 이름] 보호막' (예전엔 감시 조건 글이 이름으로 떴음)
         for (const t of targets) rt.applyShield(t, amount, turns, owner.spec.unitId, `${g.skillName} 보호막`);
         return;
       }

@@ -184,7 +184,7 @@ export function OpTimingSection() {
         스킬 하나씩 고르고 op 와 함께 보려면 <b>Dev-스킬 ops 분리</b> 탭의 &lsquo;발동 순서&rsquo;를 쓰세요. 같은 값을 저장해요. 이 표는 전체를 한눈에 보는 용도예요.
       </p>
       <div>
-        <b>&lt;한 행동의 단계&gt;</b> (2026-12-06 확정, 예전 선택지 &lsquo;즉시·피해 직후·macro 끝·enqueue&rsquo;는 아래 새 값으로 자동 변환: 즉시 → 사건 순간, 피해 직후 → 정산 ①)
+        <b>&lt;한 행동의 단계&gt;</b> (2026-12-06 확정, 예전 선택지 &lsquo;즉시·피해 직후·macro 끝·enqueue&rsquo;는 아래 새 값으로 자동 변환: 즉시 → 사건 순간, 피해 직후 → 정산 ①. 2026-12-08 정산 순서 ① 생존 → ② 사망·상태 반응 → ③ HP N% 이하·권능 후속 → ④ 연속 발동: 예전 ②(연속) → ④, 예전 ③(반응) → ② 로 자동 변환)
         <ol className="list-none pl-0">
           {ACTION_STAGES.map((st) => (
             <li key={st.no}>

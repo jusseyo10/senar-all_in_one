@@ -272,8 +272,8 @@ export function createSkillOpRun(ctx: BattleContext, caster: UnitState, skill: C
         (caster.customCounters[`start_role_${rok.requireAllyRoleAtStart.role}`] || 0) >=
           rok.requireAllyRoleAtStart.minCount;
       if (roleOk) {
-        // '처치 시 사망한 대상을 부활' = 행동 정산 ② (처치 시), 같은 대상 칸의 버프(효과 저항·물리 공격력 증가 등)는 부활한 아군에게 (이브, 사용자 2026-12-06)
-        ctx.hookRt.pushActionIrq(2, () => {
+        // '처치 시 사망한 대상을 부활' = 행동 정산 ④ (처치 시), 같은 대상 칸의 버프(효과 저항·물리 공격력 증가 등)는 부활한 아군에게 (이브, 사용자 2026-12-06)
+        ctx.hookRt.pushActionIrq(4, () => {
           if (!caster.alive) return;
           const deadAllies = ctx.units.filter((u) => !u.alive && u.spec.side === caster.spec.side);
           const revived = deadAllies.slice(0, rok.count);
