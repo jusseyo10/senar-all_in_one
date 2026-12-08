@@ -13,3 +13,4 @@ D 가 끝나 main 에 들어가면 이 폴더는 지운다.
 
 ## 반영 기록
 - 2026-12-08: PR 18(giwook/dev 470e492)의 엔진 수정(시간값 dtBasic 1.5·dtSkill 5.0·각성 6.0·도트 0.05·생존 1.2, skillMeta·basicTurnQueue, 스냅샷 초월·역할, compiler effectTitles, 디버그 프리셋 장비 인자)을 이 폴더에도 같이 넣음 → 기준값을 구 엔진으로 다시 저장
+- 2026-12-08: PR 20(giwook/dev 6298840) 엔진 수정(스킬1 시간 dtSkill1Sec 4.5, 생존 1.5, 같은 열 분할 추가 피해 +1.0초)도 같이 넣음 → 기준값 다시 저장

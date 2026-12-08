@@ -18,10 +18,14 @@ export interface TimelineSegment {
   endSec: number;
   durationSec: number;
   log: BattleEventLog;
-  /** Exact per-skill cut-in duration in seconds (`max(1, 4 - (K - 1))` for named skills) */
+  /** Exact per-skill cut-in duration in seconds (`max(1, baseCutIn - (K - 1))` for named skills) */
   cutInDurationSec?: number;
-  /** Skill metadata for the cut-in banner (preserved even if the first damage block in a multi-damage skill is a pre-damage log) */
+  /** True for damage blocks whose cut-in already ran on an earlier declaration/damage segment, so damage starts immediately at startSec */
+  immediateImpact?: boolean;
+  /** Skill metadata for the cut-in banner (preserved on the declaration/start segment of the skill window) */
   cutInSkillMeta?: BattleEventLog["skillMeta"];
+  /** Pre-skill snapshot log immediately before the skill window starts (used to freeze ALL hero HP/shield/buff/HP-swap state during cut-in) */
+  cutInPreLog?: BattleEventLog;
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
   deferredDeathUnitIds?: Set<string>;
 }
@@ -61,6 +65,7 @@ export interface PlaybackTimeline {
 export const POPUP_LIFETIME_SEC = 2.0;
 export const POPUP_UNIT_STAGGER_SEC = 0.3;
 export const SKILL_CUTIN_DURATION_SEC = 3.0;
+export const AWAKENING_CUTIN_DURATION_SEC = 4.0;
 export const VISUAL_MICRO_STEP_SEC = 0.05;
 
 export interface DotHotPopup {
@@ -208,9 +213,10 @@ function computeImpactStartSec(seg: TimelineSegment): number {
   if (seg.cutInDurationSec && seg.cutInDurationSec > 0) {
     return seg.startSec + seg.cutInDurationSec;
   }
+  if (seg.immediateImpact) return seg.startSec;
   if (seg.durationSec <= 0.05) return seg.endSec;
-  // Basic / counter / unnamed hit (1.5s): 1.0s motion + 0.5s damage
-  return seg.startSec + Math.min(1.0, seg.durationSec * 0.67);
+  // Basic / counter / unnamed hit (1.5s): 0.9s attack motion + 0.6s damage block
+  return seg.startSec + Math.min(0.9, seg.durationSec * 0.6);
 }
 
 function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
@@ -318,7 +324,9 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   //   - If K >= 2: dmg[0..K-2] each get dEach = min(1.0, remDmg / K) (with dmg[0] also owning cutInSec),
   //     and dmg[K-1] gets max(0.3, remDmg - dEach * (K - 1)).
   const cutInDurations = new Array<number>(logs.length).fill(0);
+  const immediateImpacts = new Array<boolean>(logs.length).fill(false);
   const cutInSkillMetas = new Array<BattleEventLog["skillMeta"] | undefined>(logs.length).fill(undefined);
+  const cutInPreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const handledSkillIndices = new Set<number>();
 
   for (let i = 0; i < logs.length; i++) {
@@ -327,13 +335,13 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     if (!log.skillMeta?.isCutInSkill) continue;
     const isChainOrNestedCutIn = log.kind === "chain" || (log.depth ?? 0) > 0;
     const rawBudget = durations[i];
-    if (rawBudget < 4.5 && !isChainOrNestedCutIn) continue;
-    const budget =
-      rawBudget >= 4.5
-        ? rawBudget
-        : log.skillMeta.skillSlot === "awakening"
-          ? 6.0
-          : 5.0;
+    if (rawBudget < 4.0 && !isChainOrNestedCutIn) continue;
+    const isAwakeningSkill = log.skillMeta.skillSlot === "awakening" || isAwakeningLog(log);
+    const baseSkillBudget = isAwakeningSkill
+      ? 6.0
+      : log.skillMeta.skillSlot === "skill1"
+        ? 4.5
+        : 5.0;
 
     // Find contiguous skill window [winStart .. winEnd]
     let winStart = i;
@@ -377,51 +385,55 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       dmgIndices.push(i);
     }
 
-    const dmgSet = new Set(dmgIndices);
-    const preIndices: number[] = [];
-    for (let m = winStart; m <= winEnd; m++) {
-      if (!dmgSet.has(m) && isPreAttributeBlock(logs[m], true)) {
-        preIndices.push(m);
-      }
-    }
-
     const K = dmgIndices.length;
-    const P = preIndices.length;
-    const preSec = P * VISUAL_MICRO_STEP_SEC;
-    // Cut-in reduced by 1.0s (4.0 -> 3.0 base) WITHOUT lengthening the damage block:
-    // normal skill damage stays (1.0 - preSec) for K=1 / (2.0 - preSec) for K=2;
-    // awakening damage stays (2.0 - preSec) for K=1 / (3.0 - preSec) for K=2.
-    const cutInSec = Math.max(1.0, SKILL_CUTIN_DURATION_SEC - Math.max(0, K - 1) * 1.0);
-    const baseDamageAnchor = Math.max(1.0, 4.0 - Math.max(0, K - 1) * 1.0);
-    const remDmg = Math.max(0.3, budget - baseDamageAnchor - preSec);
+    // Exact calibrated timing budgets (do NOT subtract dot/hot/pre from skill damage blocks):
+    // - `skill1`: 4.5s base (3.0s cut-in + 1.5s damage) + 1.0s per extra split damage block
+    // - `skill2`: 5.0s base (3.0s cut-in + 2.0s damage) + 1.0s per extra split damage block
+    // - `awakening`: 6.0s base (4.0s cut-in + 2.0s damage) + 1.0s per extra split damage block
+    // - Place the cut-in at `winStart` (declaration / start of skill window) with `preWindowLog`
+    //   so ALL hero HP/shield/buff/HP-swap states stay 100% frozen during the cut-in!
+    const preWindowLog = logs[Math.max(0, winStart - 1)];
+    const totalBudget = Math.max(rawBudget, baseSkillBudget + Math.max(0, K - 1) * 1.0);
+    const baseCutInSec = isAwakeningSkill ? AWAKENING_CUTIN_DURATION_SEC : SKILL_CUTIN_DURATION_SEC;
+    const cutInSec = Math.max(1.0, baseCutInSec - Math.max(0, K - 1) * 1.0);
+    const remDmg = Math.max(0.3, totalBudget - cutInSec);
 
     // Redistribute budget across [winStart .. winEnd]
     for (let m = winStart; m <= winEnd; m++) {
       handledSkillIndices.add(m);
       durations[m] = 0;
     }
-    for (const m of preIndices) {
-      durations[m] = VISUAL_MICRO_STEP_SEC;
+
+    const cutInHostIdx = winStart;
+    cutInDurations[cutInHostIdx] = cutInSec;
+    cutInSkillMetas[cutInHostIdx] = log.skillMeta;
+    cutInPreLogs[cutInHostIdx] = preWindowLog;
+
+    const cutInSeparateFromFirstDmg = cutInHostIdx !== dmgIndices[0];
+    if (cutInSeparateFromFirstDmg) {
+      durations[cutInHostIdx] = cutInSec;
     }
 
-    cutInDurations[dmgIndices[0]] = cutInSec;
-    cutInSkillMetas[dmgIndices[0]] = log.skillMeta;
     if (K === 1) {
-      durations[dmgIndices[0]] = cutInSec + remDmg;
+      durations[dmgIndices[0]] = (cutInSeparateFromFirstDmg ? 0 : cutInSec) + remDmg;
+      if (cutInSeparateFromFirstDmg) immediateImpacts[dmgIndices[0]] = true;
     } else {
       const dEach = Math.min(1.0, remDmg / K);
       let dmgAssigned = 0;
       for (let k = 0; k < K - 1; k++) {
         const d = Math.round(dEach * 1000) / 1000;
-        durations[dmgIndices[k]] = (k === 0 ? cutInSec : 0) + d;
+        durations[dmgIndices[k]] = (k === 0 && !cutInSeparateFromFirstDmg ? cutInSec : 0) + d;
+        if (k > 0 || cutInSeparateFromFirstDmg) immediateImpacts[dmgIndices[k]] = true;
         dmgAssigned += d;
       }
       durations[dmgIndices[K - 1]] = Math.max(0.3, Math.round((remDmg - dmgAssigned) * 1000) / 1000);
+      immediateImpacts[dmgIndices[K - 1]] = true;
     }
   }
 
   // Pass 2: Build contiguous, monotonic segments from attributed durations.
-  // Only mentioned blocks consume visual time (0.05s for pre_passive / skill pre-blocks; 0s for start/end/turn_tick/death/skip/info logs).
+  // `dot`/`hot`/`pre_passive` 0.05s steps apply on basic-attack turns (outside skill windows),
+  // while non-damage micro-logs inside a skill window take 0s so skill damage blocks stay exact (4.5s / 5.0s / 6.0s).
   let cursor = 0;
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
@@ -429,7 +441,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const durationSec =
       rawDur > 0.0001
         ? Math.round(rawDur * 1000) / 1000
-        : isPreAttributeBlock(log, false)
+        : !handledSkillIndices.has(i) && isPreAttributeBlock(log, false)
           ? VISUAL_MICRO_STEP_SEC
           : 0;
     const startSec = Math.round(cursor * 1000) / 1000;
@@ -442,7 +454,9 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       durationSec,
       log,
       cutInDurationSec: cutInDurations[i] > 0 ? cutInDurations[i] : undefined,
+      immediateImpact: immediateImpacts[i] || undefined,
       cutInSkillMeta: cutInSkillMetas[i],
+      cutInPreLog: cutInPreLogs[i],
     });
     stepTimeSec.set(log.stepIdx, endSec);
 
@@ -755,7 +769,25 @@ export function sampleTimelineAt(
       : 1;
 
   const prevById = new Map(prevLog.snapshot.map((u) => [u.unitId, u]));
+  const cutInPreById =
+    isCutInActive && seg.cutInPreLog
+      ? new Map(seg.cutInPreLog.snapshot.map((u) => [u.unitId, u]))
+      : null;
+
   const units: InterpolatedUnitState[] = currLog.snapshot.map((currU) => {
+    // During the skill cut-in (`isCutInActive`), freeze ALL hero HP/shield/buff/HP-swap/alive state
+    // strictly at the pre-skill declaration snapshot (`cutInPreLog`)!
+    if (isCutInActive) {
+      const frozenU = cutInPreById?.get(currU.unitId) ?? prevById.get(currU.unitId) ?? currU;
+      return {
+        ...frozenU,
+        hpRatio: frozenU.maxHp > 0 ? clamp01(frozenU.hp / frozenU.maxHp) : 0,
+        shieldRatio: frozenU.maxHp > 0 ? clamp01(frozenU.shield / frozenU.maxHp) : 0,
+        awakeningRatio:
+          frozenU.awakeningMax > 0 ? clamp01(frozenU.awakeningGauge / frozenU.awakeningMax) : 0,
+      };
+    }
+
     const prevU = prevById.get(currU.unitId);
     const hp = prevU ? Math.round(lerp(prevU.hp, currU.hp, dmgT)) : currU.hp;
     const shield = prevU ? Math.round(lerp(prevU.shield, currU.shield, dmgT)) : currU.shield;
@@ -763,15 +795,9 @@ export function sampleTimelineAt(
       ? Math.round(lerp(prevU.awakeningGauge, currU.awakeningGauge, progress))
       : currU.awakeningGauge;
 
-    // Never show a unit as dead before its `~사망` block or while a 4.0s skill cut-in is still playing!
+    // Never show a unit as dead before its `~사망` block!
     const isDeferredDeath = Boolean(seg.deferredDeathUnitIds?.has(currU.unitId));
-    const visualAlive = currU.alive
-      ? true
-      : isCutInActive && prevU?.alive
-        ? true
-        : isDeferredDeath
-          ? true
-          : false;
+    const visualAlive = currU.alive ? true : isDeferredDeath ? true : false;
 
     const cooldowns = currU.cooldowns.map((cd, idx) => {
       const prevCd = prevU?.cooldowns[idx];
