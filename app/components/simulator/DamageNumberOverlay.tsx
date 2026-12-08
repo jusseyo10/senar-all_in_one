@@ -107,8 +107,8 @@ function WeakCritSparkle() {
         // 왼쪽 여백(0.06em) + 첫 자리 너비 쯤
         left: "0.68em",
         top: "50%",
-        width: "0.4em",
-        height: "0.72em",
+        width: "0.37em",
+        height: "0.67em",
         transform: "translate(-50%, -50%) rotate(12deg)",
         opacity: 1,
         zIndex: 0,
