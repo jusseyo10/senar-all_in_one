@@ -105,7 +105,7 @@ function WeakCritSparkle() {
       style={{
         position: "absolute",
         // 왼쪽 여백(0.06em) + 첫 자리 너비 쯤
-        left: "0.64em",
+        left: "0.68em",
         top: "50%",
         width: "0.45em",
         height: "0.9em",
@@ -151,9 +151,11 @@ function OutlinedGameNumber({
     display: "inline-block",
     padding: "0.06em 0.3em 0.06em 0.06em",
     transform: "skewX(6deg)",
+    // 얇은 테두리끼리 붙지 않게 자간을 조금 띄움
+    letterSpacing: "0.04em",
   };
   return (
-    <span className={`relative inline-block font-black italic tabular-nums leading-none tracking-tight ${sizeClass}`}>
+    <span className={`relative inline-block font-black italic tabular-nums leading-none ${sizeClass}`}>
       {/* 아래층: 얇은 검은 테두리 + 옅은 그림자 */}
       <span
         aria-hidden="true"
