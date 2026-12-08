@@ -107,13 +107,13 @@ function WeakCritSparkle() {
         // 왼쪽 여백(0.06em) + 첫 자리 너비 쯤
         left: "0.68em",
         top: "50%",
-        width: "0.45em",
-        height: "0.9em",
+        width: "0.3em",
+        height: "1em",
         transform: "translate(-50%, -50%) rotate(12deg)",
         opacity: 0.9,
-        zIndex: 5,
+        zIndex: 1,
         overflow: "visible",
-        filter: "drop-shadow(0 0 2px #ffcf66) drop-shadow(0 0 5px rgba(255,190,80,0.85))",
+        filter: "drop-shadow(0 0 1.5px #ffcf66) drop-shadow(0 0 3px rgba(255,190,80,0.6))",
       }}
     >
       <defs>
@@ -169,6 +169,8 @@ function OutlinedGameNumber({
       >
         {text}
       </span>
+      {/* 가운데층: 약점+치명타 반짝이 (테두리 위, 숫자 색 아래 → 숫자 사이로 보임) */}
+      {sparkle && <WeakCritSparkle />}
       {/* 위층: 그라데이션 숫자 (같은 여백이라 italic 오른쪽이 잘리지 않음) */}
       <span
         className="absolute inset-0 select-none bg-clip-text text-transparent"
@@ -176,11 +178,11 @@ function OutlinedGameNumber({
           ...digitStyle,
           backgroundImage: gradientCss,
           WebkitBackgroundClip: "text",
+          zIndex: 2,
         }}
       >
         {text}
       </span>
-      {sparkle && <WeakCritSparkle />}
     </span>
   );
 }
