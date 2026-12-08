@@ -222,7 +222,12 @@ function OutlinedGameNumber({
   );
 }
 
-function computeFloatMotion(ageSec: number, lifetimeSec: number) {
+function computeFloatMotion(
+  ageSec: number,
+  lifetimeSec: number,
+  isStationary: boolean,
+  yJitter: number,
+) {
   const safeLife = Math.max(0.2, lifetimeSec);
   const t = clamp01(ageSec / safeLife);
   // Quick punch-in scale [0..0.14], then steady 1.0
@@ -232,12 +237,32 @@ function computeFloatMotion(ageSec: number, lifetimeSec: number) {
       : t < 0.15
         ? 1.1 - ((t - 0.07) / 0.08) * 0.1
         : 1;
-  // Fixed start (+14px over HP bar/head) -> destination (-42px, total 56px) with strong ease-out deceleration near top
-  const ease = 1 - Math.pow(1 - t, 3.2);
-  const translateY = 14 - ease * 56;
+  // Blocked hits stay stationary at (14 + yJitter); non-blocked hits & DoT/Heal rise 56px with strong ease-out deceleration
+  let translateY = 14 + yJitter;
+  if (!isStationary) {
+    const ease = 1 - Math.pow(1 - t, 3.2);
+    translateY = 14 + yJitter - ease * (56 + yJitter * 0.5);
+  }
   // Stay 100% opaque until 65% of lifetime, then fade smoothly to 0 near max height
   const opacity = t < 0.65 ? 1 : clamp01(1 - (t - 0.65) / 0.35);
   return { translateY, scale, opacity };
+}
+
+/** Deterministic pseudo-random spawn offset from popup.id: yJitter in [-8, +8]px, xJitter in [-18, +18]px */
+function getDeterministicJitter(id: string): { xJitter: number; yJitter: number } {
+  let h1 = 2166136261;
+  let h2 = 374761393;
+  for (let i = 0; i < id.length; i++) {
+    const c = id.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619);
+    h2 = Math.imul(h2 ^ (c + i * 31), 668265263);
+  }
+  const uX = ((h1 >>> 0) % 1000) / 999; // [0..1]
+  const uY = ((h2 >>> 0) % 1000) / 999; // [0..1]
+  return {
+    xJitter: (uX * 2 - 1) * 18,
+    yJitter: (uY * 2 - 1) * 8,
+  };
 }
 
 function renderFloatingHit(hit: FloatingDamageHit) {
@@ -251,36 +276,43 @@ function renderFloatingHit(hit: FloatingDamageHit) {
   const isWeak = tag === "WEAK";
   const isBlock = tag === "BLOCK";
   const isMiss = tag === "MISS";
+  const isBlockedHit = tag.includes("BLOCK");
 
+  // +15% larger typography across all damage variants
   let gradientCss = "linear-gradient(180deg, #ffffff 0%, #f1f5f9 55%, #cbd5e1 100%)";
-  let sizeClass = "text-3xl lg:text-4xl";
+  let sizeClass = "text-[35px] lg:text-[42px]";
   let glowShadow = "0 3px 6px rgba(0,0,0,0.85)";
 
   if (isCritWeak) {
     gradientCss = "linear-gradient(180deg, #ff331f 0%, #ff7b29 48%, #ffe44d 100%)";
-    sizeClass = "text-4xl lg:text-[42px]";
+    sizeClass = "text-[42px] lg:text-[48px]";
     glowShadow = "0 0 12px rgba(255,90,31,0.75), 0 3px 6px rgba(0,0,0,0.92)";
   } else if (isCrit) {
     gradientCss = "linear-gradient(180deg, #ff3b22 0%, #ff6b35 52%, #ffa86b 100%)";
-    sizeClass = "text-4xl lg:text-[42px]";
+    sizeClass = "text-[42px] lg:text-[48px]";
     glowShadow = "0 0 12px rgba(255,68,34,0.8), 0 3px 6px rgba(0,0,0,0.92)";
   } else if (isWeak || isWeakBlock) {
     gradientCss = "linear-gradient(180deg, #fff9b8 0%, #fde047 52%, #eab308 100%)";
-    sizeClass = "text-3xl lg:text-[38px]";
+    sizeClass = "text-[35px] lg:text-[44px]";
     glowShadow = "0 0 8px rgba(250,204,21,0.45), 0 3px 6px rgba(0,0,0,0.9)";
   } else if (isMiss || isMissBlock) {
     gradientCss = "linear-gradient(180deg, #cbd5e1 0%, #94a3b8 55%, #64748b 100%)";
-    sizeClass = "text-3xl lg:text-4xl";
+    sizeClass = "text-[35px] lg:text-[42px]";
   }
 
-  // Fixed start (+14px) -> destination (-42px) with strong ease-out deceleration and fade near top
-  const { translateY, scale, opacity } = computeFloatMotion(hit.ageSec, hit.lifetimeSec);
+  const { xJitter, yJitter } = getDeterministicJitter(hit.id);
+  const { translateY, scale, opacity } = computeFloatMotion(
+    hit.ageSec,
+    hit.lifetimeSec,
+    isBlockedHit,
+    yJitter,
+  );
 
   return (
     <div
       key={hit.id}
       style={{
-        transform: `translate3d(-50%, ${translateY.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`,
+        transform: `translate3d(calc(-50% + ${xJitter.toFixed(1)}px), ${translateY.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`,
         opacity: Number(opacity.toFixed(3)),
         willChange: "transform, opacity",
       }}
@@ -290,18 +322,18 @@ function renderFloatingHit(hit: FloatingDamageHit) {
 
       {isCritWeak && (
         <span className="relative inline-flex items-center mr-0.5">
-          <CritStarburstIcon className="w-8 h-8 lg:w-9 lg:h-9 -mr-3" />
-          <CrosshairIcon className="w-6 h-6 lg:w-7 lg:h-7 relative z-10" />
+          <CritStarburstIcon className="w-9 h-9 lg:w-[42px] lg:h-[42px] -mr-3.5" />
+          <CrosshairIcon className="w-7 h-7 lg:w-8 lg:h-8 relative z-10" />
         </span>
       )}
-      {isCrit && <CritStarburstIcon className="w-8 h-8 lg:w-9 lg:h-9 -mr-0.5" />}
-      {isWeak && <CrosshairIcon className="w-6 h-6 lg:w-7 lg:h-7 mr-0.5" />}
-      {isBlock && <ShieldIcon className="w-6 h-6 lg:w-7 lg:h-7 mr-0.5" />}
-      {isMissBlock && <ShieldIcon className="w-6 h-6 lg:w-7 lg:h-7 mr-0.5" />}
+      {isCrit && <CritStarburstIcon className="w-9 h-9 lg:w-[42px] lg:h-[42px] -mr-0.5" />}
+      {isWeak && <CrosshairIcon className="w-7 h-7 lg:w-8 lg:h-8 mr-0.5" />}
+      {isBlock && <ShieldIcon className="w-7 h-7 lg:w-8 lg:h-8 mr-0.5" />}
+      {isMissBlock && <ShieldIcon className="w-7 h-7 lg:w-8 lg:h-8 mr-0.5" />}
       {isWeakBlock && (
         <span className="relative inline-flex items-center mr-0.5">
-          <ShieldIcon className="w-6 h-6 lg:w-7 lg:h-7" />
-          <CrosshairIcon className="w-5 h-5 lg:w-6 lg:h-6 -ml-3.5 mt-2 relative z-10" />
+          <ShieldIcon className="w-7 h-7 lg:w-8 lg:h-8" />
+          <CrosshairIcon className="w-6 h-6 lg:w-7 lg:h-7 -ml-4 mt-2.5 relative z-10" />
         </span>
       )}
 
@@ -326,18 +358,24 @@ export default function DamageNumberOverlay({
       {/* Direct & Multi-Hit Damage Numbers (pure boxless floating text) */}
       {hits.map((hit) => renderFloatingHit(hit))}
 
-      {/* DoT (white) & Heal/HoT (bright lime-green +NNN) Floating Numbers */}
+      {/* DoT (white) & Heal/HoT (bright lime-green +NNN) Floating Numbers (+15% larger) */}
       {popups.slice(0, 4).map((p) => {
         const isHeal = p.kind === "hot" || p.kind === "heal";
         const text = isHeal
           ? `+${Math.max(0, Math.round(p.amount))}`
           : `${Math.max(0, Math.round(p.amount))}`;
-        const { translateY, scale, opacity } = computeFloatMotion(p.ageSec, p.lifetimeSec);
+        const { xJitter, yJitter } = getDeterministicJitter(p.id);
+        const { translateY, scale, opacity } = computeFloatMotion(
+          p.ageSec,
+          p.lifetimeSec,
+          false,
+          yJitter,
+        );
         return (
           <div
             key={p.id}
             style={{
-              transform: `translate3d(-50%, ${translateY.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`,
+              transform: `translate3d(calc(-50% + ${xJitter.toFixed(1)}px), ${translateY.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`,
               opacity: Number(opacity.toFixed(3)),
               willChange: "transform, opacity",
             }}
@@ -350,7 +388,7 @@ export default function DamageNumberOverlay({
                   ? "linear-gradient(180deg, #a6ff73 0%, #76ff4d 52%, #39d926 100%)"
                   : "linear-gradient(180deg, #ffffff 0%, #f1f5f9 55%, #cbd5e1 100%)"
               }
-              sizeClass="text-3xl lg:text-4xl"
+              sizeClass="text-[35px] lg:text-[42px]"
               glowShadow={
                 isHeal
                   ? "0 0 10px rgba(118,255,77,0.45), 0 3px 6px rgba(0,0,0,0.9)"
