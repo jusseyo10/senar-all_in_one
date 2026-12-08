@@ -779,23 +779,33 @@ export function runNvsNBattle(params: {
       if (dx !== dy) return dx - dy;
       return x.i - y.i;
     });
-    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07, 인게임 관찰).
-    // 살아나기 항목끼리만 자리를 바꾸고 다른 ① 항목(자신 사망 시 등)의 자리는 그대로
-    const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 0, immortality: 1, indomitable: 2 };
-    const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.revive && REVIVE_RANK[k.b.revive] !== undefined ? i : -1)).filter((i) => i >= 0);
-    if (slots.length > 1) {
-      const items = slots.map((i) => keyed[i]).sort((x, y) => {
-        const rx = REVIVE_RANK[x.b.revive!]!;
-        const ry = REVIVE_RANK[y.b.revive!]!;
-        if (rx !== ry) return rx - ry;
-        const px = x.b.unit?.spec.slot ?? 99;
-        const py = y.b.unit?.spec.slot ?? 99;
-        if (px !== py) return px - py;
-        const dx = x.b.unit ? sideOrder.indexOf(x.b.unit.spec.side) : 9;
-        const dy = y.b.unit ? sideOrder.indexOf(y.b.unit.spec.side) : 9;
+    // ① 안에서 동시에 살아나는 영웅: 종류 순(부활+위장 → 부활 → 불사 → 불굴), 같은 종류는 진형 순 (사용자 2026-12-07·12-08, 인게임 관찰).
+    // 부활+위장 = '자신 부활 시 위장' 이 있는 부활(시노부): 같은 행동에 부활 영웅이 여럿이면 가장 먼저 (사용자 2026-12-08).
+    // 살아나는 영웅의 다른 ① 항목(자신 사망 시 등)은 그 영웅의 살아나기와 함께 움직임(영웅 안 순서는 그대로). 나머지 ① 항목 자리는 그대로
+    const REVIVE_RANK: Partial<Record<SurvivalKind, number>> = { revive: 1, immortality: 2, indomitable: 3 };
+    type BatchItem = (typeof keyed)[number]["b"];
+    const reviveRank = (b: BatchItem) =>
+      b.revive === "revive" && b.unit?.spec.survival?.revive?.camouflageTurns ? 0 : REVIVE_RANK[b.revive!]!;
+    const reviving = new Map<UnitState, { rank: number; first: number }>();
+    keyed.forEach((k, i) => {
+      if (k.b.tier !== 1 || !k.b.unit || !k.b.revive || REVIVE_RANK[k.b.revive] === undefined) return;
+      const prev = reviving.get(k.b.unit);
+      const rank = reviveRank(k.b);
+      reviving.set(k.b.unit, { rank: prev ? Math.min(prev.rank, rank) : rank, first: prev ? prev.first : i });
+    });
+    if (reviving.size > 1) {
+      const slots = keyed.map((k, i) => (k.b.tier === 1 && k.b.unit && reviving.has(k.b.unit) ? i : -1)).filter((i) => i >= 0);
+      const order = [...reviving.keys()].sort((ux, uy) => {
+        const rx = reviving.get(ux)!;
+        const ry = reviving.get(uy)!;
+        if (rx.rank !== ry.rank) return rx.rank - ry.rank;
+        if (ux.spec.slot !== uy.spec.slot) return ux.spec.slot - uy.spec.slot;
+        const dx = sideOrder.indexOf(ux.spec.side);
+        const dy = sideOrder.indexOf(uy.spec.side);
         if (dx !== dy) return dx - dy;
-        return x.i - y.i;
+        return rx.first - ry.first;
       });
+      const items = order.flatMap((u) => slots.map((i) => keyed[i]).filter((k) => k.b.unit === u));
       slots.forEach((pos, j) => (keyed[pos] = items[j]));
     }
     const tierName = ["", "①", "②", "③"];

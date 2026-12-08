@@ -1,4 +1,4 @@
-# commit=f427919+수정중 date=2026-12-08T04:14:30.136Z node=v22.23.5 sql=87c5a37a987f catalog=2b9b04fd35dc engine=1156a4c04d02(구 엔진) opts={"mixed":300,"five":100,"debug":true}
+# commit=67929fa+수정중 date=2026-12-08T05:59:36.643Z node=v22.23.5 sql=87c5a37a987f catalog=2b9b04fd35dc engine=8a65078eaa18(구 엔진) opts={"mixed":300,"five":100,"debug":true}
 key	set	ally	enemy	seed	units	winner	reason	turns	sec	lines	spec	log	result
 mix-0	섞음	serab_gw_cnt_40_1#0	serab_gw_cnt_19_1#0	1000	3:3	ally	wipeout	12	72.7	165	517216b29cb3	8d1e2c601769	0f76ae8396c5
 mix-1	섞음	serab_gw_cnt_38_3#0	serab_gw_def_45#0	1001	3:3	ally	wipeout	20	93.9	206	ee5b74f8c1ea	ffac844aacc3	5d8cba1b7951
@@ -306,7 +306,7 @@ mix-299	섞음	serab_gw_cnt_40_2#0	serab_gw_def_07#0	1299	3:3	enemy	wipeout	32	1
 5v5-3	5대5	serab_gw_cnt_24_3#0+serab_gw_cnt_06_2#0	serab_gw_cnt_17_3#0+serab_gw_def_23#0	5003	5:5	enemy	wipeout	12	79.9	217	e7028490d5b2	f72745377c4b	4c968b7e3ac0
 5v5-4	5대5	serab_gw_cnt_01_3#0+serab_gw_cnt_30_3#0	serab_gw_cnt_36_3#0+serab_gw_cnt_44_3#0	5004	5:5	enemy	timeout	72	300.8	720	a5d9a47d1327	5c71a700fbaf	7c3d1d14fa73
 5v5-5	5대5	serab_gw_cnt_12_1#0+serab_gw_cnt_04_2#0	serab_gw_cnt_08_1#0+serab_gw_def_25#0	5005	5:5	enemy	wipeout	8	52.1	144	706489fe41ac	8e230fb8db31	2183b8f598c7
-5v5-6	5대5	serab_gw_cnt_07_2#0+serab_gw_cnt_34_1#0	serab_gw_cnt_30_1#0+serab_gw_cnt_12_3#0	5006	5:5	enemy	wipeout	10	79.2	229	217cf35f5861	a08559654846	223fa254e0fd
+5v5-6	5대5	serab_gw_cnt_07_2#0+serab_gw_cnt_34_1#0	serab_gw_cnt_30_1#0+serab_gw_cnt_12_3#0	5006	5:5	enemy	wipeout	10	79.2	229	217cf35f5861	a784feaa22f5	223fa254e0fd
 5v5-7	5대5	serab_gw_cnt_35_2#0+serab_gw_def_01#0	serab_gw_cnt_42_1#0+serab_gw_cnt_27_2#0	5007	5:5	enemy	wipeout	22	99.7	308	d7b7b09eabc4	069658998845	1c6688e8105e
 5v5-8	5대5	serab_gw_cnt_22_3#0+serab_gw_cnt_13_3#0	serab_gw_cnt_21_1#0+serab_gw_cnt_15_1#0	5008	5:5	ally	wipeout	14	92.9	218	2bbf88506149	b5893824d07e	6834331f8b2e
 5v5-9	5대5	serab_gw_cnt_34_1#0+serab_gw_cnt_29_3#0	serab_gw_cnt_35_2#0+serab_gw_def_11#0	5009	5:5	ally	timeout	64	301.4	823	081cfd05f761	25d7055c2e4e	09b68925b198
@@ -359,7 +359,7 @@ mix-299	섞음	serab_gw_cnt_40_2#0	serab_gw_def_07#0	1299	3:3	enemy	wipeout	32	1
 5v5-56	5대5	serab_gw_def_30#0+serab_gw_cnt_04_1#0	serab_gw_cnt_29_2#0+serab_gw_cnt_17_3#0	5056	5:5	enemy	wipeout	26	119.1	348	7e2981455094	b2ab0117bac4	62098292b3a8
 5v5-57	5대5	serab_gw_def_44#0+serab_gw_cnt_42_2#0	serab_gw_cnt_35_1#0+serab_gw_cnt_26_3#0	5057	5:5	ally	wipeout	18	70.7	232	0a69271e792e	be5eb1e6c031	c43958372f95
 5v5-58	5대5	serab_gw_def_43#0+serab_gw_cnt_11_3#0	serab_gw_cnt_14_1#0+serab_gw_cnt_16_2#0	5058	5:5	enemy	wipeout	24	81.4	268	bee3c2d3284f	471e9aee4c4a	e0240e5712a3
-5v5-59	5대5	serab_gw_def_02#0+serab_gw_cnt_19_3#0	serab_gw_cnt_17_2#0+serab_gw_cnt_13_3#0	5059	5:5	ally	wipeout	12	83.1	247	417065c9e5dd	918d7652250f	afaaa5f2f0a6
+5v5-59	5대5	serab_gw_def_02#0+serab_gw_cnt_19_3#0	serab_gw_cnt_17_2#0+serab_gw_cnt_13_3#0	5059	5:5	ally	wipeout	12	83.1	247	417065c9e5dd	92bc33093070	afaaa5f2f0a6
 5v5-60	5대5	serab_gw_cnt_11_1#0+serab_gw_cnt_10_2#0	serab_gw_cnt_05_3#0+serab_gw_cnt_15_1#0	5060	5:5	ally	timeout	88	301.4	899	0d58c1c91209	e6507a82edc5	968d999bd986
 5v5-61	5대5	serab_gw_cnt_26_1#0+serab_gw_cnt_14_1#0	sample-gw-physical#0+serab_gw_def_23#0	5061	5:5	enemy	wipeout	28	133	338	8cf4d4410d52	cebcd3edc5d3	30ec7456f80c
 5v5-62	5대5	serab_gw_cnt_01_1#0+serab_gw_cnt_34_3#0	serab_gw_cnt_32_1#0+serab_gw_cnt_38_3#0	5062	5:5	ally	wipeout	30	138.8	382	6b92830fc7bc	1867d454cf13	f571760fc6ba
