@@ -156,7 +156,8 @@ export function ActionFlowView({
         {laneBlock("4_1", LANE_SHORT["4_1"])}
         {laneBlock("4_2", LANE_SHORT["4_2"])}
         {laneBlock("4_3", LANE_SHORT["4_3"])}
-        {!itemsIn("4_1").length && !itemsIn("4_2").length && !itemsIn("4_3").length && !flow.loose["4_2"].length && !flow.loose["4_3"].length && (
+        {laneBlock("4_4", LANE_SHORT["4_4"])}
+        {(["4_1", "4_2", "4_3", "4_4"] as const).every((l) => !itemsIn(l).length && !flow.loose[l].length) && (
           <div>이 스킬에서 정산 묶음에 넣는 것 없음 (다른 영웅의 사망 반응·연속 발동은 그 영웅 쪽에 표시)</div>
         )}
       </>

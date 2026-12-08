@@ -1,23 +1,23 @@
-// 전투 엔진 (D 2단계에서 battleEngine.ts 에서 옮김): 큐·행동 정산 (끼어들기·적재·행동 정산 ①②③·턴 큐 실행)
+// 전투 엔진 (D 2단계에서 battleEngine.ts 에서 옮김): 큐·행동 정산 (끼어들기·적재·행동 정산 ①②③④·턴 큐 실행)
 // 함수는 전부 ctx(전투 상황 상자)에 등록되고, 서로 ctx.<이름> 으로 부른다. 내용은 옮기기 전과 같음.
 import { computeUnitCombatSnapshot } from "../formulas";
 import { onAnyUnitDiedHeroHook } from "../heroHooks";
-import { normalizeOpTiming } from "../opTiming";
+import { normalizeOpTiming, SETTLE_TIER } from "../opTiming";
 import type { OpTiming, SurvivalKind } from "../opTiming";
 import { SimSide, UnitState } from "../simTypes";
 
 import type { ActionIrqTier, BattleContext, BattleQueueOp } from "./context";
 
 export function installQueue(ctx: BattleContext): void {
-  /** 포털에서 고른 시점에 fn 을 실행한다 (opTiming.ts: 사건 순간 / macro 끝 / 행동 정산 ①②③ / EQ, 예전 값은 변환) */
+  /** 포털에서 고른 시점에 fn 을 실행한다 (opTiming.ts: 사건 순간 / macro 끝 / 행동 정산 ①②③④ / EQ, 예전 값은 변환) */
   ctx.queue.runAtTiming = (timing: OpTiming | string, fn: () => void, owner: UnitState, label: string) => {
     const t = normalizeOpTiming(timing) ?? "enqueue";
     if (t === "instant") fn();
     else if (t === "after_macro") {
       if (ctx.queue.currentMacroEnd) ctx.queue.currentMacroEnd.push(fn);
       else ctx.hookRt.enqueueInterrupt(fn, owner.spec.unitId, label);
-    } else if (t === "settle_1" || t === "settle_2" || t === "settle_3") {
-      ctx.queue.pushActionIrq(Number(t.slice(-1)) as ActionIrqTier, fn, owner, label);
+    } else if (t in SETTLE_TIER) {
+      ctx.queue.pushActionIrq(SETTLE_TIER[t as keyof typeof SETTLE_TIER], fn, owner, label);
     } else ctx.hookRt.enqueuePostAction(fn, owner.spec.unitId, label); // 6 EQ
   };
 
@@ -54,18 +54,18 @@ export function installQueue(ctx: BattleContext): void {
   };
   /** 지금 행동의 정산 묶음에 넣는다 (큐 밖이면 바로 실행) */
   ctx.queue.pushActionIrq = (tier: ActionIrqTier, fnRaw: () => void, unit: UnitState | undefined, label: string, revive?: SurvivalKind) => {
-    // ② 공격 쪽 후속(연속 발동 등)은 대기 중 시전자가 죽으면 제거. ①(생존 후속)·③(사망 반응 등)은 죽어서 생기는 일이라 그대로
-    const fn = tier === 2 && unit ? ctx.queue.dropIfOwnerDied(fnRaw, unit.spec.unitId, label) : fnRaw;
+    // ④ 공격 쪽 후속(연속 발동 등)은 대기 중 시전자가 죽으면 제거. ①(생존 후속)·②(사망 반응 등)·③(HP N% 이하·권능 후속, 꺼낼 때 따로 확인)은 그대로
+    const fn = tier === 4 && unit ? ctx.queue.dropIfOwnerDied(fnRaw, unit.spec.unitId, label) : fnRaw;
     if (!ctx.queue.activeInterruptTagged && !ctx.queue.activeInterruptQueue) {
       fn();
       return;
     }
     ctx.queue.actionBatch.push({ tier, unit, run: fn, label, revive });
   };
-  /** 사망(부활·불사·불굴로 살아난 것 포함)에 대한 다른 영웅의 '사망 시' 반응 = 행동 정산 ③ */
+  /** 사망(부활·불사·불굴로 살아난 것 포함)에 대한 다른 영웅의 '사망 시' 반응 = 행동 정산 ② */
   ctx.queue.queueDeathSettle = (dead: UnitState) => {
     ctx.queue.pushActionIrq(
-      3,
+      2,
       () => {
         onAnyUnitDiedHeroHook(ctx.hookRt, dead);
         ctx.watch?.emit({ type: "death", unit: dead, scope: "others" });
@@ -74,7 +74,11 @@ export function installQueue(ctx: BattleContext): void {
       `${dead.spec.name} 사망 반응`
     );
   };
-  /** 행동이 끝났으면 모아 둔 반응을 ①②③ 순서로 큐 맨 앞에 올린다 */
+  /**
+   * 행동이 끝났으면 모아 둔 반응을 ①②③④ 순서로 큐 맨 앞에 올린다 (사용자 2026-12-08, 윤건 2스·하연 권능 인게임):
+   * ① 생존 후속(부활·불사·불굴, 부활/불사/불굴 시, 자신 사망 시, CC 걸릴 시) → ② 사망·상태 반응(파이 무효화 증가 등)
+   * → ③ HP N% 이하(하연 50% 회복·보호막)·권능 후속(생명력 교환 등) → ④ 연속 발동·처치 시
+   */
   ctx.queue.flushActionBatch = (queue: BattleQueueOp[]) => {
     if (ctx.queue.actionBatch.length === 0) return;
     const batch = ctx.queue.actionBatch;
@@ -129,7 +133,7 @@ export function installQueue(ctx: BattleContext): void {
       const items = order.flatMap((u) => slots.map((i) => keyed[i]).filter((k) => k.b.unit === u));
       slots.forEach((pos, j) => (keyed[pos] = items[j]));
     }
-    const tierName = ["", "①", "②", "③"];
+    const tierName = ["", "①", "②", "③", "④"];
     ctx.pushLog(
       "passive_proc",
       `[행동 정산]`,
@@ -140,7 +144,7 @@ export function installQueue(ctx: BattleContext): void {
     );
   };
   /**
-   * 행동마다 자기 적재 (사용자 2026-12-07): 정산(①②③)이나 끼어들기에서 나간 추가 행동(연속 발동, '부활 시' 청천벽력 같은 사건형 조건 발동)이
+   * 행동마다 자기 적재 (사용자 2026-12-07): 정산(①②③④)이나 끼어들기에서 나간 추가 행동(연속 발동, '부활 시' 청천벽력 같은 사건형 조건 발동)이
    * 등록한 적재는 그 행동 가지(행동 + 그 정산)가 끝나면 바로 처리하고 바깥 정산으로 돌아감 (청천벽력 처치 → 태오 → 윤건 연속 발동).
    * 적재에서 나간 행동(추가타·태오·반격)의 적재는 차례 적재 줄 끝 그대로 (동영 −10% → 불굴 +40 → 태오)
    */

@@ -243,8 +243,8 @@ export function onSkillResolvedHeroHook(
     };
     const pctLabel = Math.round(ch.powerScale * 100);
     const countLabel = ch.maxChains > 1 ? ` ${used}/${ch.maxChains}회` : "";
-    // 연속 발동 = 행동 정산 ② (생존 후속 뒤, 사망 반응 앞, 사용자 2026-12-06)
-    rt.pushActionIrq(2, () => {
+    // 연속 발동 = 행동 정산 ④ (생존 후속·사망 반응·HP·권능 후속 다 끝난 뒤, 사용자 2026-12-08)
+    rt.pushActionIrq(4, () => {
       if (!caster.alive || caster.fifoMods.some((m) => m.kind === "cc")) return;
       rt.triggerFreeSkill(
         caster,

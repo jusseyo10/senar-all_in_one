@@ -2807,7 +2807,7 @@ function buildWatchGroups(
         maxPerTurn: g.ops.find((o) => o.maxPerTurn)?.maxPerTurn ?? (g.code === "on_block_count" ? 1 : undefined),
         // '자신이 행동 제어에 걸릴 시' 는 무조건 끼어들기: 줄 선 연속 발동보다 먼저 해제 (사용자 2026-12-05)
         // 부활·불사·불굴 시도 생존 후속 = 행동 정산 ① (DB Enqueue 여도, 확정 규칙 2026-12-06: 아일린·칼 헤론·카구라)
-        // 사망 시·HP N% 이하·디버프 해제 시 = 행동 정산 ③ (DB Enqueue 여도, 사용자 결정 2026-12-06). '아래 효과 부여' 묶음은 timing 이 enqueue 로 먼저 잡음
+        // 사망 시·HP N% 이하·디버프 해제 시 = 행동 정산 ②(HP N% 이하는 아래 timing 으로 ③) (DB Enqueue 여도, 사용자 결정 2026-12-06·12-08). '아래 효과 부여' 묶음은 timing 이 enqueue 로 먼저 잡음
         queueType: /^(on_(self_cc|revive|immortal|indomitable|ally_death|enemy_death|any_death|dispel)|self_death|self_hp_below)$/.test(g.code) || g.ops.some((o) => o.queueType === "Interrupt") ? "Interrupt" : "Enqueue",
         hpPct: g.hpPct,
         // 원문이 '자신 부활 시' 가 아니라 그냥 '부활 시 X' 인 줄(선란 각성 우위·파이 6성 보호막)은 진짜 부활 때만:
@@ -2833,9 +2833,9 @@ function buildWatchGroups(
           if (v) return v;
           // '~시 아래 효과 부여' 묶음은 기본 별개 enqueue (사용자 규칙)
           if (isBelowEffectGroup(sk.raw_excerpt, g.ops)) return "enqueue" as const;
-          // '권능 발동 시 X' 는 권능 보호막과 같게 그 macro op 끝난 뒤 (사용자 규칙 2026-12-05: 무효화가 같은 macro op 남은 타를 막으면 안 됨)
-          // 'HP N% 이하' 도 macro 끝 (사용자 2026-12-07: 하연 권능 → 50% 회복·보호막 → 생명력 교환 순서)
-          return g.code === "on_authority" || g.code === "self_hp_below" ? ("after_macro" as const) : undefined;
+          // '권능 발동 시 X'·'HP N% 이하' = 행동 정산 ③: 권능·권능 보호막(macro 끝) → ① 부활 → ② 사망 반응(파이 무효화 증가) → ③ HP 50% 이하 회복·보호막
+          // → 권능 후속(생명력 교환·회복 불가·버프 차단) → ④ 연속 발동 (사용자 2026-12-08 윤건 2스·하연 인게임). 같은 칸은 사건 순서(HP 반응이 먼저 등록)
+          return g.code === "on_authority" || g.code === "self_hp_below" ? ("settle_hp" as const) : undefined;
         })(),
         macroCondition: g.ops.find((o) => o.macroCondition)?.macroCondition,
         skill,

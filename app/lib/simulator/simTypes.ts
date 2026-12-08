@@ -1173,7 +1173,7 @@ export interface GuardSpec {
 /**
  * 발동 시점 값 (설명·라벨·변환은 opTiming.ts). 타입만 여기 둬서 simTypes 가 opTiming 을 가져오지 않게 함
  */
-export type OpTiming = "instant" | "after_macro" | "settle_1" | "settle_2" | "settle_3" | "enqueue";
+export type OpTiming = "instant" | "after_macro" | "settle_1" | "settle_react" | "settle_hp" | "settle_chain" | "enqueue";
 export type SurvivalKind = "authority" | "revive" | "immortality" | "indomitable";
 
 /* 영웅 후크·감시표가 쓰는 전투 실행 함수 묶음 (heroHooks.ts·opWatch.ts 공용, 예전엔 heroHooks.ts 에 있었음) */
@@ -1242,8 +1242,8 @@ export interface HookRuntime {
   ) => void;
   enqueueInterrupt: (fn: () => void, ownerUnitId?: string, label?: string) => void;
   enqueuePostAction: (fn: () => void, ownerUnitId?: string, label?: string) => void;
-  /** 행동 정산 묶음에 넣기 (①생존 후속 ②공격 쪽 후속 ③상태 변화 반응), 지금 행동이 끝난 직후 큐 맨 앞 */
-  pushActionIrq: (tier: 1 | 2 | 3, fn: () => void, ownerUnitId?: string, label?: string) => void;
+  /** 행동 정산 묶음에 넣기 (①생존 후속 ②사망·상태 반응 ③HP N% 이하·권능 후속 ④연속 발동·처치 시), 지금 행동이 끝난 직후 큐 맨 앞 */
+  pushActionIrq: (tier: 1 | 2 | 3 | 4, fn: () => void, ownerUnitId?: string, label?: string) => void;
   pushLog: (
     kind: BattleEventLog["kind"],
     title: string,
