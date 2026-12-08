@@ -1,4 +1,4 @@
-import { describeModApply, describeStatusChance } from "./modText";
+import { describeModApply, describeStatusChance, modDurationView } from "./modText";
 import {
   clampPct,
   computeDotTick,
@@ -226,8 +226,8 @@ function buildSnapshot(units: UnitState[], dispelRules?: Record<string, string>)
           undispellable: ruleUndisp || SNAPSHOT_DISPEL_PROOF_STATS.has(m.stat),
           // 중첩형 = 한 아이콘에 ×N 으로 쌓이는 효과. 도트(화상·출혈 등)는 하나하나 따로 걸린 턴제 디버프라 중첩형 아님
           stackable: (m.maxStacks ?? 1) > 1 && m.kind !== "dot",
-          // 피격 횟수제(수정 결정·악성 채무): 턴 대신 남은 피격 횟수
-          ...(m.stat === "crystal" || m.stat === "debt" ? { hitsLeft: m.value } : {}),
+          // 지속 유형 (사용자 2026-12-08): 턴제 / 스택형(피격 N회·타격 N회) / 상시(턴 99 이상)
+          ...modDurationView(m),
           turnReduceImmune: ruleUndisp || m.stat === "nullify",
         };
       }),
@@ -1292,6 +1292,15 @@ export function runNvsNBattle(params: {
     }
     // 운명의 실·마력 고치 (사용자 2026-12-08): 적중마다 따로 얻는 해제 가능한 턴제 버프 하나씩 (중첩형 아님, 각자 남은 턴)
     if (tpl.stat === "collect_stack") tpl = { ...tpl, key: `${tpl.key}#${globalModSeq}`, maxStacks: 1 };
+    // 혼란 [타격 N회] (사용자 2026-12-08): 걸릴 때마다 남은 타격 횟수가 더해짐 (따로 아이콘이 아니라 하나에 누적)
+    if (tpl.stat === "confusion") {
+      const cur = target.fifoMods.find((m) => m.stat === "confusion");
+      if (cur) {
+        cur.value += tpl.value;
+        cur.sourceUnitId = sourceUnitId;
+        return true;
+      }
+    }
     const defaultMaxStacks =
       tpl.stat === "bomb"
         ? 3
@@ -1325,6 +1334,13 @@ export function runNvsNBattle(params: {
         existing.label = tpl.label;
         existing.value = tpl.value;
         existing.turnsRemaining = tpl.turns;
+        if (tpl.countHits) {
+          existing.countLeft = tpl.countHits;
+          existing.countBasis = "hit";
+        } else if (existing.countLeft !== undefined) {
+          existing.countLeft = undefined;
+          existing.countBasis = undefined;
+        }
         existing.sourceUnitId = sourceUnitId;
       }
       syncUnitMaxHp(target);
@@ -1355,6 +1371,7 @@ export function runNvsNBattle(params: {
       crystalFixedDmg: tpl.crystalFixedDmg,
       crystalCdIncSec: tpl.crystalCdIncSec,
       auraFixedAtkPct: tpl.auraFixedAtkPct,
+      ...(tpl.countHits ? { countLeft: tpl.countHits, countBasis: "hit" as const } : {}),
     });
     syncUnitMaxHp(target);
     syncUnitImmortalityAndImmunity(target);
@@ -2124,6 +2141,11 @@ export function runNvsNBattle(params: {
       if (!receiver.alive) return;
     }
     if (isDirectTarget && receiver.fifoMods.some((m) => m.stat === "debt")) decrementDebtCounters(receiver);
+    // '[피격 N회]' 지속 효과(감쇄 등, 사용자 2026-12-08): 직접 피격마다 1 감소, 0 이면 사라짐
+    if (isDirectTarget && receiver.fifoMods.some((m) => m.countBasis === "hit")) {
+      for (const m of receiver.fifoMods) if (m.countBasis === "hit" && m.countLeft !== undefined) m.countLeft -= 1;
+      receiver.fifoMods = receiver.fifoMods.filter((m) => !(m.countBasis === "hit" && (m.countLeft ?? 1) <= 0));
+    }
 
     // 2. 오라 (피격당할 시 시전자 공격력 15% 고정 피해 — 직접·방호·링크 모두 발동)
     const auraMods = receiver.fifoMods.filter((m) => m.stat === "aura");
@@ -4118,6 +4140,12 @@ export function runNvsNBattle(params: {
             }
           }
 
+          // 혼란 [타격 N회] (사용자 2026-12-08): 1회라도 남아 있으면 이 공격의 모든 타격에 적용, 끝나면 타격 수만큼 소모.
+          // (예전엔 끼어든 행동 경로에서만 줄고 차례 스킬·기본 공격에서는 안 줄어 혼란이 끝나지 않았음)
+          if (skill.hits > 0 && caster.fifoMods.some((m) => m.stat === "confusion")) {
+            for (const m of caster.fifoMods) if (m.stat === "confusion") m.value -= skill.hits;
+            caster.fifoMods = caster.fifoMods.filter((m) => !(m.stat === "confusion" && m.value <= 0));
+          }
           const totalDmg = breakdowns.reduce((s, b) => s + b.finalHpLoss + b.shieldAbsorbed, 0);
           pushLog(
             kindLog,

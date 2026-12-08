@@ -45,3 +45,18 @@ export function describeStatusChance(effPct: number, baseChance: number): string
   const base = Math.round(baseChance);
   return eff === base ? `확률 ${eff}%` : `확률 ${eff}%, 기본 ${base}%`;
 }
+
+/**
+ * 상태 사진용 지속 유형 (사용자 2026-12-08 분류: 턴제 / 스택형(피격 횟수·타격 횟수) / 상시).
+ * 수정 결정·악성 채무 = value 가 남은 피격, 혼란 = value 가 남은 타격, 그 밖 '[피격 N회]' 효과 = countLeft.
+ */
+export function modDurationView(m: { stat: string; value: number; turnsRemaining: number; countLeft?: number; countBasis?: "hit" | "strike" }): {
+  duration: "turn" | "stack" | "permanent";
+  countLeft?: number;
+  countBasis?: "hit" | "strike";
+} {
+  if (m.stat === "crystal" || m.stat === "debt") return { duration: "stack", countLeft: m.value, countBasis: "hit" };
+  if (m.stat === "confusion") return { duration: "stack", countLeft: m.value, countBasis: "strike" };
+  if (m.countBasis && m.countLeft !== undefined) return { duration: "stack", countLeft: m.countLeft, countBasis: m.countBasis };
+  return { duration: m.turnsRemaining >= NO_TURN_LIMIT ? "permanent" : "turn" };
+}

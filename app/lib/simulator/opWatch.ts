@@ -795,6 +795,12 @@ export function createWatchTable(rt: WatchRuntime) {
           baseChance: 100,
           ...(p.maxStacks ? { maxStacks: p.maxStacks } : {}),
         };
+        // '[피격 N회]' 지속 (루디 '3회 적중당할 시 감쇄 [피격 2회]', 사용자 2026-12-08): 턴 대신 피격 횟수
+        const cntHits = p.durationType === "count" && Number(p.durationValue) > 0 ? Number(p.durationValue) : p.durationType ? undefined : Number((op.coeffOrValue.match(/피격\s*(\d+)\s*회/) || [])[1] ?? 0) || undefined;
+        if (cntHits) {
+          tpl.turns = 99;
+          tpl.countHits = cntHits;
+        }
         for (const t of targets) rt.addFifoMod(t, owner.spec.unitId, tpl);
         return;
       }

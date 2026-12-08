@@ -21,6 +21,11 @@ export function installDamage(ctx: BattleContext): void {
       if (!receiver.alive) return;
     }
     if (isDirectTarget && receiver.fifoMods.some((m) => m.stat === "debt")) ctx.decrementDebtCounters(receiver);
+    // '[피격 N회]' 지속 효과(감쇄 등, 사용자 2026-12-08): 직접 피격마다 1 감소, 0 이면 사라짐
+    if (isDirectTarget && receiver.fifoMods.some((m) => m.countBasis === "hit")) {
+      for (const m of receiver.fifoMods) if (m.countBasis === "hit" && m.countLeft !== undefined) m.countLeft -= 1;
+      receiver.fifoMods = receiver.fifoMods.filter((m) => !(m.countBasis === "hit" && (m.countLeft ?? 1) <= 0));
+    }
 
     // 2. 오라 (피격당할 시 시전자 공격력 15% 고정 피해 — 직접·방호·링크 모두 발동)
     const auraMods = receiver.fifoMods.filter((m) => m.stat === "aura");

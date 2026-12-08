@@ -1919,7 +1919,7 @@ export default function SimulatorWorkspace({
               <div className="lg:col-span-7 space-y-4">
                 <details className="rounded-xl border border-slate-200 bg-white px-3 py-1.5">
                   <summary className="cursor-pointer text-[11px] font-bold text-slate-600">
-                    버프·디버프 아이콘 뜻 (해제불가 상시 / 턴제 / 스택형 · 해제가능 턴제)
+                    버프·디버프 아이콘 뜻 (해제불가·해제가능 × 턴제 / 스택형(피격·타격 횟수) / 상시)
                   </summary>
                   <div className="pt-2 pb-1">
                     <BuffBadgeLegend />

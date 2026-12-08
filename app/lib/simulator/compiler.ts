@@ -2227,6 +2227,13 @@ function withOpRoles<T extends CompiledSkillSpec["appliedModifiers"][number] | u
   if (roles.length) Object.assign(m, { targetRoles: roles, ...(/자신\s*제외/.test(f) ? { excludeSelf: true } : {}) });
   return m;
 }
+/** 지속이 '[피격 N회]' 인 효과의 N (op 칸 durationType count 우선, 없으면 op 글) */
+function countHitsOf(pay: { durationType?: string; durationValue?: number | string }, hitsM: RegExpMatchArray | null): number | undefined {
+  if (pay.durationType === "count" && Number(pay.durationValue) > 0) return Number(pay.durationValue);
+  if (pay.durationType === "always" || (pay.durationType === "turn" && pay.durationValue)) return undefined;
+  return hitsM ? Number(hitsM[1]) : undefined;
+}
+
 function opTemplateModifier(
   op: import("./simTypes").EditableMicroOp,
   name: string,
@@ -2302,6 +2309,8 @@ function opTemplateModifier(
         : mc?.type === "ally_role_min" && mc.role ? { requireAllyRole: { role: mc.role.replace(/형$/, ""), minCount: mc.minCount ?? 3 } } : {}),
       ...(t.stat === "crystal" ? { crystalHits: value } : {}),
       ...(t.extra ?? {}),
+      // '[피격 N회]' 지속 (감쇄 등, 사용자 2026-12-08): 턴 대신 피격 횟수로 사라짐. 수정 결정·악성 채무·무효화는 value 가 횟수라 따로
+      ...(countHitsOf(pay, hitsM) && !["nullify", "debt", "crystal"].includes(t.stat) ? { turns: 99, countHits: countHitsOf(pay, hitsM) } : {}),
     } as CompiledSkillSpec["appliedModifiers"][number]["mod"],
   };
 }

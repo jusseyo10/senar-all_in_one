@@ -1,7 +1,7 @@
 "use client";
 // 전투 화면 버프·디버프 아이콘 (목업 A 배지 이식, 사용자 2026-12-08). 분류 = lib/simulator/buffClass.ts
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
-import { BUFF_CLASS_LABEL } from "@/lib/simulator/buffClass";
+import { buffClassLabel } from "@/lib/simulator/buffClass";
 
 const KIND_COLOR: Record<string, { bg: string; fg: string }> = {
   buff: { bg: "#ddf4ff", fg: "#0969da" },
@@ -24,35 +24,28 @@ function Lock() {
 
 export function BuffBadge({ b }: { b: BuffBadgeView }) {
   const c = KIND_COLOR[b.kind] ?? KIND_COLOR.special;
-  const lock = b.cls === "lock_perm" || b.cls === "lock_turn" || b.cls === "lock_stack";
-  const perm = b.cls === "lock_perm" || b.cls === "perm_dispellable";
-  const stack = b.stacks !== undefined;
+  const perm = b.duration === "permanent";
   const style: React.CSSProperties = {
     color: c.fg,
     background: perm ? "#ffffff" : c.bg,
-    borderColor: lock || perm || b.cls === "hits" ? c.fg : "transparent",
-    borderStyle: perm || b.cls === "hits" ? "dashed" : "solid",
+    // 해제불가 = 실선 테두리(+자물쇠), 상시 = 점선 테두리
+    borderColor: b.undispellable || perm ? c.fg : "transparent",
+    borderStyle: perm ? "dashed" : "solid",
+    ...(b.check ? { outline: "2px dotted #9a6700", outlineOffset: 1 } : {}),
   };
-  const tail =
-    b.hitsLeft !== undefined
-      ? `피격 ${b.hitsLeft}`
-      : b.turns !== undefined
-      ? `${b.turns}T`
-      : perm || (stack && b.turns === undefined)
-      ? b.cls === "lock_stack"
-        ? ""
-        : "상시"
-      : "";
-  const title = `${b.name}${b.valueText ? ` ${b.valueText}` : ""} · ${BUFF_CLASS_LABEL[b.cls]}${
-    b.turns !== undefined ? ` · ${b.turns}턴 남음` : ""
-  }${stack ? ` · ${b.stacks}${b.name === "피해 무효화" ? "회" : "중첩"}` : ""}${b.hitsLeft !== undefined ? ` · 남은 피격 ${b.hitsLeft}회` : ""}`;
+  const countTxt =
+    b.duration === "stack" && b.countLeft !== undefined ? `${b.countBasis === "strike" ? "타격" : "피격"} ${b.countLeft}회` : "";
+  const tail = b.duration === "turn" ? `${b.turns}T` : perm ? "상시" : "";
+  const title = `${b.name}${b.valueText ? ` ${b.valueText}` : ""} · ${buffClassLabel(b)}${
+    b.duration === "turn" ? ` · ${b.turns}턴 남음` : ""
+  }${countTxt ? ` · 남은 ${countTxt}` : ""}${b.stacks ? ` · ${b.stacks}중첩` : ""}${b.check ? " · 해제가능인데 턴 제한 없음(엔진·DB 확인 필요)" : ""}`;
   return (
     <span
       title={title}
       style={style}
       className="inline-flex items-center gap-[3px] text-[12px] leading-[18px] px-1.5 rounded-[5px] border whitespace-nowrap max-w-full font-semibold"
     >
-      {stack && (
+      {b.stacks !== undefined && (
         <span className="font-extrabold px-1 rounded-[3px]" style={{ background: c.fg, color: "#fff" }}>
           ×{b.stacks}
         </span>
@@ -61,12 +54,13 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
         {b.name}
         {b.valueText ? ` ${b.valueText}` : ""}
       </em>
+      {countTxt && <span className="font-extrabold tabular-nums">[{countTxt}]</span>}
       {tail && (
         <span className="font-extrabold tabular-nums" style={perm ? { color: "#59636e" } : undefined}>
           {tail}
         </span>
       )}
-      {lock && <Lock />}
+      {b.undispellable && <Lock />}
     </span>
   );
 }
@@ -74,11 +68,13 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
 /** 아이콘 뜻 (목업 A 범례) */
 export function BuffBadgeLegend() {
   const rows: Array<[BuffBadgeView, string]> = [
-    [{ name: "효과 적중 증가", valueText: "+49%", kind: "buff", cls: "lock_perm" }, "해제불가 · 상시: 점선 테두리 + 자물쇠, 턴 대신 '상시'"],
-    [{ name: "모든 피해 면역", kind: "buff", cls: "lock_turn", turns: 2 }, "해제불가 · 턴제: 테두리 + 자물쇠"],
-    [{ name: "피해 무효화", kind: "buff", cls: "lock_stack", stacks: 3 }, "해제불가 · 스택형: 앞에 ×중첩(무효화는 남은 횟수) + 자물쇠"],
-    [{ name: "방어력 감소", valueText: "-36%", kind: "debuff", cls: "turn", turns: 2 }, "해제가능 · 턴제: 기본 모양"],
-    [{ name: "수정 결정", kind: "debuff", cls: "hits", hitsLeft: 5 }, "피격 횟수제(해제 가능): 점선, 턴 대신 남은 피격"],
+    [{ name: "효과 적중 증가", valueText: "+49%", kind: "buff", undispellable: true, duration: "permanent" }, "해제불가 · 상시: 점선 테두리 + 자물쇠, '상시'"],
+    [{ name: "우위", kind: "buff", undispellable: true, duration: "turn", turns: 2 }, "해제불가 · 턴제: 실선 테두리 + 자물쇠, 남은 턴"],
+    [{ name: "피해 무효화", kind: "buff", undispellable: true, duration: "stack", countLeft: 3, countBasis: "hit" }, "해제불가 · 스택형(피격 횟수): [피격 N회] + 자물쇠"],
+    [{ name: "방어력 감소", valueText: "-36%", kind: "debuff", undispellable: false, duration: "turn", turns: 2 }, "해제가능 · 턴제: 기본 모양"],
+    [{ name: "수정 결정", kind: "debuff", undispellable: false, duration: "stack", countLeft: 5, countBasis: "hit" }, "해제가능 · 스택형(피격 횟수)"],
+    [{ name: "혼란", kind: "debuff", undispellable: false, duration: "stack", countLeft: 2, countBasis: "strike" }, "해제가능 · 스택형(타격 횟수): 1회라도 남으면 그 공격 모든 타격에 적용"],
+    [{ name: "방어력 감소", valueText: "-32%", kind: "debuff", undispellable: false, duration: "turn", turns: 2, stacks: 4 }, "×N = 같은 효과 중첩 수 (특성과 따로)"],
   ];
   return (
     <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 items-center text-[11px] text-slate-600">

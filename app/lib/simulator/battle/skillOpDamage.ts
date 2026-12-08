@@ -244,6 +244,12 @@ export function opDamage(r: SkillOpRun): void {
           }
         }
 
+        // 혼란 [타격 N회] (사용자 2026-12-08): 1회라도 남아 있으면 이 공격의 모든 타격에 적용, 끝나면 타격 수만큼 소모.
+        // (예전엔 끼어든 행동 경로에서만 줄고 차례 스킬·기본 공격에서는 안 줄어 혼란이 끝나지 않았음)
+        if (skill.hits > 0 && caster.fifoMods.some((m) => m.stat === "confusion")) {
+          for (const m of caster.fifoMods) if (m.stat === "confusion") m.value -= skill.hits;
+          caster.fifoMods = caster.fifoMods.filter((m) => !(m.stat === "confusion" && m.value <= 0));
+        }
         const totalDmg = breakdowns.reduce((s, b) => s + b.finalHpLoss + b.shieldAbsorbed, 0);
         ctx.pushLog(
           kindLog,

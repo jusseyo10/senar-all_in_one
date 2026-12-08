@@ -1,4 +1,5 @@
 // 전투 엔진 (D 2단계에서 battleEngine.ts 에서 옮김): 영웅 전투 상태 만들기·상태 사진·스킬 사용 가능 판정
+import { modDurationView } from "../modText";
 import { computeUnitCombatSnapshot, isUnitCrowdControlled } from "../formulas";
 import { isUndispellableMod } from "../dispelRules";
 import {
@@ -180,8 +181,8 @@ export function buildSnapshot(units: UnitState[], dispelRules?: Record<string, s
           undispellable: ruleUndisp || SNAPSHOT_DISPEL_PROOF_STATS.has(m.stat),
           // 중첩형 = 한 아이콘에 ×N 으로 쌓이는 효과. 도트(화상·출혈 등)는 하나하나 따로 걸린 턴제 디버프라 중첩형 아님
           stackable: (m.maxStacks ?? 1) > 1 && m.kind !== "dot",
-          // 피격 횟수제(수정 결정·악성 채무): 턴 대신 남은 피격 횟수
-          ...(m.stat === "crystal" || m.stat === "debt" ? { hitsLeft: m.value } : {}),
+          // 지속 유형 (사용자 2026-12-08): 턴제 / 스택형(피격 N회·타격 N회) / 상시(턴 99 이상)
+          ...modDurationView(m),
           turnReduceImmune: ruleUndisp || m.stat === "nullify",
         };
       }),

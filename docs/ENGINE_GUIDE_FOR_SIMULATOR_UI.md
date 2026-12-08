@@ -122,7 +122,7 @@ compiler 가 op 를 두 갈래로 나눕니다.
 
 | 칸 | 뜻 |
 |---|---|
-| `fifoBadges[]` | 턴제 효과(턴이 줄어드는 효과) 목록, 걸린 순서. `turns`, `stacks`, `stackable`, `undispellable`, `turnReduceImmune`, `hitsLeft`(이번 PR) |
+| `fifoBadges[]` | 턴제 효과(턴이 줄어드는 효과) 목록, 걸린 순서. `undispellable`, `duration`(turn·stack·permanent), `turns`(턴제), `countLeft`·`countBasis`(스택형: hit 피격 / strike 타격), `stacks`, `stackable`, `turnReduceImmune` — 특성은 효과 이름이 아니라 걸린 효과마다 다름 |
 | `permanentBadges[]` | [상시] 효과(패시브·장신구·오라·고유 효과 중첩). 진형·펫은 빠짐 |
 | `fieldBadges[]` | 진형·펫 (화면 그대로) |
 | `nullifyHits` | 피해 무효화 남은 횟수 (턴제 목록이 아니라 숫자 칸) |
@@ -150,6 +150,9 @@ compiler 가 op 를 두 갈래로 나눕니다.
 | (사진 밖) `감전, 감전 상태로 기본 공격 건너뜀` | 같은 행동 제어 여러 개 | `감전 ×2` |
 | (사진 밖) `파이 피해 무효화` (횟수 없음) | — | `파이: 피해 무효화 → 남은 3회` |
 | (사진 밖) 2.5D 무대 작은 표에도 `9997` | 위와 같음 | 턴제만 숫자, 스택형 `×N` |
+| 감쇄·혼란이 해제가능인데 `상시`(99턴) | 감쇄 [피격 2회] op 에 횟수 지속이 안 읽힘 / 혼란 타격 소모가 스킬 op 경로에 없어 안 끝남 | **엔진 수정**: 피격 횟수제 = `countLeft`(직접 피격마다 −1), 혼란 = 타격 횟수(남아 있으면 그 공격 모든 타격 적용, 타수만큼 소모, 다시 걸리면 더함) |
+| 우위가 해제가능 | 고유 효과 특성 고정 없음 | `dispelRules.ts` 고정: 우위 해제불가·턴제, 독 축적 해제불가 |
+| 버프 특성이 효과 이름에 묶임 | — | 사진에 `duration`·`countLeft`·`countBasis` 추가, 아이콘 = 해제불가/가능 × 턴제/스택형(피격·타격)/상시 (`docs/BUFF_CLASSIFICATION.md`) |
 
 ---
 

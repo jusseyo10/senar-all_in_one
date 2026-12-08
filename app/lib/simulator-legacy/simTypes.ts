@@ -201,6 +201,8 @@ export interface CompiledModifierTemplate {
   crystalFixedDmg?: number;
   crystalCdIncSec?: number;
   auraFixedAtkPct?: number;
+  /** 지속 = '[피격 N회]' (감쇄 등): 턴 대신 직접 피격마다 1 줄고 0 이면 사라짐 */
+  countHits?: number;
 }
 
 export interface CompiledSkillSpec {
@@ -542,6 +544,9 @@ export interface FifoModifier {
   crystalFixedDmg?: number;
   crystalCdIncSec?: number;
   auraFixedAtkPct?: number;
+  /** 스택형 지속(사용자 2026-12-08): 남은 횟수와 기준. hit = 자신이 피격될 때마다 −1(감쇄 [피격 N회]), strike = 자신이 타격할 때 소모(혼란은 value 를 씀) */
+  countLeft?: number;
+  countBasis?: "hit" | "strike";
 }
 
 /** Permanent passive/aura modifier */
@@ -689,8 +694,13 @@ export interface UnitMiniSnapshot {
     stackable?: boolean;
     /** 턴 감소(턴제 버프 감소 등)도 안 받음 */
     turnReduceImmune?: boolean;
-    /** 피격 횟수제 효과(수정 결정·악성 채무)의 남은 피격 횟수. 있으면 턴 대신 이 값을 표시 */
-    hitsLeft?: number;
+    /**
+     * 지속 유형 (사용자 2026-12-08): turn = 턴제(turns 가 남은 턴) / stack = 스택형(countLeft 가 남은 횟수,
+     * countBasis hit = 피격될 때마다 −1, strike = 자신이 타격할 때 타격 수만큼 −1) / permanent = 상시(턴 99 이상)
+     */
+    duration?: "turn" | "stack" | "permanent";
+    countLeft?: number;
+    countBasis?: "hit" | "strike";
   }>;
   cooldowns: Array<{
     skillName: string;
