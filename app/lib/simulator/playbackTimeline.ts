@@ -219,8 +219,8 @@ function computeImpactStartSec(seg: TimelineSegment): number {
   }
   if (seg.immediateImpact) return seg.startSec;
   if (seg.durationSec <= 0.05) return seg.endSec;
-  // Basic / counter / unnamed hit (1.5s): 0.9s attack motion + 0.6s damage block
-  return seg.startSec + Math.min(0.9, seg.durationSec * 0.6);
+  // Basic / counter / unnamed hit: 1.0s attack motion + 1.0s damage block
+  return seg.startSec + Math.min(1.0, seg.durationSec * 0.5);
 }
 
 function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
@@ -491,13 +491,13 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
 
     if (declIdx >= 0) {
       handledSkillIndices.add(declIdx);
-      durations[declIdx] = 0.9;
+      durations[declIdx] = 1.0;
       for (let m = declIdx + 1; m < i; m++) {
         handledSkillIndices.add(m);
         durations[m] = VISUAL_MICRO_STEP_SEC;
       }
       handledSkillIndices.add(i);
-      durations[i] = 0.9;
+      durations[i] = 1.0;
       immediateImpacts[i] = true;
     }
   }
