@@ -18,8 +18,10 @@ export interface TimelineSegment {
   endSec: number;
   durationSec: number;
   log: BattleEventLog;
-  /** Exact per-skill cut-in duration in seconds (`max(1, 4 - (K - 1))` for named skills) */
+  /** Exact per-skill cut-in duration in seconds (`max(1, baseCutIn - (K - 1))` for named skills) */
   cutInDurationSec?: number;
+  /** True for secondary damage blocks (dmg2..dmgK) in a split-damage skill so damage starts immediately at startSec without basic-attack windup */
+  immediateImpact?: boolean;
   /** Skill metadata for the cut-in banner (preserved even if the first damage block in a multi-damage skill is a pre-damage log) */
   cutInSkillMeta?: BattleEventLog["skillMeta"];
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
@@ -61,6 +63,7 @@ export interface PlaybackTimeline {
 export const POPUP_LIFETIME_SEC = 2.0;
 export const POPUP_UNIT_STAGGER_SEC = 0.3;
 export const SKILL_CUTIN_DURATION_SEC = 3.0;
+export const AWAKENING_CUTIN_DURATION_SEC = 4.0;
 export const VISUAL_MICRO_STEP_SEC = 0.05;
 
 export interface DotHotPopup {
@@ -208,6 +211,7 @@ function computeImpactStartSec(seg: TimelineSegment): number {
   if (seg.cutInDurationSec && seg.cutInDurationSec > 0) {
     return seg.startSec + seg.cutInDurationSec;
   }
+  if (seg.immediateImpact) return seg.startSec;
   if (seg.durationSec <= 0.05) return seg.endSec;
   // Basic / counter / unnamed hit (1.5s): 1.0s motion + 0.5s damage
   return seg.startSec + Math.min(1.0, seg.durationSec * 0.67);
@@ -318,6 +322,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   //   - If K >= 2: dmg[0..K-2] each get dEach = min(1.0, remDmg / K) (with dmg[0] also owning cutInSec),
   //     and dmg[K-1] gets max(0.3, remDmg - dEach * (K - 1)).
   const cutInDurations = new Array<number>(logs.length).fill(0);
+  const immediateImpacts = new Array<boolean>(logs.length).fill(false);
   const cutInSkillMetas = new Array<BattleEventLog["skillMeta"] | undefined>(logs.length).fill(undefined);
   const handledSkillIndices = new Set<number>();
 
@@ -388,10 +393,13 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const K = dmgIndices.length;
     const P = preIndices.length;
     const preSec = P * VISUAL_MICRO_STEP_SEC;
-    // Cut-in reduced by 1.0s (4.0 -> 3.0 base) WITHOUT lengthening the damage block:
-    // normal skill damage stays (1.0 - preSec) for K=1 / (2.0 - preSec) for K=2;
-    // awakening damage stays (2.0 - preSec) for K=1 / (3.0 - preSec) for K=2.
-    const cutInSec = Math.max(1.0, SKILL_CUTIN_DURATION_SEC - Math.max(0, K - 1) * 1.0);
+    // Exact timing rules:
+    // - Awakening (`각성기`): 4.0s base cut-in (-1s per extra split damage block) + (2.0s - preSec) damage = 6.0s total.
+    // - Normal & Chain (`일반/연쇄스킬`): identical 3.0s base cut-in (-1s per extra split damage block) + (1.0s - preSec) damage (K=1) or (2.0s - preSec) (K=2).
+    // - Cut-in ALWAYS attaches to `dmgIndices[0]` and completes before any damage block (`dmg1`, `dmg2`, ...) spawns!
+    const isAwakeningSkill = log.skillMeta.skillSlot === "awakening" || isAwakeningLog(log);
+    const baseCutInSec = isAwakeningSkill ? AWAKENING_CUTIN_DURATION_SEC : SKILL_CUTIN_DURATION_SEC;
+    const cutInSec = Math.max(1.0, baseCutInSec - Math.max(0, K - 1) * 1.0);
     const baseDamageAnchor = Math.max(1.0, 4.0 - Math.max(0, K - 1) * 1.0);
     const remDmg = Math.max(0.3, budget - baseDamageAnchor - preSec);
 
@@ -414,9 +422,11 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       for (let k = 0; k < K - 1; k++) {
         const d = Math.round(dEach * 1000) / 1000;
         durations[dmgIndices[k]] = (k === 0 ? cutInSec : 0) + d;
+        if (k > 0) immediateImpacts[dmgIndices[k]] = true;
         dmgAssigned += d;
       }
       durations[dmgIndices[K - 1]] = Math.max(0.3, Math.round((remDmg - dmgAssigned) * 1000) / 1000);
+      immediateImpacts[dmgIndices[K - 1]] = true;
     }
   }
 
@@ -442,6 +452,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       durationSec,
       log,
       cutInDurationSec: cutInDurations[i] > 0 ? cutInDurations[i] : undefined,
+      immediateImpact: immediateImpacts[i] || undefined,
       cutInSkillMeta: cutInSkillMetas[i],
     });
     stepTimeSec.set(log.stepIdx, endSec);
