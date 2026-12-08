@@ -1541,7 +1541,16 @@ export default function SimulatorWorkspace({
                     enemyTeamSpeed={playbackFrame.units
                       .filter((u) => u.side === "enemy" && u.alive)
                       .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0)}
-                    timeoutSec={DEFAULT_SIM_TUNING.timeoutSec}
+                    timeoutSec={
+                      // 엔진과 같은 기준: 한쪽이라도 4명 이상이면 5대5 시간 300초 (battle.ts bigTeam)
+                      Math.max(
+                        ...(["ally", "enemy"] as const).map(
+                          (sd) => (battleResult?.logs[0]?.snapshot ?? []).filter((u) => u.side === sd).length,
+                        ),
+                      ) > 3
+                        ? 300
+                        : DEFAULT_SIM_TUNING.timeoutSec
+                    }
                     playbackSpeed={playbackSpeed}
                     onChangeSpeed={setPlaybackSpeed}
                     selectedUnitId={selectedStageUnitId}
