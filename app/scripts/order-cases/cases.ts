@@ -394,4 +394,47 @@ export const CASES: Case[] = [
       return { lines: ls, verdict: L.all(L.inOrder(ls, [/팔라누스 권능 발동! :: 생명력 1로 생존$/]), L.absent(ls, /권능 보호막|보호막 .*획득/)) };
     },
   },
+  {
+    id: "C22",
+    title: "권능 보호막만 있는 영웅(실베스타)이 권능 반지 → 반지 보호막으로 덮어씀",
+    source: "사용자 2026-12-08 08:42Z (권능 패시브가 보호막뿐이면 반지 보호막 수치·턴·해제 불가로 덮어씀)",
+    expect: "실베스타 권능 발동! + 보호막 = 공격력 150%, 4턴, 해제 불가 (고급 권능의 반지)",
+    run: () => {
+      const s = L.scene(["카일", "루리", "유리"], ["실베스타:각성:6:권능의 반지"], 3);
+      L.stripSide(s, "enemy");
+      const sv = s.U("enemy", "실베스타");
+      const ring = sv.spec.survival.authority;
+      sv.hp = 100;
+      L.boost(s, s.U("ally", "카일"), 5000);
+      const ls = L.basicTurn(s, s.U("ally", "카일"));
+      const sh = sv.fifoMods.find((m: any) => m.stat === "active_shield" || /보호막/.test(m.label ?? ""));
+      const ok = ring?.shieldAtkRatio === 1.5 && ring?.shieldTurns === 4 && ring?.shieldUndispellable === true;
+      return { lines: ls, verdict: L.all(
+        L.inOrder(ls, [/실베스타 권능 발동! :: 생명력 1로 생존 \+ 보호막/]),
+        ok ? { ok: true, trail: [`반지 권능 150%·4턴·해제 불가, 걸린 보호막 ${JSON.stringify({ turns: sh?.turnsRemaining ?? sh?.turns, label: sh?.label })}`], notes: [] }
+           : { ok: false, trail: [], notes: [`권능 칸 ${JSON.stringify(ring)}`] },
+      ) };
+    },
+  },
+  {
+    id: "C23",
+    title: "사례 b 변형: 평타로는 안 죽고 빙결 해제 피해로 권능",
+    source: "사용자 2026-12-08 08:45Z (평타 피해 → 빙결 해제+피해 → 권능 발동 → 빙극 → 디버프 해제 → 빙극 해제 피해 → 사망 → 교환 취소)",
+    expect: "평타 피해 → 빙결 해제 피해 → 권능 → 빙극 → HP 30% 이하 해제 → 사망, 생명력 교환 없음",
+    run: () => {
+      const s = L.scene(["스파이크", "겔리두스", "루리"], ["팔라누스"], 7);
+      L.stripSide(s, "enemy");
+      L.castSkill(s, s.U("ally", "스파이크"), "skill1");
+      const pal = s.U("enemy", "팔라누스");
+      L.stripSide(s, "enemy");
+      pal.hp = Math.max(Math.floor(pal.maxHp * 0.31), 1700);
+      const gel = s.U("ally", "겔리두스");
+      L.boost(s, gel, 300);
+      const ls = L.basicTurn(s, gel);
+      return { lines: ls, verdict: L.all(
+        L.inOrder(ls, [/겔리두스 기본 공격 -데미지 :: 팔라누스/, /빙결 해제 피해\] 팔라누스: [\d,]+ \(실피해 [1-9]/, /팔라누스: 권능 발동/, /팔라누스: 빙극/, /팔라누스 권능 발동!/, /팔라누스 .*N% 이하가 되면 :: 조건 충족/, /팔라누스 사망/]),
+        L.absent(ls, /팔라누스 생명력 교환/),
+      ) };
+    },
+  },
 ];
