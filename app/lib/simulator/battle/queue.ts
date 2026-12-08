@@ -215,7 +215,10 @@ export function installQueue(ctx: BattleContext): void {
       ctx.queue.activeQueuePhase = op.source === "enqueue" ? "post" : "combat";
 
       ctx.queue.opRanAction = false;
+      const prevRunningAction = ctx.queue.runningActionId;
+      ctx.queue.runningActionId = op.actionId;
       op.run();
+      ctx.queue.runningActionId = prevRunningAction;
       const scoped = ctx.queue.SCOPE_EQ && freshIrq && ctx.queue.opRanAction;
 
       ctx.queue.activeInterruptQueue = prevInt;

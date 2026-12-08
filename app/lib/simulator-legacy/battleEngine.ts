@@ -576,6 +576,7 @@ export function runNvsNBattle(params: {
   type ActionIrqTier = 1 | 2 | 3 | 4;
   let actionBatch: Array<{ tier: ActionIrqTier; unit?: UnitState; run: () => void; label: string; revive?: SurvivalKind }> = [];
   let actionSeq = 0;
+  let runningActionId: number | undefined;
   /** 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (감시표 '턴당 N회') */
   let phaseSeq = 0;
   let reactionDepth = 0;
@@ -894,7 +895,10 @@ export function runNvsNBattle(params: {
       activeQueuePhase = op.source === "enqueue" ? "post" : "combat";
 
       opRanAction = false;
+      const prevRunningAction = runningActionId;
+      runningActionId = op.actionId;
       op.run();
+      runningActionId = prevRunningAction;
       const scoped = SCOPE_EQ && freshIrq && opRanAction;
 
       activeInterruptQueue = prevInt;
@@ -955,6 +959,11 @@ export function runNvsNBattle(params: {
   };
 
   let basicQueue: string[] = [];
+  // 평타 대기열 = 계속 도는 줄, 사망 시 맨 뒤로 (사용자 2026-12-08, 지금 엔진 battle/turn.ts 와 같게)
+  let basicQueueDeaths: Array<{ u: UnitState; action: number }> = [];
+  const noteBasicQueueDeath = (u: UnitState) => {
+    basicQueueDeaths.push({ u, action: runningActionId ?? 0 });
+  };
 
   const getCurrentBasicTurnQueue = (): string[] => {
     const aliveById = new Map<string, UnitState>();
@@ -1644,6 +1653,7 @@ export function runNvsNBattle(params: {
     ) {
       target.immortalityTurnsRemaining = 0;
       wipeOnDeath(target);
+      noteBasicQueueDeath(target);
       applyDeathAwakeningLoss(target);
       pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || SELF_DEATH_ON_IMMORTALITY_END) emitSelfDeath(target);
@@ -1662,6 +1672,7 @@ export function runNvsNBattle(params: {
     const deadBackflows = target.fifoMods.filter((m) => m.stat === "mana_backflow");
     target.fifoMods = [];
     if (deadBackflows.length) transferBackflow(target, deadBackflows, "사망");
+    noteBasicQueueDeath(target);
     applyDeathAwakeningLoss(target);
     if (killer) killer.kills += 1;
     const emit = () => {
@@ -2743,6 +2754,7 @@ export function runNvsNBattle(params: {
         defender.alive = false;
         defender.hp = 0;
         wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
+        noteBasicQueueDeath(defender);
         applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = () => {
@@ -2782,6 +2794,7 @@ export function runNvsNBattle(params: {
           defender.alive = false;
           defender.hp = 0;
           wipeOnDeath(defender);
+          noteBasicQueueDeath(defender);
           applyDeathAwakeningLoss(defender);
           emitSelfDeath(defender);
           const emit = () => {
@@ -2812,6 +2825,7 @@ export function runNvsNBattle(params: {
         if (attacker) attacker.totalDamageDealt += hpLoss;
         defender.totalDamageTaken += hpLoss;
         wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
+        noteBasicQueueDeath(defender);
         applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = activateIndomitable(defender);
@@ -2828,6 +2842,7 @@ export function runNvsNBattle(params: {
       const deadBackflows = defender.fifoMods.filter((m) => m.stat === "mana_backflow");
       defender.fifoMods = [];
       if (deadBackflows.length) transferBackflow(defender, deadBackflows, "사망");
+      noteBasicQueueDeath(defender);
       applyDeathAwakeningLoss(defender);
       if (attacker) {
         attacker.totalDamageDealt += prevHp;
@@ -6372,7 +6387,7 @@ export function runNvsNBattle(params: {
   let nextSkillSide: SimSide = firstSkillSide;
 
   const refillBasicQueue = () => {
-    const alive = units.filter((u) => u.alive);
+    const alive = units.slice();
     alive.sort((a, b) => {
       const sa = computeUnitCombatSnapshot(a).speed;
       const sb = computeUnitCombatSnapshot(b).speed;
@@ -6380,6 +6395,34 @@ export function runNvsNBattle(params: {
       return rng.next() - 0.5;
     });
     basicQueue = alive.map((u) => u.spec.unitId);
+  };
+
+  const requeueDeadToBack = () => {
+    if (basicQueueDeaths.length === 0) return;
+    const deaths = basicQueueDeaths;
+    basicQueueDeaths = [];
+    if (basicQueue.length === 0) refillBasicQueue();
+    const first = new Map<UnitState, { action: number; i: number }>();
+    deaths.forEach((d, i) => {
+      if (!first.has(d.u)) first.set(d.u, { action: d.action, i });
+    });
+    const speedOf = new Map<UnitState, number>();
+    for (const u of first.keys()) speedOf.set(u, computeUnitCombatSnapshot(u).speed);
+    const order = [...first.keys()].sort((a, b) => {
+      const fa = first.get(a)!;
+      const fb = first.get(b)!;
+      if (fa.action !== fb.action) return fa.i - fb.i;
+      const sa = speedOf.get(a)!;
+      const sb = speedOf.get(b)!;
+      if (sb !== sa) return sb - sa;
+      if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
+      return sideOrder.indexOf(a.spec.side) - sideOrder.indexOf(b.spec.side);
+    });
+    for (const u of order) {
+      const at = basicQueue.indexOf(u.spec.unitId);
+      if (at >= 0) basicQueue.splice(at, 1);
+      basicQueue.push(u.spec.unitId);
+    }
   };
 
   const resultOutcome: { winner: SimSide | "draw"; reason: "wipeout" | "timeout" } = {
@@ -6517,6 +6560,7 @@ export function runNvsNBattle(params: {
       elapseCooldowns(tuning.dtSkipSec);
       nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
     }
+    requeueDeadToBack();
 
     if (isBattleOver()) break;
 
@@ -6528,25 +6572,19 @@ export function runNvsNBattle(params: {
       }
       if (isBattleOver()) break;
       if (basicQueue.length === 0) refillBasicQueue();
+      for (const u of units) if (!basicQueue.includes(u.spec.unitId)) basicQueue.push(u.spec.unitId);
 
       let nextUnit: UnitState | undefined;
-      while (basicQueue.length > 0) {
+      for (let n = basicQueue.length; n > 0 && !nextUnit; n--) {
         const uid = basicQueue.shift()!;
-        const found = units.find((u) => u.spec.unitId === uid && u.alive);
-        if (found) {
-          nextUnit = found;
-          break;
-        }
-      }
-      if (!nextUnit) {
-        refillBasicQueue();
-        const uid = basicQueue.shift();
-        if (uid) nextUnit = units.find((u) => u.spec.unitId === uid && u.alive);
+        basicQueue.push(uid);
+        nextUnit = units.find((u) => u.spec.unitId === uid && u.alive);
       }
       if (nextUnit) {
         phaseSeq += 1; // 기본 공격 턴
         runPersonalTurn(nextUnit);
       }
+      requeueDeadToBack();
     }
     turn += 1;
     hookRt.turn = turn;

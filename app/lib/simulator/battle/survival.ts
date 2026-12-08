@@ -248,6 +248,7 @@ export function installSurvival(ctx: BattleContext): void {
     ) {
       target.immortalityTurnsRemaining = 0;
       ctx.wipeOnDeath(target);
+      ctx.noteBasicQueueDeath(target);
       ctx.applyDeathAwakeningLoss(target);
       ctx.pushLog("death", `${target.spec.name} 불사 해제`, `${reasonDetail} → 불굴로 부활`, target);
       if (!immortalityEnd || ctx.SELF_DEATH_ON_IMMORTALITY_END) ctx.emitSelfDeath(target);
@@ -266,6 +267,7 @@ export function installSurvival(ctx: BattleContext): void {
     const deadBackflows = target.fifoMods.filter((m) => m.stat === "mana_backflow");
     target.fifoMods = [];
     if (deadBackflows.length) ctx.transferBackflow(target, deadBackflows, "사망");
+    ctx.noteBasicQueueDeath(target);
     ctx.applyDeathAwakeningLoss(target);
     if (killer) killer.kills += 1;
     const emit = () => {

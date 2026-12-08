@@ -379,8 +379,12 @@ export function installTurn(ctx: BattleContext): void {
     ]);
   };
 
+  /**
+   * 평타 대기열 처음 줄 세우기: 속공 순 (같으면 무작위). 사용자 2026-12-08: 대기열은 계속 도는 줄이라
+   * 처음 한 번만 세우고, 그 뒤로는 평타 친 영웅·죽은 영웅이 맨 뒤로 가는 것만으로 순서가 바뀜. 죽은 영웅도 자리를 가짐
+   */
   ctx.refillBasicQueue = () => {
-    const alive = ctx.units.filter((u) => u.alive);
+    const alive = ctx.units.slice();
     alive.sort((a, b) => {
       const sa = computeUnitCombatSnapshot(a).speed;
       const sb = computeUnitCombatSnapshot(b).speed;
@@ -388,6 +392,43 @@ export function installTurn(ctx: BattleContext): void {
       return ctx.rng.next() - 0.5;
     });
     ctx.basicQueue = alive.map((u) => u.spec.unitId);
+  };
+
+  ctx.basicQueueDeaths = [];
+  ctx.noteBasicQueueDeath = (u: UnitState) => {
+    ctx.basicQueueDeaths.push({ u, action: ctx.queue.runningActionId ?? 0 });
+  };
+  /**
+   * 사망(부활·불사·불굴로 살아나는 것 포함) = 평타 대기열에서 빠져 맨 뒤로 (사용자 2026-12-08).
+   * 차례 끝에 한꺼번에: 먼저 죽은 행동부터, 같은 행동에서 동시에 죽으면 속공 순(같으면 진형·선공 편 순).
+   * 평타로 죽이면 평타 친 영웅은 차례 시작 때 이미 맨 뒤로 갔으므로 그 뒤에 죽은 영웅
+   */
+  ctx.requeueDeadToBack = () => {
+    if (ctx.basicQueueDeaths.length === 0) return;
+    const deaths = ctx.basicQueueDeaths;
+    ctx.basicQueueDeaths = [];
+    if (ctx.basicQueue.length === 0) ctx.refillBasicQueue();
+    const first = new Map<UnitState, { action: number; i: number }>();
+    deaths.forEach((d, i) => {
+      if (!first.has(d.u)) first.set(d.u, { action: d.action, i });
+    });
+    const speedOf = new Map<UnitState, number>();
+    for (const u of first.keys()) speedOf.set(u, computeUnitCombatSnapshot(u).speed);
+    const order = [...first.keys()].sort((a, b) => {
+      const fa = first.get(a)!;
+      const fb = first.get(b)!;
+      if (fa.action !== fb.action) return fa.i - fb.i;
+      const sa = speedOf.get(a)!;
+      const sb = speedOf.get(b)!;
+      if (sb !== sa) return sb - sa;
+      if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
+      return ctx.sideOrder.indexOf(a.spec.side) - ctx.sideOrder.indexOf(b.spec.side);
+    });
+    for (const u of order) {
+      const at = ctx.basicQueue.indexOf(u.spec.unitId);
+      if (at >= 0) ctx.basicQueue.splice(at, 1);
+      ctx.basicQueue.push(u.spec.unitId);
+    }
   };
 
   ctx.isBattleOver = (): boolean => {

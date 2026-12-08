@@ -1,6 +1,7 @@
 // 사용자가 인게임으로 확정한 순서 사례 모음. 각 사례 = 실제 DB 영웅으로 작은 전투를 만들고 행동 하나를 강제 실행 → 로그 순서 확인.
 // 새 사례를 확정하면 여기에 한 줄씩 더한다. 실행: npm run sim:cases (app 폴더), 자세히: npm run sim:cases -- --verbose C07
 import * as L from "./lib";
+import { computeUnitCombatSnapshot } from "@/lib/simulator/formulas";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export interface Case {
@@ -545,4 +546,113 @@ export const CASES: Case[] = [
       ) };
     },
   },
+  // ---------- 타임오버·평타 대기열 (사용자 2026-12-08 14:36Z) ----------
+  {
+    id: "C34",
+    title: "타임오버 1초 전 윤건 2스 → 스킬·연속 발동·부활까지 다 끝난 뒤 시간 초과 판정",
+    source: "사용자 2026-12-08 14:36Z (타임오버 전에 나간 스킬은 시전 시간·후속 처리 다 진행 후 결과 계산)",
+    expect: "209초에 2스 → 피해·사망 → 연속 발동 → 부활 → (214초) 시간 초과 판정",
+    run: () => {
+      const s = L.scene(["윤건", "카일", "루리"], ["파이:각성:6:부활의 반지", "라이언", "여포"], 11);
+      L.stripSide(s, "enemy");
+      const yg = s.U("ally", "윤건");
+      L.boost(s, yg, 1500);
+      for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.hp = 1;
+      s.ctx.elapsedSec = s.ctx.tuning.timeoutSec - 1;
+      const ls = L.castSkill(s, yg, "skill2");
+      const end = L.lines(s.b.step().newLogs);
+      const all = [...ls, ...end].map((l, i) => ({ ...l, i }));
+      return { lines: all, verdict: L.all(
+        L.inOrder(all, [/윤건 스킬 선언 \[/, /사망/, /연속 발동/, /파이 부활 발동!/, /(승리|무승부) :: 시간 초과/]),
+        s.ctx.elapsedSec > s.ctx.tuning.timeoutSec ? { ok: true, trail: [`끝 ${s.ctx.elapsedSec}초`], notes: [] } : { ok: false, trail: [], notes: [`끝 ${s.ctx.elapsedSec}초`] },
+      ) };
+    },
+  },
+  ...(() => {
+    const ids = (s: L.Scene) => s.ctx.basicQueue.map((id: string) => s.ctx.units.find((u: any) => u.spec.unitId === id).spec.name as string);
+    const bySpeed = (s: L.Scene, us: any[]) => {
+      const sp = (u: any) => computeUnitCombatSnapshot(u).speed;
+      return us.slice().sort((a, b) => sp(b) - sp(a) || a.spec.slot - b.spec.slot || s.ctx.sideOrder.indexOf(a.spec.side) - s.ctx.sideOrder.indexOf(b.spec.side));
+    };
+    const eq = (got: string[], want: string[], what: string): L.Verdict =>
+      got.join(",") === want.join(",") ? { ok: true, trail: [`${what}: ${got.join(" → ")}`], notes: [] } : { ok: false, trail: [], notes: [`${what}: ${got.join(" → ")} (기대 ${want.join(" → ")})`] };
+    /** 스킬 차례를 넘기고 다음 기본 공격 차례를 queue 순서 그대로 돌린다 */
+    const basicStep = (s: L.Scene) => {
+      const orig = s.ctx.pickSkillForSide;
+      s.ctx.pickSkillForSide = () => null;
+      for (let g = 0; g < 4; g++) {
+        const r = s.b.step();
+        if (r.kind === "basic") { s.ctx.pickSkillForSide = orig; return L.lines(r.newLogs); }
+      }
+      throw new Error("기본 공격 차례를 못 만남");
+    };
+    const setup = () => L.scene(["윤건", "카일", "루리"], ["라이언", "여포", "유리"], 5);
+    return [
+      {
+        id: "C35",
+        title: "평타로 처치 → 평타 친 영웅이 먼저 맨 뒤, 그 뒤에 죽은 영웅",
+        source: "사용자 2026-12-08 14:36Z (평타 턴: 사망 시 큐에서 빠져 맨 뒤로, 평타로 죽으면 친 사람 먼저)",
+        expect: "대기열 [윤건, 라이언, 여포, 카일, 유리, 루리] → 윤건 평타로 처치 → [남은 순서 그대로, 윤건, 죽은 영웅(속공 순)]",
+        run: () => {
+          const s = setup();
+          L.stripSide(s, "enemy");
+          const yg = s.U("ally", "윤건");
+          L.boost(s, yg, 1500);
+          const yuri = s.U("enemy", "유리");
+          yuri.spec.maxHp = 9_999_999; yuri.hp = 9_999_999;
+          for (const n of ["라이언", "여포"]) { const u = s.U("enemy", n); u.hp = 1; u.reviveAvailable = false; }
+          const order = ["윤건", "라이언", "여포", "카일", "유리", "루리"];
+          s.ctx.basicQueue = order.map((n) => s.ctx.units.find((u: any) => u.spec.name === n).spec.unitId);
+          const ls = basicStep(s);
+          const dead = s.ctx.units.filter((u: any) => !u.alive);
+          const want = [...order.filter((n) => n !== "윤건" && !dead.some((d: any) => d.spec.name === n)), "윤건", ...bySpeed(s, dead).map((u: any) => u.spec.name)];
+          return { lines: ls, verdict: L.all(
+            L.inOrder(ls, [/윤건 기본 공격 선언/, /(라이언|여포) 사망/]),
+            eq(ids(s), want, "대기열"),
+          ) };
+        },
+      },
+      {
+        id: "C36",
+        title: "한 스킬에 여러 명 동시 사망 → 속공 순으로 맨 뒤 (부활해도)",
+        source: "사용자 2026-12-08 14:36Z (여러 명이 동시에 죽으면 속공 순서대로 queue)",
+        expect: "윤건 2스로 적 3명 동시 사망(파이는 부활) → 죽은 3명이 속공 순으로 대기열 맨 뒤",
+        run: () => {
+          const s = L.scene(["윤건", "카일", "루리"], ["파이:각성:6:부활의 반지", "라이언", "여포"], 11);
+          L.stripSide(s, "enemy");
+          const yg = s.U("ally", "윤건");
+          L.boost(s, yg, 1500);
+          const dead = s.ctx.units.filter((u: any) => u.spec.side === "enemy");
+          for (const u of dead) u.hp = 1;
+          const ls = L.castSkill(s, yg, "skill2");
+          // 죽기 전에 버프가 지워져 기본 속공 기준
+          const want = bySpeed(s, dead).map((u: any) => u.spec.name);
+          const got = ids(s);
+          return { lines: ls, verdict: L.all(
+            L.inOrder(ls, [/파이 부활 발동!/]),
+            eq(got.slice(-3), want, "대기열 끝 3명"),
+          ) };
+        },
+      },
+      {
+        id: "C37",
+        title: "죽어 있는 영웅 차례 → 건너뛰고 맨 뒤로, 다음 영웅이 평타",
+        source: "사용자 2026-12-08 14:36Z (사망 시 맨 뒤로 다시 queue) — 죽은 채 차례가 오면 건너뜀(Claude 해석)",
+        expect: "대기열 [라이언(사망), 윤건, ...] → 라이언 건너뛰고 윤건 평타 → [..., 라이언, 윤건]",
+        run: () => {
+          const s = setup();
+          const ly = s.U("enemy", "라이언");
+          ly.alive = false; ly.hp = 0;
+          const order = ["라이언", "윤건", "여포", "카일", "유리", "루리"];
+          s.ctx.basicQueue = order.map((n) => s.ctx.units.find((u: any) => u.spec.name === n).spec.unitId);
+          for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.nullifyHitsRemaining = 99;
+          const ls = basicStep(s);
+          return { lines: ls, verdict: L.all(
+            L.inOrder(ls, [/윤건 기본 공격 선언/]),
+            eq(ids(s), ["여포", "카일", "유리", "루리", "라이언", "윤건"], "대기열"),
+          ) };
+        },
+      },
+    ] as Case[];
+  })(),
 ];
