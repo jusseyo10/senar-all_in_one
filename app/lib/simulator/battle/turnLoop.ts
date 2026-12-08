@@ -82,7 +82,7 @@ export function runSkillTurn(ctx: BattleContext): void {
         ctx.teamAwakeningLockSkillTurns[ctx.nextSkillSide] -= 1;
       }
     }
-    ctx.elapseCooldowns(ctx.tuning.dtSkillSec);
+    ctx.elapseCooldowns(skillChoice.skill.slot === "awakening" ? ctx.tuning.dtAwakeningSec : ctx.tuning.dtSkillSec);
     ctx.nextSkillSide = ctx.nextSkillSide === "ally" ? "enemy" : "ally";
   } else {
     // 사용 가능한 스킬이 없거나 예약 스킬이 쿨타임 중이면 스킬 턴을 넘기고 글로벌 쿨타임을 진행

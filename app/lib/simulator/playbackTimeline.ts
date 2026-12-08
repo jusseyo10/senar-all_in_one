@@ -1,0 +1,894 @@
+import type {
+  BattleEventLog,
+  DamageBreakdown,
+  UnitMiniSnapshot,
+} from "./simTypes";
+
+export interface TimelineMarker {
+  stepIdx: number;
+  timeSec: number;
+  kind: "skill" | "awakening" | "survival" | "death" | "basic";
+  side?: "ally" | "enemy";
+  label: string;
+}
+
+export interface TimelineSegment {
+  stepIdx: number;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  log: BattleEventLog;
+  /** Exact per-skill cut-in duration in seconds (`max(1, 4 - (K - 1))` for named skills) */
+  cutInDurationSec?: number;
+  /** Skill metadata for the cut-in banner (preserved even if the first damage block in a multi-damage skill is a pre-damage log) */
+  cutInSkillMeta?: BattleEventLog["skillMeta"];
+  /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
+  deferredDeathUnitIds?: Set<string>;
+}
+
+export interface ScheduledHitPopup {
+  id: string;
+  unitId: string;
+  stepIdx: number;
+  hitIndex: number;
+  totalHits: number;
+  breakdown: DamageBreakdown;
+  spawnSec: number;
+  lifetimeSec: number;
+}
+
+export interface ScheduledDotHotPopup {
+  id: string;
+  unitId: string;
+  stepIdx: number;
+  kind: "dot" | "hot" | "heal";
+  label: string;
+  amountNum?: number;
+  amountText: string;
+  spawnSec: number;
+  lifetimeSec: number;
+}
+
+export interface PlaybackTimeline {
+  segments: TimelineSegment[];
+  totalDurationSec: number;
+  markers: TimelineMarker[];
+  stepTimeSec: Map<number, number>;
+  scheduledHitPopups: ScheduledHitPopup[];
+  scheduledDotHotPopups: ScheduledDotHotPopup[];
+}
+
+export const POPUP_LIFETIME_SEC = 2.0;
+export const POPUP_UNIT_STAGGER_SEC = 0.3;
+export const SKILL_CUTIN_DURATION_SEC = 3.0;
+export const VISUAL_MICRO_STEP_SEC = 0.05;
+
+export interface DotHotPopup {
+  id: string;
+  unitId: string;
+  kind: "dot" | "hot" | "heal";
+  label: string;
+  amountNum?: number;
+  amountText: string;
+  ageSec: number;
+  lifetimeSec: number;
+}
+
+export interface HitPopup {
+  id: string;
+  unitId: string;
+  stepIdx: number;
+  hitIndex: number;
+  totalHits: number;
+  breakdown: DamageBreakdown;
+  ageSec: number;
+  lifetimeSec: number;
+}
+
+export interface InterpolatedUnitState extends UnitMiniSnapshot {
+  hpRatio: number;
+  shieldRatio: number;
+  awakeningRatio: number;
+}
+
+export interface ActiveActionCue {
+  stepIdx: number;
+  kind: BattleEventLog["kind"];
+  actorName?: string;
+  actorSide?: "ally" | "enemy";
+  actorUnitId?: string;
+  skillName?: string;
+  isAwakening: boolean;
+  isSkill: boolean;
+  isBasicOrCounter: boolean;
+  isSurvival: boolean;
+  /** true during the first 3.0s cut-in window of a timed skill (durationSec >= 3.5) */
+  isCutInActive: boolean;
+  /** 0..1 progress across the 3.0s cut-in window */
+  cutInProgress: number;
+  /** Short effect/summary snippet shown under the skill name in the cut-in */
+  cutInSubtitle?: string;
+  title: string;
+  detail: string;
+  progress: number;
+  breakdowns: DamageBreakdown[];
+  maxHitCount: number;
+}
+
+export interface PlaybackFrame {
+  playheadSec: number;
+  totalDurationSec: number;
+  activeStepIdx: number;
+  currLog: BattleEventLog;
+  prevLog: BattleEventLog;
+  segmentProgress: number;
+  units: InterpolatedUnitState[];
+  basicTurnQueue: string[];
+  actionCue: ActiveActionCue;
+  recentHitPopups: HitPopup[];
+  recentDotHotPopups: DotHotPopup[];
+  turn: number;
+  queuePhase?: string;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+function clamp01(v: number): number {
+  if (v <= 0) return 0;
+  if (v >= 1) return 1;
+  return v;
+}
+
+function isAwakeningLog(log: BattleEventLog): boolean {
+  if (log.kind !== "skill") return false;
+  if (log.title.includes("각성기") || log.title.includes("각성 스킬")) return true;
+  return false;
+}
+
+function extractSkillName(log: BattleEventLog): string | undefined {
+  const bracket = log.title.match(/\[([^\]]+)\]/);
+  if (bracket) return bracket[1];
+  return undefined;
+}
+
+function extractUnitIdFromLog(log: BattleEventLog): string | undefined {
+  if (!log.actorName) return undefined;
+  const matched = log.snapshot.find(
+    (u) => u.name === log.actorName && (!log.actorSide || u.side === log.actorSide),
+  );
+  return matched?.unitId;
+}
+
+function parseDotHotPopup(log: BattleEventLog, ageSec: number): DotHotPopup | null {
+  if (log.kind !== "dot" && log.kind !== "hot") return null;
+  const target = log.snapshot.find(
+    (u) =>
+      (!log.actorSide || u.side === log.actorSide) &&
+      (log.actorName ? u.name === log.actorName : log.title.includes(u.name)),
+  );
+  if (!target) return null;
+  const numMatch = log.detail.match(/(\d[\d,]*)/);
+  const amountNum = numMatch ? Number(numMatch[1].replace(/,/g, "")) : undefined;
+  const cleanNum = amountNum !== undefined && Number.isFinite(amountNum) ? Math.round(amountNum) : undefined;
+  const amountText =
+    cleanNum !== undefined
+      ? log.kind === "dot"
+        ? String(cleanNum)
+        : `+${cleanNum}`
+      : log.kind === "dot"
+        ? "DoT"
+        : "HoT";
+  return {
+    id: `${log.stepIdx}-${target.unitId}`,
+    unitId: target.unitId,
+    kind: log.kind,
+    label: log.title.replace(/^↳*\s*/, ""),
+    amountNum: cleanNum,
+    amountText,
+    ageSec,
+    lifetimeSec: POPUP_LIFETIME_SEC,
+  };
+}
+
+function resolveDefenderUnitId(log: BattleEventLog, defenderName: string): string | undefined {
+  const oppositeSide = log.snapshot.find(
+    (u) => u.name === defenderName && (!log.actorSide || u.side !== log.actorSide),
+  );
+  if (oppositeSide) return oppositeSide.unitId;
+  return log.snapshot.find((u) => u.name === defenderName)?.unitId;
+}
+
+function hasSkillCutIn(seg: TimelineSegment): boolean {
+  return (seg.cutInDurationSec ?? 0) > 0;
+}
+
+function computeImpactStartSec(seg: TimelineSegment): number {
+  if (seg.cutInDurationSec && seg.cutInDurationSec > 0) {
+    return seg.startSec + seg.cutInDurationSec;
+  }
+  if (seg.durationSec <= 0.05) return seg.endSec;
+  // Basic / counter / unnamed hit (1.5s): 1.0s motion + 0.5s damage
+  return seg.startSec + Math.min(1.0, seg.durationSec * 0.67);
+}
+
+function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
+  if (log.kind !== "death") return false;
+  if (log.actorSide && log.actorSide !== u.side) return false;
+  if (log.actorName) return log.actorName === u.name;
+  return log.title.includes(u.name);
+}
+
+function isPreAttributeBlock(log: BattleEventLog, insideSkillWindow = false): boolean {
+  if (log.kind === "pre_passive") return true;
+  if (insideSkillWindow && (log.kind === "declare" || log.kind === "skill")) return true;
+  return false;
+}
+
+function extractCutInSubtitle(log: BattleEventLog): string | undefined {
+  if (log.skillMeta?.effectTitles && log.skillMeta.effectTitles.length > 0) {
+    return log.skillMeta.effectTitles.join(", ");
+  }
+  return undefined;
+}
+
+function isPreElapsedLog(log: BattleEventLog): boolean {
+  if (log.kind === "dot" || log.kind === "hot") return true;
+  if (
+    log.kind === "survival" &&
+    /(?:부활|불굴|불사)/.test(log.title) &&
+    !/감소/.test(log.title)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function actionPriority(log: BattleEventLog): number {
+  if (log.skillMeta?.isCutInSkill) {
+    const hasDmg = Boolean(log.breakdowns && log.breakdowns.length > 0);
+    if ((log.depth ?? 0) === 0) return hasDmg ? 6 : 5;
+    return hasDmg ? 4 : 3;
+  }
+  if (log.kind === "basic") {
+    return (log.depth ?? 0) === 0 ? 3 : 2;
+  }
+  if (log.kind === "counter" || log.kind === "chain") {
+    return 1;
+  }
+  return 0;
+}
+
+export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline {
+  const segments: TimelineSegment[] = [];
+  const markers: TimelineMarker[] = [];
+  const stepTimeSec = new Map<number, number>();
+
+  // Pass 1: Attribute elapsedSec jumps properly.
+  // In battleEngine.ts, `dot`/`hot`/`cc_skip`/`survival` advance elapsedSec BEFORE pushLog,
+  // whereas `skill` (5.0s / 6.0s) and `basic` (1.5s) advance elapsedSec AFTER pushLog.
+  // Therefore, when a non-pre-elapsed log sees an elapsedSec jump, attribute that duration
+  // back to the preceding action log (`skill` / `basic` / `counter` / `chain`).
+  const durations = new Array<number>(logs.length).fill(0);
+  let prevElapsed = 0;
+  let bestActionIdx = -1;
+  let bestActionPrio = 0;
+
+  for (let i = 0; i < logs.length; i++) {
+    const log = logs[i];
+    const currElapsed = Math.max(prevElapsed, log.elapsedSec);
+    const delta = Math.max(0, currElapsed - prevElapsed);
+
+    let assignedSelf = false;
+    if (delta > 0.0001) {
+      if (isPreElapsedLog(log)) {
+        durations[i] += delta;
+        assignedSelf = true;
+      } else if (log.kind === "cc_skip") {
+        // CC skip takes 0s visual duration
+      } else if (bestActionIdx >= 0) {
+        durations[bestActionIdx] += delta;
+        bestActionIdx = -1;
+        bestActionPrio = 0;
+      } else if (actionPriority(log) > 0) {
+        durations[i] += delta;
+        assignedSelf = true;
+      }
+    }
+
+    prevElapsed = currElapsed;
+
+    if (!assignedSelf) {
+      const prio = actionPriority(log);
+      if (prio > 0 && prio > bestActionPrio) {
+        bestActionIdx = i;
+        bestActionPrio = prio;
+      }
+    }
+  }
+
+  // Pass 1.5: Exact skill budget allocation (5.0s normal skill / 6.0s awakening).
+  // For each named skill (`isCutInSkill`) with budget B >= 4.5:
+  //   - P = count of 0.05s pre/non-damage micro-blocks in its contiguous skill window (preSec = P * 0.05)
+  //   - K = count of damage blocks belonging to that skill cast (K >= 1)
+  //   - cutInSec = max(1.0, 4.0 - max(0, K - 1) * 1.0)
+  //   - remDmg = max(0.3, B - cutInSec - preSec)
+  //   - If K === 1: dmg[0] gets cutInSec + remDmg
+  //   - If K >= 2: dmg[0..K-2] each get dEach = min(1.0, remDmg / K) (with dmg[0] also owning cutInSec),
+  //     and dmg[K-1] gets max(0.3, remDmg - dEach * (K - 1)).
+  const cutInDurations = new Array<number>(logs.length).fill(0);
+  const cutInSkillMetas = new Array<BattleEventLog["skillMeta"] | undefined>(logs.length).fill(undefined);
+  const handledSkillIndices = new Set<number>();
+
+  for (let i = 0; i < logs.length; i++) {
+    if (handledSkillIndices.has(i)) continue;
+    const log = logs[i];
+    if (!log.skillMeta?.isCutInSkill) continue;
+    const isChainOrNestedCutIn = log.kind === "chain" || (log.depth ?? 0) > 0;
+    const rawBudget = durations[i];
+    if (rawBudget < 4.5 && !isChainOrNestedCutIn) continue;
+    const budget =
+      rawBudget >= 4.5
+        ? rawBudget
+        : log.skillMeta.skillSlot === "awakening"
+          ? 6.0
+          : 5.0;
+
+    // Find contiguous skill window [winStart .. winEnd]
+    let winStart = i;
+    while (
+      winStart > 0 &&
+      durations[winStart - 1] <= 0.0001 &&
+      !handledSkillIndices.has(winStart - 1) &&
+      logs[winStart - 1].kind !== "turn_start" &&
+      logs[winStart - 1].kind !== "init" &&
+      logs[winStart - 1].kind !== "end" &&
+      logs[winStart - 1].kind !== "death" &&
+      logs[winStart - 1].kind !== "survival" &&
+      logs[winStart - 1].kind !== "chain"
+    ) {
+      winStart--;
+    }
+
+    let winEnd = i;
+    while (
+      winEnd + 1 < logs.length &&
+      durations[winEnd + 1] <= 0.0001 &&
+      !handledSkillIndices.has(winEnd + 1) &&
+      logs[winEnd + 1].kind !== "turn_start" &&
+      logs[winEnd + 1].kind !== "end" &&
+      logs[winEnd + 1].kind !== "death" &&
+      logs[winEnd + 1].kind !== "basic" &&
+      logs[winEnd + 1].kind !== "counter" &&
+      logs[winEnd + 1].kind !== "survival" &&
+      logs[winEnd + 1].kind !== "chain"
+    ) {
+      winEnd++;
+    }
+
+    const dmgIndices: number[] = [];
+    for (let m = winStart; m <= winEnd; m++) {
+      if (logs[m].breakdowns && logs[m].breakdowns!.length > 0) {
+        dmgIndices.push(m);
+      }
+    }
+    if (dmgIndices.length === 0) {
+      dmgIndices.push(i);
+    }
+
+    const dmgSet = new Set(dmgIndices);
+    const preIndices: number[] = [];
+    for (let m = winStart; m <= winEnd; m++) {
+      if (!dmgSet.has(m) && isPreAttributeBlock(logs[m], true)) {
+        preIndices.push(m);
+      }
+    }
+
+    const K = dmgIndices.length;
+    const P = preIndices.length;
+    const preSec = P * VISUAL_MICRO_STEP_SEC;
+    // Cut-in reduced by 1.0s (4.0 -> 3.0 base) WITHOUT lengthening the damage block:
+    // normal skill damage stays (1.0 - preSec) for K=1 / (2.0 - preSec) for K=2;
+    // awakening damage stays (2.0 - preSec) for K=1 / (3.0 - preSec) for K=2.
+    const cutInSec = Math.max(1.0, SKILL_CUTIN_DURATION_SEC - Math.max(0, K - 1) * 1.0);
+    const baseDamageAnchor = Math.max(1.0, 4.0 - Math.max(0, K - 1) * 1.0);
+    const remDmg = Math.max(0.3, budget - baseDamageAnchor - preSec);
+
+    // Redistribute budget across [winStart .. winEnd]
+    for (let m = winStart; m <= winEnd; m++) {
+      handledSkillIndices.add(m);
+      durations[m] = 0;
+    }
+    for (const m of preIndices) {
+      durations[m] = VISUAL_MICRO_STEP_SEC;
+    }
+
+    cutInDurations[dmgIndices[0]] = cutInSec;
+    cutInSkillMetas[dmgIndices[0]] = log.skillMeta;
+    if (K === 1) {
+      durations[dmgIndices[0]] = cutInSec + remDmg;
+    } else {
+      const dEach = Math.min(1.0, remDmg / K);
+      let dmgAssigned = 0;
+      for (let k = 0; k < K - 1; k++) {
+        const d = Math.round(dEach * 1000) / 1000;
+        durations[dmgIndices[k]] = (k === 0 ? cutInSec : 0) + d;
+        dmgAssigned += d;
+      }
+      durations[dmgIndices[K - 1]] = Math.max(0.3, Math.round((remDmg - dmgAssigned) * 1000) / 1000);
+    }
+  }
+
+  // Pass 2: Build contiguous, monotonic segments from attributed durations.
+  // Only mentioned blocks consume visual time (0.05s for pre_passive / skill pre-blocks; 0s for start/end/turn_tick/death/skip/info logs).
+  let cursor = 0;
+  for (let i = 0; i < logs.length; i++) {
+    const log = logs[i];
+    const rawDur = durations[i];
+    const durationSec =
+      rawDur > 0.0001
+        ? Math.round(rawDur * 1000) / 1000
+        : isPreAttributeBlock(log, false)
+          ? VISUAL_MICRO_STEP_SEC
+          : 0;
+    const startSec = Math.round(cursor * 1000) / 1000;
+    const endSec = Math.round((cursor + durationSec) * 1000) / 1000;
+    cursor = endSec;
+    segments.push({
+      stepIdx: log.stepIdx,
+      startSec,
+      endSec,
+      durationSec,
+      log,
+      cutInDurationSec: cutInDurations[i] > 0 ? cutInDurations[i] : undefined,
+      cutInSkillMeta: cutInSkillMetas[i],
+    });
+    stepTimeSec.set(log.stepIdx, endSec);
+
+    if (log.kind === "skill" || Boolean(log.skillMeta?.isCutInSkill)) {
+      const aw = isAwakeningLog(log) || log.skillMeta?.skillSlot === "awakening";
+      markers.push({
+        stepIdx: log.stepIdx,
+        timeSec: startSec,
+        kind: aw ? "awakening" : "skill",
+        side: log.actorSide,
+        label: log.skillMeta?.skillName ?? extractSkillName(log) ?? log.title,
+      });
+    } else if (log.kind === "survival" && /(?:부활|불굴|불사)/.test(log.title) && !/감소/.test(log.title)) {
+      markers.push({
+        stepIdx: log.stepIdx,
+        timeSec: endSec,
+        kind: "survival",
+        side: log.actorSide,
+        label: log.title,
+      });
+    } else if (log.kind === "death") {
+      markers.push({
+        stepIdx: log.stepIdx,
+        timeSec: endSec,
+        kind: "death",
+        side: log.actorSide,
+        label: log.title,
+      });
+    } else if (log.kind === "basic") {
+      markers.push({
+        stepIdx: log.stepIdx,
+        timeSec: startSec,
+        kind: "basic",
+        side: log.actorSide,
+        label: log.title,
+      });
+    }
+  }
+
+  // Pass 2.5: Defer visual death until the unit's actual `kind === "death"` (`~사망`) block is reached.
+  // If a unit becomes `alive: false` in a pre-death damage log and a `death` log for that unit exists
+  // ahead before it revives, keep it visually alive (with hp dropping to 0) until that `death` block!
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    let deferred: Set<string> | undefined;
+    for (const u of seg.log.snapshot) {
+      if (u.alive) continue;
+      if (isDeathLogForUnit(seg.log, u)) continue;
+      // Check if an upcoming `death` log for this unit exists before it becomes alive again
+      for (let j = i + 1; j < segments.length; j++) {
+        const nextLog = segments[j].log;
+        if (isDeathLogForUnit(nextLog, u)) {
+          if (!deferred) deferred = new Set<string>();
+          deferred.add(u.unitId);
+          break;
+        }
+        const nextU = nextLog.snapshot.find((x) => x.unitId === u.unitId);
+        if (nextU && nextU.alive) break;
+      }
+    }
+    if (deferred) seg.deferredDeathUnitIds = deferred;
+  }
+
+  // Pass 3: Pre-compute unified per-unit de-overlapped popup schedule
+  // (all HitPopups + DoT/HoT/direct-heal popups for the same unitId spaced by >= POPUP_UNIT_STAGGER_SEC = 0.6s)
+  type PopupCandidate =
+    | {
+        type: "hit";
+        unitId: string;
+        stepIdx: number;
+        baseSpawnSec: number;
+        subOrder: number;
+        id: string;
+        hitIndex: number;
+        totalHits: number;
+        breakdown: DamageBreakdown;
+      }
+    | {
+        type: "dotHot";
+        unitId: string;
+        stepIdx: number;
+        baseSpawnSec: number;
+        subOrder: number;
+        id: string;
+        kind: "dot" | "hot" | "heal";
+        label: string;
+        amountNum?: number;
+        amountText: string;
+      };
+
+  const candidatesByUnit = new Map<string, PopupCandidate[]>();
+  const addCandidate = (c: PopupCandidate) => {
+    const list = candidatesByUnit.get(c.unitId);
+    if (list) list.push(c);
+    else candidatesByUnit.set(c.unitId, [c]);
+  };
+
+  for (let i = 0; i < segments.length; i++) {
+    const s = segments[i];
+
+    // 1. Per-hit damage popups
+    if (s.log.breakdowns && s.log.breakdowns.length > 0) {
+      const byUnit = new Map<string, DamageBreakdown[]>();
+      for (const bd of s.log.breakdowns) {
+        const uid = resolveDefenderUnitId(s.log, bd.defenderName);
+        if (!uid) continue;
+        const list = byUnit.get(uid);
+        if (list) list.push(bd);
+        else byUnit.set(uid, [bd]);
+      }
+
+      const impactStartSec = computeImpactStartSec(s);
+      for (const [uid, unitHits] of byUnit) {
+        const totalHits = unitHits.length;
+        for (let hitIndex = 0; hitIndex < totalHits; hitIndex++) {
+          addCandidate({
+            type: "hit",
+            unitId: uid,
+            stepIdx: s.log.stepIdx,
+            baseSpawnSec: impactStartSec + hitIndex * POPUP_UNIT_STAGGER_SEC,
+            subOrder: hitIndex,
+            id: `${s.log.stepIdx}-hit-${uid}-${hitIndex}`,
+            hitIndex,
+            totalHits,
+            breakdown: unitHits[hitIndex],
+          });
+        }
+      }
+    }
+
+    // 2. DoT / HoT popups
+    if (s.log.kind === "dot" || s.log.kind === "hot") {
+      const parsed = parseDotHotPopup(s.log, 0);
+      if (parsed) {
+        addCandidate({
+          type: "dotHot",
+          unitId: parsed.unitId,
+          stepIdx: s.log.stepIdx,
+          baseSpawnSec: s.endSec,
+          subOrder: 500,
+          id: parsed.id,
+          kind: parsed.kind,
+          label: parsed.label,
+          amountNum: parsed.amountNum,
+          amountText: parsed.amountText,
+        });
+      }
+      continue;
+    }
+
+    // 3. Direct heals (positive HP delta for already-alive units)
+    if (s.log.kind !== "init" && i > 0) {
+      const impactStartSec = computeImpactStartSec(s);
+      const prevSnapLog = segments[i - 1].log;
+      const prevSnapById = new Map(prevSnapLog.snapshot.map((u) => [u.unitId, u]));
+      for (const currU of s.log.snapshot) {
+        const prevU = prevSnapById.get(currU.unitId);
+        if (!prevU || !prevU.alive || !currU.alive) continue;
+        const hpDelta = Math.round(currU.hp - prevU.hp);
+        if (hpDelta > 0) {
+          addCandidate({
+            type: "dotHot",
+            unitId: currU.unitId,
+            stepIdx: s.log.stepIdx,
+            baseSpawnSec: impactStartSec,
+            subOrder: 1000,
+            id: `${s.log.stepIdx}-heal-${currU.unitId}`,
+            kind: "heal",
+            label: s.log.title.replace(/^↳*\s*/, ""),
+            amountNum: hpDelta,
+            amountText: `+${hpDelta}`,
+          });
+        }
+      }
+    }
+  }
+
+  const scheduledHitPopups: ScheduledHitPopup[] = [];
+  const scheduledDotHotPopups: ScheduledDotHotPopup[] = [];
+
+  for (const list of candidatesByUnit.values()) {
+    list.sort(
+      (a, b) =>
+        a.baseSpawnSec - b.baseSpawnSec ||
+        a.stepIdx - b.stepIdx ||
+        a.subOrder - b.subOrder,
+    );
+    let prevSpawnSec = -Infinity;
+    for (const c of list) {
+      const spawnSec =
+        Math.round(Math.max(c.baseSpawnSec, prevSpawnSec + POPUP_UNIT_STAGGER_SEC) * 1000) / 1000;
+      prevSpawnSec = spawnSec;
+      if (c.type === "hit") {
+        scheduledHitPopups.push({
+          id: c.id,
+          unitId: c.unitId,
+          stepIdx: c.stepIdx,
+          hitIndex: c.hitIndex,
+          totalHits: c.totalHits,
+          breakdown: c.breakdown,
+          spawnSec,
+          lifetimeSec: POPUP_LIFETIME_SEC,
+        });
+      } else {
+        scheduledDotHotPopups.push({
+          id: c.id,
+          unitId: c.unitId,
+          stepIdx: c.stepIdx,
+          kind: c.kind,
+          label: c.label,
+          amountNum: c.amountNum,
+          amountText: c.amountText,
+          spawnSec,
+          lifetimeSec: POPUP_LIFETIME_SEC,
+        });
+      }
+    }
+  }
+
+  scheduledHitPopups.sort(
+    (a, b) => a.spawnSec - b.spawnSec || a.stepIdx - b.stepIdx || a.hitIndex - b.hitIndex,
+  );
+  scheduledDotHotPopups.sort((a, b) => a.spawnSec - b.spawnSec || a.stepIdx - b.stepIdx);
+
+  return {
+    segments,
+    totalDurationSec: Math.max(0.1, cursor),
+    markers,
+    stepTimeSec,
+    scheduledHitPopups,
+    scheduledDotHotPopups,
+  };
+}
+
+export function sampleTimelineAt(
+  timeline: PlaybackTimeline,
+  rawPlayheadSec: number,
+  preferredStepIdx?: number | null,
+): PlaybackFrame | null {
+  const { segments, totalDurationSec } = timeline;
+  if (segments.length === 0) return null;
+
+  const playheadSec = Math.max(0, Math.min(totalDurationSec, rawPlayheadSec));
+
+  let activeIndex = -1;
+  if (preferredStepIdx != null) {
+    const idx = segments.findIndex((s) => s.stepIdx === preferredStepIdx);
+    if (idx >= 0) {
+      const seg = segments[idx];
+      if (playheadSec >= seg.startSec - 0.001 && playheadSec <= seg.endSec + 0.001) {
+        activeIndex = idx;
+      }
+    }
+  }
+
+  if (activeIndex < 0) {
+    // Binary search for segment containing playheadSec (prefer timed segment over 0-duration tail)
+    let lo = 0;
+    let hi = segments.length - 1;
+    let best = segments.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const seg = segments[mid];
+      if (playheadSec < seg.startSec) {
+        hi = mid - 1;
+      } else if (playheadSec > seg.endSec) {
+        lo = mid + 1;
+      } else {
+        best = mid;
+        break;
+      }
+    }
+    // If multiple segments share the exact timestamp, prefer one with duration > 0 if playhead < endSec
+    activeIndex = best;
+    if (segments[activeIndex].durationSec === 0) {
+      for (let j = activeIndex; j < segments.length; j++) {
+        if (segments[j].startSec > playheadSec) break;
+        if (segments[j].endSec >= playheadSec) activeIndex = j;
+      }
+    }
+  }
+
+  const seg = segments[activeIndex];
+  const prevSeg = segments[Math.max(0, activeIndex - 1)];
+  const currLog = seg.log;
+  const prevLog = prevSeg.log;
+  const progress =
+    seg.durationSec > 0.001
+      ? clamp01((playheadSec - seg.startSec) / seg.durationSec)
+      : 1;
+
+  const segCutInSec = seg.cutInDurationSec ?? 0;
+  const cutInEnabled = segCutInSec > 0;
+  const cutInEndSec = seg.startSec + segCutInSec;
+  const isCutInActive =
+    cutInEnabled && playheadSec >= seg.startSec && playheadSec < cutInEndSec;
+  const cutInProgress = cutInEnabled
+    ? clamp01((playheadSec - seg.startSec) / segCutInSec)
+    : 0;
+
+  // Interpolate unit HP, shield, awakening gauge, and cooldowns
+  // For timed skills (durationSec >= 3.5): keep dmgT = 0 during the 3.0s cut-in, then interpolate over [startSec + 3.0, endSec]
+  // For basic/shorter segments: interpolate over [impactStartSec, endSec]
+  const segImpactStartSec = computeImpactStartSec(seg);
+  const dmgT =
+    seg.durationSec > 0.05
+      ? playheadSec < segImpactStartSec
+        ? 0
+        : clamp01((playheadSec - segImpactStartSec) / Math.max(0.01, seg.endSec - segImpactStartSec))
+      : 1;
+
+  const prevById = new Map(prevLog.snapshot.map((u) => [u.unitId, u]));
+  const units: InterpolatedUnitState[] = currLog.snapshot.map((currU) => {
+    const prevU = prevById.get(currU.unitId);
+    const hp = prevU ? Math.round(lerp(prevU.hp, currU.hp, dmgT)) : currU.hp;
+    const shield = prevU ? Math.round(lerp(prevU.shield, currU.shield, dmgT)) : currU.shield;
+    const awakeningGauge = prevU
+      ? Math.round(lerp(prevU.awakeningGauge, currU.awakeningGauge, progress))
+      : currU.awakeningGauge;
+
+    // Never show a unit as dead before its `~사망` block or while a 4.0s skill cut-in is still playing!
+    const isDeferredDeath = Boolean(seg.deferredDeathUnitIds?.has(currU.unitId));
+    const visualAlive = currU.alive
+      ? true
+      : isCutInActive && prevU?.alive
+        ? true
+        : isDeferredDeath
+          ? true
+          : false;
+
+    const cooldowns = currU.cooldowns.map((cd, idx) => {
+      const prevCd = prevU?.cooldowns[idx];
+      const remainingSec =
+        prevCd && prevCd.skillName === cd.skillName && Math.abs(prevCd.remainingSec - cd.remainingSec) <= seg.durationSec + 0.5
+          ? Math.max(0, Math.round(lerp(prevCd.remainingSec, cd.remainingSec, progress) * 10) / 10)
+          : cd.remainingSec;
+      return { ...cd, remainingSec };
+    });
+
+    return {
+      ...currU,
+      alive: visualAlive,
+      hp,
+      shield,
+      awakeningGauge,
+      cooldowns,
+      hpRatio: currU.maxHp > 0 ? clamp01(hp / currU.maxHp) : 0,
+      shieldRatio: currU.maxHp > 0 ? clamp01(shield / currU.maxHp) : 0,
+      awakeningRatio: currU.awakeningMax > 0 ? clamp01(awakeningGauge / currU.awakeningMax) : 0,
+    };
+  });
+
+  // Filter pre-computed per-unit de-overlapped Hit & DoT/HoT/Heal popups (0.6s game time = 0.3s @ 2x)
+  const recentHitPopups: HitPopup[] = [];
+  for (const p of timeline.scheduledHitPopups) {
+    const ageSec = playheadSec - p.spawnSec;
+    if (ageSec < -0.0005) break;
+    if (ageSec < p.lifetimeSec - 0.0005) {
+      recentHitPopups.push({
+        id: p.id,
+        unitId: p.unitId,
+        stepIdx: p.stepIdx,
+        hitIndex: p.hitIndex,
+        totalHits: p.totalHits,
+        breakdown: p.breakdown,
+        ageSec: Math.max(0, ageSec),
+        lifetimeSec: p.lifetimeSec,
+      });
+    }
+  }
+
+  const recentDotHotPopups: DotHotPopup[] = [];
+  for (const p of timeline.scheduledDotHotPopups) {
+    const ageSec = playheadSec - p.spawnSec;
+    if (ageSec < -0.0005) break;
+    if (ageSec < p.lifetimeSec - 0.0005) {
+      recentDotHotPopups.push({
+        id: p.id,
+        unitId: p.unitId,
+        kind: p.kind,
+        label: p.label,
+        amountNum: p.amountNum,
+        amountText: p.amountText,
+        ageSec: Math.max(0, ageSec),
+        lifetimeSec: p.lifetimeSec,
+      });
+    }
+  }
+
+  const basicTurnQueue: string[] =
+    currLog.basicTurnQueue !== undefined
+      ? currLog.basicTurnQueue
+      : currLog.snapshot
+          .filter((u) => u.alive)
+          .sort((a, b) => {
+            const sa = a.liveStats?.speed ?? 0;
+            const sb = b.liveStats?.speed ?? 0;
+            if (sb !== sa) return sb - sa;
+            return a.slot - b.slot;
+          })
+          .map((u) => u.unitId);
+
+  const breakdowns = currLog.breakdowns ?? [];
+  const maxHitCount = Math.max(1, breakdowns.length);
+  const activeSkillMeta = seg.cutInSkillMeta ?? currLog.skillMeta;
+  const aw = isAwakeningLog(currLog) || activeSkillMeta?.skillSlot === "awakening";
+  const isSkill = currLog.kind === "skill" || Boolean(activeSkillMeta?.isCutInSkill);
+  const isBasicOrCounter = currLog.kind === "basic" || currLog.kind === "counter";
+  const isSurvival = currLog.kind === "survival";
+
+  return {
+    playheadSec,
+    totalDurationSec,
+    activeStepIdx: currLog.stepIdx,
+    currLog,
+    prevLog,
+    segmentProgress: progress,
+    units,
+    basicTurnQueue,
+    actionCue: {
+      stepIdx: currLog.stepIdx,
+      kind: currLog.kind,
+      actorName: currLog.actorName,
+      actorSide: currLog.actorSide,
+      actorUnitId: extractUnitIdFromLog(currLog),
+      skillName: (seg.cutInSkillMeta ?? currLog.skillMeta)?.skillName ?? extractSkillName(currLog),
+      isAwakening: aw || (seg.cutInSkillMeta?.skillSlot === "awakening"),
+      isSkill,
+      isBasicOrCounter,
+      isSurvival,
+      isCutInActive,
+      cutInProgress,
+      cutInSubtitle: cutInEnabled
+        ? ((seg.cutInSkillMeta ?? currLog.skillMeta)?.effectTitles?.length
+            ? (seg.cutInSkillMeta ?? currLog.skillMeta)!.effectTitles.join(", ")
+            : extractCutInSubtitle(currLog))
+        : undefined,
+      title: currLog.title,
+      detail: currLog.detail,
+      progress,
+      breakdowns,
+      maxHitCount,
+    },
+    recentHitPopups,
+    recentDotHotPopups,
+    turn: currLog.turn,
+    queuePhase: currLog.queuePhase,
+  };
+}

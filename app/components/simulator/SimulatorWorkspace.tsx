@@ -27,8 +27,17 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard, { getHeroRarityBg } from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
+import BattleStage25D from "@/components/simulator/BattleStage25D";
+import BattleTimelineScrubber from "@/components/simulator/BattleTimelineScrubber";
+import SkillDetailPopover from "@/components/simulator/SkillDetailPopover";
+import {
+  buildPlaybackTimeline,
+  sampleTimelineAt,
+  type InterpolatedUnitState,
+} from "@/lib/simulator/playbackTimeline";
 import { AccessoryItem, GearSetItem, PetItem } from "@/lib/growth";
 import {
+  applyGearPresetToSlot,
   formationCounts,
   GuideHeroSlot,
   GuideSkillStep,
@@ -38,6 +47,7 @@ import {
   swapSlotHeroWithReserve,
   swapTeamPetWithReserve,
 } from "@/lib/guideCatalog";
+import type { HeroGearPresetsByHero } from "@/app/api/heroes/gear-presets/route";
 import { compileTeamSetup } from "@/lib/simulator/compiler";
 import { buildDebugTeamConfig, DEBUG_PRESETS_3V3, DebugPreset3v3 } from "@/lib/simulator/debugPresets";
 import { runNvsNBattle } from "@/lib/simulator/battleEngine";
@@ -172,7 +182,45 @@ export default function SimulatorWorkspace({
   const [selectedStepIdx, setSelectedStepIdx] = useState<number>(0);
   const [logFilter, setLogFilter] = useState<"all" | "skill" | "survival" | "control">("all");
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
+  const [playheadSec, setPlayheadSec] = useState<number>(0);
+  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(1);
+  const [selectedStageUnitId, setSelectedStageUnitId] = useState<string | null>(null);
+  const [selectedSkillInfo, setSelectedSkillInfo] = useState<{
+    unit: InterpolatedUnitState;
+    cd: InterpolatedUnitState["cooldowns"][number];
+  } | null>(null);
   const [expandedStatUnits, setExpandedStatUnits] = useState<Record<string, boolean>>({});
+
+  const playbackTimeline = useMemo(
+    () => (battleResult ? buildPlaybackTimeline(battleResult.logs) : null),
+    [battleResult],
+  );
+  const playbackFrame = useMemo(
+    () =>
+      playbackTimeline
+        ? sampleTimelineAt(playbackTimeline, playheadSec, isAutoPlaying ? null : selectedStepIdx)
+        : null,
+    [playbackTimeline, playheadSec, isAutoPlaying, selectedStepIdx],
+  );
+
+  const jumpToStep = (nextIdx: number) => {
+    if (!battleResult) return;
+    const clamped = Math.max(0, Math.min(battleResult.logs.length - 1, nextIdx));
+    setIsAutoPlaying(false);
+    setSelectedStepIdx(clamped);
+    if (playbackTimeline) {
+      setPlayheadSec(playbackTimeline.stepTimeSec.get(clamped) ?? 0);
+    }
+  };
+
+  const handleScrubSec = (sec: number, targetStepIdx?: number) => {
+    if (!playbackTimeline) return;
+    setIsAutoPlaying(false);
+    const clamped = Math.max(0, Math.min(playbackTimeline.totalDurationSec, sec));
+    setPlayheadSec(clamped);
+    const sampled = sampleTimelineAt(playbackTimeline, clamped, targetStepIdx ?? null);
+    if (sampled) setSelectedStepIdx(sampled.activeStepIdx);
+  };
 
   const [mcSummary, setMcSummary] = useState<MonteCarloSummary | null>(null);
   const [mcRunning, setMcRunning] = useState<boolean>(false);
@@ -182,6 +230,19 @@ export default function SimulatorWorkspace({
 
   // Temporary 3v3 Debug Arena (5 presets x 4 opponents = 20 matchups)
   const [showDebugArena, setShowDebugArena] = useState<boolean>(true);
+  const [gearPresetsByHero, setGearPresetsByHero] = useState<HeroGearPresetsByHero>({});
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/heroes/gear-presets")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: { presetsByHero?: HeroGearPresetsByHero }) => {
+        if (alive && d?.presetsByHero) setGearPresetsByHero(d.presetsByHero);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [debugBatchResults, setDebugBatchResults] = useState<
     Array<{
       allyPreset: DebugPreset3v3;
@@ -298,22 +359,33 @@ export default function SimulatorWorkspace({
     };
   }, [gearSets, accessories, pets]);
 
-  // Auto-play step timer
+  // Real-time 2.5D playback loop (requestAnimationFrame)
   useEffect(() => {
-    if (!isAutoPlaying || !battleResult) return;
-    const timer = setInterval(() => {
-      setSelectedStepIdx((prev) => {
-        if (prev >= battleResult.logs.length - 1) {
-          setIsAutoPlaying(false);
-          return prev;
-        }
-        return prev + 1;
+    if (!isAutoPlaying || !playbackTimeline) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    const tick = (now: number) => {
+      const dtSec = Math.min(0.1, Math.max(0, (now - lastTs) / 1000)) * playbackSpeed;
+      lastTs = now;
+      let reachedEnd = false;
+      setPlayheadSec((prev) => {
+        const next = Math.min(playbackTimeline.totalDurationSec, prev + dtSec);
+        if (next >= playbackTimeline.totalDurationSec) reachedEnd = true;
+        const sampled = sampleTimelineAt(playbackTimeline, next, null);
+        if (sampled) setSelectedStepIdx(sampled.activeStepIdx);
+        return next;
       });
-    }, 650);
-    return () => clearInterval(timer);
-  }, [isAutoPlaying, battleResult]);
+      if (reachedEnd) {
+        setIsAutoPlaying(false);
+        return;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isAutoPlaying, playbackTimeline, playbackSpeed]);
 
-  // Q / E keyboard navigation for battle steps (works in both EN and KO IME via e.code)
+  // Q / E / Space keyboard navigation for battle replay (works in both EN and KO IME via e.code)
   useEffect(() => {
     if (!battleResult || battleResult.logs.length === 0) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -323,19 +395,24 @@ export default function SimulatorWorkspace({
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
         return;
       }
-      if (e.code === "KeyQ" || e.key === "q" || e.key === "Q") {
+      if (e.code === "Space" && resultView === "replay" && playbackTimeline) {
         e.preventDefault();
-        setIsAutoPlaying(false);
-        setSelectedStepIdx((i) => Math.max(0, i - 1));
+        if (!isAutoPlaying && playheadSec >= playbackTimeline.totalDurationSec - 0.01) {
+          setPlayheadSec(0);
+          setSelectedStepIdx(0);
+        }
+        setIsAutoPlaying((v) => !v);
+      } else if (e.code === "KeyQ" || e.key === "q" || e.key === "Q") {
+        e.preventDefault();
+        jumpToStep(selectedStepIdx - 1);
       } else if (e.code === "KeyE" || e.key === "e" || e.key === "E") {
         e.preventDefault();
-        setIsAutoPlaying(false);
-        setSelectedStepIdx((i) => Math.min(battleResult.logs.length - 1, i + 1));
+        jumpToStep(selectedStepIdx + 1);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [battleResult]);
+  }, [battleResult, selectedStepIdx, playbackTimeline, resultView, isAutoPlaying, playheadSec]);
 
   // Switch preset mode
   const handleSelectModePreset = (preset: "gw_3v3" | "arena_5v5" | "custom_nvm") => {
@@ -371,7 +448,7 @@ export default function SimulatorWorkspace({
       const nextSlots = team.slots.map((s, i) => {
         if (i === selectedSlotIdx) {
           const defaultGear = makeDefaultSlotGear();
-          return {
+          let nextSlot: GuideHeroSlot = {
             ...s,
             ...defaultGear,
             heroId,
@@ -380,6 +457,11 @@ export default function SimulatorWorkspace({
               : targetHero.forms?.[0]?.form || "전설",
             transcendence: 6,
           };
+          const p1 = gearPresetsByHero[heroId]?.[1];
+          if (p1) {
+            nextSlot = applyGearPresetToSlot(nextSlot, p1, gearSets);
+          }
+          return nextSlot;
         }
         // Prevent same hero duplicate within the same team
         if (s.heroId === heroId) return { ...s, heroId: "" };
@@ -498,6 +580,8 @@ export default function SimulatorWorkspace({
     });
     setBattleResult(res);
     setSelectedStepIdx(0);
+    setPlayheadSec(0);
+    setIsAutoPlaying(false);
     setResultView("replay");
   };
 
@@ -505,7 +589,7 @@ export default function SimulatorWorkspace({
     setModePreset("gw_3v3");
     setAllyMaxSize(3);
     setEnemyMaxSize(3);
-    const cfg = buildDebugTeamConfig(preset, simCatalog, side === "ally" ? "아군" : "적군");
+    const cfg = buildDebugTeamConfig(preset, simCatalog, side === "ally" ? "아군" : "적군", gearPresetsByHero);
     if (side === "ally") setAllyTeam(cfg);
     else setEnemyTeam(cfg);
   };
@@ -515,8 +599,8 @@ export default function SimulatorWorkspace({
     setModePreset("gw_3v3");
     setAllyMaxSize(3);
     setEnemyMaxSize(3);
-    const aCfg = buildDebugTeamConfig(allyPreset, simCatalog, "아군");
-    const eCfg = buildDebugTeamConfig(enemyPreset, simCatalog, "적군");
+    const aCfg = buildDebugTeamConfig(allyPreset, simCatalog, "아군", gearPresetsByHero);
+    const eCfg = buildDebugTeamConfig(enemyPreset, simCatalog, "적군", gearPresetsByHero);
     setAllyTeam(aCfg);
     setEnemyTeam(eCfg);
     const compiledAlly = compileTeamSetup(
@@ -536,6 +620,8 @@ export default function SimulatorWorkspace({
     });
     setBattleResult(res);
     setSelectedStepIdx(0);
+    setPlayheadSec(0);
+    setIsAutoPlaying(false);
     setResultView("replay");
   };
 
@@ -547,8 +633,8 @@ export default function SimulatorWorkspace({
         const aPreset = DEBUG_PRESETS_3V3[i];
         const ePreset = DEBUG_PRESETS_3V3[j];
         try {
-          const aCfg = buildDebugTeamConfig(aPreset, simCatalog, "아군");
-          const eCfg = buildDebugTeamConfig(ePreset, simCatalog, "적군");
+          const aCfg = buildDebugTeamConfig(aPreset, simCatalog, "아군", gearPresetsByHero);
+          const eCfg = buildDebugTeamConfig(ePreset, simCatalog, "적군", gearPresetsByHero);
           const compiledAlly = compileTeamSetup(
             { side: "ally", teamConfig: aCfg, maxTeamSize: 3, controlMode },
             simCatalog
@@ -1312,6 +1398,77 @@ export default function SimulatorWorkspace({
 
           {/* VIEW B: Step-by-Step Replay Timeline & Battlefield Board Inspector */}
           {resultView === "replay" && battleResult && currentLog && (
+            <div className="space-y-4">
+              {playbackFrame && playbackTimeline && (
+                <div className="space-y-2.5">
+                  <BattleStage25D
+                    frame={playbackFrame}
+                    allyFormation={allyTeam.formation}
+                    enemyFormation={enemyTeam.formation}
+                    allyTeamSpeed={playbackFrame.units
+                      .filter((u) => u.side === "ally" && u.alive)
+                      .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0)}
+                    enemyTeamSpeed={playbackFrame.units
+                      .filter((u) => u.side === "enemy" && u.alive)
+                      .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0)}
+                    timeoutSec={DEFAULT_SIM_TUNING.timeoutSec}
+                    playbackSpeed={playbackSpeed}
+                    onChangeSpeed={setPlaybackSpeed}
+                    selectedUnitId={selectedStageUnitId}
+                    onSelectUnit={(u) => setSelectedStageUnitId(u.unitId)}
+                  />
+                  <BattleTimelineScrubber
+                    frame={playbackFrame}
+                    markers={playbackTimeline.markers}
+                    isPlaying={isAutoPlaying}
+                    playbackSpeed={playbackSpeed}
+                    onTogglePlay={() => {
+                      if (!isAutoPlaying && playheadSec >= playbackTimeline.totalDurationSec - 0.01) {
+                        setPlayheadSec(0);
+                        setSelectedStepIdx(0);
+                      }
+                      setIsAutoPlaying((v) => !v);
+                    }}
+                    onChangeSpeed={setPlaybackSpeed}
+                    onScrubSec={handleScrubSec}
+                    onStepDelta={(delta) => jumpToStep(selectedStepIdx + delta)}
+                    onSelectUnit={(u) => setSelectedStageUnitId(u.unitId)}
+                    onSelectSkill={(unit, cd) =>
+                      setSelectedSkillInfo((prev) =>
+                        prev &&
+                        prev.unit.unitId === unit.unitId &&
+                        prev.cd.skillName === cd.skillName
+                          ? null
+                          : { unit, cd },
+                      )
+                    }
+                  />
+                  {selectedSkillInfo && (() => {
+                    const matchedHero = simCatalog?.heroes.find(
+                      (h) => h.name === selectedSkillInfo.unit.name,
+                    );
+                    const matchedSkill =
+                      matchedHero?.skills.find(
+                        (s) => s.name === selectedSkillInfo.cd.skillName,
+                      ) ??
+                      matchedHero?.skills.find(
+                        (s) =>
+                          selectedSkillInfo.cd.slot &&
+                          s.slot === selectedSkillInfo.cd.slot,
+                      ) ??
+                      null;
+                    return (
+                      <SkillDetailPopover
+                        unit={selectedSkillInfo.unit}
+                        cooldown={selectedSkillInfo.cd}
+                        skillData={matchedSkill}
+                        effectGlossary={simCatalog?.effects ?? []}
+                        onClose={() => setSelectedSkillInfo(null)}
+                      />
+                    );
+                  })()}
+                </div>
+              )}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
               {/* Left 5 Cols: Replay Timeline + Event Log List */}
               <div className="lg:col-span-5 space-y-3">
@@ -1422,10 +1579,7 @@ export default function SimulatorWorkspace({
                         <button
                           type="button"
                           data-step-idx={grp.headerStepIdx}
-                          onClick={() => {
-                            setIsAutoPlaying(false);
-                            setSelectedStepIdx(grp.headerStepIdx);
-                          }}
+                          onClick={() => jumpToStep(grp.headerStepIdx)}
                           className={`w-full text-left px-3 py-2 border-b flex items-center justify-between gap-2 text-xs font-bold transition ${headerStyle} ${
                             isHeaderSelected ? "ring-inset ring-2 ring-indigo-500" : "hover:brightness-95"
                           }`}
@@ -1520,10 +1674,7 @@ export default function SimulatorWorkspace({
                                 key={log.stepIdx}
                                 type="button"
                                 data-step-idx={log.stepIdx}
-                                onClick={() => {
-                                  setIsAutoPlaying(false);
-                                  setSelectedStepIdx(log.stepIdx);
-                                }}
+                                onClick={() => jumpToStep(log.stepIdx)}
                                 style={log.depth ? { marginLeft: `${log.depth * 16}px` } : undefined}
                                 className={`w-full text-left pl-4 pr-3 py-2 rounded-lg border-l-2 transition ${
                                   isSel
@@ -2266,6 +2417,7 @@ export default function SimulatorWorkspace({
                   </div>
                 )}
               </div>
+            </div>
             </div>
           )}
         </div>
