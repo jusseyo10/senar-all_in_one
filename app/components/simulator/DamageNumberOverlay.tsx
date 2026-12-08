@@ -107,8 +107,8 @@ function WeakCritSparkle() {
         // 왼쪽 여백(0.06em) + 첫 자리 너비 쯤
         left: "0.68em",
         top: "50%",
-        width: "0.42em",
-        height: "1.4em",
+        width: "0.4em",
+        height: "0.72em",
         transform: "translate(-50%, -50%) rotate(12deg)",
         opacity: 1,
         zIndex: 0,
@@ -124,10 +124,10 @@ function WeakCritSparkle() {
         </radialGradient>
       </defs>
       <path
-        d="M20 0 C22 24 23.5 35.5 40 40 C23.5 44.5 22 56 20 80 C18 56 16.5 44.5 0 40 C16.5 35.5 18 24 20 0 Z"
+        d="M20 0 C20.9 28 21.6 38.6 40 40 C21.6 41.4 20.9 52 20 80 C19.1 52 18.4 41.4 0 40 C18.4 38.6 19.1 28 20 0 Z"
         fill="url(#dmg-sparkle-core)"
       />
-      <circle cx="20" cy="40" r="3.2" fill="#ffffff" />
+      <circle cx="20" cy="40" r="1.6" fill="#ffffff" />
     </svg>
   );
 }
