@@ -250,6 +250,8 @@ export function installMods(ctx: BattleContext): void {
       if (target.fifoMods.filter((m) => m.stat === "mana_backflow").length >= cap) return false;
       tpl = { ...tpl, key: `mana_backflow_${modSeq.n}`, maxStacks: 1 };
     }
+    // 운명의 실·마력 고치 (사용자 2026-12-08): 적중마다 따로 얻는 해제 가능한 턴제 버프 하나씩 (중첩형 아님, 각자 남은 턴)
+    if (tpl.stat === "collect_stack") tpl = { ...tpl, key: `${tpl.key}#${modSeq.n}`, maxStacks: 1 };
     const defaultMaxStacks =
       tpl.stat === "bomb"
         ? 3
@@ -265,6 +267,7 @@ export function installMods(ctx: BattleContext): void {
           (m.maxStacks ?? 1) === 1 &&
           tpl.stat !== "shield" &&
           tpl.stat !== "mana_backflow" &&
+          tpl.stat !== "collect_stack" &&
           tpl.kind !== "dot" &&
           tpl.kind !== "cc")
     );

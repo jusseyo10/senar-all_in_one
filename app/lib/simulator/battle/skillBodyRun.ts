@@ -2,6 +2,7 @@
 // 1) beginSkillBody = 행동 시간·시전 처리·대상 고르기·이번 행동 상자 열기  2) 처리기 표(skillBodyTable.ts)
 // 3) finishSkillBody = 로그·상자 닫기  4) settleSkillBody = 끼인 스택·영웅 훅·적중 방송·macro/스킬 끝 효과.
 // 내용은 옮기기 전(skillExec.ts executeSkillBody)과 같음.
+import { describeModApply, describeStatusChance } from "../modText";
 import {
   clampPct,
   computeStatusSuccessPct,
@@ -310,13 +311,13 @@ export function applyModGroup(
           if (ctx.addFifoMod(mt, caster.spec.unitId, app.mod)) {
             effectNotes.push({
               kind: "debuff",
-              text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.stat === "crystal" ? `피격 ${app.mod.value}회` : app.mod.stat === "mark" ? `${mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks ?? 1}중첩` : `${app.mod.turns}턴`}) 적용`,
+              text: `${mt.spec.name}: ${describeModApply(app.mod, { valueText: pctStr, stacks: mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks })} 적용${effPct < 100 ? ` (${describeStatusChance(effPct, app.mod.baseChance)})` : ""}`,
             });
           }
         } else {
           effectNotes.push({
             kind: "blocked",
-            text: `${mt.spec.name}: ${app.mod.label} 저항/실패 (성공률 ${Math.round(effPct)}%)`,
+            text: `${mt.spec.name}: ${app.mod.label} 저항됨 (${describeStatusChance(effPct, app.mod.baseChance)})`,
           });
         }
       } else {
@@ -328,7 +329,7 @@ export function applyModGroup(
           if (ctx.addFifoMod(mt, caster.spec.unitId, modToAdd)) {
             effectNotes.push({
               kind: "buff",
-              text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.turns}턴) 획득`,
+              text: `${mt.spec.name}: ${describeModApply(app.mod, { valueText: pctStr, stacks: mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks })} 획득`,
             });
           }
         }
@@ -361,10 +362,10 @@ export function finishSkillBody(r: SkillBodyRun): void {
 
   ctx.pushLog(
     kindLog,
-    `${caster.spec.name} ${actionVerb}`,
+    actionVerb.startsWith(`${caster.spec.name} `) ? actionVerb : `${caster.spec.name} ${actionVerb}`,
     totalDmg > 0
       ? `${targets.map((t) => t.spec.name).join(", ")}에게 총 ${totalDmg.toLocaleString()} 피해`
-      : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
+      : targets.length === 0 ? `맞힐 대상 없음 (조건 발동 시점에 살아 있는 대상 없음)` : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
     caster,
     breakdowns,
     effectNotes,

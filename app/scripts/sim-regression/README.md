@@ -41,4 +41,4 @@
 ## 기준값 갱신
 DB(SQL)나 규칙을 *일부러* 바꾼 뒤에는 `npm run sim:save` 로 새 기준값을 저장해 같이 커밋한다. 기준값 머리줄에 커밋·SQL·엔진 해시가 적혀 있음.
 D(엔진 나누기) 동안에는 정답을 **항상 구 엔진**으로 만든다: `npm run sim:save -- --engine legacy`. 엔진 코드 변경이 main 에 오면 `lib/simulator-legacy` 에도 같은 변경을 넣은 뒤 정답을 다시 만든다 (자세히: `lib/simulator-legacy/README.md`).
-지금 기준값: main edec7f9 (PR 15·16 merge 직후), 구 엔진으로 저장. 지금 엔진과 425판 같음.
+지금 기준값: 로그·버프 표시 수정 PR(2026-12-08, main 67929fa 위), 구 엔진으로 저장. 지금 엔진과 425판 같음.

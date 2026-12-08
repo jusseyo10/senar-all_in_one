@@ -1,5 +1,7 @@
 "use client";
 
+import { BuffBadge, BuffBadgeLegend } from "./BuffBadge";
+import { unitBuffBadges } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
@@ -707,6 +709,8 @@ export default function SimulatorWorkspace({
     if (!battleResult) return [];
     return battleResult.logs.filter((l) => {
       if (logFilter === "all") return true;
+      // 차례 머리줄은 묶음 상자 제목이라 필터와 상관없이 남김 (빈 상자는 묶을 때 뺌)
+      if (l.kind === "turn_start") return true;
       if (logFilter === "skill") return l.kind === "skill" || l.kind === "basic" || l.kind === "chain" || l.kind === "counter";
       if (logFilter === "survival") return l.kind === "survival" || l.kind === "death";
       return l.kind === "reserve_cancel" || l.kind === "cc_skip" || l.kind === "dot";
@@ -847,37 +851,18 @@ export default function SimulatorWorkspace({
       } else if (log.kind === "turn_start") {
         const isSkillTurn = log.title.startsWith("[스킬 차례]") || log.title.startsWith("스킬 턴");
         pushNewGroup(isSkillTurn ? "skill_turn" : "basic_turn", log.title, log, false);
-      } else if (log.kind === "skill") {
-        if (
-          last &&
-          ((last.kind === "skill_turn" && last.turn === log.turn && last.elapsedSec === log.elapsedSec) ||
-            ((last.kind === "skill_turn" || last.kind === "basic_turn") &&
-              log.title.includes("[패시브]")))
-        ) {
-          last.items.push(log);
-        } else {
-          pushNewGroup("skill_turn", `[스킬 차례] ${log.title}`, log);
-        }
-      } else if (log.kind === "basic" || log.kind === "cc_skip") {
-        if (last && last.kind === "basic_turn") {
-          last.items.push(log);
-        } else {
-          pushNewGroup("basic_turn", `[턴 시작] ${log.actorName || log.title} 기본 공격 차례`, log);
-        }
-      } else if (log.kind === "dot" || log.kind === "hot") {
-        if (last && last.kind === "basic_turn") {
-          last.items.push(log);
-        } else {
-          pushNewGroup("basic_turn", `[턴 시작] ${log.actorName || "지속 효과"} 기본 공격 차례`, log);
-        }
       } else if (last) {
+        // 엔진이 차례마다 [턴 시작]/[스킬 차례] 머리줄(turn_start)을 먼저 찍으므로, 그 밖의 줄은 모두 지금 차례 상자에 넣는다.
+        // (예전: 도트·회복 줄이 오면 '[턴 시작] … 기본 공격 차례' 상자를 새로 만들어, 스킬 도중 터진 수정 결정 폭발이
+        //  다음 영웅의 턴 시작처럼 보였음 — 사용자 2026-12-08 지적)
         last.items.push(log);
       } else {
         pushNewGroup("skill_turn", log.title, log);
       }
     }
+    if (logFilter !== "all") return groups.filter((g) => g.items.length > 0);
     return groups;
-  }, [filteredLogs]);
+  }, [filteredLogs, logFilter]);
 
   const allyCount = getHeroCount(allyTeam);
   const enemyCount = getHeroCount(enemyTeam);
@@ -1647,7 +1632,9 @@ export default function SimulatorWorkspace({
                                 : log.kind === "pre_passive"
                                 ? "선행패시브"
                                 : log.kind === "dot"
-                                ? "도트"
+                                ? log.title.includes("폭발")
+                                  ? "폭발"
+                                  : "도트"
                                 : log.kind === "hot"
                                 ? "회복"
                                 : log.kind === "survival"
@@ -1930,6 +1917,14 @@ export default function SimulatorWorkspace({
 
               {/* Right 7 Cols: Live Unit State Snapshot Board + Damage Formula Breakdown */}
               <div className="lg:col-span-7 space-y-4">
+                <details className="rounded-xl border border-slate-200 bg-white px-3 py-1.5">
+                  <summary className="cursor-pointer text-[11px] font-bold text-slate-600">
+                    버프·디버프 아이콘 뜻 (해제불가 상시 / 턴제 / 스택형 · 해제가능 턴제)
+                  </summary>
+                  <div className="pt-2 pb-1">
+                    <BuffBadgeLegend />
+                  </div>
+                </details>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {(["ally", "enemy"] as const).map((side) => {
                     const sideSnaps: UnitMiniSnapshot[] = currentLog.snapshot.filter(
@@ -2180,11 +2175,14 @@ export default function SimulatorWorkspace({
                                       </div>
                                     )}
 
-                                    {/* Badges: 일반(상시) / 일반(턴제) / 전장 3칸 구분 */}
+                                    {/* Badges: 일반(상시·스택형) / 일반(턴제) / 전장 3칸 구분. 아이콘 = 목업 A 배지 (BuffBadge, 분류 lib/simulator/buffClass.ts) */}
+                                    {(() => {
+                                      const bb = unitBuffBadges(u);
+                                      return (
                                     <div className="space-y-1.5 mt-2">
-                                      {/* 칸 1: 일반 - 상시 */}
+                                      {/* 칸 1: 일반 - 상시·스택형 (턴 제한 없음) */}
                                       <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-1.5 space-y-1">
-                                        <div className="text-[10px] font-bold text-slate-600">일반 · 상시</div>
+                                        <div className="text-[10px] font-bold text-slate-600">일반 · 상시 · 스택형</div>
                                         <div className="flex flex-wrap items-center gap-1">
                                           {u.authorityAvailable && (
                                             <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-semibold">
@@ -2196,23 +2194,8 @@ export default function SimulatorWorkspace({
                                               부활 1회
                                             </span>
                                           )}
-                                          {u.nullifyHits > 0 && (
-                                            <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[11px] font-semibold">
-                                              피해 무효화 {u.nullifyHits}회
-                                            </span>
-                                          )}
-                                          {(u.permanentBadges || []).map((pm, pi) => (
-                                            <span
-                                              key={`perm_${pm.label}_${pi}`}
-                                              className={`px-1.5 py-0.5 rounded text-[11px] font-semibold ${
-                                                pm.kind === "buff"
-                                                  ? "bg-blue-50 text-blue-800 border border-blue-200"
-                                                  : "bg-rose-50 text-rose-800 border border-rose-200"
-                                              }`}
-                                            >
-                                              {pm.label}
-                                              {pm.valueText ? ` ${pm.valueText}` : ""}
-                                            </span>
+                                          {bb.lasting.map((b, bi) => (
+                                            <BuffBadge key={`last_${b.name}_${bi}`} b={b} />
                                           ))}
                                         </div>
                                       </div>
@@ -2222,7 +2205,7 @@ export default function SimulatorWorkspace({
                                         <div className="text-[10px] font-bold text-slate-300">
                                           일반 · 턴제 (오래된 순 → 최신 순)
                                         </div>
-                                        {u.fifoBadges.length === 0 &&
+                                        {bb.timed.length === 0 &&
                                         u.immortalityTurns === 0 &&
                                         u.indomitableHits === 0 ? (
                                           <div className="text-[11px] text-slate-400">적용된 턴제 효과 없음</div>
@@ -2238,23 +2221,8 @@ export default function SimulatorWorkspace({
                                                 불굴 {u.indomitableHits}회
                                               </span>
                                             )}
-                                            {u.fifoBadges.map((b, bi) => (
-                                              <span
-                                                key={`${b.label}_${bi}`}
-                                                className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border ${
-                                                  b.kind === "buff" || b.kind === "hot" || b.kind === "shield"
-                                                    ? "bg-slate-800 text-sky-200 border-sky-500/40"
-                                                    : b.kind === "cc"
-                                                    ? "bg-slate-800 text-rose-300 border-rose-500/50"
-                                                    : "bg-slate-800 text-orange-300 border-orange-500/40"
-                                                }`}
-                                              >
-                                                {b.label}
-                                                {b.valueText ? ` ${b.valueText}` : ""} {b.turns}T
-                                                {b.stacks > 1 ? `×${b.stacks}` : ""}
-                                                {b.stackable ? " · 중첩" : ""}
-                                                {b.undispellable ? " · 해제불가" : ""}
-                                              </span>
+                                            {bb.timed.map((b, bi) => (
+                                              <BuffBadge key={`timed_${b.name}_${bi}`} b={b} />
                                             ))}
                                           </div>
                                         )}
@@ -2284,6 +2252,8 @@ export default function SimulatorWorkspace({
                                         )}
                                       </div>
                                     </div>
+                                      );
+                                    })()}
                                   </div>
                                 </div>
                               </div>

@@ -241,6 +241,8 @@ export function installTurn(ctx: BattleContext): void {
           const ccs = actor.fifoMods
             .filter((m) => m.kind === "cc")
             .map((m) => m.label)
+            // 같은 행동 제어가 여러 개면 '감전, 감전' 대신 '감전 ×2'
+            .reduce((acc: string[], l, _i, all) => (acc.some((x) => x === l || x.startsWith(`${l} ×`)) ? acc : [...acc, all.filter((y) => y === l).length > 1 ? `${l} ×${all.filter((y) => y === l).length}` : l]), [])
             .join(", ");
           ctx.cancelReservedIfCCed();
           ctx.elapseCooldowns(ctx.tuning.dtSkipSec);

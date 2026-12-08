@@ -1,5 +1,7 @@
 // 전투 엔진 (D 3단계): 스킬 하나를 실행할 때 op 처리기들이 같이 쓰는 상태(SkillOpRun)와 공용 도우미.
+import { formatModValueText } from "./unitState";
 // 예전 buildSkillMicroOps 맨 위의 지역 변수·내부 함수. 내용은 옮기기 전과 같음.
+import { describeModApply, describeStatusChance } from "../modText";
 import {
   clampPct,
   computeStatusSuccessPct,
@@ -113,7 +115,8 @@ export function createSkillOpRun(ctx: BattleContext, caster: UnitState, skill: C
       : skill.slot === "awakening"
       ? `[각성] ${skill.name}`
       : `[${skill.name}]`);
-  const baseTitle = `${caster.spec.name} ${actionVerb}`;
+  // 조건 발동(감시표) 이름엔 이미 영웅 이름이 있음 → '윤건 윤건 [신지의 관료]' 처럼 두 번 붙지 않게
+  const baseTitle = actionVerb.startsWith(`${caster.spec.name} `) ? actionVerb : `${caster.spec.name} ${actionVerb}`;
 
   const hasAttackPortion =
     skill.hits > 0 &&
@@ -433,7 +436,7 @@ export function createSkillOpRun(ctx: BattleContext, caster: UnitState, skill: C
           }
         }
         const tSnap = computeUnitCombatSnapshot(mt);
-        const pctStr = app.mod.value > 0 && app.mod.value !== 1 ? `${app.mod.value}%` : "";
+        const pctStr = formatModValueText(app.mod.stat, app.mod.value) ?? "";
         if (app.side === "enemy") {
           const isDotCat =
             app.mod.kind === "dot" &&
@@ -446,13 +449,13 @@ export function createSkillOpRun(ctx: BattleContext, caster: UnitState, skill: C
               if (ctx.addFifoMod(mt, caster.spec.unitId, app.mod)) {
                 notes.push({
                   kind: "debuff",
-                  text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.stat === "crystal" ? `피격 ${app.mod.value}회` : app.mod.stat === "mark" ? `${mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks ?? 1}중첩` : `${app.mod.turns}턴`}) 적용`,
+                  text: `${mt.spec.name}: ${describeModApply(app.mod, { valueText: pctStr, stacks: mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks })} 적용${effPct < 100 ? ` (${describeStatusChance(effPct, app.mod.baseChance)})` : ""}`,
                 });
               }
             } else {
               notes.push({
                 kind: "blocked",
-                text: `${mt.spec.name}: ${app.mod.label} 저항/실패 (성공률 ${Math.round(effPct)}%)`,
+                text: `${mt.spec.name}: ${app.mod.label} 저항됨 (${describeStatusChance(effPct, app.mod.baseChance)})`,
               });
             }
           }
@@ -467,7 +470,7 @@ export function createSkillOpRun(ctx: BattleContext, caster: UnitState, skill: C
             if (ctx.addFifoMod(mt, caster.spec.unitId, modToAdd)) {
               notes.push({
                 kind: "buff",
-                text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.turns}턴) 획득`,
+                text: `${mt.spec.name}: ${describeModApply(app.mod, { valueText: pctStr, stacks: mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks })} 획득`,
               });
             } else if (tSnap.buffBlocked && (app.mod.kind === "buff" || app.mod.kind === "hot" || app.mod.kind === "shield")) {
               notes.push({ kind: "blocked", text: `${mt.spec.name}: 버프 차단으로 ${app.mod.label} 미적용` });

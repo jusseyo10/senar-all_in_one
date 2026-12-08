@@ -250,7 +250,7 @@ export function opDamage(r: SkillOpRun): void {
           `${baseTitle} -데미지`,
           totalDmg > 0
             ? `${r.targets.map((t) => t.spec.name).join(", ")}에게 총 ${totalDmg.toLocaleString()} 피해`
-            : `${r.targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
+            : r.targets.length === 0 ? `맞힐 대상 없음 (조건 발동 시점에 살아 있는 대상 없음)` : `${r.targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
           caster,
           breakdowns,
           notes

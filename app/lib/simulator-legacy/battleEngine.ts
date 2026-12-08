@@ -1,3 +1,4 @@
+import { describeModApply, describeStatusChance } from "./modText";
 import {
   clampPct,
   computeDotTick,
@@ -223,7 +224,10 @@ function buildSnapshot(units: UnitState[], dispelRules?: Record<string, string>)
           turns: m.turnsRemaining,
           stacks: m.stacks,
           undispellable: ruleUndisp || SNAPSHOT_DISPEL_PROOF_STATS.has(m.stat),
-          stackable: (m.maxStacks ?? 1) > 1,
+          // 중첩형 = 한 아이콘에 ×N 으로 쌓이는 효과. 도트(화상·출혈 등)는 하나하나 따로 걸린 턴제 디버프라 중첩형 아님
+          stackable: (m.maxStacks ?? 1) > 1 && m.kind !== "dot",
+          // 피격 횟수제(수정 결정·악성 채무): 턴 대신 남은 피격 횟수
+          ...(m.stat === "crystal" || m.stat === "debt" ? { hitsLeft: m.value } : {}),
           turnReduceImmune: ruleUndisp || m.stat === "nullify",
         };
       }),
@@ -1286,6 +1290,8 @@ export function runNvsNBattle(params: {
       if (target.fifoMods.filter((m) => m.stat === "mana_backflow").length >= cap) return false;
       tpl = { ...tpl, key: `mana_backflow_${globalModSeq}`, maxStacks: 1 };
     }
+    // 운명의 실·마력 고치 (사용자 2026-12-08): 적중마다 따로 얻는 해제 가능한 턴제 버프 하나씩 (중첩형 아님, 각자 남은 턴)
+    if (tpl.stat === "collect_stack") tpl = { ...tpl, key: `${tpl.key}#${globalModSeq}`, maxStacks: 1 };
     const defaultMaxStacks =
       tpl.stat === "bomb"
         ? 3
@@ -1301,6 +1307,7 @@ export function runNvsNBattle(params: {
           (m.maxStacks ?? 1) === 1 &&
           tpl.stat !== "shield" &&
           tpl.stat !== "mana_backflow" &&
+          tpl.stat !== "collect_stack" &&
           tpl.kind !== "dot" &&
           tpl.kind !== "cc")
     );
@@ -2042,8 +2049,8 @@ export function runNvsNBattle(params: {
       });
       pushLog(
         "dot",
-        `${target.spec.name} 수정 결정 폭발`,
-        `${fixedDmg.toLocaleString()} 고정 피해`,
+        `[수정 결정 폭발] ${target.spec.name}`,
+        `남은 피격 횟수를 다 채워 폭발 → ${fixedDmg.toLocaleString()} 고정 피해 (실피해 ${res.hpLoss.toLocaleString()}) · 이어서 스킬 쿨타임 증가 판정`,
         target
       );
       // 터질 때 쿨타임 증가 = 효과 사전 하위 부여 (값은 스킬에서 읽은 crystalCdIncSec 우선, 확률은 효과 적중·저항 반영)
@@ -3115,7 +3122,8 @@ export function runNvsNBattle(params: {
         : skill.slot === "awakening"
         ? `[각성] ${skill.name}`
         : `[${skill.name}]`);
-    const baseTitle = `${caster.spec.name} ${actionVerb}`;
+    // 조건 발동(감시표) 이름엔 이미 영웅 이름이 있음 → '윤건 윤건 [신지의 관료]' 처럼 두 번 붙지 않게
+  const baseTitle = actionVerb.startsWith(`${caster.spec.name} `) ? actionVerb : `${caster.spec.name} ${actionVerb}`;
 
     const hasAttackPortion =
       skill.hits > 0 &&
@@ -3549,7 +3557,7 @@ export function runNvsNBattle(params: {
           pushLog(
             kindLog,
             `${baseTitle} -쿨타임 감소`,
-            `${allyTargets.map((t) => t.spec.name).join(", ")} 쿨타임 ${skill.reduceAllyCdSec}초 감소`,
+            `${allyTargets.map((t) => t.spec.name).join(", ")} 쿨타임 ${skill.reduceAllyCdSec >= 999 ? "초기화" : `${skill.reduceAllyCdSec}초 감소`}`,
             caster,
             undefined,
             notes
@@ -3611,7 +3619,7 @@ export function runNvsNBattle(params: {
             }
           }
           const tSnap = computeUnitCombatSnapshot(mt);
-          const pctStr = app.mod.value > 0 && app.mod.value !== 1 ? `${app.mod.value}%` : "";
+          const pctStr = formatModValueText(app.mod.stat, app.mod.value) ?? "";
           if (app.side === "enemy") {
             const isDotCat =
               app.mod.kind === "dot" &&
@@ -3624,13 +3632,13 @@ export function runNvsNBattle(params: {
                 if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
                   notes.push({
                     kind: "debuff",
-                    text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.stat === "crystal" ? `피격 ${app.mod.value}회` : app.mod.stat === "mark" ? `${mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks ?? 1}중첩` : `${app.mod.turns}턴`}) 적용`,
+                    text: `${mt.spec.name}: ${describeModApply(app.mod, { valueText: pctStr, stacks: mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks })} 적용${effPct < 100 ? ` (${describeStatusChance(effPct, app.mod.baseChance)})` : ""}`,
                   });
                 }
               } else {
                 notes.push({
                   kind: "blocked",
-                  text: `${mt.spec.name}: ${app.mod.label} 저항/실패 (성공률 ${Math.round(effPct)}%)`,
+                  text: `${mt.spec.name}: ${app.mod.label} 저항됨 (${describeStatusChance(effPct, app.mod.baseChance)})`,
                 });
               }
             }
@@ -3645,7 +3653,7 @@ export function runNvsNBattle(params: {
               if (addFifoMod(mt, caster.spec.unitId, modToAdd)) {
                 notes.push({
                   kind: "buff",
-                  text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.turns}턴) 획득`,
+                  text: `${mt.spec.name}: ${describeModApply(app.mod, { valueText: pctStr, stacks: mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks })} 획득`,
                 });
               } else if (tSnap.buffBlocked && (app.mod.kind === "buff" || app.mod.kind === "hot" || app.mod.kind === "shield")) {
                 notes.push({ kind: "blocked", text: `${mt.spec.name}: 버프 차단으로 ${app.mod.label} 미적용` });
@@ -4116,7 +4124,7 @@ export function runNvsNBattle(params: {
             `${baseTitle} -데미지`,
             totalDmg > 0
               ? `${targets.map((t) => t.spec.name).join(", ")}에게 총 ${totalDmg.toLocaleString()} 피해`
-              : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
+              : targets.length === 0 ? `맞힐 대상 없음 (조건 발동 시점에 살아 있는 대상 없음)` : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
             caster,
             breakdowns,
             notes
@@ -5022,13 +5030,13 @@ export function runNvsNBattle(params: {
               if (addFifoMod(mt, caster.spec.unitId, app.mod)) {
                 effectNotes.push({
                   kind: "debuff",
-                  text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.stat === "crystal" ? `피격 ${app.mod.value}회` : app.mod.stat === "mark" ? `${mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks ?? 1}중첩` : `${app.mod.turns}턴`}) 적용`,
+                  text: `${mt.spec.name}: ${describeModApply(app.mod, { valueText: pctStr, stacks: mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks })} 적용${effPct < 100 ? ` (${describeStatusChance(effPct, app.mod.baseChance)})` : ""}`,
                 });
               }
             } else {
               effectNotes.push({
                 kind: "blocked",
-                text: `${mt.spec.name}: ${app.mod.label} 저항/실패 (성공률 ${Math.round(effPct)}%)`,
+                text: `${mt.spec.name}: ${app.mod.label} 저항됨 (${describeStatusChance(effPct, app.mod.baseChance)})`,
               });
             }
           } else {
@@ -5040,7 +5048,7 @@ export function runNvsNBattle(params: {
               if (addFifoMod(mt, caster.spec.unitId, modToAdd)) {
                 effectNotes.push({
                   kind: "buff",
-                  text: `${mt.spec.name}: ${app.mod.label}${pctStr ? ` ${pctStr}` : ""} (${app.mod.turns}턴) 획득`,
+                  text: `${mt.spec.name}: ${describeModApply(app.mod, { valueText: pctStr, stacks: mt.fifoMods.find((x) => x.key === app.mod.key)?.stacks })} 획득`,
                 });
               }
             }
@@ -5441,10 +5449,10 @@ export function runNvsNBattle(params: {
 
     pushLog(
       kindLog,
-      `${caster.spec.name} ${actionVerb}`,
+      actionVerb.startsWith(`${caster.spec.name} `) ? actionVerb : `${caster.spec.name} ${actionVerb}`,
       totalDmg > 0
         ? `${targets.map((t) => t.spec.name).join(", ")}에게 총 ${totalDmg.toLocaleString()} 피해`
-        : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
+        : targets.length === 0 ? `맞힐 대상 없음 (조건 발동 시점에 살아 있는 대상 없음)` : `${targets.map((t) => t.spec.name).join(", ")} 대상 발동`,
       caster,
       breakdowns,
       effectNotes,
@@ -6168,6 +6176,8 @@ export function runNvsNBattle(params: {
           const ccs = actor.fifoMods
             .filter((m) => m.kind === "cc")
             .map((m) => m.label)
+            // 같은 행동 제어가 여러 개면 '감전, 감전' 대신 '감전 ×2'
+            .reduce((acc: string[], l, _i, all) => (acc.some((x) => x === l || x.startsWith(`${l} ×`)) ? acc : [...acc, all.filter((y) => y === l).length > 1 ? `${l} ×${all.filter((y) => y === l).length}` : l]), [])
             .join(", ");
           cancelReservedIfCCed();
           elapseCooldowns(tuning.dtSkipSec);

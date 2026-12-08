@@ -2743,7 +2743,8 @@ function buildWatchGroups(
       const condTexts = g.ops
         .map((o) => (o.condition && o.condition !== "즉시" ? conditionTail(o.condition) : ""))
         .filter(Boolean);
-      const condLabel = condTexts.sort((a, b) => b.length - a.length)[0] || WATCH_LABEL[g.code] || g.code;
+      // 기본 이름표의 'N회'·'N명' 은 실제 횟수로 (로그에 '자신의 기본 공격 N회 발동 시' 가 그대로 뜨던 것, 2026-12-08)
+      const condLabel = (condTexts.sort((a, b) => b.length - a.length)[0] || WATCH_LABEL[g.code] || g.code).replace(/N(회|명)/, (m, u) => (g.count ? `${g.count}${u}` : m));
       let skill: CompiledSkillSpec | undefined;
       if (pipeOps.length > 0) {
         const strip = (txt: string, cond: string) => {

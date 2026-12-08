@@ -363,6 +363,8 @@ export function createWatchTable(rt: WatchRuntime) {
     return direct + guard;
   };
 
+  /** 모아서 터지는 효과(운명의 실·마력 고치) 묶음: 효과 상세에 collect(N개 보유 시) 가 있음 */
+  const isCollectGroup = (g: CompiledWatchGroup) => Object.values(g.details ?? {}).some((d) => Boolean(d?.collect));
   /** 카운터를 채워야 발동하는 묶음 (HP N% 이하 제외) */
   const counterHeld = (g: CompiledWatchGroup) => isCounterGroup(g) && g.trigger !== "self_hp_below";
   const isQueued = (st: WatchState) => st.queuedLife !== undefined && st.queuedLife === st.owner.deathCount;
@@ -576,6 +578,8 @@ export function createWatchTable(rt: WatchRuntime) {
       else if (ev.type === "self_action" && g.need === 1 && !g.stackType && /^self_(attack|basic|skill)_count$/.test(g.trigger)) run();
       // '자신이 N회 적중당할 시' 도 별개 enqueue (스킬 전체 끝난 뒤 → enqueue 로 합침, 사용자 2026-12-05)
       // 끼어들기 = 행동 정산 묶음 (사용자 2026-12-06): ① 생존 후속(부활·불사·불굴 시, CC 걸릴 시) ③ 그 밖의 상태 변화 반응
+      // 모아서 터지는 효과(운명의 실·마력 고치) 획득 = 행동 정산 ① (연속 발동 ② 보다 먼저, 사용자 2026-12-08)
+      else if (isCollectGroup(g)) rt.pushActionIrq(1, runChecked, st.owner.spec.unitId, `${g.heroName} ${g.label}`);
       else if (g.queueType === "Interrupt") {
         // '자신 사망 시' = 죽는 순간 → ① (부활 실행·연속 발동보다 먼저, 사용자 2026-12-06 시노부 극독)
         const tier = g.trigger === "on_revive" || g.trigger === "on_immortal" || g.trigger === "on_indomitable" || g.trigger === "on_self_cc" || g.trigger === "self_death" ? 1 : 3;
@@ -703,7 +707,8 @@ export function createWatchTable(rt: WatchRuntime) {
       }
       case "shield": {
         const amount = Math.floor(basisValue(owner, p.basis) * ((p.value ?? 0) / 100));
-        for (const t of targets) rt.applyShield(t, amount, turns, owner.spec.unitId, label);
+        // 보호막 아이콘 이름 = '[스킬 이름] 보호막' (예전엔 감시 조건 글 '라드그리드 자신이 적의 공격 3회에 적중당할 시' 가 이름으로 떴음)
+        for (const t of targets) rt.applyShield(t, amount, turns, owner.spec.unitId, `${g.skillName} 보호막`);
         return;
       }
       case "debuff_dispel": {
@@ -759,7 +764,13 @@ export function createWatchTable(rt: WatchRuntime) {
             rt.pushLog("passive_proc", label, `${name}: 엔진에 아직 없는 생존 효과라 건너뜀`, owner);
             continue;
           }
-          rt.pushLog("survival", label, `${t.spec.name} ${name}`, owner);
+          // 무엇이 얼마나 생겼는지 (예전엔 '파이 피해 무효화' 만 찍혀 횟수·턴을 알 수 없었음)
+          const what = /피해 무효화/.test(name)
+            ? `피해 무효화 → 남은 ${t.nullifyHitsRemaining}회`
+            : /불굴/.test(name)
+            ? `불굴 → 남은 피격 ${t.indomitableHitsRemaining}회`
+            : `${name} (${turns}턴)`;
+          rt.pushLog("survival", label, `${t.spec.name}: ${what}`, owner);
         }
         return;
       }
@@ -846,22 +857,23 @@ export function createWatchTable(rt: WatchRuntime) {
         }
         const collect = det?.collect;
         if (collect) {
-          // 모아서 터지는 효과 (운명의 실·마력 고치, 사용자 2026-12-06): 획득 = 적중당할 시 감시(1회 카운터),
-          // 보유 = 해제 가능한 턴제 버프(중첩, 새로 얻으면 턴 갱신). 만료·버프 해제·사망으로 사라지면 그만큼 다시 모아야 함.
-          // N개가 되는 순간 모두 소모하고 무효화(초월 burstNullify 우선)·행동 제어 해제·디버프 해제(burstDispel)
+          // 모아서 터지는 효과 (운명의 실·마력 고치, 사용자 2026-12-08 정정): 적중당할 때마다 '해제 가능한 턴제 버프'를 하나씩 따로 얻음
+          // (중첩형 아님, 각자 자기 남은 턴). 만료·버프 해제·사망으로 하나씩 사라질 수 있음.
+          // 보유 개수가 N개가 되는 순간 N개를 소모하고 무효화(초월 burstNullify 우선)·행동 제어 해제·디버프 해제(burstDispel).
+          // 실행 시점 = 행동 정산 ① (연속 발동 ② 보다 먼저, 사실상 즉시) — 아래 dispatch 의 isCollectGroup
           const pp = p as { burstNullify?: number; burstDispel?: number };
           const nullify = pp.burstNullify ?? collect.nullify;
           for (const t of targets) {
             const k = `collect_${effName2}`;
-            const ok = rt.addFifoMod(t, owner.spec.unitId, { key: k, label: effName2, kind: "buff", stat: "collect_stack", value: 1, turns: turns || 3, baseChance: 100, maxStacks: collect.need });
+            const ok = rt.addFifoMod(t, owner.spec.unitId, { key: k, label: effName2, kind: "buff", stat: "collect_stack", value: 1, turns: turns || 3, baseChance: 100 });
             if (!ok) {
               rt.pushLog("passive_proc", label, `${effName2} 획득 실패 (버프 차단 등)`, owner);
               continue;
             }
-            const mod = t.fifoMods.find((m) => m.key === k);
-            const cur = mod?.stacks ?? 1;
-            if (cur >= collect.need) {
-              t.fifoMods = t.fifoMods.filter((m) => m.key !== k);
+            const held = t.fifoMods.filter((m) => m.stat === "collect_stack" && m.label === effName2);
+            if (held.length >= collect.need) {
+              const used = new Set(held.slice(0, collect.need));
+              t.fifoMods = t.fifoMods.filter((m) => !used.has(m));
               // 소모 시 부여 = 효과 사전 하위 부여 (무효화·행동 제어 해제, 무효화 수치는 op 칸(초월) > 스킬 상세 > 사전)
               const done = rt.applyEffectGrants(effName2, t, {
                 sourceUnitId: owner.spec.unitId,
@@ -874,15 +886,16 @@ export function createWatchTable(rt: WatchRuntime) {
                 if (collect.cleanseCc) rt.cleanseCC(t, 99);
               }
               const dispelled = pp.burstDispel ? rt.dispelAllyDebuffs(t, pp.burstDispel) : 0;
-              const what = done ?? [`무효화 ${nullify}회`, ...(collect.cleanseCc ? ["행동 제어 해제"] : [])];
+              const what = done ?? [`피해 무효화 ${nullify}회`, ...(collect.cleanseCc ? ["행동 제어 해제"] : [])];
               rt.pushLog(
                 "survival",
                 label,
-                `${effName2} ${collect.need}개 소모 → ${[...what, ...(pp.burstDispel ? [`디버프 해제 ${dispelled}개`] : [])].join(" · ")}`,
+                `${t.spec.name}: ${effName2} 획득 → ${collect.need}개 보유 → ${collect.need}개 소모 → ${[...what, ...(pp.burstDispel ? [`디버프 해제 ${dispelled}개`] : [])].join(" · ")}`,
                 owner
               );
             } else {
-              rt.pushLog("passive_proc", label, `${effName2} ${cur}/${collect.need} (${mod?.turnsRemaining ?? turns}턴)`, owner);
+              const ts = held.map((m) => `${m.turnsRemaining}턴`).join("·");
+              rt.pushLog("passive_proc", label, `${t.spec.name}: ${effName2} 1개 획득 (${turns || 3}턴, 해제 가능) → 보유 ${held.length}/${collect.need}개 (남은 턴 ${ts})`, owner);
             }
           }
           return;

@@ -689,6 +689,8 @@ export interface UnitMiniSnapshot {
     stackable?: boolean;
     /** 턴 감소(턴제 버프 감소 등)도 안 받음 */
     turnReduceImmune?: boolean;
+    /** 피격 횟수제 효과(수정 결정·악성 채무)의 남은 피격 횟수. 있으면 턴 대신 이 값을 표시 */
+    hitsLeft?: number;
   }>;
   cooldowns: Array<{
     skillName: string;
