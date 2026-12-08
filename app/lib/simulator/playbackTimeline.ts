@@ -18,6 +18,8 @@ export interface TimelineSegment {
   endSec: number;
   durationSec: number;
   log: BattleEventLog;
+  /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
+  deferredDeathUnitIds?: Set<string>;
 }
 
 export interface ScheduledHitPopup {
@@ -53,8 +55,9 @@ export interface PlaybackTimeline {
 }
 
 export const POPUP_LIFETIME_SEC = 2.0;
-export const POPUP_UNIT_STAGGER_SEC = 0.6;
-export const SKILL_CUTIN_DURATION_SEC = 3.0;
+export const POPUP_UNIT_STAGGER_SEC = 0.3;
+export const SKILL_CUTIN_DURATION_SEC = 4.0;
+export const VISUAL_MICRO_STEP_SEC = 0.05;
 
 export interface DotHotPopup {
   id: string;
@@ -194,13 +197,25 @@ function resolveDefenderUnitId(log: BattleEventLog, defenderName: string): strin
 }
 
 function hasSkillCutIn(seg: TimelineSegment): boolean {
-  return Boolean(seg.log.skillMeta?.isCutInSkill) && seg.durationSec >= 3.5;
+  return Boolean(seg.log.skillMeta?.isCutInSkill) && seg.durationSec >= 4.5;
 }
 
 function computeImpactStartSec(seg: TimelineSegment): number {
   if (hasSkillCutIn(seg)) return seg.startSec + SKILL_CUTIN_DURATION_SEC;
   if (seg.durationSec <= 0.05) return seg.endSec;
   return seg.startSec + Math.min(0.35, seg.durationSec * 0.25);
+}
+
+function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
+  if (log.kind !== "death") return false;
+  if (log.actorSide && log.actorSide !== u.side) return false;
+  if (log.actorName) return log.actorName === u.name;
+  return log.title.includes(u.name);
+}
+
+function shouldHaveMicroStep(log: BattleEventLog): boolean {
+  if (log.kind === "init" || log.kind === "end" || log.kind === "turn_start") return false;
+  return true;
 }
 
 function extractCutInSubtitle(log: BattleEventLog): string | undefined {
@@ -279,10 +294,18 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   }
 
   // Pass 2: Build contiguous, monotonic segments from attributed durations.
+  // Give zero-delta micro-blocks (pre_passive, declare, buff/debuff/cc micro-ops, death, etc.)
+  // a crisp 0.05s visual step so they advance smoothly instead of piling up at 0.00s.
   let cursor = 0;
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
-    const durationSec = Math.round(durations[i] * 1000) / 1000;
+    const rawDur = durations[i];
+    const durationSec =
+      rawDur > 0.0001
+        ? Math.round(rawDur * 1000) / 1000
+        : shouldHaveMicroStep(log)
+          ? VISUAL_MICRO_STEP_SEC
+          : 0;
     const startSec = Math.round(cursor * 1000) / 1000;
     const endSec = Math.round((cursor + durationSec) * 1000) / 1000;
     cursor = endSec;
@@ -329,6 +352,30 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         label: log.title,
       });
     }
+  }
+
+  // Pass 2.5: Defer visual death until the unit's actual `kind === "death"` (`~사망`) block is reached.
+  // If a unit becomes `alive: false` in a pre-death damage log and a `death` log for that unit exists
+  // ahead before it revives, keep it visually alive (with hp dropping to 0) until that `death` block!
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    let deferred: Set<string> | undefined;
+    for (const u of seg.log.snapshot) {
+      if (u.alive) continue;
+      if (isDeathLogForUnit(seg.log, u)) continue;
+      // Check if an upcoming `death` log for this unit exists before it becomes alive again
+      for (let j = i + 1; j < segments.length; j++) {
+        const nextLog = segments[j].log;
+        if (isDeathLogForUnit(nextLog, u)) {
+          if (!deferred) deferred = new Set<string>();
+          deferred.add(u.unitId);
+          break;
+        }
+        const nextU = nextLog.snapshot.find((x) => x.unitId === u.unitId);
+        if (nextU && nextU.alive) break;
+      }
+    }
+    if (deferred) seg.deferredDeathUnitIds = deferred;
   }
 
   // Pass 3: Pre-compute unified per-unit de-overlapped popup schedule
@@ -587,6 +634,16 @@ export function sampleTimelineAt(
       ? Math.round(lerp(prevU.awakeningGauge, currU.awakeningGauge, progress))
       : currU.awakeningGauge;
 
+    // Never show a unit as dead before its `~사망` block or while a 4.0s skill cut-in is still playing!
+    const isDeferredDeath = Boolean(seg.deferredDeathUnitIds?.has(currU.unitId));
+    const visualAlive = currU.alive
+      ? true
+      : isCutInActive && prevU?.alive
+        ? true
+        : isDeferredDeath
+          ? true
+          : false;
+
     const cooldowns = currU.cooldowns.map((cd, idx) => {
       const prevCd = prevU?.cooldowns[idx];
       const remainingSec =
@@ -598,6 +655,7 @@ export function sampleTimelineAt(
 
     return {
       ...currU,
+      alive: visualAlive,
       hp,
       shield,
       awakeningGauge,

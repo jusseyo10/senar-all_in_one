@@ -40,6 +40,14 @@ function hasFieldAura(u: InterpolatedUnitState): boolean {
   return u.alive && Boolean(u.fieldBadges && u.fieldBadges.length > 0);
 }
 
+function hasCamouflage(u: InterpolatedUnitState): boolean {
+  if (!u.alive) return false;
+  return (
+    u.fifoBadges.some((b) => b.label.includes("위장")) ||
+    (u.permanentBadges ?? []).some((b) => b.label.includes("위장"))
+  );
+}
+
 function isIndomitableActive(u: InterpolatedUnitState): boolean {
   return (
     u.alive &&
@@ -558,15 +566,23 @@ export default function BattleStage25D({
             : "translateX(7px) scale(0.97)"
           : "";
 
-    const cutoutDropShadow = isSelected
-      ? "drop-shadow(0 0 10px rgba(251,191,36,0.95)) drop-shadow(0 8px 12px rgba(15,23,42,0.45))"
-      : isFreshHit
-        ? "drop-shadow(0 0 12px rgba(244,63,94,0.95)) drop-shadow(0 6px 10px rgba(15,23,42,0.45))"
-        : isActor && isLungeWindow
-          ? side === "ally"
-            ? "drop-shadow(0 0 14px rgba(56,189,248,0.95)) drop-shadow(0 8px 14px rgba(15,23,42,0.45))"
-            : "drop-shadow(0 0 14px rgba(251,113,133,0.95)) drop-shadow(0 8px 14px rgba(15,23,42,0.45))"
-          : "drop-shadow(0 6px 10px rgba(15,23,42,0.42))";
+    const isCamouflaged = hasCamouflage(u);
+    const portraitStateFilter = !u.alive
+      ? "grayscale(1) brightness(0.4) contrast(1.1) "
+      : isCamouflaged
+        ? "grayscale(0.6) brightness(1.05) contrast(0.9) "
+        : "";
+    const cutoutDropShadow = `${portraitStateFilter}${
+      isSelected
+        ? "drop-shadow(0 0 10px rgba(251,191,36,0.95)) drop-shadow(0 8px 12px rgba(15,23,42,0.45))"
+        : isFreshHit
+          ? "drop-shadow(0 0 12px rgba(244,63,94,0.95)) drop-shadow(0 6px 10px rgba(15,23,42,0.45))"
+          : isActor && isLungeWindow
+            ? side === "ally"
+              ? "drop-shadow(0 0 14px rgba(56,189,248,0.95)) drop-shadow(0 8px 14px rgba(15,23,42,0.45))"
+              : "drop-shadow(0 0 14px rgba(251,113,133,0.95)) drop-shadow(0 8px 14px rgba(15,23,42,0.45))"
+            : "drop-shadow(0 6px 10px rgba(15,23,42,0.42))"
+    }`;
 
     const showImmortalityAura = u.alive && u.immortalityTurns > 0;
     const showIndomitableSphere = isIndomitableActive(u);
@@ -590,7 +606,7 @@ export default function BattleStage25D({
         onClick={() => onSelectUnit?.(u)}
         style={{ transform: lungeTransform }}
         className={`relative flex flex-col items-center cursor-pointer transition-transform duration-200 select-none ${
-          !u.alive ? "opacity-35 grayscale scale-90" : ""
+          !u.alive ? "opacity-50 scale-90" : ""
         }`}
       >
         {/* Boxless Upward-Floating In-Game Damage & Heal Numbers */}
@@ -679,7 +695,7 @@ export default function BattleStage25D({
           {/* Soft Elliptical Ground Shadow */}
           <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-28 h-4 rounded-full bg-slate-950/45 blur-[5px] pointer-events-none z-0" />
 
-          {/* Hero Cutout with Tall Vertical-Oval Soft Alpha Mask (eliminates flat horizontal bust bottom) */}
+          {/* Hero Cutout with Tall Vertical-Oval Soft Alpha Mask (Dead = dark charcoal gray; 위장 = pale-gray stealth) */}
           {u.imagePath ? (
             <img
               src={u.imagePath}
@@ -693,7 +709,7 @@ export default function BattleStage25D({
               }}
               className={`relative z-10 w-full h-full object-contain object-bottom transition-all ${
                 isFreshHit ? "brightness-125" : ""
-              }`}
+              } ${isCamouflaged ? "opacity-85" : ""}`}
               draggable={false}
             />
           ) : (
