@@ -365,7 +365,16 @@ export function createWatchTable(rt: WatchRuntime) {
   };
 
   /** 모아서 터지는 효과(운명의 실·마력 고치) 묶음: 효과 상세에 collect(N개 보유 시) 가 있음 */
-  const isCollectGroup = (g: CompiledWatchGroup) => Object.values(g.details ?? {}).some((d) => Boolean(d?.collect));
+  // g.details 는 스킬 전체 op 의 효과 상세 → 묶음 자기 op 가 부여하는 효과만 봄 (바엘: 마력 고치는 collect,
+  // '적군 4명 사망 시 검은 밤의 탄식' 묶음은 아님 → 적재. 사용자 인게임 2026-12-08 11:25Z)
+  const isCollectGroup = (g: CompiledWatchGroup) =>
+    g.directOps.some((op) => {
+      const p = (op.payload ?? {}) as { effectName?: string };
+      const bracket = [...String(op.coeffOrValue ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => m[1]);
+      return [p.effectName, effName(op), ...bracket]
+        .filter((n): n is string => Boolean(n))
+        .some((n) => Boolean(detailFor(g.details, n.replace(/\s*\d+\s*(?:중첩|레벨).*$/, "").trim())?.collect));
+    });
   /** 카운터를 채워야 발동하는 묶음 (HP N% 이하 제외) */
   const counterHeld = (g: CompiledWatchGroup) => isCounterGroup(g) && g.trigger !== "self_hp_below";
   const isQueued = (st: WatchState) => st.queuedLife !== undefined && st.queuedLife === st.owner.deathCount;

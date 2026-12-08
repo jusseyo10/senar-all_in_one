@@ -13,7 +13,7 @@ import type { EditableMicroOp, OpTiming, SurvivalKind } from "./simTypes";
 import { isBelowEffectOp } from "./belowEffect";
 import { SELF_TRIGGER_CODE, WATCH_LABEL, WATCH_TRIGGERS, parseWatchTrigger, watchSkipReason } from "./opWatch";
 import { OP_CLASS_DEFAULT_TIMING } from "./opClass";
-import { effectDetailsOfOps } from "./effectDetail";
+import { detailFor, effectDetailsOfOps } from "./effectDetail";
 
 /**
  * 발동 시점 (2026-12-06 확정 구조, docs/SIMULATOR_ENGINE.md '행동 정산'):
@@ -364,7 +364,13 @@ export function listOpTimingItems(
       const survivalSelf =
         /^on_(revive|immortal|indomitable)$/.test(code) &&
         g.ops.every((o) => (o.targetSide ?? "self") === "self" && !/callSkill:/.test(o.triggerParam || "") && o.payload?.effectName !== "callSkill");
-      const collect = Object.values(effectDetailsOfOps(ops)).some((d) => Boolean(d?.collect));
+      // 묶음 자기 op 가 부여하는 효과만 (엔진 opWatch.isCollectGroup 과 같음)
+      const skDetails = effectDetailsOfOps(ops);
+      const collect = g.ops.some((o) =>
+        [o.payload?.effectName, String(o.name || "").replace(/^-/, ""), ...[...String(o.coeffOrValue ?? "").matchAll(/\[([^\]]+)\]/g)].map((m) => m[1])]
+          .filter((n): n is string => Boolean(n))
+          .some((n) => Boolean(detailFor(skDetails, n.replace(/\s*\d+\s*(?:중첩|레벨).*$/, "").trim())?.collect)),
+      );
       const { timing: dt, label: dl } = defaultWatchTiming({ code, interrupt: isInt, below, survivalSelf, declare, collect, counterAction: callSkill && (Number(need) > 1 || altSkill) });
       out.push({
         ...base,

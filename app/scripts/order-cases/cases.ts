@@ -487,4 +487,38 @@ export const CASES: Case[] = [
       ) };
     },
   },
+  {
+    id: "C32",
+    title: "윤건 2스로 파이 편 3명 사망 → 연속 발동 → 파이 무효화 +3 → 바엘 검은 밤의 탄식",
+    source: "사용자 인게임 2026-12-08 11:25Z (같은 편 사망 반응·카운터 스킬 호출 둘 다 연속 발동 뒤)",
+    expect: "윤건 평타로 1명 사망 → 파이 +1 / 윤건 2스로 3명 사망 → 윤건 연속 발동 → 파이 무효화 +3 → 바엘 [검은 밤의 탄식]",
+    run: () => {
+      const s = L.scene(["윤건", "바엘", "루리"], ["파이", "라이언", "여포", "유리", "아멜리아"], 11);
+      L.stripSide(s, "enemy");
+      for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.reviveAvailable = false;
+      const yg = s.U("ally", "윤건");
+      const pai = s.U("enemy", "파이");
+      // 1) 윤건 평타로 1명 사망 → 파이 +1 (평타 대상이 누구든 체력 1)
+      for (const n of ["라이언", "여포", "유리", "아멜리아"]) s.U("enemy", n).hp = 1;
+      pai.nullifyHitsRemaining = 99;
+      const first = L.basicTurn(s, yg);
+      L.stripSide(s, "enemy");
+      // 남은 기본 공격 차례는 상대 전원 무효화로 넘김 → 스킬 차례에서 윤건 2스로 남은 3명 사망
+      for (let i = 0; i < 8 && /^basic/.test((s.b as any).phase); i++) {
+        for (const u of s.ctx.units.filter((u: any) => u.spec.side === "enemy")) u.nullifyHitsRemaining = 99;
+        L.basicTurn(s, s.U("ally", "루리"));
+      }
+      L.stripSide(s, "enemy");
+      for (const n of ["라이언", "여포", "유리", "아멜리아"]) { const u = s.U("enemy", n); if (u.alive) u.hp = 1; }
+      pai.nullifyHitsRemaining = 50;
+      L.boost(s, yg, 150);
+      const ls = L.castSkill(s, yg, "skill2");
+      const plus = ls.filter((l) => /파이 아군, 적군 사망 시 :: 파이: 피해 무효화/.test(l.text)).length;
+      return { lines: [...first, ...ls], verdict: L.all(
+        L.inOrder(first, [/사망 ::/, /파이 아군, 적군 사망 시 :: 파이: 피해 무효화/]),
+        L.inOrder(ls, [/\[추가 행동: 연속 발동\] 윤건/, /파이 아군, 적군 사망 시 :: 파이: 피해 무효화/, /바엘 \[.*\] 적군 4명 사망 시/, /↳ 바엘 \[검은 밤의 탄식\]/]),
+        plus === 3 ? { ok: true, trail: ["파이 +3"], notes: [] } : { ok: false, trail: [], notes: [`파이 무효화 +${plus}`] },
+      ) };
+    },
+  },
 ];
