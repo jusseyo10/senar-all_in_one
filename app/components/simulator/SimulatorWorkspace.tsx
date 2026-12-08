@@ -1031,14 +1031,32 @@ export default function SimulatorWorkspace({
   const enemyCount = getHeroCount(enemyTeam);
   const canSimulate = Boolean(compiledPair) && !loadingCatalog;
 
-  const handleHorizontalWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    const el = e.currentTarget;
-    if (el.scrollWidth <= el.clientWidth) return;
-    if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && e.deltaY !== 0) {
-      if (e.cancelable) e.preventDefault();
-      el.scrollLeft += e.deltaY;
+  const heroStripRef = useRef<HTMLDivElement | null>(null);
+  const petStripRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (workspaceTab !== "deck") return;
+    const targets = [heroStripRef.current, petStripRef.current].filter(
+      (el): el is HTMLDivElement => Boolean(el),
+    );
+    if (targets.length === 0) return;
+    const onWheel = (e: WheelEvent) => {
+      const el = e.currentTarget as HTMLDivElement;
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) >= Math.abs(e.deltaX) && e.deltaY !== 0) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+    for (const el of targets) {
+      el.addEventListener("wheel", onWheel, { passive: false });
     }
-  };
+    return () => {
+      for (const el of targets) {
+        el.removeEventListener("wheel", onWheel);
+      }
+    };
+  }, [workspaceTab]);
 
   return (
     <div className="space-y-5">
@@ -2861,8 +2879,8 @@ export default function SimulatorWorkspace({
             영웅 선택 (등급·각성·최신순 · 마우스 휠로 가로 스크롤)
           </div>
           <div
+            ref={heroStripRef}
             data-hero-picker-strip="true"
-            onWheel={handleHorizontalWheel}
             className="flex gap-2 overflow-x-auto pb-2"
           >
             {quickAssignHeroes.map((h) => {
@@ -2911,8 +2929,8 @@ export default function SimulatorWorkspace({
             펫 선택 (클릭 시 {activeSide === "ally" ? "아군(좌)" : "적군(우)"} 펫 교체)
           </div>
           <div
+            ref={petStripRef}
             data-pet-picker-strip="true"
-            onWheel={handleHorizontalWheel}
             className="flex gap-2 overflow-x-auto pb-2"
           >
             {quickAssignPets.map((p) => {
