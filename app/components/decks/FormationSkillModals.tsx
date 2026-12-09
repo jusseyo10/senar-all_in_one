@@ -30,6 +30,59 @@ export function FormationModal({
   const initial = list.find((f) => f.label === currentFormation) || list[0];
   const [picked, setPicked] = useState<FormationInfo>(initial);
 
+  // "모든 공격력(%) +18%" → ["모든 공격력(%)", "18%"] (인게임은 항목·수치를 따로 표시)
+  const splitEffect = (t: string): [string, string] => {
+    const m = t.match(/^(.*?)\s*\+?\s*(-?\d+(?:\.\d+)?%)\s*$/);
+    return m ? [m[1], m[2]] : [t, ""];
+  };
+  const sparkles = (n: number, kind: "back" | "front") => (
+    <span className="flex items-center -space-x-0.5">
+      {Array.from({ length: n }).map((_, i) => (
+        <img
+          key={i}
+          src={kind === "back" ? "/sim-ui/Atl_TeamDeck_01_Sprite_Deck_S_05.png" : "/sim-ui/Atl_TeamDeck_01_Sprite_Deck_S_06.png"}
+          alt=""
+          className="w-[15px] h-[15px]"
+        />
+      ))}
+    </span>
+  );
+  const statRow = (kind: "back" | "front", count: number, effect: string) => {
+    const [label, value] = splitEffect(effect);
+    return (
+      <div className="relative flex items-center h-9">
+        {/* 뒤 연회색 줄 = Atl_UI-PopUP_06_Sprite_63 (흰 그라데이션, 회색으로 눌러 씀) */}
+        <img
+          src="/sim-ui/Atl_UI-PopUP_06_Sprite_63.png"
+          alt=""
+          className="absolute inset-y-0 left-8 right-0 h-full pointer-events-none"
+          style={{ width: "calc(100% - 2rem)", filter: "brightness(.9) sepia(.15)" }}
+        />
+        {/* 후방/전방 알약 = Atl_UI-Kit_01_Sprite_164 */}
+        <div
+          className="relative z-10 flex items-center gap-3 h-9 pl-5 pr-4 min-w-[150px]"
+          style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
+        >
+          <span className={`text-[15px] font-black ${kind === "back" ? "text-[#ff6b7d]" : "text-[#6f95ff]"}`}>
+            {kind === "back" ? "후방" : "전방"}
+          </span>
+          <span className="ml-auto">{sparkles(count, kind)}</span>
+        </div>
+        <span className="relative flex-1 text-center text-[14px] font-bold text-slate-800">{label}</span>
+        <span className="relative w-20 text-[15px] font-black text-slate-900">{value}</span>
+      </div>
+    );
+  };
+  // ◇○○✦ 장식 = Atl_UI-PopUP_06_Sprite_9 (반대쪽은 좌우 뒤집기)
+  const ornament = (flip?: boolean, className = "h-[20px]") => (
+    <img
+      src="/sim-ui/Atl_UI-PopUP_06_Sprite_9.png"
+      alt=""
+      className={`${className} w-auto pointer-events-none`}
+      style={flip ? undefined : { transform: "scaleX(-1)" }}
+    />
+  );
+
   return (
     <div
       onClick={onClose}
@@ -37,24 +90,36 @@ export function FormationModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-[#f4f3ef] rounded-2xl shadow-2xl border border-[#d6cfc0] w-full max-w-3xl overflow-hidden"
+        className="relative w-full max-w-5xl overflow-hidden rounded-xl shadow-2xl border-y-2 border-[#e9e6df]"
+        style={{
+          background:
+            "linear-gradient(115deg,#f7f6f3 0%,#e7e5e0 22%,#f6f5f2 38%,#e2e0da 55%,#f4f3f0 72%,#e6e4de 100%)",
+        }}
       >
-        {/* Header */}
-        <div className="px-6 py-3.5 bg-gradient-to-r from-[#eceae3] via-[#f8f7f3] to-[#eceae3] border-b border-[#dad4c6] flex items-center justify-between">
-          <div className="w-6" />
-          <h3 className="text-base font-black text-slate-900 tracking-wide">✦ 진형 ✦</h3>
+        {/* Title (◆ = 드라이브 Atl_UI-PopUP_06_Sprite_3, 물음표는 뺌 — 사용자 2026-12-09) */}
+        <img
+          src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+          alt=""
+          className="absolute left-1/2 -translate-x-1/2 -top-1 w-9 h-9 pointer-events-none"
+        />
+        <div className="relative pt-7 pb-3 flex items-center justify-center gap-6">
+          {ornament(true)}
+          <h3 className="text-lg font-black text-slate-900 tracking-wide">진형</h3>
+          {ornament()}
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-500 hover:bg-black/10"
+            className="absolute right-3 top-3 p-1 rounded-lg text-slate-500 hover:bg-black/10"
+            aria-label="닫기"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+        <div className="mx-5 h-px bg-gradient-to-r from-transparent via-[#9d988c] to-transparent" />
 
         {/* Body */}
-        <div className="p-6 grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-          {/* Left 2x2 Formation Cards */}
+        <div className="px-8 pt-5 pb-4 grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
+          {/* Left 2x2 Formation Cards (진형 그림 = Atl_TeamDeck_01_Sprite_Deck_01~04) */}
           <div className="md:col-span-6 grid grid-cols-2 gap-3">
             {list.map((f) => {
               const isSel = picked.id === f.id;
@@ -63,64 +128,98 @@ export function FormationModal({
                   key={f.id}
                   type="button"
                   onClick={() => setPicked(f)}
-                  className={`relative rounded-xl border-2 overflow-hidden text-left transition flex flex-col justify-between ${
-                    isSel
-                      ? "border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.35)] bg-gradient-to-b from-[#d8c9a9] to-[#bfa982]"
-                      : "border-slate-300 bg-gradient-to-b from-[#c7c5be] to-[#9b9992] hover:border-slate-400"
-                  }`}
+                  className="relative text-left transition hover:brightness-105"
                 >
+                  <div
+                    className="relative overflow-hidden flex flex-col"
+                    style={{
+                      borderRadius: "14px 4px 14px 4px",
+                      background: isSel
+                        ? "linear-gradient(180deg,#e9d8ae 0%,#cfb27a 55%,#b48d4f 100%)"
+                        : "linear-gradient(180deg,#d5d3cd 0%,#b5b3ad 55%,#8f8d88 100%)",
+                      boxShadow: "inset 0 0 0 1px rgba(255,255,255,.35), 0 1px 3px rgba(0,0,0,.3)",
+                    }}
+                  >
+                    <div className="h-[104px] flex items-center justify-center px-2 pt-2">
+                      <FormationIcon formation={f.label} variant="large" className="h-full" />
+                    </div>
+                    <div className="bg-gradient-to-b from-[#2c2e33] to-[#17181c] text-white text-center py-1.5 text-[13px] font-extrabold">
+                      {f.name} Lv.40
+                    </div>
+                  </div>
+                  {/* 선택 금빛 테두리 = Atl_TeamDeck_01_Sprite_27 (9분할) */}
                   {isSel && (
-                    <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded bg-slate-900 text-amber-300 grid place-items-center">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </span>
+                    <div
+                      aria-hidden="true"
+                      className="absolute -inset-[5px] pointer-events-none"
+                      style={{
+                        borderStyle: "solid",
+                        borderWidth: 14,
+                        borderImage: 'url("/sim-ui/Atl_TeamDeck_01_Sprite_27.png") 40 / 14px / 0 stretch',
+                      }}
+                    />
                   )}
-                  <div className="h-24 flex items-center justify-center px-2 pt-3">
-                    <FormationIcon formation={f.label} variant="large" className="h-full" />
-                  </div>
-                  <div className="bg-[#23252c] text-white text-center py-1.5 text-xs font-extrabold">
-                    {f.name} Lv.40
-                  </div>
+                  {/* 체크 = Atl_TeamDeck_02_Sprite_21 */}
+                  {isSel && (
+                    <img
+                      src="/sim-ui/Atl_TeamDeck_02_Sprite_21.png"
+                      alt="선택됨"
+                      className="absolute top-1 left-1.5 w-7 h-7 z-10"
+                    />
+                  )}
                 </button>
               );
             })}
           </div>
 
-          {/* Right Detail Panel */}
-          <div className="md:col-span-6 rounded-xl border border-[#cfc8b8] bg-[#faf9f5] flex flex-col overflow-hidden">
-            <div className="bg-[#3a3c42] text-white text-center py-2 text-sm font-black">
-              {picked.name}
+          {/* Right Detail Panel (판 = Atl_UI-PopUP_06_Sprite_34, 흰 판+얇은 금테 9분할) */}
+          <div
+            className="md:col-span-6 flex flex-col overflow-hidden"
+            style={{
+              borderStyle: "solid",
+              borderWidth: 10,
+              borderImage: 'url("/sim-ui/Atl_UI-PopUP_06_Sprite_34.png") 22 fill / 10px / 0 stretch',
+            }}
+          >
+            {/* 머리 띠 = Atl_UI-PopUP_06_Sprite_6 (어둡게) + 양옆 Sprite_9 */}
+            <div className="relative -mx-[6px] -mt-[6px] h-11 flex items-center justify-center">
+              <img
+                src="/sim-ui/Atl_UI-PopUP_06_Sprite_6.png"
+                alt=""
+                className="absolute inset-0 w-full h-full pointer-events-none"
+                style={{ filter: "brightness(.38) contrast(1.15)" }}
+              />
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 opacity-70">{ornament(true, "h-[16px]")}</span>
+              <span className="relative text-white text-[17px] font-black">{picked.name}</span>
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 opacity-70">{ornament(false, "h-[16px]")}</span>
             </div>
-            <div className="bg-[#d7c69c] text-center py-1.5">
-              <span className="px-3 py-0.5 rounded bg-[#4b4335] text-amber-100 text-xs font-black">
+            {/* Lv 띠 = Item_GradeBG00 체크 무늬를 베이지로 물들여 반복 + 가운데 Sprite_72 원 장식 + Lv 알약 TeamDeck_02_Sprite_20 */}
+            <div
+              className="relative -mx-[6px] h-12 flex items-center justify-center overflow-hidden"
+              style={{ background: 'url("/sim-ui/formation-lv-band-tile.png") center / auto 100% repeat-x' }}
+            >
+              <img
+                src="/sim-ui/Atl_UI-PopUP_06_Sprite_72.png"
+                alt=""
+                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[86px] h-[86px] opacity-70 pointer-events-none"
+              />
+              <span
+                className="relative flex items-center justify-center h-[30px] min-w-[72px] px-3 text-[#f2ead6] text-[15px] font-black"
+                style={{ background: 'url("/sim-ui/Atl_TeamDeck_02_Sprite_20.png") center / 100% 100% no-repeat' }}
+              >
                 Lv.40
               </span>
             </div>
-            <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-center">
-              <div className="flex items-center justify-between gap-2 bg-[#eceae3] rounded-full px-3 py-1.5">
-                <div className="flex items-center gap-2 bg-[#23252c] text-white rounded-full px-3 py-0.5 text-xs font-bold">
-                  <span>후방</span>
-                  <span className="flex items-center gap-0.5">
-                    {Array.from({ length: picked.back }).map((_, i) => (
-                      <span key={i} className="w-2 h-2 rotate-45 bg-rose-400 inline-block" />
-                    ))}
-                  </span>
-                </div>
-                <span className="text-xs font-black text-slate-900">{picked.backEffect}</span>
+            <div className="px-3 pt-5 pb-3 space-y-2.5 flex-1 flex flex-col">
+              {statRow("back", picked.back, picked.backEffect)}
+              {statRow("front", picked.front, picked.frontEffect)}
+              {/* ◆ 구분선 = 가는 선 + Atl_UI-PopUP_06_Sprite_7 (검정 ✦) */}
+              <div className="flex items-center gap-2 pt-3">
+                <span className="flex-1 h-px bg-gradient-to-r from-transparent to-[#a9a294]" />
+                <img src="/sim-ui/Atl_UI-PopUP_06_Sprite_7.png" alt="" className="w-[13px] h-[13px] opacity-60" />
+                <span className="flex-1 h-px bg-gradient-to-l from-transparent to-[#a9a294]" />
               </div>
-
-              <div className="flex items-center justify-between gap-2 bg-[#eceae3] rounded-full px-3 py-1.5">
-                <div className="flex items-center gap-2 bg-[#23252c] text-white rounded-full px-3 py-0.5 text-xs font-bold">
-                  <span>전방</span>
-                  <span className="flex items-center gap-0.5">
-                    {Array.from({ length: picked.front }).map((_, i) => (
-                      <span key={i} className="w-2 h-2 rotate-45 bg-sky-400 inline-block" />
-                    ))}
-                  </span>
-                </div>
-                <span className="text-xs font-black text-slate-900">{picked.frontEffect}</span>
-              </div>
-
-              <div className="text-center text-xs font-bold text-[#7c6642] pt-3">
+              <div className="flex-1 flex items-center justify-center text-[15px] font-bold text-[#4a3f33] py-2">
                 최고 레벨 달성!
               </div>
             </div>
@@ -135,8 +234,11 @@ export function FormationModal({
               onSelect(picked.label);
               onClose();
             }}
-            className="px-10 py-2.5 rounded-full bg-[#23252c] hover:bg-[#111318] border-2 border-[#b9a06a] text-white text-sm font-black shadow-lg"
+            className="relative w-64 h-[56px] flex items-center justify-center gap-2 hover:brightness-125 text-white text-base font-black"
+            style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_193.png") center / 100% 100% no-repeat' }}
           >
+            {/* 선택 버튼 = Atl_UI-Kit_01_Sprite_193 + 왼쪽 Atl_UI-Kit_01_Sprite_93 */}
+            <img src="/sim-ui/Atl_UI-Kit_01_Sprite_93.png" alt="" className="w-7 h-7" />
             선택
           </button>
         </div>
@@ -151,23 +253,35 @@ export function FormationModal({
 /** 선택된(예약된) 스킬 아이콘 테두리를 도는 금빛 반짝임 (사용자 2026-12-09) */
 export function GoldSpinBorder({
   active,
+  awakening = false,
   children,
   className,
-  radius = 8,
+  radius = 6,
 }: {
   active: boolean;
+  /** 각성기 = 보라 테두리, 상대적으로 굵게 (인게임) */
+  awakening?: boolean;
   children: React.ReactNode;
   className?: string;
   radius?: number;
 }) {
+  // 인게임 스킬 칸: 바깥 얇은 밝은 테두리 + 안쪽 어두운 선. 선택 = 차분한 연금색 (사용자 2026-12-09)
+  const pad = active ? 2 : awakening ? 2 : 1; // 사용자 07:52Z: 전부 얇게
+  const frame = active
+    ? "linear-gradient(160deg,#f6ecc8 0%,#dcc690 45%,#c9b07a 100%)"
+    : awakening
+      ? "linear-gradient(160deg,#c6a2ff 0%,#9a63ee 55%,#7b45d6 100%)"
+      : "linear-gradient(160deg,#f2f0eb 0%,#d9d6cf 100%)";
   return (
     <div
       className={`relative overflow-hidden ${className ?? ""}`}
       style={{
         borderRadius: radius,
-        padding: active ? 3 : 2,
-        background: active ? "#b07d1e" : "transparent",
-        boxShadow: active ? "0 0 10px rgba(255,200,60,.85)" : undefined,
+        padding: pad,
+        background: frame,
+        boxShadow: active
+          ? "0 0 0 0.5px rgba(120,100,60,.5), 0 0 6px rgba(235,215,160,.6)"
+          : "0 0 0 0.5px rgba(70,64,56,.35), 0 1px 2px rgba(0,0,0,.2)",
       }}
     >
       {active && (
@@ -177,13 +291,21 @@ export function GoldSpinBorder({
           style={{
             inset: "-60%",
             background:
-              "conic-gradient(from 0deg, transparent 0deg, transparent 200deg, #fff3b0 250deg, #ffffff 270deg, #ffd23f 290deg, transparent 340deg)",
-            animation: "skill-gold-spin 2.2s linear infinite",
+              "conic-gradient(from 0deg, transparent 0deg, transparent 210deg, rgba(255,250,230,.0) 230deg, #fffaf0 268deg, #efe0b4 290deg, transparent 330deg)",
+            animation: "skill-gold-spin 2.4s linear infinite",
           }}
         />
       )}
-      <div className="relative w-full h-full overflow-hidden" style={{ borderRadius: Math.max(0, radius - 3) }}>
+      <div
+        className="relative w-full h-full overflow-hidden"
+        style={{ borderRadius: Math.max(0, radius - 1) }}
+      >
         {children}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none"
+          style={{ borderRadius: Math.max(0, radius - 2), boxShadow: "inset 0 0 0 0.5px rgba(0,0,0,.5)" }}
+        />
       </div>
       <style>{`@keyframes skill-gold-spin{to{transform:rotate(360deg)}}`}</style>
     </div>
@@ -361,9 +483,8 @@ export function SkillReserveModal({
                             >
                               <GoldSpinBorder
                                 active={isReserved}
-                                className={`w-[46px] h-[46px] ${
-                                  !isReserved ? (isAw ? "bg-[#9b6bff]" : "bg-[#e9dfc5]") : ""
-                                }`}
+                                awakening={isAw}
+                                className="w-[48px] h-[48px]"
                                 radius={6}
                               >
                                 {sk.icon_path ? (
@@ -387,7 +508,7 @@ export function SkillReserveModal({
                             key={k}
                             src="/sim-ui/Atl_UI-PopUP_06_Sprite_57.png"
                             alt=""
-                            className="w-[46px] h-[46px]"
+                            className="w-[48px] h-[48px]"
                           />
                         ))}
                   </div>
