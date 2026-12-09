@@ -135,6 +135,8 @@ export default function InGameTeamCard({
   onSelectSlot,
   onRemoveSlot,
   onMoveOrSwapSlot,
+  onDropHero,
+  onDropPet,
   onSelectPetSlot,
   onOpenHeroInfo,
   onOpenPetModal,
@@ -158,6 +160,10 @@ export default function InGameTeamCard({
   onSelectSlot?: (slotIdx: number) => void;
   onRemoveSlot?: (slotIdx: number) => void;
   onMoveOrSwapSlot?: (fromIdx: number, toIdx: number) => void;
+  /** 아래 선택 줄에서 끌어온 영웅 놓기 (dataTransfer "application/x-sim-hero" = heroId) */
+  onDropHero?: (slotIdx: number, heroId: string) => void;
+  /** 아래 선택 줄에서 끌어온 펫 놓기 (dataTransfer "application/x-sim-pet" = 펫 이름) */
+  onDropPet?: (petName: string) => void;
   onSelectPetSlot?: () => void;
   onOpenHeroInfo?: (slotIdx: number) => void;
   onOpenPetModal?: () => void;
@@ -173,6 +179,7 @@ export default function InGameTeamCard({
 }) {
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
+  const [petDragOver, setPetDragOver] = React.useState(false);
   const isDraggingRef = React.useRef(false);
 
   const heroMap = new Map<string, HeroListItem>();
@@ -224,7 +231,14 @@ export default function InGameTeamCard({
         key={s.slot}
         className={`relative group ${isDraggingThis ? "opacity-50" : ""}`}
         onDragOver={(e) => {
-          if (readOnly || dragFromIdx === null || dragFromIdx === idx) return;
+          if (readOnly) return;
+          if (onDropHero && e.dataTransfer.types.includes("application/x-sim-hero")) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            if (dragOverIdx !== idx) setDragOverIdx(idx);
+            return;
+          }
+          if (dragFromIdx === null || dragFromIdx === idx) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "move";
           if (dragOverIdx !== idx) setDragOverIdx(idx);
@@ -236,6 +250,12 @@ export default function InGameTeamCard({
           if (readOnly) return;
           e.preventDefault();
           e.stopPropagation();
+          const droppedHero = e.dataTransfer.getData("application/x-sim-hero");
+          if (droppedHero) {
+            onDropHero?.(idx, droppedHero);
+            setDragOverIdx(null);
+            return;
+          }
           const raw = e.dataTransfer.getData("text/plain");
           const from = dragFromIdx !== null ? dragFromIdx : Number(raw);
           if (!Number.isNaN(from) && from !== idx) {
@@ -496,8 +516,25 @@ export default function InGameTeamCard({
               {totalSpeed}
             </span>
           )}
-          {/* Pet Tile with Portrait + ⚙ Settings Button */}
-          <div className="relative">
+          {/* Pet Tile with Portrait + ⚙ Settings Button (아래 펫 줄에서 끌어다 놓기 가능) */}
+          <div
+            className={`relative rounded-xl transition ${petDragOver ? "ring-2 ring-cyan-300 scale-[1.06]" : ""}`}
+            onDragOver={(e) => {
+              if (readOnly || !onDropPet || !e.dataTransfer.types.includes("application/x-sim-pet")) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              if (!petDragOver) setPetDragOver(true);
+            }}
+            onDragLeave={() => setPetDragOver(false)}
+            onDrop={(e) => {
+              const name = e.dataTransfer.getData("application/x-sim-pet");
+              setPetDragOver(false);
+              if (!name || readOnly) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onDropPet?.(name);
+            }}
+          >
             <button
               type="button"
               disabled={readOnly}

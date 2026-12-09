@@ -621,20 +621,26 @@ export default function SimulatorWorkspace({
 
   const handleAssignHeroToSelected = (heroId: string) => {
     if (selectedSlotIdx === null) return;
-    const maxAllowed = activeSide === "ally" ? allyMaxSize : enemyMaxSize;
+    assignHeroToSlot(activeSide, selectedSlotIdx, heroId);
+  };
+
+  // 아래 선택 줄에서 끌어다 놓기·클릭 공용 (사용자 2026-12-09 08:40Z: 드래그로 편성)
+  const assignHeroToSlot = (side: "ally" | "enemy", slotIdx: number, heroId: string) => {
+    const maxAllowed = side === "ally" ? allyMaxSize : enemyMaxSize;
     const targetHero = heroMap.get(heroId);
     if (!targetHero) return;
 
-    const currentTeam = activeSide === "ally" ? allyTeam : enemyTeam;
+    const currentTeam = side === "ally" ? allyTeam : enemyTeam;
+    if (currentTeam.slots[slotIdx]?.heroId === heroId) return;
     const currentAssigned = currentTeam.slots.filter(
-      (s, i) => i !== selectedSlotIdx && Boolean(s.heroId),
+      (s, i) => i !== slotIdx && Boolean(s.heroId) && s.heroId !== heroId,
     ).length;
-    if (!currentTeam.slots[selectedSlotIdx]?.heroId && currentAssigned >= maxAllowed) {
+    if (!currentTeam.slots[slotIdx]?.heroId && currentAssigned >= maxAllowed) {
       return;
     }
 
     const nextSlots = currentTeam.slots.map((s, i) => {
-      if (i === selectedSlotIdx) {
+      if (i === slotIdx) {
         const defaultGear = makeDefaultSlotGear();
         let nextSlot: GuideHeroSlot = {
           ...s,
@@ -656,13 +662,13 @@ export default function SimulatorWorkspace({
       return s;
     });
 
-    updateSideTeam(activeSide, (team) => ({ ...team, slots: nextSlots }));
+    updateSideTeam(side, (team) => ({ ...team, slots: nextSlots }));
 
     // Smart auto-focus: jump to lowest-index empty slot (0 -> maxAllowed - 1)
+    setActiveSide(side);
+    setIsPetSelected(false);
     const nextEmptyIdx = nextSlots.findIndex((s, i) => i < maxAllowed && !s.heroId);
-    if (nextEmptyIdx >= 0) {
-      setSelectedSlotIdx(nextEmptyIdx);
-    }
+    setSelectedSlotIdx(nextEmptyIdx >= 0 ? nextEmptyIdx : slotIdx);
   };
 
   const handleMoveOrSwapSlot = (side: "ally" | "enemy", fromIdx: number, toIdx: number) => {
@@ -2781,6 +2787,11 @@ export default function SimulatorWorkspace({
                       }));
                     }}
                     onMoveOrSwapSlot={(from, to) => handleMoveOrSwapSlot(side, from, to)}
+                    onDropHero={(idx, heroId) => assignHeroToSlot(side, idx, heroId)}
+                    onDropPet={(petName) => {
+                      setActiveSide(side);
+                      updateSideTeam(side, (t) => ({ ...t, petName }));
+                    }}
                     onSelectPetSlot={() => {
                       setActiveSide(side);
                       setIsPetSelected(true);
@@ -3260,6 +3271,11 @@ export default function SimulatorWorkspace({
                           key={h.id}
                           type="button"
                           onClick={() => handleAssignHeroToSelected(h.id)}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = "copy";
+                            e.dataTransfer.setData("application/x-sim-hero", h.id);
+                          }}
                           title={`${h.name} · ${h.role}${isAssigned ? " (편성됨)" : ""}`}
                           className={`relative w-[68px] shrink-0 rounded overflow-hidden border-[1.5px] transition ${
                             isAssigned
@@ -3299,6 +3315,11 @@ export default function SimulatorWorkspace({
                         key={p.id}
                         type="button"
                         onClick={() => updateSideTeam(activeSide, (t) => ({ ...t, petName: p.name }))}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = "copy";
+                          e.dataTransfer.setData("application/x-sim-pet", p.name);
+                        }}
                         title={p.name}
                         className={`relative w-[68px] shrink-0 rounded overflow-hidden border-[1.5px] transition ${
                           isSelPet
