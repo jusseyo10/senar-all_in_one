@@ -281,6 +281,40 @@ function TranscendStars({ transcendence, awakened }: { transcendence: number; aw
   );
 }
 
+/** 장비 칸 왼쪽 위 흰 점 4개(⁘) */
+function GearSlotDots() {
+  return (
+    <span className="absolute left-[8%] top-[7%] grid grid-cols-2 gap-[2px] pointer-events-none drop-shadow-[0_1px_1px_rgba(0,0,0,.8)]">
+      {[0, 1, 2, 3].map((i) => (
+        <span key={i} className="w-[3px] h-[3px] rounded-full bg-white/95" />
+      ))}
+    </span>
+  );
+}
+
+/** 장비 칸 오른쪽 +15 (연두 글자 + 진한 테두리) */
+function GearPlus15() {
+  return (
+    <span
+      className="absolute right-[5%] top-[50%] text-[13px] font-black leading-none text-[#9be33c] pointer-events-none"
+      style={{ WebkitTextStroke: "0.6px #1d3b06", textShadow: "0 1px 2px rgba(0,0,0,.85)" }}
+    >
+      +15
+    </span>
+  );
+}
+
+/** 장비 칸 아래 별 6개 줄 (Atl_Symbol_Star_S01) */
+function GearStarStrip() {
+  return (
+    <span className="absolute inset-x-[4%] bottom-[2%] h-[15%] flex items-center justify-center rounded-b-[5px] bg-black/35 pointer-events-none">
+      {Array.from({ length: 6 }, (_, i) => (
+        <img key={i} src={`${HI}Atl_Symbol_Star_S01.png`} alt="" className="w-[15%] -mx-[0.5px] drop-shadow-[0_0_1px_rgba(0,0,0,.9)]" />
+      ))}
+    </span>
+  );
+}
+
 function skillSlotOrder(slot: string, kind: string): number {
   if (slot === "basic" || kind.includes("기본")) return 0;
   if (slot === "skill1" || slot.endsWith("1")) return 1;
@@ -598,29 +632,26 @@ export default function HeroInfoModal({
         }`}
         style={{ background: `url("${HI}Item_GradeBG04.png") center / cover` }}
       >
-        <img
-          src={info.iconPath}
-          alt={info.itemName}
-          className="w-full h-full object-contain p-1 drop-shadow-[0_2px_3px_rgba(0,0,0,0.65)]"
-        />
-        <span className="absolute top-0.5 left-0.5 grid grid-cols-2 gap-[1.5px] p-0.5 rounded bg-black/55">
-          <span className="w-[2.5px] h-[2.5px] rounded-full bg-amber-100" />
-          <span className="w-[2.5px] h-[2.5px] rounded-full bg-amber-100" />
-          <span className="w-[2.5px] h-[2.5px] rounded-full bg-amber-100" />
-          <span className="w-[2.5px] h-[2.5px] rounded-full bg-amber-100" />
+        {/* 인게임 장비 칸 비율(사용자 2026-12-09 18:00Z 캡처): 그림은 칸을 꽉 채우고 살짝 위로, 왼쪽 위 ⁘ · 왼쪽 세트 칸 · 오른쪽 +15 · 아래 별 6개 */}
+        <span className="absolute inset-0 rounded-[6px] overflow-hidden">
+          <img
+            src={info.iconPath}
+            alt={info.itemName}
+            className="absolute left-[2%] top-[-4%] w-[100%] h-[100%] object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.55)]"
+          />
         </span>
+        <GearSlotDots />
         {info.setObj && (
-          <span className="absolute bottom-[6px] left-0.5 w-[16px] h-[16px] rounded-[3px] bg-[#3a1632]/95 border border-fuchsia-300/80 grid place-items-center shadow">
+          <span className="absolute left-[-1px] top-[54%] w-[27%] aspect-square rounded-[3px] bg-[#3a1632]/95 border border-fuchsia-300/80 grid place-items-center shadow">
             <img
               src={getGearSetIconPath(info.setObj.name)}
               alt={info.setObj.name}
-              className="w-3.5 h-3.5 object-contain"
+              className="w-[80%] h-[80%] object-contain"
             />
           </span>
         )}
-        <span className="absolute bottom-[5px] right-0.5 text-[11px] font-bold text-[#a3e635] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] leading-none">
-          +15
-        </span>
+        <GearPlus15 />
+        <GearStarStrip />
       </button>
     );
   };
@@ -880,11 +911,13 @@ export default function HeroInfoModal({
                   style={displayRingFam ? { background: `url("${HI}${ringGradeBg(displayRingFam.category)}") center / cover` } : undefined}
                 >
                   {displayRingFam?.byGrade[displayRingGrade]?.image_path || displayRingFam?.image_path ? (
-                    <img
-                      src={displayRingFam.byGrade[displayRingGrade]?.image_path || displayRingFam.image_path}
-                      alt={displayRingFam.base_name}
-                      className="w-full h-full object-contain p-1 drop-shadow"
-                    />
+                    <span className="absolute inset-0 rounded-[6px] overflow-hidden">
+                      <img
+                        src={displayRingFam.byGrade[displayRingGrade]?.image_path || displayRingFam.image_path}
+                        alt={displayRingFam.base_name}
+                        className="absolute left-[2%] top-[-4%] w-full h-full object-contain drop-shadow"
+                      />
+                    </span>
                   ) : (
                     <div className="w-full h-full grid place-items-center">
                       <Gem className="w-5 h-5 text-slate-600" />
@@ -893,7 +926,7 @@ export default function HeroInfoModal({
                   {displayRingFam && ringStyle && (
                     <>
                       <span
-                        className={`absolute bottom-[7px] left-1 w-2.5 h-2.5 rounded-full border ${ringStyle.dot} shadow`}
+                        className={`absolute top-[50%] left-[6%] w-2.5 h-2.5 rotate-45 rounded-[2px] border ${ringStyle.dot} shadow`}
                       />
                       {refRingFam && refRingStyle && (
                         <span
@@ -901,9 +934,8 @@ export default function HeroInfoModal({
                           title={`세공: ${refGrade}성 ${refRingFam.base_name}`}
                         />
                       )}
-                      <span className="absolute bottom-[5px] right-0.5 text-[11px] font-bold text-[#a3e635] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] leading-none">
-                        +15
-                      </span>
+                      <GearPlus15 />
+                      <GearStarStrip />
                     </>
                   )}
                 </button>
@@ -955,18 +987,15 @@ export default function HeroInfoModal({
             onClick={(e) => e.stopPropagation()}
             className="absolute left-1/2 -translate-x-1/2 bottom-[198px] z-50 w-[720px] max-w-[94vw] max-h-[415px] overflow-y-auto rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] border-2 border-[#c7bdb1] bg-[#f8f9fb] text-slate-900"
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-3.5 py-2 bg-[#efeae1] border-b border-[#d9d1c5]">
-              <span className="text-xs font-extrabold text-slate-700">
-                스킬 상세 정보 · 다른 곳이나 다른 아이콘을 클릭하면 닫히거나 전환됩니다
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedDetail(null)}
-                className="w-6 h-6 rounded-full bg-slate-800 hover:bg-slate-700 text-white grid place-items-center"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            {/* 위 안내 글 띠는 뺌 (사용자 2026-12-09 17:57Z), 닫기 버튼만 오른쪽 위에 */}
+            <button
+              type="button"
+              onClick={() => setSelectedDetail(null)}
+              title="닫기"
+              className="sticky top-2 float-right mr-2 z-10 w-6 h-6 rounded-full bg-slate-800 hover:bg-slate-700 text-white grid place-items-center"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
             <div className="p-2">
               <SkillCardDisplay
                 skill={{

@@ -668,8 +668,10 @@ export default function SimulatorWorkspace({
     // Smart auto-focus: jump to lowest-index empty slot (0 -> maxAllowed - 1)
     setActiveSide(side);
     setIsPetSelected(false);
-    const nextEmptyIdx = nextSlots.findIndex((s, i) => i < maxAllowed && !s.heroId);
-    setSelectedSlotIdx(nextEmptyIdx >= 0 ? nextEmptyIdx : slotIdx);
+    // 정원이 다 차면 선택 없음 (편성된 영웅 칸이 선택된 채로 남으면 다음 클릭이 자리 교체가 되어 버림)
+    const filledCount = nextSlots.filter((s) => Boolean(s.heroId)).length;
+    const nextEmptyIdx = filledCount < maxAllowed ? nextSlots.findIndex((s) => !s.heroId) : -1;
+    setSelectedSlotIdx(nextEmptyIdx >= 0 ? nextEmptyIdx : null);
   };
 
   const handleMoveOrSwapSlot = (side: "ally" | "enemy", fromIdx: number, toIdx: number) => {
@@ -682,7 +684,13 @@ export default function SimulatorWorkspace({
       next[toIdx] = { ...a, slot: b.slot, position: b.position };
       return { ...team, slots: next };
     });
-    setSelectedSlotIdx(toIdx);
+    // 교체가 끝나면 선택 해제 → 다음 빈 칸(정원 안)으로, 없으면 선택 없음 (사용자 2026-12-09 17:58Z)
+    const cur = side === "ally" ? allyTeam : enemyTeam;
+    const maxAllowed = side === "ally" ? allyMaxSize : enemyMaxSize;
+    const after = cur.slots.map((s, i) => (i === fromIdx ? cur.slots[toIdx] : i === toIdx ? cur.slots[fromIdx] : s));
+    const filled = after.filter((s) => Boolean(s?.heroId)).length;
+    const nextEmpty = filled < maxAllowed ? after.findIndex((s) => !s?.heroId) : -1;
+    setSelectedSlotIdx(nextEmpty >= 0 ? nextEmpty : null);
   };
 
   const handleChangeFormation = (side: "ally" | "enemy", label: string) => {

@@ -318,6 +318,24 @@ export default function InGameTeamCard({
             if (isDraggingRef.current) return;
             onSelectTeam?.();
             if (readOnly) return;
+            // 시뮬레이터 편성 판: 편성된 영웅을 누르면 '선택' → 다른 칸을 누르면 자리 교체·이동, 아래 목록을 누르면 그 자리에 대신 편성.
+            // 선택된 영웅을 한 번 더 누르면 편성에서 빼기 (사용자 2026-12-09 17:58Z)
+            if (ingameFrame && onSelectSlot) {
+              const selIdx = isActive && !isPetSelected ? selectedSlotIdx : null;
+              const selHasHero = selIdx !== null && Boolean(team.slots[selIdx]?.heroId);
+              if (selHasHero && selIdx !== idx) {
+                onMoveOrSwapSlot?.(selIdx!, idx);
+                return;
+              }
+              if (hero) {
+                if (selIdx === idx) onRemoveSlot?.(idx);
+                else onSelectSlot(idx);
+                return;
+              }
+              if (isBlocked) return;
+              onSelectSlot(idx);
+              return;
+            }
             if (hero) {
               if (onRemoveSlot) onRemoveSlot(idx);
               else onSelectSlot?.(idx);
@@ -333,7 +351,10 @@ export default function InGameTeamCard({
               : isSelected
               ? ingameFrame
                 ? // 인게임: 칸 자체 테두리만 금빛 강조 (사용자 2026-12-09 09:22Z)
-                  `border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] ${hero ? rarityStyle?.cardBg || "bg-slate-900" : "bg-[#9aa3c4]/15"}`
+                  hero
+                  ? // 편성된 영웅 선택(자리 교체·대신 편성 대기): 금빛 테두리 + 밝은 빛을 더 강하게 (사용자 2026-12-09 17:58Z)
+                    `border-[#fff0b3] ring-2 ring-[#f3d27a] shadow-[0_0_16px_4px_rgba(255,206,92,0.85)] scale-[1.04] z-[2] ${rarityStyle?.cardBg || "bg-slate-900"}`
+                  : `border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] bg-[#9aa3c4]/15`
                 : `border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] scale-[1.03] ${rarityStyle?.cardBg || "bg-slate-900"}`
               : hero
               ? isDup
@@ -351,6 +372,8 @@ export default function InGameTeamCard({
             hero
               ? readOnly
                 ? `${hero.name} (${s.transcendence}초 · ${s.position})`
+                : ingameFrame
+                ? `${hero.name} (${s.transcendence}초 · ${s.position}) — 클릭: 선택(다시 누르면 빼기) → 다른 칸 클릭: 자리 교체 / 아래 목록 클릭: 대신 편성 / 우하단: 정보 보기`
                 : `${hero.name} (${s.transcendence}초 · ${s.position}) — 클릭: 편성 빼기 / 드래그: 위치 이동·교체 / 우하단: 정보 보기`
               : isBlocked
               ? `편성 인원 ${maxHeroes}명이 다 찼어요 — 다른 영웅을 빼야 넣을 수 있어요`
@@ -597,7 +620,7 @@ export default function InGameTeamCard({
               {matchedPet?.image_path ? (
                 <>
                   {/* 아래 선택 줄 펫 카드와 같은 크롭: 정사각 칸에서 1.3배 확대, 위쪽 기준 (사용자 2026-12-09 09:32Z) */}
-                  <div className="relative w-full h-[calc(100%-15px)] overflow-hidden">
+                  <div className={`relative w-full overflow-hidden ${ingameFrame ? "h-full" : "h-[calc(100%-15px)]"}`}>
                     <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 h-full aspect-square">
                       <img
                         src={matchedPet.image_path}
@@ -611,11 +634,14 @@ export default function InGameTeamCard({
                   <span className="absolute top-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
                     {team.petSkillLevel}강
                   </span>
-                  <div className="w-full h-[15px] bg-black/95 px-0.5 flex items-center justify-center">
-                    <span className="text-[8px] font-black text-white truncate">
-                      {matchedPet.name}
-                    </span>
-                  </div>
+                  {/* 시뮬레이터 편성 판은 펫 이름 띠도 뺌 (사용자 2026-12-09 17:57Z) */}
+                  {!ingameFrame && (
+                    <div className="w-full h-[15px] bg-black/95 px-0.5 flex items-center justify-center">
+                      <span className="text-[8px] font-black text-white truncate">
+                        {matchedPet.name}
+                      </span>
+                    </div>
+                  )}
                 </>
               ) : ingameFrame ? (
                 <IngameEmptyMark pet />
