@@ -4,7 +4,7 @@
 // 라운드 전이 (적군 전멸 → 다음 라운드) = '이로운 버프만 들고 새 전투 시작' (사용자 2026-12-09 10:28Z):
 // - 누적 턴·경과 시간·아군 쿨타임·각성 게이지는 그대로
 // - 아군: 디버프는 [상시]·턴제·스택형·행동 제어·지속 피해 모두 지움. 이로운 버프([상시]·턴제·중첩·보호막·남은 생존 상태)는 유지
-// - 개전 시 패시브를 다시 읽음(부활 때 패시브 다시 읽기처럼): 권능·부활·불사·불굴 다시 쓸 수 있고, 개전 무효화·귀면 같은 중첩은 더해짐
+// - 개전 시 패시브를 다시 읽음: 개전 무효화·귀면 같은 중첩은 더해짐. '전투당 N회'(권능·부활·불사·불굴 포함)는 모든 라운드 통틀어 N회
 //   (예: 선란 귀면 개전 3 → 2라운드 6)
 // - 개전 처리 중 조건이 맞아 나가는 스킬(귀면 6중첩 무영비검 등)은 바로 안 나가고, 새 라운드 첫 스킬 차례 뒤에 적재로 실행
 // - '전투당 N회'(감시표 사용 기록, HP N% 이하 사용 여부)는 그대로 → 재발동 X
@@ -114,13 +114,8 @@ export function installPve(ctx: BattleContext): void {
       for (const m of makeUnitState(u.spec).permanentMods) if (m.kind !== "debuff") ctx.addPermMod(u, m);
       u.fifoMods = u.fifoMods.filter((m) => !DEBUFF_KINDS.has(m.kind));
       if (!u.alive) continue;
+      // 권능·부활·불사·불굴은 원문 '전투당 1회' = 모든 라운드 통틀어 1회 → 다시 안 줌 (사용자 2026-12-09 13:29Z)
       const sv = u.spec.survival;
-      if (sv.authority) u.authorityAvailable = true;
-      if (sv.revive) u.reviveAvailable = true;
-      const flags = u as UnitState & { _immortalityUsed?: boolean; _indomUsed?: boolean; _reviveExtrasUsed?: boolean };
-      flags._immortalityUsed = false;
-      flags._indomUsed = false;
-      flags._reviveExtrasUsed = false;
       if (sv.nullifyHits) u.nullifyHitsRemaining += sv.nullifyHits;
     }
 
