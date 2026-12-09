@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { Check, PawPrint, RotateCcw, X } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
+import FormationIcon from "@/components/decks/FormationIcon";
+import { useHeroPortraits } from "@/components/heroes/HeroIcon";
 import { PetItem, PetPotentialSlot } from "@/lib/growth";
 import {
   FORMATION_INFOS_5,
@@ -72,25 +74,8 @@ export function FormationModal({
                       <Check className="w-3.5 h-3.5 stroke-[3]" />
                     </span>
                   )}
-                  <div className="h-24 flex items-center justify-center gap-3 px-2 pt-3">
-                    {/* Back (Red) */}
-                    <div className="flex flex-col items-center gap-1">
-                      {Array.from({ length: f.back }).map((_, i) => (
-                        <span
-                          key={`b-${i}`}
-                          className="w-3.5 h-3.5 rotate-45 rounded-[2px] bg-rose-500 border border-white/80 shadow"
-                        />
-                      ))}
-                    </div>
-                    {/* Front (Blue) */}
-                    <div className="flex flex-col items-center gap-1">
-                      {Array.from({ length: f.front }).map((_, i) => (
-                        <span
-                          key={`f-${i}`}
-                          className="w-3.5 h-3.5 rotate-45 rounded-[2px] bg-sky-500 border border-white/80 shadow"
-                        />
-                      ))}
-                    </div>
+                  <div className="h-24 flex items-center justify-center px-2 pt-3">
+                    <FormationIcon formation={f.label} variant="large" className="h-full" />
                   </div>
                   <div className="bg-[#23252c] text-white text-center py-1.5 text-xs font-extrabold">
                     {f.name} Lv.40
@@ -163,6 +148,55 @@ export function FormationModal({
 /* ============================================================================
  * 2. In-Game Skill Pre-Reservation Modal (Up to 3 Skills)
  * ============================================================================ */
+/** 선택된(예약된) 스킬 아이콘 테두리를 도는 금빛 반짝임 (사용자 2026-12-09) */
+export function GoldSpinBorder({
+  active,
+  children,
+  className,
+  radius = 8,
+}: {
+  active: boolean;
+  children: React.ReactNode;
+  className?: string;
+  radius?: number;
+}) {
+  return (
+    <div
+      className={`relative overflow-hidden ${className ?? ""}`}
+      style={{
+        borderRadius: radius,
+        padding: active ? 3 : 2,
+        background: active ? "#b07d1e" : "transparent",
+        boxShadow: active ? "0 0 10px rgba(255,200,60,.85)" : undefined,
+      }}
+    >
+      {active && (
+        <div
+          aria-hidden="true"
+          className="absolute pointer-events-none"
+          style={{
+            inset: "-60%",
+            background:
+              "conic-gradient(from 0deg, transparent 0deg, transparent 200deg, #fff3b0 250deg, #ffffff 270deg, #ffd23f 290deg, transparent 340deg)",
+            animation: "skill-gold-spin 2.2s linear infinite",
+          }}
+        />
+      )}
+      <div className="relative w-full h-full overflow-hidden" style={{ borderRadius: Math.max(0, radius - 3) }}>
+        {children}
+      </div>
+      <style>{`@keyframes skill-gold-spin{to{transform:rotate(360deg)}}`}</style>
+    </div>
+  );
+}
+
+/** 인게임 화면 순서(위→아래): 각성기 → 2스킬 → 1스킬 */
+export function reserveSkillRank(sk: { slot: string; kind: string }) {
+  if (sk.kind.includes("각성") || sk.slot.includes("awak")) return 0;
+  if (sk.slot.includes("skill2") || sk.slot.endsWith("2")) return 1;
+  return 2;
+}
+
 export function SkillReserveModal({
   team,
   heroes,
@@ -176,13 +210,10 @@ export function SkillReserveModal({
 }) {
   const heroMap = new Map<string, HeroListItem>();
   heroes.forEach((h) => heroMap.set(h.id, h));
+  const portraits = useHeroPortraits();
 
-  const slotted = team.slots
-    .map((sl) => ({ sl, hero: heroMap.get(sl.heroId) || null }))
-    .filter((x) => x.hero !== null) as Array<{
-    sl: GuideTeamConfig["slots"][number];
-    hero: HeroListItem;
-  }>;
+  // 인게임처럼 칸 순서대로, 빈 칸은 빈 원으로
+  const cells = team.slots.map((sl) => ({ sl, hero: heroMap.get(sl.heroId) || null }));
 
   function toggleSkill(
     hero: HeroListItem,
@@ -212,6 +243,10 @@ export function SkillReserveModal({
     ]);
   }
 
+  const ornament = (
+    <span className="text-[#b9b3a6] text-xs tracking-[0.2em] select-none">✧ ○○</span>
+  );
+
   return (
     <div
       onClick={onClose}
@@ -219,129 +254,158 @@ export function SkillReserveModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-[#f4f3ef] rounded-2xl shadow-2xl border border-[#d6cfc0] w-full max-w-4xl overflow-hidden"
+        className="relative w-full max-w-6xl overflow-hidden rounded-xl shadow-2xl border-y-2 border-[#e9e6df]"
+        style={{
+          background:
+            "linear-gradient(115deg,#f7f6f3 0%,#e7e5e0 22%,#f6f5f2 38%,#e2e0da 55%,#f4f3f0 72%,#e6e4de 100%)",
+        }}
       >
-        <div className="px-6 py-3.5 bg-gradient-to-r from-[#eceae3] via-[#f8f7f3] to-[#eceae3] border-b border-[#dad4c6] flex items-center justify-between">
-          <div className="text-xs font-extrabold text-slate-600">{team.teamLabel}</div>
-          <h3 className="text-base font-black text-slate-900">✦ 스킬 사전 예약 ✦</h3>
+        {/* Title (◆ 장식 = 드라이브 Atl_UI-PopUP_06_Sprite_3) */}
+        <img
+          src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+          alt=""
+          className="absolute left-1/2 -translate-x-1/2 -top-1 w-9 h-9 pointer-events-none"
+        />
+        <div className="relative pt-7 pb-3 flex items-center justify-center gap-6">
+          {ornament}
+          <h3 className="text-lg font-black text-slate-900 tracking-wide">스킬 사전 예약</h3>
+          <span className="text-[#b9b3a6] text-xs tracking-[0.2em] select-none">○○ ✧</span>
+          <div className="absolute left-0 top-3.5 text-[11px] font-extrabold text-slate-500 pl-5 truncate max-w-[220px]">
+            {team.teamLabel}
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-500 hover:bg-black/10"
+            className="absolute right-3 top-3 p-1 rounded-lg text-slate-500 hover:bg-black/10"
+            aria-label="닫기"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+        <div className="mx-5 h-px bg-gradient-to-r from-transparent via-[#9d988c] to-transparent" />
 
-        <div className="p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-600">
-              스킬 아이콘을 클릭해 1~3순 스킬을 예약하세요. (현재 {team.reservedSkills.length} / 3)
-            </span>
+        <div className="px-8 pt-4 pb-3 space-y-3">
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={() => onChangeReserved([])}
-              className="px-3 py-1 rounded-full bg-[#2c2f36] hover:bg-slate-900 text-white text-xs font-bold inline-flex items-center gap-1"
+              className="h-9 pl-3 pr-5 text-white text-sm font-black inline-flex items-center gap-2 hover:brightness-125 transition"
+              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center/100% 100% no-repeat' }}
             >
-              <RotateCcw className="w-3 h-3" /> 초기화
+              <img src="/sim-ui/Atl_UI-Kit_01_Sprite_69.png" alt="" className="w-5 h-5" /> 초기화
             </button>
           </div>
 
-          {/* Horizontal In-Game Hero + Skills Strip */}
-          <div className="rounded-2xl bg-[#dad8d1] border border-[#c4c0b5] p-5 flex flex-wrap items-center justify-center gap-5">
-            {slotted.length === 0 && (
-              <div className="text-xs font-bold text-slate-500 py-8">
-                먼저 팀에 영웅을 배치해 주세요.
-              </div>
-            )}
-            {slotted.map(({ sl, hero }) => {
-              const targetForm = hero.forms?.find((f) => f.form === sl.form) || hero.forms?.[0];
-              // In-game vertical order (top -> bottom): 각성기 -> 스킬2(위) -> 스킬1(아래)
-              // i.e., bottom -> top is 스킬1 -> 스킬2 -> 각성기!
-              const skillOrderRank = (sk: { slot: string; kind: string }) => {
-                if (sk.kind.includes("각성") || sk.slot.includes("awak")) return 0;
-                if (sk.slot.includes("skill2") || sk.slot.endsWith("2")) return 1;
-                return 2;
-              };
-              const fSkills = (hero.skills || [])
-                .filter(
-                  (sk) =>
-                    (!targetForm || sk.form_id === targetForm.id) &&
-                    (sk.kind.includes("액티브") || sk.kind.includes("각성"))
-                )
-                .sort((a, b) => skillOrderRank(a) - skillOrderRank(b));
+          {/* Hero + Skills Strip */}
+          <div className="rounded-md bg-[#d6d4cd]/90 px-6 py-6 flex flex-wrap items-center justify-center gap-x-7 gap-y-6">
+            {cells.map(({ sl, hero }) => {
+              const targetForm = hero ? hero.forms?.find((f) => f.form === sl.form) || hero.forms?.[0] : undefined;
+              const fSkills = hero
+                ? (hero.skills || [])
+                    .filter(
+                      (sk) =>
+                        (!targetForm || sk.form_id === targetForm.id) &&
+                        (sk.kind.includes("액티브") || sk.kind.includes("각성"))
+                    )
+                    .sort((a, b) => reserveSkillRank(a) - reserveSkillRank(b))
+                : [];
+              const img = hero
+                ? (targetForm && portraits?.form[targetForm.id]) ||
+                  portraits?.hero[hero.id] ||
+                  targetForm?.image_path ||
+                  hero.image_path ||
+                  ""
+                : "";
               return (
-                <div key={`${sl.slot}-${hero.id}`} className="flex items-center gap-2">
-                  {/* Circular Hero Portrait */}
-                  <div className="flex flex-col items-center gap-1">
-                    <div className="w-16 h-16 rounded-full border-2 border-[#b9a06a] overflow-hidden bg-slate-800 shadow">
-                      {hero.image_path ? (
-                        <img
-                          src={hero.image_path}
-                          alt={hero.name}
-                          className="w-full h-full object-cover object-top"
-                        />
-                      ) : (
-                        <div className="w-full h-full grid place-items-center text-xs font-bold text-white">
-                          {hero.name.slice(0, 2)}
-                        </div>
+                <div key={sl.slot} className="flex items-center">
+                  {/* Circular Portrait with gold ring */}
+                  <div className="relative w-[92px] h-[92px] shrink-0" title={hero?.name}>
+                    {/* 금색 원호 = 드라이브 Atl_UI-PopUP_04_Sprite_1 */}
+                    <img
+                      src="/sim-ui/Atl_UI-PopUP_04_Sprite_1.png"
+                      alt=""
+                      className="absolute -inset-[12px] w-[calc(100%+24px)] h-[calc(100%+24px)] max-w-none pointer-events-none"
+                    />
+                    <div
+                      className={`absolute inset-0 rounded-full overflow-hidden border-[3px] ${
+                        hero ? "border-[#f3ead6] bg-gradient-to-b from-[#e9e6e0] to-[#bdb9b0]" : "border-[#e7e4dd] bg-gradient-to-br from-[#f1f0ec] via-[#c9c7c1] to-[#9f9d97]"
+                      } shadow-[inset_0_2px_6px_rgba(0,0,0,.25)]`}
+                    >
+                      {hero && img && (
+                        <img src={img} alt={hero.name} className="w-full h-full object-cover" draggable={false} />
                       )}
                     </div>
-                    <span className="text-[11px] font-black text-slate-800">{hero.name}</span>
+                    {hero && (
+                      <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-white/90 border border-[#c9b27e] text-[10px] font-black text-slate-800 whitespace-nowrap shadow-sm">
+                        {hero.name}
+                      </span>
+                    )}
                   </div>
 
                   {/* Vertical Skill Icons */}
-                  <div className="flex flex-col gap-1.5">
-                    {fSkills.map((sk) => {
-                      const orderIdx = team.reservedSkills.findIndex(
-                        (r) => r.skillId === sk.id && r.heroId === hero.id
-                      );
-                      const isReserved = orderIdx !== -1;
-                      return (
-                        <button
-                          key={sk.id}
-                          type="button"
-                          onClick={() => toggleSkill(hero, sk)}
-                          title={`${sk.name} (${sk.kind})`}
-                          className={`relative w-12 h-12 rounded-xl border-2 overflow-hidden transition ${
-                            isReserved
-                              ? "border-amber-400 ring-2 ring-amber-300/80 scale-105"
-                              : sk.kind.includes("각성")
-                              ? "border-purple-400 hover:scale-105"
-                              : "border-slate-500 hover:border-amber-300"
-                          }`}
-                        >
-                          {sk.icon_path ? (
-                            <img
-                              src={sk.icon_path}
-                              alt={sk.name}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full bg-slate-800 text-[9px] font-bold text-white p-1 flex items-center justify-center text-center">
-                              {sk.name.slice(0, 4)}
-                            </div>
-                          )}
-                          {isReserved && (
-                            <span className="absolute inset-x-0 bottom-0 bg-[#1a2234]/95 text-amber-200 text-[10px] font-black py-0.5 text-center border-t border-amber-400/70">
-                              예약 {orderIdx + 1}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                  <div className="flex flex-col gap-1 -ml-2 relative z-10">
+                    {hero
+                      ? fSkills.map((sk) => {
+                          const orderIdx = team.reservedSkills.findIndex(
+                            (r) => r.skillId === sk.id && r.heroId === hero.id
+                          );
+                          const isReserved = orderIdx !== -1;
+                          const isAw = sk.kind.includes("각성");
+                          return (
+                            <button
+                              key={sk.id}
+                              type="button"
+                              onClick={() => toggleSkill(hero, sk)}
+                              title={`${sk.name} (${sk.kind}) — 클릭: 예약/취소`}
+                              className="relative block"
+                            >
+                              <GoldSpinBorder
+                                active={isReserved}
+                                className={`w-[46px] h-[46px] ${
+                                  !isReserved ? (isAw ? "bg-[#9b6bff]" : "bg-[#e9dfc5]") : ""
+                                }`}
+                                radius={6}
+                              >
+                                {sk.icon_path ? (
+                                  <img src={sk.icon_path} alt={sk.name} className="w-full h-full object-cover" draggable={false} />
+                                ) : (
+                                  <div className="w-full h-full bg-slate-800 text-[9px] font-bold text-white p-1 flex items-center justify-center text-center">
+                                    {sk.name.slice(0, 4)}
+                                  </div>
+                                )}
+                              </GoldSpinBorder>
+                              {isReserved && (
+                                <span className="absolute left-1/2 -translate-x-1/2 -bottom-1.5 px-2 rounded-full bg-[#1d2a44] border border-[#7d95c4] text-white text-[10px] font-black whitespace-nowrap shadow z-10">
+                                  예약 {orderIdx + 1}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      : [0, 1].map((k) => (
+                          <img
+                            key={k}
+                            src="/sim-ui/Atl_UI-PopUP_06_Sprite_57.png"
+                            alt=""
+                            className="w-[46px] h-[46px]"
+                          />
+                        ))}
                   </div>
                 </div>
               );
             })}
           </div>
+
+          <p className="text-center text-sm font-bold text-slate-700 pt-1">
+            스킬 아이콘을 눌러 1~3순으로 예약하세요. 다시 누르면 취소돼요. (현재 {team.reservedSkills.length} / 3)
+          </p>
         </div>
 
         <div className="pb-5 flex justify-center">
           <button
             type="button"
             onClick={onClose}
-            className="px-10 py-2 rounded-full bg-[#23252c] hover:bg-slate-900 border-2 border-[#b9a06a] text-white text-sm font-black"
+            className="px-12 py-2 rounded-full bg-[#23252c] hover:bg-slate-900 border-2 border-[#b9a06a] text-white text-sm font-black"
           >
             확인
           </button>

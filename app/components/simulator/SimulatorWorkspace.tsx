@@ -25,6 +25,7 @@ import {
   Sparkles,
   Square,
   Swords,
+  Users,
   X,
   Zap,
 } from "lucide-react";
@@ -33,7 +34,7 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
-import HeroIcon, { useHeroPortraits } from "@/components/heroes/HeroIcon";
+import HeroIcon, { HERO_ROLE_ICONS, useHeroPortraits } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber from "@/components/simulator/BattleTimelineScrubber";
 import SkillDetailPopover from "@/components/simulator/SkillDetailPopover";
@@ -306,6 +307,8 @@ export default function SimulatorWorkspace({
   const [infoTarget, setInfoTarget] = useState<{ side: "ally" | "enemy"; slotIdx: number } | null>(null);
   const [formationModalSide, setFormationModalSide] = useState<"ally" | "enemy" | null>(null);
   const [skillModalSide, setSkillModalSide] = useState<"ally" | "enemy" | null>(null);
+  // 예약 순서 줄에서 누른 스킬의 설명 창
+  const [reserveSkillInfo, setReserveSkillInfo] = useState<{ side: "ally" | "enemy"; idx: number } | null>(null);
   const [petModalSide, setPetModalSide] = useState<"ally" | "enemy" | null>(null);
 
   // Results State
@@ -1103,6 +1106,12 @@ export default function SimulatorWorkspace({
   const enemyCount = getHeroCount(enemyTeam);
   const canSimulate = Boolean(compiledPair) && !loadingCatalog;
 
+  // 아래 선택 줄 탭(영웅/펫)·역할형 필터 — 인게임 하단 형태
+  const [pickerTab, setPickerTab] = useState<"hero" | "pet">("hero");
+  const [pickerRole, setPickerRole] = useState<string>("");
+  useEffect(() => {
+    setPickerTab(isPetSelected ? "pet" : "hero");
+  }, [isPetSelected]);
   const heroStripRef = useRef<HTMLDivElement | null>(null);
   const petStripRef = useRef<HTMLDivElement | null>(null);
 
@@ -1128,7 +1137,7 @@ export default function SimulatorWorkspace({
         el.removeEventListener("wheel", onWheel);
       }
     };
-  }, [workspaceTab]);
+  }, [workspaceTab, pickerTab]);
 
   return (
     <div className="space-y-5">
@@ -2744,10 +2753,16 @@ export default function SimulatorWorkspace({
                 </div>
               </div>
 
-              <div className="flex flex-col md:flex-row gap-4 items-center md:items-start">
+              {/* 아군 카드는 오른쪽(가운데 쪽), 적군 카드는 왼쪽(가운데 쪽)에 두고 적군은 좌우 대칭 → 마주보기 (사용자 2026-12-09) */}
+              <div
+                className={`flex flex-col gap-4 items-center md:items-start ${
+                  side === "ally" ? "md:flex-row-reverse" : "md:flex-row"
+                }`}
+              >
                 <div className="shrink-0">
                   <InGameTeamCard
                     ingameHeroBg
+                    mirrored={side === "enemy"}
                     team={team}
                     teamSize={maxS <= 3 ? 3 : 5}
                     heroes={heroes}
@@ -2801,21 +2816,42 @@ export default function SimulatorWorkspace({
                       </button>
                     </div>
                     {team.reservedSkills.length > 0 ? (
+                      // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명 (사용자 2026-12-09)
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {team.reservedSkills.map((rs, idx) => (
-                          <span
-                            key={`${rs.skillId}_${idx}`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800"
-                          >
-                            <span className="w-4 h-4 rounded-full bg-amber-500 text-white text-[11px] font-bold grid place-items-center">
-                              {idx + 1}
-                            </span>
-                            {rs.heroId && heroMap.get(rs.heroId)?.name
-                              ? `${heroMap.get(rs.heroId)!.name}: `
-                              : ""}
-                            {rs.skillName}
-                          </span>
-                        ))}
+                        {team.reservedSkills.map((rs, idx) => {
+                          const rHero = rs.heroId ? heroMap.get(rs.heroId) : undefined;
+                          const rSkill = rHero?.skills?.find((sk) => sk.id === rs.skillId);
+                          const icon = rs.iconPath || rSkill?.icon_path || null;
+                          return (
+                            <React.Fragment key={`${rs.skillId}_${idx}`}>
+                              {idx > 0 && (
+                                <ChevronRight className="w-5 h-5 text-amber-500 shrink-0" strokeWidth={3} />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setReserveSkillInfo({ side, idx })}
+                                title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName} — 눌러서 스킬 설명`}
+                                className="relative flex flex-col items-center gap-0.5 group"
+                              >
+                                <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition">
+                                  {icon ? (
+                                    <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" />
+                                  ) : (
+                                    <span className="w-full h-full grid place-items-center text-[9px] font-bold text-white p-0.5 text-center">
+                                      {rs.skillName.slice(0, 4)}
+                                    </span>
+                                  )}
+                                  <span className="absolute top-0 left-0 w-4 h-4 rounded-br-md bg-amber-500 text-white text-[10px] font-black grid place-items-center">
+                                    {idx + 1}
+                                  </span>
+                                </span>
+                                <span className="text-[10px] font-bold text-slate-600 max-w-[64px] truncate">
+                                  {rHero?.name ?? ""}
+                                </span>
+                              </button>
+                            </React.Fragment>
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-xs text-slate-500">예약 없음 (AI 우선순위로 자동 발동)</p>
@@ -2910,9 +2946,9 @@ export default function SimulatorWorkspace({
         })}
       </div>
 
-      {/* 2. Middle: Hero & Pet Horizontal Portrait Pickers (immediately below formation cards) */}
-      <div className="panel-card p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* 2. Middle: 영웅·펫 선택 — 인게임 연습 전투 화면 하단 형태 (사용자 2026-12-09) */}
+      <div className="panel-card p-0 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <span
               className={`px-2.5 py-1 rounded-lg text-xs font-extrabold ${
@@ -2920,7 +2956,7 @@ export default function SimulatorWorkspace({
               }`}
             >
               편성 대상: {activeSide === "ally" ? "아군(좌)" : "적군(우)"}{" "}
-              {selectedSlotIdx !== null ? `${selectedSlotIdx + 1}번 슬롯` : ""}
+              {pickerTab === "pet" ? "펫" : selectedSlotIdx !== null ? `${selectedSlotIdx + 1}번 슬롯` : ""}
             </span>
             <button
               type="button"
@@ -2933,124 +2969,196 @@ export default function SimulatorWorkspace({
               진영 전환
             </button>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={quickAssignQuery}
-              onChange={(e) => setQuickAssignQuery(e.target.value)}
-              placeholder="영웅 이름/역할 검색..."
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs w-44"
-            />
-            <input
-              type="text"
-              value={petAssignQuery}
-              onChange={(e) => setPetAssignQuery(e.target.value)}
-              placeholder="펫 검색..."
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs w-36"
-            />
-          </div>
+          <span className="text-[11px] font-semibold text-slate-500">마우스 휠로 가로 스크롤 · 도감 DB 순</span>
         </div>
 
-        {/* Hero Horizontal Portrait Strip (exact Hero DB order, wheel -> horizontal scroll) */}
-        <div className="space-y-1.5">
-          <div className="text-xs font-extrabold text-slate-700">
-            영웅 선택 (도감 DB 순 · 마우스 휠로 가로 스크롤)
+        <div
+          className="relative text-white"
+          style={{ background: "linear-gradient(180deg,#3a4257 0%,#262c3d 38%,#1a1e2b 100%)" }}
+        >
+          {/* 도구 줄: 검색 · 필터(역할형) — 인게임 원형 버튼 */}
+          <div className="flex flex-wrap items-center gap-2 px-3 pt-3 pb-2">
+            <div className="flex items-center gap-1.5 h-9 pl-1.5 pr-3 rounded-full bg-[#141824]/90 border border-[#c9b27e]/70 shadow-inner">
+              <span className="w-6 h-6 rounded-full bg-[#2b3142] border border-[#c9b27e]/80 grid place-items-center">
+                <Search className="w-3.5 h-3.5 text-[#e8d7a8]" />
+              </span>
+              {pickerTab === "hero" ? (
+                <input
+                  type="text"
+                  value={quickAssignQuery}
+                  onChange={(e) => setQuickAssignQuery(e.target.value)}
+                  placeholder="영웅 이름/역할 검색"
+                  className="bg-transparent outline-none text-xs font-bold text-white placeholder:text-slate-400 w-40"
+                />
+              ) : (
+                <input
+                  type="text"
+                  value={petAssignQuery}
+                  onChange={(e) => setPetAssignQuery(e.target.value)}
+                  placeholder="펫 검색"
+                  className="bg-transparent outline-none text-xs font-bold text-white placeholder:text-slate-400 w-40"
+                />
+              )}
+            </div>
+            {pickerTab === "hero" && (
+              <div className="flex items-center gap-1">
+                {(["", "공격형", "마법형", "방어형", "지원형", "만능형"] as const).map((r) => {
+                  const on = pickerRole === r;
+                  return (
+                    <button
+                      key={r || "all"}
+                      type="button"
+                      onClick={() => setPickerRole(r)}
+                      title={r || "전체"}
+                      className={`h-9 min-w-9 px-1.5 rounded-full border grid place-items-center transition ${
+                        on
+                          ? "bg-[#f1e2b4] border-[#f1e2b4] text-slate-900"
+                          : "bg-[#141824]/90 border-[#c9b27e]/60 hover:border-[#f1e2b4] text-[#e8d7a8]"
+                      }`}
+                    >
+                      {r ? (
+                        <img src={HERO_ROLE_ICONS[r]} alt={r} className="w-6 h-6" />
+                      ) : (
+                        <span className="text-[11px] font-black px-1">전체</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <div
-            ref={heroStripRef}
-            data-hero-picker-strip="true"
-            className="flex gap-2 overflow-x-auto pb-2"
-          >
-            {quickAssignHeroes.map((h) => {
-              const activeTeam = activeSide === "ally" ? allyTeam : enemyTeam;
-              const assignedSlot = activeTeam.slots.find((sl) => sl.heroId === h.id);
-              const isAssigned = Boolean(assignedSlot);
-              // 편성돼 있으면 그 슬롯의 형태, 아니면 넣을 때 기본값(각성 있으면 각성). 초월 pill 은 편성 슬롯에만 (사용자 2026-12-09)
-              const defaultForm = h.forms?.some((f) => f.form === "각성") ? "각성" : h.forms?.[0]?.form || "";
-              const iconForm = assignedSlot?.form || defaultForm;
-              const iconFormId = h.forms?.find((f) => f.form === iconForm)?.id;
-              const iconImg =
-                (iconFormId && heroPortraits?.form[iconFormId]) ||
-                heroPortraits?.hero[h.id] ||
-                h.forms?.find((f) => f.form === iconForm)?.image_path ||
-                h.image_path ||
-                "";
-              return (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => handleAssignHeroToSelected(h.id)}
-                  title={h.name}
-                  className={`w-[106px] shrink-0 rounded-xl border-2 overflow-hidden bg-white/20 backdrop-blur-sm transition flex flex-col ${
-                    isAssigned
-                      ? "border-amber-400 ring-2 ring-amber-300/60"
-                      : "border-slate-200/80 hover:border-indigo-400"
-                  }`}
-                >
-                  <HeroIcon
-                    name={h.name}
-                    role={h.role}
-                    rarityLabel={h.rarity_label}
-                    img={iconImg}
-                    awakened={iconForm === "각성"}
-                    ingameBg
-                    rarityCode={h.rarity_code}
-                    className="w-full"
-                  />
-                  <div className="w-full px-1.5 py-1.5 bg-white/70 backdrop-blur-sm text-center text-[14.5px] font-bold text-slate-900 truncate border-t border-slate-200/60">
-                    {h.name}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
 
-        {/* Pet Horizontal Portrait Strip (large portrait + name, wheel -> horizontal scroll) */}
-        <div className="space-y-1.5 pt-2 border-t border-slate-100">
-          <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
-            <PawPrint className="w-3.5 h-3.5 text-amber-600" />
-            펫 선택 (클릭 시 {activeSide === "ally" ? "아군(좌)" : "적군(우)"} 펫 교체)
-          </div>
-          <div
-            ref={petStripRef}
-            data-pet-picker-strip="true"
-            className="flex gap-2 overflow-x-auto pb-2"
-          >
-            {quickAssignPets.map((p) => {
-              const activePetName = (activeSide === "ally" ? allyTeam : enemyTeam).petName;
-              const isSelPet = activePetName === p.name;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => updateSideTeam(activeSide, (t) => ({ ...t, petName: p.name }))}
-                  title={p.name}
-                  className={`w-[106px] shrink-0 rounded-xl border-2 overflow-hidden bg-white/25 backdrop-blur-sm transition flex flex-col ${
-                    isSelPet
-                      ? "border-amber-400 ring-2 ring-amber-300/60"
-                      : "border-slate-200/80 hover:border-amber-300"
-                  }`}
-                >
-                  <div className="w-full h-[92px] bg-slate-900/95 flex items-center justify-center p-1.5 overflow-hidden">
-                    {p.image_path ? (
-                      <img
-                        src={p.image_path}
-                        alt={p.name}
-                        className="w-full h-full object-contain"
-                        draggable={false}
-                      />
-                    ) : (
-                      <span className="text-xs font-bold text-slate-300">{p.name.slice(0, 3)}</span>
-                    )}
-                  </div>
-                  <div className="w-full px-1.5 py-1.5 bg-white/75 backdrop-blur-sm text-center text-[14.5px] font-bold text-slate-900 truncate border-t border-slate-200/60">
-                    {p.name}
-                  </div>
-                </button>
-              );
-            })}
+          <div className="flex items-stretch">
+            {/* 왼쪽 탭: 영웅 / 펫 (인게임 보유 수 칸) */}
+            <div className="w-[132px] shrink-0 flex flex-col">
+              {([
+                ["hero", "영웅", `${quickAssignHeroes.length} / ${heroes.length}`],
+                ["pet", "펫", `${quickAssignPets.length}`],
+              ] as const).map(([key, label, count]) => {
+                const on = pickerTab === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setPickerTab(key)}
+                    className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 border-r border-black/30 transition ${
+                      on ? "text-white" : "text-slate-400 hover:text-slate-200"
+                    }`}
+                    style={{
+                      background: on
+                        ? "repeating-conic-gradient(#20242f 0% 25%, #171a23 0% 50%) 0 0/16px 16px"
+                        : "repeating-conic-gradient(#5a5f6b 0% 25%, #4d525d 0% 50%) 0 0/16px 16px",
+                      opacity: on ? 1 : 0.75,
+                    }}
+                  >
+                    {key === "hero" ? <Users className="w-5 h-5" /> : <PawPrint className="w-5 h-5" />}
+                    <span className="text-[11px] font-black">{label}</span>
+                    <span className="text-[11px] font-bold opacity-90">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 카드 줄 */}
+            <div className="flex-1 min-w-0 py-2.5 pr-3 pl-2">
+              {pickerTab === "hero" ? (
+                <div ref={heroStripRef} data-hero-picker-strip="true" className="flex gap-1.5 overflow-x-auto pb-2">
+                  {quickAssignHeroes
+                    .filter((h) => !pickerRole || h.role === pickerRole)
+                    .map((h) => {
+                      const activeTeam = activeSide === "ally" ? allyTeam : enemyTeam;
+                      const assignedSlot = activeTeam.slots.find((sl) => sl.heroId === h.id);
+                      const isAssigned = Boolean(assignedSlot);
+                      // 편성돼 있으면 그 슬롯의 형태, 아니면 넣을 때 기본값(각성 있으면 각성). 초월 pill 은 편성 슬롯에만 (사용자 2026-12-09)
+                      const defaultForm = h.forms?.some((f) => f.form === "각성") ? "각성" : h.forms?.[0]?.form || "";
+                      const iconForm = assignedSlot?.form || defaultForm;
+                      const iconFormId = h.forms?.find((f) => f.form === iconForm)?.id;
+                      const iconImg =
+                        (iconFormId && heroPortraits?.form[iconFormId]) ||
+                        heroPortraits?.hero[h.id] ||
+                        h.forms?.find((f) => f.form === iconForm)?.image_path ||
+                        h.image_path ||
+                        "";
+                      return (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={() => handleAssignHeroToSelected(h.id)}
+                          title={`${h.name} · ${h.role}${isAssigned ? " (편성됨)" : ""}`}
+                          className={`relative w-[100px] shrink-0 rounded-md overflow-hidden border-2 transition ${
+                            isAssigned
+                              ? "border-[#ffd76a] shadow-[0_0_12px_rgba(255,200,70,.8)]"
+                              : "border-[#11141c] hover:border-[#c9b27e]"
+                          }`}
+                        >
+                          <HeroIcon
+                            name={h.name}
+                            role={h.role}
+                            rarityLabel={h.rarity_label}
+                            img={iconImg}
+                            awakened={iconForm === "각성"}
+                            ingameBg
+                            rarityCode={h.rarity_code}
+                            className="w-full"
+                          />
+                          <div className="w-full bg-black/95 text-center text-[13px] font-black text-white truncate px-1 py-0.5">
+                            {h.name}
+                          </div>
+                          {isAssigned && (
+                            <span className="absolute top-1 left-1 px-1 rounded bg-black/75 text-[10px] font-black text-[#ffd76a]">
+                              편성
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              ) : (
+                <div ref={petStripRef} data-pet-picker-strip="true" className="flex gap-1.5 overflow-x-auto pb-2">
+                  {quickAssignPets.map((p) => {
+                    const activePetName = (activeSide === "ally" ? allyTeam : enemyTeam).petName;
+                    const isSelPet = activePetName === p.name;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => updateSideTeam(activeSide, (t) => ({ ...t, petName: p.name }))}
+                        title={p.name}
+                        className={`relative w-[100px] shrink-0 rounded-md overflow-hidden border-2 transition ${
+                          isSelPet
+                            ? "border-[#ffd76a] shadow-[0_0_12px_rgba(255,200,70,.8)]"
+                            : "border-[#11141c] hover:border-[#c9b27e]"
+                        }`}
+                      >
+                        <div
+                          className="w-full aspect-square flex items-center justify-center p-1.5"
+                          style={{ background: 'url("/encyclopedia/assets/herobg-orange.webp") center/cover' }}
+                        >
+                          {p.image_path ? (
+                            <img
+                              src={p.image_path}
+                              alt={p.name}
+                              className="w-full h-full object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,.5)]"
+                              draggable={false}
+                            />
+                          ) : (
+                            <span className="text-xs font-bold text-white">{p.name.slice(0, 3)}</span>
+                          )}
+                        </div>
+                        <div className="w-full bg-black/95 text-center text-[13px] font-black text-white truncate px-1 py-0.5">
+                          {p.name}
+                        </div>
+                        {isSelPet && (
+                          <span className="absolute top-1 left-1 px-1 rounded bg-black/75 text-[10px] font-black text-[#ffd76a]">
+                            장착
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -3424,6 +3532,37 @@ export default function SimulatorWorkspace({
           onClose={() => setSkillModalSide(null)}
         />
       )}
+
+      {reserveSkillInfo && (() => {
+        const team = reserveSkillInfo.side === "ally" ? allyTeam : enemyTeam;
+        const rs = team.reservedSkills[reserveSkillInfo.idx];
+        if (!rs) return null;
+        const slot = team.slots.find((sl) => sl.heroId === rs.heroId);
+        const catHero = simCatalog?.heroes.find((h) => h.id === rs.heroId);
+        const skillData = catHero?.skills.find((sk) => sk.id === rs.skillId) ?? null;
+        const unit = {
+          name: heroMap.get(rs.heroId)?.name ?? catHero?.name ?? "",
+          transcendence: slot?.transcendence ?? 6,
+        } as unknown as InterpolatedUnitState;
+        const cd = {
+          skillName: rs.skillName,
+          slot: (skillData?.slot as "skill1" | "skill2" | "awakening" | undefined) ?? undefined,
+          iconPath: rs.iconPath ?? skillData?.icon_path ?? null,
+          remainingSec: 0,
+          isAwakening: skillData?.slot === "awakening",
+        } as InterpolatedUnitState["cooldowns"][number];
+        return (
+          <EffectGlossaryContext.Provider value={glossaryCtx}>
+            <SkillDetailPopover
+              unit={unit}
+              cooldown={cd}
+              skillData={skillData}
+              effectGlossary={simCatalog?.effects ?? []}
+              onClose={() => setReserveSkillInfo(null)}
+            />
+          </EffectGlossaryContext.Provider>
+        );
+      })()}
 
       {petModalSide && (() => {
         const team = petModalSide === "ally" ? allyTeam : enemyTeam;

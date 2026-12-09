@@ -4,6 +4,7 @@ import React from "react";
 import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import HeroIcon, { useHeroPortraits } from "@/components/heroes/HeroIcon";
+import FormationIcon from "@/components/decks/FormationIcon";
 import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
 import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
 
@@ -94,6 +95,7 @@ export function FormationDiamondSymbol({
 
 export default function InGameTeamCard({
   ingameHeroBg = false,
+  mirrored = false,
   team,
   heroes,
   pets,
@@ -139,6 +141,8 @@ export default function InGameTeamCard({
   onResetTeam?: () => void;
   /** 영웅 아이콘 뒤에 인게임 등급 배경(주황/파랑) 깔기 — 시뮬레이터 편성에서만 */
   ingameHeroBg?: boolean;
+  /** 좌우 대칭(적군): 영웅 칸만 뒤집어 전열이 왼쪽(아군 쪽)을 보게. 펫·진형·예약 줄은 인게임처럼 오른쪽 그대로 (사용자 2026-12-09) */
+  mirrored?: boolean;
 }) {
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
@@ -370,7 +374,7 @@ export default function InGameTeamCard({
 
       {/* Main Body — Fixed Height so formation changes NEVER alter card size! */}
       <div className={`flex items-center justify-between gap-1.5 ${bodyHeight}`}>
-        <div className="flex items-center gap-1.5 h-full">
+        <div className={`flex items-center gap-1.5 h-full ${mirrored ? "flex-row-reverse" : ""}`}>
           <div className="flex flex-col items-center justify-center gap-1.5 h-full">
             {[...backSlots].reverse().map((entry) => renderSlotTile(entry))}
           </div>
@@ -464,7 +468,7 @@ export default function InGameTeamCard({
             className={`${circleSize} rounded-full bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438] flex items-center justify-center transition disabled:cursor-default`}
             title={`${team.formation} — 클릭하여 진형 변경`}
           >
-            <FormationDiamondSymbol front={front} back={back} size={compact ? "sm" : "md"} />
+            <FormationIcon formation={team.formation} mirrored={mirrored} variant="small" className="w-[80%] h-[80%]" />
           </button>
 
           {/* 3-Star Skill Reservation Circle */}
@@ -479,35 +483,13 @@ export default function InGameTeamCard({
             className={`${circleSize} rounded-full bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438] flex items-center justify-center transition disabled:cursor-default`}
             title={`클릭하여 스킬 사전 예약 (${reservedCount}/3)`}
           >
-            <div className="relative w-8 h-8">
-              <span
-                className={`absolute top-0 right-0.5 text-sm leading-none transition ${
-                  reservedCount >= 1
-                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
-                    : "text-slate-600"
-                }`}
-              >
-                ✦
-              </span>
-              <span
-                className={`absolute top-2 left-0.5 text-sm leading-none transition ${
-                  reservedCount >= 2
-                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
-                    : "text-slate-600"
-                }`}
-              >
-                ✦
-              </span>
-              <span
-                className={`absolute bottom-0 right-1 text-sm leading-none transition ${
-                  reservedCount >= 3
-                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
-                    : "text-slate-600"
-                }`}
-              >
-                ✦
-              </span>
-            </div>
+            {/* 인게임 예약 반짝이 그림: 예약 0~3개 (드라이브 Atl_TeamDeck_01_Reserve0~3) */}
+            <img
+              src={`/sim-ui/Atl_TeamDeck_01_Reserve${Math.min(3, reservedCount)}.png`}
+              alt={`스킬 예약 ${reservedCount}개`}
+              draggable={false}
+              className={`${reservedCount >= 3 ? "w-[92%] h-[92%]" : "w-[66%] h-[66%]"} object-contain`}
+            />
           </button>
         </div>
       </div>
