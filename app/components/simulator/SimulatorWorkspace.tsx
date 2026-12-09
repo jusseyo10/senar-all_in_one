@@ -2895,24 +2895,8 @@ export default function SimulatorWorkspace({
 
                   {/* 빠른 덱 고르기: 아군 = 저장 덱 프리셋, 적군 = 길드전 방어팀 → 카운터 (사용자 2026-12-09) */}
                   {(() => {
-                    const deckFaces = (d: RawDeckRow) =>
-                      hydrateDeckFirstTeam(d)
-                        .slots.filter((sl) => Boolean(sl.heroId))
-                        .map((sl) => {
-                          const hm = heroMap.get(sl.heroId);
-                          if (!hm) return null;
-                          return (
-                            <img
-                              key={`${d.id}-${sl.slot}`}
-                              src={heroPortraitSrc(heroPortraits, hm.id, hm.image_path)}
-                              alt={hm.name}
-                              title={hm.name}
-                              className="w-7 h-7 rounded-md object-cover border border-white/20 bg-[#2a2f45]"
-                            />
-                          );
-                        });
                     // 덱 프리셋 한 줄 정보 (사용자 2026-12-09): 큰 영웅 사진 3장 + 이름 + 펫 + 전적·승률
-                    const presetRow = (d: RawDeckRow) => {
+                    const presetRow = (d: RawDeckRow, face = 44) => {
                       const team0 = hydrateDeckFirstTeam(d);
                       const hs = team0.slots
                         .filter((sl) => Boolean(sl.heroId))
@@ -2921,9 +2905,11 @@ export default function SimulatorWorkspace({
                       const faces = hs.map(({ sl, hm }) => (
                         <span
                           key={`${d.id}-${sl.slot}`}
-                          className="relative w-11 h-11 shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
+                          className="relative shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
                           style={{
-                            borderRadius: "9px 2px 9px 2px",
+                            width: face,
+                            height: face,
+                            borderRadius: face >= 40 ? "9px 2px 9px 2px" : "7px 2px 7px 2px",
                             background: `url("/encyclopedia/assets/herobg-${(hm.rarity_code ?? 4) < 4 ? "blue" : "orange"}.webp") center/cover`,
                           }}
                           title={hm.name}
@@ -2936,15 +2922,71 @@ export default function SimulatorWorkspace({
                           />
                         </span>
                       ));
-                      const m = /^(.*?)\s*\(([^)]*)\)\s*·\s*([\d,]+)\s*전\s*승률\s*(\d+)\s*%/.exec(d.title || "");
-                      const names = m ? m[1] : hs.map((x) => x.hm.name).join("·") || d.title;
-                      const games = m ? m[3] : null;
-                      const rate = m ? Number(m[4]) : null;
-                      // 제목 괄호 안 = 펫 이름
-                      const petName = team0.petName || d.pet_name || (m ? m[2] : "");
+                      // 제목 형식: 카운터 "이름들 (펫) · N전 승률 X%", 방어덱 "이름들 (N전 · 방어 X%)"
+                      const mc = /^(.*?)\s*\(([^)]*)\)\s*·\s*([\d,]+)\s*전\s*승률\s*(\d+)\s*%/.exec(d.title || "");
+                      const md = mc ? null : /^(.*?)\s*\(\s*([\d,]+)\s*전\s*·\s*방어\s*(\d+)\s*%\s*\)/.exec(d.title || "");
+                      const names = mc?.[1] || md?.[1] || hs.map((x) => x.hm.name).join("·") || d.title;
+                      const games = mc?.[3] || md?.[2] || null;
+                      const rate = mc ? Number(mc[4]) : md ? Number(md[3]) : null;
+                      const rateLabel = md ? "방어" : "승률";
+                      // 카운터 제목 괄호 안 = 펫 이름
+                      const petName = team0.petName || d.pet_name || (mc ? mc[2] : "");
                       const pet = petName ? petMap.get(petName) : undefined;
-                      return { faces, names, games, rate, petName, pet };
+                      return { faces, names, games, rate, rateLabel, petName, pet, face };
                     };
+                    // 한 줄 안쪽: 영웅 사진 · 이름 · 펫 · 전적/승률 (아군 프리셋·방어덱·카운터 공용)
+                    const presetRowInner = (row: ReturnType<typeof presetRow>, tag?: React.ReactNode) => (
+                      <>
+                        <span className="flex gap-1 shrink-0">{row.faces}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`block font-bold text-slate-100 truncate ${row.face >= 40 ? "text-[13px]" : "text-[12px]"}`}>
+                            {row.names}
+                          </span>
+                          <span className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-300 min-w-0">
+                            {row.petName ? (
+                              <>
+                                <span
+                                  className="relative w-[18px] h-[18px] shrink-0 rounded-[4px] overflow-hidden"
+                                  style={{ background: 'url("/encyclopedia/assets/herobg-orange.webp") center/cover' }}
+                                >
+                                  {row.pet?.image_path && (
+                                    <img
+                                      src={row.pet.image_path}
+                                      alt={row.petName}
+                                      className="absolute max-w-none"
+                                      style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                                      draggable={false}
+                                    />
+                                  )}
+                                </span>
+                                <span className="shrink-0 font-semibold text-slate-200">{row.petName}</span>
+                              </>
+                            ) : (
+                              <span className="text-slate-500">펫 없음</span>
+                            )}
+                            {tag}
+                          </span>
+                        </span>
+                        {row.games && (
+                          <span className="shrink-0 text-right leading-tight">
+                            <span className="block text-[11px] text-slate-400">{row.games}전</span>
+                            <span
+                              className={`block text-[13px] font-extrabold ${
+                                (row.rate ?? 0) >= 60
+                                  ? "text-emerald-300"
+                                  : (row.rate ?? 0) >= 50
+                                    ? "text-amber-300"
+                                    : "text-rose-300"
+                              }`}
+                              title={row.rateLabel === "방어" ? "방어 성공률" : "승률"}
+                            >
+                              {row.rateLabel === "방어" ? "방어 " : ""}
+                              {row.rate}%
+                            </span>
+                          </span>
+                        )}
+                      </>
+                    );
                     const boxCls =
                       "rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-2 backdrop-blur-[2px]";
                     const searchBox = (val: string, set: (v: string) => void, ph: string) => (
@@ -3019,53 +3061,7 @@ export default function SimulatorWorkspace({
                                       : "border-white/10 bg-white/[.04] hover:border-[#efcf8d]/60 hover:bg-white/10"
                                   }`}
                                 >
-                                  <span className="flex gap-1 shrink-0">{row.faces}</span>
-                                  <span className="min-w-0 flex-1">
-                                    <span className="block text-[13px] font-bold text-slate-100 truncate">{row.names}</span>
-                                    <span className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-300 min-w-0">
-                                      {row.petName ? (
-                                        <>
-                                          <span
-                                            className="relative w-[18px] h-[18px] shrink-0 rounded-[4px] overflow-hidden"
-                                            style={{ background: 'url("/encyclopedia/assets/herobg-orange.webp") center/cover' }}
-                                          >
-                                            {row.pet?.image_path && (
-                                              <img
-                                                src={row.pet.image_path}
-                                                alt={row.petName}
-                                                className="absolute max-w-none"
-                                                style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
-                                                draggable={false}
-                                              />
-                                            )}
-                                          </span>
-                                          <span className="shrink-0 font-semibold text-slate-200">{row.petName}</span>
-                                        </>
-                                      ) : (
-                                        <span className="text-slate-500">펫 없음</span>
-                                      )}
-                                      <span className="text-slate-500 truncate">
-                                        · {d.content_type}
-                                        {d.role_kind === "counter" ? " 카운터" : ""}
-                                      </span>
-                                    </span>
-                                  </span>
-                                  {row.games && (
-                                    <span className="shrink-0 text-right leading-tight">
-                                      <span className="block text-[11px] text-slate-400">{row.games}전</span>
-                                      <span
-                                        className={`block text-[13px] font-extrabold ${
-                                          (row.rate ?? 0) >= 60
-                                            ? "text-emerald-300"
-                                            : (row.rate ?? 0) >= 50
-                                              ? "text-amber-300"
-                                              : "text-rose-300"
-                                        }`}
-                                      >
-                                        {row.rate}%
-                                      </span>
-                                    </span>
-                                  )}
+                                  {presetRowInner(row)}
                                 </button>
                               );
                             })}
@@ -3083,7 +3079,7 @@ export default function SimulatorWorkspace({
                           <span className="text-xs font-bold text-slate-100">길드전 방어팀 → 카운터</span>
                           {searchBox(quickDefQuery, setQuickDefQuery, "방어덱 검색")}
                         </div>
-                        <div className="space-y-1 max-h-[250px] overflow-y-auto pr-1">
+                        <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
                           {defs.length === 0 && <p className="text-[11px] text-slate-400">저장된 방어덱이 없어요</p>}
                           {defs.map((def) => {
                             const counters = gwCountersByDefense.get(def.id) || [];
@@ -3099,13 +3095,14 @@ export default function SimulatorWorkspace({
                                   type="button"
                                   onClick={() => handleToggleDefenseDeck(def)}
                                   title={`${def.title} — 눌러서 적군에 넣기 (한 번 더 누르면 빼기)`}
-                                  className="w-full text-left flex items-center gap-2 p-1.5 hover:bg-white/10 transition"
+                                  className="w-full text-left flex items-center gap-2.5 px-2 py-2 hover:bg-white/10 transition"
                                 >
-                                  <span className="flex gap-0.5 shrink-0">{deckFaces(def)}</span>
-                                  <span className="min-w-0 flex-1 text-[11px] font-bold text-slate-100 truncate">
-                                    {def.title}
-                                  </span>
-                                  <span className="shrink-0 text-[10px] font-bold text-rose-300">카운터 {counters.length}</span>
+                                  {presetRowInner(
+                                    presetRow(def),
+                                    <span className="shrink-0 px-1.5 rounded bg-rose-500/20 text-[10px] font-bold text-rose-200">
+                                      카운터 {counters.length}
+                                    </span>
+                                  )}
                                 </button>
                                 {isDefSel && counters.length > 0 && (
                                   <div className="px-1.5 pb-1.5 space-y-1">
@@ -3115,18 +3112,14 @@ export default function SimulatorWorkspace({
                                         type="button"
                                         onClick={() => handleLoadDeck("ally", c.id)}
                                         title={`${c.title} — 눌러서 아군(공격)에 넣기`}
-                                        className={`w-full text-left flex items-center gap-2 p-1 pl-2 rounded-md border transition ${
+                                        className={`w-full text-left flex items-center gap-2 px-1.5 py-1.5 rounded-md border transition ${
                                           selectedCounterDeckId === c.id
                                             ? "border-[#efcf8d] bg-[#efcf8d]/15"
                                             : "border-white/10 bg-black/20 hover:border-[#efcf8d]/60"
                                         }`}
                                       >
                                         <ChevronRight className="w-3 h-3 text-[#efcf8d] shrink-0" strokeWidth={3} />
-                                        <span className="flex gap-0.5 shrink-0">{deckFaces(c)}</span>
-                                        <span className="min-w-0 flex-1 text-[11px] font-semibold text-slate-200 truncate">
-                                          {c.title}
-                                        </span>
-                                        <span className="shrink-0 text-[10px] font-bold text-sky-300">카운터 → 아군</span>
+                                        {presetRowInner(presetRow(c, 36))}
                                       </button>
                                     ))}
                                   </div>
