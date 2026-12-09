@@ -1,7 +1,7 @@
 "use client";
 
 import { buffClassLabel, classifyFifoBadge } from "@/lib/simulator/buffClass";
-import React from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { formationCounts } from "../../lib/guideCatalog";
 import type {
   InterpolatedUnitState,
@@ -11,6 +11,7 @@ import DamageNumberOverlay, {
   type FloatingDamageHit,
   type FloatingPopupItem,
 } from "./DamageNumberOverlay";
+import { UnitPortraitImg } from "@/components/heroes/HeroIcon";
 
 interface BattleStage25DProps {
   frame: PlaybackFrame;
@@ -426,7 +427,7 @@ function IndomitableBarrierSphere() {
   );
 }
 
-export default function BattleStage25D({
+function BattleStage25DInner({
   frame,
   allyFormation,
   enemyFormation,
@@ -541,7 +542,7 @@ export default function BattleStage25D({
       .filter((p) => p.unitId === u.unitId)
       .map((p) => {
         const b = p.breakdown;
-        const dmgVal = b.finalHpLoss + (b.shieldAbsorbed ?? 0) || b.rawDamage || 0;
+        const dmgVal = (b.receivedDamage ?? b.finalHpLoss + (b.shieldAbsorbed ?? 0)) || b.rawDamage || 0; // 받은 피해(초과분 포함)
         return {
           id: p.id,
           amount: dmgVal,
@@ -849,12 +850,7 @@ export default function BattleStage25D({
             <div className="hidden sm:block w-11 h-11 rounded-full p-[2px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg shrink-0">
               <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
                 {allyLeader.imagePath ? (
-                  <img
-                    src={allyLeader.imagePath}
-                    alt={allyLeader.name}
-                    className="w-full h-full object-cover object-top"
-                    draggable={false}
-                  />
+                  <UnitPortraitImg imagePath={allyLeader.imagePath} alt={allyLeader.name} className="w-full h-full object-cover" draggable={false} />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
                     {allyLeader.name.slice(0, 2)}
@@ -889,12 +885,7 @@ export default function BattleStage25D({
             <div className="hidden sm:block w-11 h-11 rounded-full p-[2px] bg-gradient-to-b from-amber-200 via-yellow-400 to-red-500 shadow-lg shrink-0">
               <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
                 {enemyLeader.imagePath ? (
-                  <img
-                    src={enemyLeader.imagePath}
-                    alt={enemyLeader.name}
-                    className="w-full h-full object-cover object-top"
-                    draggable={false}
-                  />
+                  <UnitPortraitImg imagePath={enemyLeader.imagePath} alt={enemyLeader.name} className="w-full h-full object-cover" draggable={false} />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
                     {enemyLeader.name.slice(0, 2)}
@@ -1025,12 +1016,7 @@ export default function BattleStage25D({
                         }`}
                       >
                         {outgoingUnit.imagePath ? (
-                          <img
-                            src={outgoingUnit.imagePath}
-                            alt={outgoingUnit.name}
-                            className="w-full h-full object-cover object-top"
-                            draggable={false}
-                          />
+                          <UnitPortraitImg imagePath={outgoingUnit.imagePath} alt={outgoingUnit.name} className="w-full h-full object-cover" draggable={false} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
                             {outgoingUnit.name.slice(0, 2)}
@@ -1096,12 +1082,7 @@ export default function BattleStage25D({
                           }`}
                         >
                           {u.imagePath ? (
-                            <img
-                              src={u.imagePath}
-                              alt={u.name}
-                              className="w-full h-full object-cover object-top"
-                              draggable={false}
-                            />
+                            <UnitPortraitImg imagePath={u.imagePath} alt={u.name} className="w-full h-full object-cover" draggable={false} />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
                               {u.name.slice(0, 2)}
@@ -1337,5 +1318,64 @@ export default function BattleStage25D({
         })()}
       </div>
     </div>
+  );
+}
+
+/**
+ * 무대가 잘리지 않는 최소 폭(px). 오른쪽 로그 창을 넓혀 이보다 좁아지면
+ * 무대 전체(HUD·턴 순서·영웅·HP 바·피해 숫자)를 같은 배율로 줄여서 보여 준다.
+ */
+export const STAGE_DESIGN_WIDTH = 1000;
+
+/** 남은 폭에 맞춰 무대 전체를 비례 축소 (사용자 2026-12-09) */
+function StageFitScaler({ children }: { children: React.ReactNode }) {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const [outerW, setOuterW] = useState<number>(0);
+  const [innerH, setInnerH] = useState<number>(0);
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner || typeof ResizeObserver === "undefined") return;
+    const sync = () => {
+      setOuterW(outer.clientWidth);
+      setInnerH(inner.offsetHeight);
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(outer);
+    ro.observe(inner);
+    return () => ro.disconnect();
+  }, []);
+
+  const scale = outerW > 0 && outerW < STAGE_DESIGN_WIDTH ? outerW / STAGE_DESIGN_WIDTH : 1;
+  const scaled = scale < 1;
+  return (
+    <div
+      ref={outerRef}
+      data-stage-scale={scale.toFixed(3)}
+      className="relative w-full"
+      style={scaled && innerH > 0 ? { height: innerH * scale } : undefined}
+    >
+      <div
+        ref={innerRef}
+        style={
+          scaled
+            ? { width: STAGE_DESIGN_WIDTH, transform: `scale(${scale})`, transformOrigin: "top left" }
+            : undefined
+        }
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+export default function BattleStage25D(props: BattleStage25DProps) {
+  return (
+    <StageFitScaler>
+      <BattleStage25DInner {...props} />
+    </StageFitScaler>
   );
 }

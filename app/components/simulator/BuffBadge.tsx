@@ -1,7 +1,7 @@
 "use client";
 // 전투 화면 버프·디버프 아이콘 (목업 A 배지 이식, 사용자 2026-12-08). 분류 = lib/simulator/buffClass.ts
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
-import { abbrevBuffName, buffClassLabel } from "@/lib/simulator/buffClass";
+import { buffBadgeText, buffClassLabel } from "@/lib/simulator/buffClass";
 import { useContext, useState } from "react";
 import { createPortal } from "react-dom";
 import { EffectGlossaryContext, effectDescription, findEffect, findEffectSlots, findPetCheer } from "./effectTooltip";
@@ -40,7 +40,7 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
     b.duration === "stack" && b.countLeft !== undefined ? `${b.countBasis === "strike" ? "타격" : "피격"} ${b.countLeft}회` : "";
   // 상시는 자물쇠·점선·'상시' 칸으로 이미 보이므로 글씨 없음 (사용자 2026-12-08)
   const tail = b.duration === "turn" ? `${b.turns}T` : "";
-  const title = `${b.name}${b.valueText ? ` ${b.valueText}` : ""} · ${buffClassLabel(b)}${
+  const title = `${buffBadgeText(b.name, b.valueText, false)} · ${buffClassLabel(b)}${
     b.duration === "turn" ? ` · ${b.turns}턴 남음` : ""
   }${countTxt ? ` · 남은 ${countTxt}` : ""}${b.stacks ? ` · ${b.stacks}중첩` : ""}${b.check ? " · 해제가능인데 턴 제한 없음(엔진·DB 확인 필요)" : ""}`;
   const glossary = useContext(EffectGlossaryContext);
@@ -63,8 +63,7 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
         </span>
       )}
       <em className="not-italic overflow-hidden text-ellipsis">
-        {abbrevBuffName(b.name)}
-        {b.valueText ? ` ${b.valueText}` : ""}
+        {buffBadgeText(b.name, b.valueText)}
       </em>
       {countTxt && <span className="font-extrabold tabular-nums">[{countTxt}]</span>}
       {tail && (
@@ -81,8 +80,7 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
             className="fixed z-[100] w-[320px] rounded-lg border border-slate-300 bg-white shadow-xl p-2.5 text-[11px] leading-relaxed text-slate-700 pointer-events-none"
           >
             <div className="font-extrabold text-slate-900 text-[12px]">
-              {b.name}
-              {b.valueText ? ` ${b.valueText}` : ""}
+              {buffBadgeText(b.name, b.valueText, false)}
             </div>
             <div className="text-[10px] font-bold text-slate-500 mb-1">{title.slice(title.indexOf(" · ") + 3)}</div>
             {eff ? (
@@ -121,8 +119,7 @@ export function PetBadge({ label, valueText, kind }: { label: string; valueText?
         kind === "buff" ? "bg-white text-indigo-800 border-indigo-200" : "bg-rose-50 text-rose-800 border-rose-200"
       }`}
     >
-      {label}
-      {valueText ? ` ${valueText}` : ""}
+      {buffBadgeText(label, valueText, false)}
       {tip &&
         typeof document !== "undefined" &&
         createPortal(
@@ -131,8 +128,7 @@ export function PetBadge({ label, valueText, kind }: { label: string; valueText?
             className="fixed z-[100] w-[320px] rounded-lg border border-slate-300 bg-white shadow-xl p-2.5 text-[11px] leading-relaxed text-slate-700 pointer-events-none"
           >
             <div className="font-extrabold text-slate-900 text-[12px]">
-              {label}
-              {valueText ? ` ${valueText}` : ""}
+              {buffBadgeText(label, valueText, false)}
             </div>
             {info ? (
               <>

@@ -3,8 +3,14 @@
 import React from "react";
 import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
+import HeroIcon, { useHeroPortraits } from "@/components/heroes/HeroIcon";
+import FormationIcon from "@/components/decks/FormationIcon";
 import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
 import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
+
+function slotFormId(hero: HeroListItem, form: string): string | undefined {
+  return hero.forms?.find((f) => f.form === form)?.id;
+}
 
 function calcSlotSpeed(slot: GuideHeroSlot): number {
   if (!slot.heroId) return 0;
@@ -87,7 +93,34 @@ export function FormationDiamondSymbol({
   );
 }
 
+/** 인게임 빈 칸: 별 무늬 판(Hero_L2_GradeEmpty02) + 흰 +(Atl_TeamDeck_03_Sprite_4) */
+function IngameEmptyMark({ pet = false }: { pet?: boolean }) {
+  return (
+    <>
+      <img
+        src={pet ? "/sim-ui/Atl_UI-Kit_01_Sprite_24.png" : "/sim-ui/Atl_UI-Kit_01_Sprite_23.png"}
+        alt=""
+        draggable={false}
+        className={`absolute left-1/2 top-1/2 -translate-x-1/2 pointer-events-none ${
+          pet
+            ? "-translate-y-1/2 w-[78%] h-[78%] object-contain opacity-40"
+            : "-translate-y-[52%] w-[85%] h-[85%] object-contain opacity-[.28] brightness-[1.8] grayscale"
+        }`}
+      />
+      <img
+        src="/sim-ui/Atl_TeamDeck_03_Sprite_4.png"
+        alt="+"
+        draggable={false}
+        className="relative w-[42%] h-[42%] object-contain pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,.6)]"
+      />
+    </>
+  );
+}
+
 export default function InGameTeamCard({
+  ingameHeroBg = false,
+  ingameFrame = false,
+  mirrored = false,
   team,
   heroes,
   pets,
@@ -102,6 +135,8 @@ export default function InGameTeamCard({
   onSelectSlot,
   onRemoveSlot,
   onMoveOrSwapSlot,
+  onDropHero,
+  onDropPet,
   onSelectPetSlot,
   onOpenHeroInfo,
   onOpenPetModal,
@@ -125,19 +160,31 @@ export default function InGameTeamCard({
   onSelectSlot?: (slotIdx: number) => void;
   onRemoveSlot?: (slotIdx: number) => void;
   onMoveOrSwapSlot?: (fromIdx: number, toIdx: number) => void;
+  /** 아래 선택 줄에서 끌어온 영웅 놓기 (dataTransfer "application/x-sim-hero" = heroId) */
+  onDropHero?: (slotIdx: number, heroId: string) => void;
+  /** 아래 선택 줄에서 끌어온 펫 놓기 (dataTransfer "application/x-sim-pet" = 펫 이름) */
+  onDropPet?: (petName: string) => void;
   onSelectPetSlot?: () => void;
   onOpenHeroInfo?: (slotIdx: number) => void;
   onOpenPetModal?: () => void;
   onOpenFormationModal?: () => void;
   onOpenSkillReserveModal?: () => void;
   onResetTeam?: () => void;
+  /** 영웅 아이콘 뒤에 인게임 등급 배경(주황/파랑) 깔기 — 시뮬레이터 편성에서만 */
+  ingameHeroBg?: boolean;
+  /** 좌우 대칭(적군): 영웅 칸만 뒤집어 전열이 왼쪽(아군 쪽)을 보게. 펫·진형·예약 줄은 인게임처럼 오른쪽 그대로 (사용자 2026-12-09) */
+  mirrored?: boolean;
+  /** 인게임 연습 전투 편성 판 모양(반투명 남색 판·연보라 테두리·◆·별 무늬 빈 칸·장화 속공) — 시뮬레이터 편성에서만 */
+  ingameFrame?: boolean;
 }) {
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
+  const [petDragOver, setPetDragOver] = React.useState(false);
   const isDraggingRef = React.useRef(false);
 
   const heroMap = new Map<string, HeroListItem>();
   heroes.forEach((h) => heroMap.set(h.id, h));
+  const heroPortraits = useHeroPortraits();
 
   const totalSpeed = team.slots.reduce((sum, s) => sum + calcSlotSpeed(s), 0);
   const { front, back } = formationCounts(team.formation);
@@ -175,7 +222,6 @@ export default function InGameTeamCard({
     const isDup = Boolean(s.heroId && duplicateHeroIds?.has(s.heroId));
     const isSelected = isActive && selectedSlotIdx === idx && !isPetSelected;
     const rarityStyle = hero ? getHeroRarityBg(hero.rarity_label) : null;
-    const roleStyle = hero ? getHeroRoleStyle(hero.role) : null;
     const spd = calcSlotSpeed(s);
     const isDropTarget = dragOverIdx === idx;
     const isDraggingThis = dragFromIdx === idx;
@@ -185,7 +231,14 @@ export default function InGameTeamCard({
         key={s.slot}
         className={`relative group ${isDraggingThis ? "opacity-50" : ""}`}
         onDragOver={(e) => {
-          if (readOnly || dragFromIdx === null || dragFromIdx === idx) return;
+          if (readOnly) return;
+          if (onDropHero && e.dataTransfer.types.includes("application/x-sim-hero")) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            if (dragOverIdx !== idx) setDragOverIdx(idx);
+            return;
+          }
+          if (dragFromIdx === null || dragFromIdx === idx) return;
           e.preventDefault();
           e.dataTransfer.dropEffect = "move";
           if (dragOverIdx !== idx) setDragOverIdx(idx);
@@ -197,6 +250,12 @@ export default function InGameTeamCard({
           if (readOnly) return;
           e.preventDefault();
           e.stopPropagation();
+          const droppedHero = e.dataTransfer.getData("application/x-sim-hero");
+          if (droppedHero) {
+            onDropHero?.(idx, droppedHero);
+            setDragOverIdx(null);
+            return;
+          }
           const raw = e.dataTransfer.getData("text/plain");
           const from = dragFromIdx !== null ? dragFromIdx : Number(raw);
           if (!Number.isNaN(from) && from !== idx) {
@@ -245,11 +304,16 @@ export default function InGameTeamCard({
             isDropTarget
               ? `border-cyan-300 ring-2 ring-cyan-300/90 shadow-[0_0_16px_rgba(34,211,238,0.75)] scale-[1.06] ${rarityStyle?.cardBg || "bg-slate-800"}`
               : isSelected
-              ? `border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] scale-[1.03] ${rarityStyle?.cardBg || "bg-slate-900"}`
+              ? ingameFrame
+                ? // 인게임: 칸 자체 테두리만 금빛 강조 (사용자 2026-12-09 09:22Z)
+                  `border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] ${hero ? rarityStyle?.cardBg || "bg-slate-900" : "bg-[#9aa3c4]/15"}`
+                : `border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] scale-[1.03] ${rarityStyle?.cardBg || "bg-slate-900"}`
               : hero
               ? isDup
                 ? `border-red-400 ${rarityStyle?.cardBg || "bg-slate-900"}`
                 : `${rarityStyle?.border || "border-amber-300"} ${rarityStyle?.cardBg || "bg-slate-900"} hover:border-amber-200 cursor-grab active:cursor-grabbing`
+              : ingameFrame
+              ? "border-white/25 bg-[#9aa3c4]/15 hover:border-white/50 hover:bg-[#9aa3c4]/25"
               : "border-slate-500/40 border-dashed bg-slate-800/50 hover:border-amber-300/70 hover:bg-slate-700/60"
           }`}
           title={
@@ -262,35 +326,26 @@ export default function InGameTeamCard({
         >
           {hero ? (
             <>
-              {hero.image_path ? (
-                <img
-                  src={hero.image_path}
-                  alt={hero.name}
-                  className={`w-full ${imgHeight} object-cover object-top`}
-                />
-              ) : (
-                <div className={`w-full ${imgHeight} grid place-items-center text-[10px] font-bold text-white`}>
-                  {hero.name.slice(0, 2)}
-                </div>
-              )}
-
-              {roleStyle && (
-                <span
-                  className={`absolute bottom-[17px] left-0.5 w-3.5 h-3.5 rounded text-[8px] font-black grid place-items-center shadow ${roleStyle.bg}`}
-                >
-                  {roleStyle.icon}
-                </span>
-              )}
-
-              <span
-                className={`absolute bottom-[17px] right-0.5 px-0.5 rounded text-[8px] font-black shadow ${
-                  s.transcendence >= 6
-                    ? "bg-purple-600/95 text-fuchsia-100"
-                    : "bg-black/80 text-amber-300"
-                }`}
-              >
-                {s.transcendence}초
-              </span>
+              {/* 도감과 같은 영웅 아이콘: 크롭 사진 + 반짝이 + 역할형 + 초월 pill (사용자 2026-12-09) */}
+              <HeroIcon
+                name={hero.name}
+                role={hero.role}
+                rarityLabel={hero.rarity_label}
+                img={
+                  (slotFormId(hero, s.form) && heroPortraits?.form[slotFormId(hero, s.form)!]) ||
+                  heroPortraits?.hero[hero.id] ||
+                  hero.forms?.find((f) => f.form === s.form)?.image_path ||
+                  hero.image_path ||
+                  ""
+                }
+                transcendence={s.transcendence}
+                awakened={s.form === "각성"}
+                square={false}
+                pillSize="sm"
+                ingameBg={ingameHeroBg}
+                rarityCode={hero.rarity_code}
+                className={`w-full ${imgHeight}`}
+              />
 
               <span className="absolute top-0.5 right-0.5 px-0.5 rounded bg-black/75 text-[8px] font-bold text-amber-200">
                 {spd}
@@ -312,6 +367,8 @@ export default function InGameTeamCard({
                 <span className="text-[9px] font-black text-white truncate">{hero.name}</span>
               </div>
             </>
+          ) : ingameFrame ? (
+            <IngameEmptyMark />
           ) : (
             <div className="flex flex-col items-center gap-0.5 text-slate-400">
               <Plus className="w-3.5 h-3.5" />
@@ -319,6 +376,7 @@ export default function InGameTeamCard({
             </div>
           )}
         </button>
+
 
         {hero && onOpenHeroInfo && (
           <button
@@ -338,12 +396,67 @@ export default function InGameTeamCard({
     );
   };
 
+  const ingameBorder = isActive
+    ? "border-[#e8c77a] shadow-[0_0_18px_rgba(232,199,122,.45),inset_0_0_12px_rgba(232,199,122,.18)]"
+    : "border-[#a5a3c9]/80 shadow-[0_6px_20px_rgba(0,0,0,.35)]";
+
   return (
     <div
       onClick={onSelectTeam}
-      className={`rounded-2xl bg-gradient-to-b from-[#2b3042]/95 via-[#232736]/95 to-[#1b1e2b]/95 border p-2.5 text-white flex flex-col justify-between gap-2 cursor-pointer transition select-none shrink-0 ${cardWidth} ${borderClass}`}
+      className={
+        ingameFrame
+          ? `relative rounded-[16px] border-[1.5px] p-2.5 pt-3 text-white flex flex-col justify-between gap-2 cursor-pointer transition select-none shrink-0 ${cardWidth} ${ingameBorder}`
+          : `rounded-2xl bg-gradient-to-b from-[#2b3042]/95 via-[#232736]/95 to-[#1b1e2b]/95 border p-2.5 text-white flex flex-col justify-between gap-2 cursor-pointer transition select-none shrink-0 ${cardWidth} ${borderClass}`
+      }
+      style={
+        ingameFrame
+          ? {
+              background: isActive
+                ? "linear-gradient(180deg,rgba(78,74,70,.62) 0%,rgba(46,44,52,.72) 100%)"
+                : "linear-gradient(180deg,rgba(74,78,108,.55) 0%,rgba(40,43,64,.68) 100%)",
+              backdropFilter: "blur(2px)",
+            }
+          : undefined
+      }
     >
+      {/* 인게임 판 위·아래 가운데 ◆ (Atl_UI-PopUP_06_Sprite_3) */}
+      {ingameFrame && (
+        <>
+          <img
+            src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+            alt=""
+            aria-hidden="true"
+            className="absolute left-1/2 -translate-x-1/2 -top-[11px] w-5 h-5 pointer-events-none"
+          />
+          <img
+            src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+            alt=""
+            aria-hidden="true"
+            className="absolute left-1/2 -translate-x-1/2 -bottom-[11px] w-5 h-5 pointer-events-none rotate-180"
+          />
+        </>
+      )}
       {/* Top Bar */}
+      {ingameFrame ? (
+        <div className="relative h-3">
+          {/* 덱 이름 글씨는 뺌 (사용자 2026-12-09 08:29Z) — 되돌리기 버튼만 */}
+          {!readOnly && onResetTeam && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onResetTeam();
+              }}
+              title="팀 초기화"
+              className="absolute -right-4 -top-5 w-8 h-8 rounded-full grid place-items-center hover:brightness-125"
+              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_123.png") center / 100% 100% no-repeat' }}
+            >
+              {/* 되돌리기 = Atl_UI-Kit_01_Sprite_69, 원형 판 = Atl_UI-Kit_01_Sprite_123 */}
+              <img src="/sim-ui/Atl_UI-Kit_01_Sprite_69.png" alt="" className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="flex items-center justify-between gap-1 border-b border-white/10 pb-1.5">
         <div className="text-[11px] font-black tracking-wide text-slate-100 truncate">
           {team.teamLabel}
@@ -368,10 +481,11 @@ export default function InGameTeamCard({
           )}
         </div>
       </div>
+      )}
 
       {/* Main Body — Fixed Height so formation changes NEVER alter card size! */}
       <div className={`flex items-center justify-between gap-1.5 ${bodyHeight}`}>
-        <div className="flex items-center gap-1.5 h-full">
+        <div className={`flex items-center gap-1.5 h-full ${mirrored ? "flex-row-reverse" : ""}`}>
           <div className="flex flex-col items-center justify-center gap-1.5 h-full">
             {[...backSlots].reverse().map((entry) => renderSlotTile(entry))}
           </div>
@@ -382,8 +496,35 @@ export default function InGameTeamCard({
 
         {/* Right Column: Pet Portrait + ⚙ Detail | 2D Formation | 3-Star Skill Reserve */}
         <div className="flex flex-col items-center justify-evenly h-full shrink-0">
-          {/* Pet Tile with Portrait + ⚙ Settings Button */}
-          <div className="relative">
+          {/* 인게임: 속공 합계 알약 (날개 장화 = Atl_HUD_05_Sprite_27) */}
+          {ingameFrame && (
+            <span
+              className="inline-flex items-center gap-1 h-6 pl-1.5 pr-2.5 text-[12px] font-black text-white"
+              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
+            >
+              <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-5 h-5 object-contain" />
+              {totalSpeed}
+            </span>
+          )}
+          {/* Pet Tile with Portrait + ⚙ Settings Button (아래 펫 줄에서 끌어다 놓기 가능) */}
+          <div
+            className={`relative rounded-xl transition ${petDragOver ? "ring-2 ring-cyan-300 scale-[1.06]" : ""}`}
+            onDragOver={(e) => {
+              if (readOnly || !onDropPet || !e.dataTransfer.types.includes("application/x-sim-pet")) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              if (!petDragOver) setPetDragOver(true);
+            }}
+            onDragLeave={() => setPetDragOver(false)}
+            onDrop={(e) => {
+              const name = e.dataTransfer.getData("application/x-sim-pet");
+              setPetDragOver(false);
+              if (!name || readOnly) return;
+              e.preventDefault();
+              e.stopPropagation();
+              onDropPet?.(name);
+            }}
+          >
             <button
               type="button"
               disabled={readOnly}
@@ -393,7 +534,9 @@ export default function InGameTeamCard({
                 if (!readOnly) onSelectPetSlot?.();
               }}
               className={`relative ${petBoxSize} rounded-xl border-2 overflow-hidden flex flex-col items-center justify-center text-center transition ${
-                isActive && isPetSelected
+                isActive && isPetSelected && ingameFrame
+                  ? `border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] ${matchedPet ? "bg-gradient-to-b from-amber-300 via-amber-500 to-orange-700" : "bg-[#9aa3c4]/15"}`
+                  : isActive && isPetSelected
                   ? "border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] bg-slate-900"
                   : matchedPet
                   ? matchedPet.rarity === "전설"
@@ -403,6 +546,8 @@ export default function InGameTeamCard({
                     : matchedPet.rarity === "고급"
                     ? "border-emerald-300 bg-gradient-to-b from-emerald-400 via-emerald-600 to-green-800 hover:border-emerald-100"
                     : "border-slate-300 bg-gradient-to-b from-slate-200 via-slate-300 to-slate-500 hover:border-white"
+                  : ingameFrame
+                  ? "border-white/25 bg-[#9aa3c4]/15 hover:border-white/50"
                   : "border-slate-500/50 border-dashed bg-[#151824] hover:border-amber-300"
               }`}
               title={
@@ -413,11 +558,18 @@ export default function InGameTeamCard({
             >
               {matchedPet?.image_path ? (
                 <>
-                  <img
-                    src={matchedPet.image_path}
-                    alt={matchedPet.name}
-                    className="w-full h-[calc(100%-15px)] object-contain p-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
-                  />
+                  {/* 아래 선택 줄 펫 카드와 같은 크롭: 정사각 칸에서 1.3배 확대, 위쪽 기준 (사용자 2026-12-09 09:32Z) */}
+                  <div className="relative w-full h-[calc(100%-15px)] overflow-hidden">
+                    <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 h-full aspect-square">
+                      <img
+                        src={matchedPet.image_path}
+                        alt={matchedPet.name}
+                        className="absolute max-w-none drop-shadow-[0_2px_3px_rgba(0,0,0,.45)]"
+                        style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                        draggable={false}
+                      />
+                    </div>
+                  </div>
                   <span className="absolute top-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
                     {team.petSkillLevel}강
                   </span>
@@ -427,6 +579,8 @@ export default function InGameTeamCard({
                     </span>
                   </div>
                 </>
+              ) : ingameFrame ? (
+                <IngameEmptyMark pet />
               ) : (
                 <div className="p-1 flex flex-col items-center">
                   <PawPrint className="w-3.5 h-3.5 text-[#efcf8d]" />
@@ -462,10 +616,21 @@ export default function InGameTeamCard({
               onSelectTeam?.();
               if (!readOnly) onOpenFormationModal?.();
             }}
-            className={`${circleSize} rounded-full bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438] flex items-center justify-center transition disabled:cursor-default`}
+            className={`relative ${circleSize} rounded-full flex items-center justify-center transition disabled:cursor-default ${
+              ingameFrame
+                ? "bg-[#1d2236]/70 border border-transparent [border-bottom-color:rgba(255,255,255,.35)] [border-right-color:rgba(255,255,255,.35)] hover:brightness-125"
+                : "bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438]"
+            }`}
             title={`${team.formation} — 클릭하여 진형 변경`}
           >
-            <FormationDiamondSymbol front={front} back={back} size={compact ? "sm" : "md"} />
+            {ingameFrame && (
+              <>
+                {/* 원 안 보라빛 = Atl_TeamDeck_03_Sprite_13, 바깥 점 달린 원호 2개 = Atl_TeamDeck_01_Sprite_13 */}
+                <img src="/sim-ui/Atl_TeamDeck_03_Sprite_13.png" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover rounded-full opacity-70 pointer-events-none" />
+                <img src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png" alt="" aria-hidden="true" className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+              </>
+            )}
+            <FormationIcon formation={team.formation} mirrored={mirrored} variant="small" className="relative w-[80%] h-[80%]" />
           </button>
 
           {/* 3-Star Skill Reservation Circle */}
@@ -477,43 +642,36 @@ export default function InGameTeamCard({
               onSelectTeam?.();
               if (!readOnly) onOpenSkillReserveModal?.();
             }}
-            className={`${circleSize} rounded-full bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438] flex items-center justify-center transition disabled:cursor-default`}
+            className={`relative ${circleSize} rounded-full flex items-center justify-center transition disabled:cursor-default ${
+              ingameFrame
+                ? "bg-[#1d2236]/70 border border-transparent [border-bottom-color:rgba(255,255,255,.35)] [border-right-color:rgba(255,255,255,.35)] hover:brightness-125"
+                : "bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438]"
+            }`}
             title={`클릭하여 스킬 사전 예약 (${reservedCount}/3)`}
           >
-            <div className="relative w-8 h-8">
-              <span
-                className={`absolute top-0 right-0.5 text-sm leading-none transition ${
-                  reservedCount >= 1
-                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
-                    : "text-slate-600"
-                }`}
-              >
-                ✦
-              </span>
-              <span
-                className={`absolute top-2 left-0.5 text-sm leading-none transition ${
-                  reservedCount >= 2
-                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
-                    : "text-slate-600"
-                }`}
-              >
-                ✦
-              </span>
-              <span
-                className={`absolute bottom-0 right-1 text-sm leading-none transition ${
-                  reservedCount >= 3
-                    ? "text-amber-300 drop-shadow-[0_0_5px_rgba(251,191,36,0.9)]"
-                    : "text-slate-600"
-                }`}
-              >
-                ✦
-              </span>
-            </div>
+            {ingameFrame && (
+              <>
+                {/* 원 안 보라빛 = Atl_TeamDeck_03_Sprite_13, 바깥 점 달린 원호 2개 = Atl_TeamDeck_01_Sprite_13 */}
+                <img src="/sim-ui/Atl_TeamDeck_03_Sprite_13.png" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover rounded-full opacity-70 pointer-events-none" />
+                <img src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png" alt="" aria-hidden="true" className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+              </>
+            )}
+            {/* 인게임 예약 반짝이 그림: 예약 0~3개 (드라이브 Atl_TeamDeck_01_Reserve0~3) */}
+            <img
+              src={`/sim-ui/Atl_TeamDeck_01_Reserve${Math.min(3, reservedCount)}.png`}
+              alt={`스킬 예약 ${reservedCount}개`}
+              draggable={false}
+              className={`relative ${reservedCount >= 3 ? "w-[92%] h-[92%]" : "w-[66%] h-[66%]"} object-contain`}
+            />
           </button>
         </div>
       </div>
 
       {/* Bottom Bar */}
+      {ingameFrame ? (
+        // 진형 이름 알약은 뺌 (사용자 2026-12-09 08:29Z) — 진형은 오른쪽 원형 버튼으로 바꿈
+        <div className="h-1" />
+      ) : (
       <div className="pt-1 border-t border-white/10 flex items-center justify-between text-[9px]">
         <span className="text-slate-400 truncate max-w-[110px]">
           {team.formation.split(" (")[0]}
@@ -522,6 +680,7 @@ export default function InGameTeamCard({
           {readOnly ? "방어팀" : isActive ? "● 선택" : "선택"}
         </span>
       </div>
+      )}
     </div>
   );
 }

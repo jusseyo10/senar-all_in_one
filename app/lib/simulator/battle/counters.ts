@@ -30,12 +30,12 @@ export function installCounters(ctx: BattleContext): void {
       const res = ctx.applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false);
       ctx.activeEffectNotes?.push({
         kind: "debuff",
-        text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (실피해 ${res.hpLoss.toLocaleString()})`,
+        text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (받은 피해 ${res.received.toLocaleString()})`,
       });
       ctx.pushLog(
         "dot",
         `[수정 결정 폭발] ${target.spec.name}`,
-        `남은 피격 횟수를 다 채워 폭발 → ${fixedDmg.toLocaleString()} 고정 피해 (실피해 ${res.hpLoss.toLocaleString()}) · 이어서 스킬 쿨타임 증가 판정`,
+        `남은 피격 횟수를 다 채워 폭발 → ${fixedDmg.toLocaleString()} 고정 피해 (받은 피해 ${res.received.toLocaleString()}) · 이어서 스킬 쿨타임 증가 판정`,
         target
       );
       // 터질 때 쿨타임 증가 = 효과 사전 하위 부여 (값은 스킬에서 읽은 crystalCdIncSec 우선, 확률은 효과 적중·저항 반영)

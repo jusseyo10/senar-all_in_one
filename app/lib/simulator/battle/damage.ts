@@ -10,6 +10,7 @@ export function installDamage(ctx: BattleContext): void {
   ctx.triggerOnDirectDamageReceived = (
     attacker: UnitState | null,
     receiver: UnitState,
+    /** 실제 깎인 HP (보호막 흡수분 제외: 보호막에 막힌 피해는 빙극 회복 안 됨, 사용자 2026-12-09) */
     directDmgDealt: number,
     isDirectTarget: boolean
   ) => {
@@ -39,7 +40,7 @@ export function installDamage(ctx: BattleContext): void {
         const res = ctx.applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false);
         ctx.activeEffectNotes?.push({
           kind: "debuff",
-          text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
         });
       }
     }
@@ -63,7 +64,7 @@ export function installDamage(ctx: BattleContext): void {
         const res = ctx.applyDirectSingleHpDamage(shockCaster, receiver, hitRes.damage, false, false);
         ctx.activeEffectNotes?.push({
           kind: "debuff",
-          text: `[감전 추가 피해] ${receiver.spec.name}: ${hitRes.damage.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[감전 추가 피해] ${receiver.spec.name}: ${hitRes.damage.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
         });
       }
     }
@@ -85,7 +86,7 @@ export function installDamage(ctx: BattleContext): void {
         const res = ctx.applyDirectSingleHpDamage(fCaster, receiver, gDmg, false, false);
         ctx.activeEffectNotes?.push({
           kind: "debuff",
-          text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
         });
         if (res.survivalTriggered === "권능") ctx.activeEffectNotes?.push({ kind: "survival", text: `${receiver.spec.name}: 권능 발동` });
       }
@@ -107,7 +108,7 @@ export function installDamage(ctx: BattleContext): void {
         const res = ctx.applyDirectSingleHpDamage(bfCaster, receiver, bfDmg, true, false);
         ctx.activeEffectNotes?.push({
           kind: "debuff",
-          text: `[마력 역류 피해] ${receiver.spec.name}: ${bfDmg.toLocaleString()} (${backflows.length}개, 실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[마력 역류 피해] ${receiver.spec.name}: ${bfDmg.toLocaleString()} (${backflows.length}개, 받은 피해 ${res.received.toLocaleString()})`,
         });
       }
     }
@@ -125,7 +126,7 @@ export function installDamage(ctx: BattleContext): void {
         const res = ctx.applyDirectSingleHpDamage(fCaster, receiver, fDmg, false, false);
         ctx.activeEffectNotes?.push({
           kind: "debuff",
-          text: `[빙결 해제 피해] ${receiver.spec.name}: ${fDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[빙결 해제 피해] ${receiver.spec.name}: ${fDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
         });
         if (res.survivalTriggered === "권능") ctx.activeEffectNotes?.push({ kind: "survival", text: `${receiver.spec.name}: 권능 발동` });
       }
@@ -156,17 +157,17 @@ export function installDamage(ctx: BattleContext): void {
     isExecution: boolean,
     isFixedDamage: boolean,
     painBatch?: Map<string, number>
-  ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
-    if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0 };
+  ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
+    if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (target.nullifyHitsRemaining > 0) {
       target.nullifyHitsRemaining -= 1;
       ctx.consumeIndomitableOnBlockedHit(target);
-      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
+      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "피해 무효화" };
     }
     if (!isPenetrate && ctx.hasDamageImmunity(target, attacker?.spec.attackType)) {
       ctx.consumeIndomitableOnBlockedHit(target);
-      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
+      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "피해 면역" };
     }
     if (
       painBatch &&
@@ -175,7 +176,7 @@ export function installDamage(ctx: BattleContext): void {
       target.permanentMods.some((m) => m.stat === "pain_endurance")
     ) {
       painBatch.set(target.spec.unitId, (painBatch.get(target.spec.unitId) || 0) + Math.max(0, Math.floor(dmg)));
-      return { blocked: false, shieldAbsorbed: 0, hpLoss: 0 };
+      return { blocked: false, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     }
     const res = ctx.applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution);
     return { blocked: false, ...res };
@@ -253,7 +254,7 @@ export function installDamage(ctx: BattleContext): void {
           const k = `${u.spec.unitId}|${how}`;
           const e = sums.get(k) ?? { unit: u, life: lifeAtStart.get(u) ?? u.deathCount, how, from: new Set<string>(), dmg: 0, shield: 0, blocked: 0, surv: [] };
           e.from.add(from);
-          e.dmg += r.hpLoss;
+          e.dmg += r.received; // 받은 피해(초과분 포함, 사용자 2026-12-09)
           e.shield += r.shieldAbsorbed;
           if (r.blocked && e.unit.alive) e.blocked += 1;
           if (r.survivalTriggered && !e.surv.includes(r.survivalTriggered)) e.surv.push(r.survivalTriggered);
@@ -286,7 +287,7 @@ export function installDamage(ctx: BattleContext): void {
     isExecution: boolean,
     baseBreakdown?: Omit<
       DamageBreakdown,
-      "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered"
+      "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered"
     >,
     isFixedDamage = false,
     painBatch?: Map<string, number>
@@ -305,6 +306,7 @@ export function installDamage(ctx: BattleContext): void {
         ...baseBreakdown,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
+        receivedDamage: 0,
         survivalTriggered: "피해 무효화",
       };
     }
@@ -315,6 +317,7 @@ export function installDamage(ctx: BattleContext): void {
         ...baseBreakdown,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
+        receivedDamage: 0,
         survivalTriggered: "피해 면역",
       };
     }
@@ -359,13 +362,13 @@ export function installDamage(ctx: BattleContext): void {
               defender.spec.unitId,
               (painBatch.get(defender.spec.unitId) || 0) + Math.max(0, Math.floor(primaryDmg))
             );
-            return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: undefined };
+            return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: undefined };
           })()
         : ctx.applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
 
     if (res.hpLoss + res.shieldAbsorbed > 0) ctx.activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
-      ctx.triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
+      ctx.triggerOnDirectDamageReceived(attacker, defender, res.hpLoss, true);
     }
 
     // 3. Guard (방호) or Link (링크) 전이 피해: 이번 공격의 직접 타격이 모두 끝난 뒤 따로 정산 (사용자 2026-12-07)
@@ -385,7 +388,7 @@ export function installDamage(ctx: BattleContext): void {
           });
         }
         if (!gRes.blocked && guardian.alive) {
-          ctx.triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss + gRes.shieldAbsorbed, false);
+          ctx.triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss, false);
         }
       }, painBatch);
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
@@ -396,7 +399,7 @@ export function installDamage(ctx: BattleContext): void {
             const lRes = ctx.applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
             tally(ally, "링크", fromName, lRes);
             if (!lRes.blocked && ally.alive) {
-              ctx.triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss + lRes.shieldAbsorbed, false);
+              ctx.triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss, false);
             }
           }, painBatch);
         }
@@ -409,6 +412,7 @@ export function installDamage(ctx: BattleContext): void {
       linkSharedDamage: linkShared > 0 ? linkShared : undefined,
       shieldAbsorbed: res.shieldAbsorbed,
       finalHpLoss: res.hpLoss,
+      receivedDamage: res.received,
       survivalTriggered: res.survivalTriggered,
     };
   };
@@ -419,32 +423,32 @@ export function installDamage(ctx: BattleContext): void {
     dmg: number,
     isPenetrate: boolean,
     isExecution: boolean
-  ): { shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
-    if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0 };
+  ): { shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
+    if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0, received: 0 };
 
     // 생명력 고정: 피해 및 회복 차단
     if (defender.fifoMods.some((m) => m.stat === "hp_lock")) {
-      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "생명력 고정" };
+      return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "생명력 고정" };
     }
 
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
       ctx.consumeIndomitableOnBlockedHit(defender);
-      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
+      return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "피해 무효화" };
     }
 
     // Damage immunity (turn-based all/physical/magic, ignored by penetrate!)
     if (!isPenetrate && ctx.hasDamageImmunity(defender, attacker?.spec.attackType)) {
       ctx.consumeIndomitableOnBlockedHit(defender);
-      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
+      return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "피해 면역" };
     }
 
     // Indomitable active state at 1 HP: consumes 1 hit count per incoming hit! (Execution pierces indomitable)
     if (!isExecution && defender.indomitableHitsRemaining > 0 && defender.hp <= 1) {
       defender.indomitableHitsRemaining -= 1;
       if (defender.indomitableHitsRemaining > 0) {
-        return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: `불굴(${defender.indomitableHitsRemaining}회 남음)` };
+        return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: `불굴(${defender.indomitableHitsRemaining}회 남음)` };
       }
       // When hits drop to 0, subsequent check below may kill if lethal!
     }
@@ -459,6 +463,9 @@ export function installDamage(ctx: BattleContext): void {
       remaining = Math.min(remaining, Math.floor(defender.maxHp * blessing));
     }
 
+    // 받은 피해(초과분 포함, 사용자 2026-12-09): 축복 상한까지 적용한 뒤 보호막·HP 로 들어온 피해 전체.
+    // 표시·로그 합계·통계(가한/받은 피해, PVE 점수)는 이 값. hpLoss 는 실제로 깎인 HP (흡혈 등은 그대로 hpLoss 기준)
+    const received = remaining;
     let shieldAbsorbed = 0;
     if (defender.shield > 0 && remaining > 0) {
       shieldAbsorbed = Math.min(defender.shield, remaining);
@@ -471,7 +478,7 @@ export function installDamage(ctx: BattleContext): void {
     }
 
     if (remaining <= 0) {
-      return { shieldAbsorbed, hpLoss: 0 };
+      return { shieldAbsorbed, hpLoss: 0, received };
     }
 
     const prevHp = defender.hp;
@@ -503,10 +510,10 @@ export function installDamage(ctx: BattleContext): void {
         defender.hp = 1;
         ctx.hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         checkSleepWakeup(hpLoss);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: "권능 유지" };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "권능 유지" };
       }
 
       // Check 불사 active already (Execution pierces immortality)
@@ -514,10 +521,10 @@ export function installDamage(ctx: BattleContext): void {
         defender.hp = 1;
         ctx.hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         checkSleepWakeup(hpLoss);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: `불사(${defender.immortalityTurnsRemaining}턴)` };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: `불사(${defender.immortalityTurnsRemaining}턴)` };
       }
 
       // Check 불굴 if not yet depleted (Execution pierces indomitable)
@@ -525,10 +532,10 @@ export function installDamage(ctx: BattleContext): void {
         defender.hp = 1;
         ctx.hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         checkSleepWakeup(hpLoss);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: `불굴 유지` };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: `불굴 유지` };
       }
 
       // Survival priority strictly: 권능 -> 부활 -> 불사 -> 불굴
@@ -542,8 +549,8 @@ export function installDamage(ctx: BattleContext): void {
         defender.hp = 1;
         ctx.hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         checkSleepWakeup(hpLoss);
 
         // 스킬로 받은 권능(reviveWithAuthority 등)은 생존 칸이 없을 수 있음 → 보호막 없음
@@ -578,7 +585,7 @@ export function installDamage(ctx: BattleContext): void {
           ctx.watch?.emit({ type: "authority", unit: defender });
         };
         ctx.scheduleSurvival(defender, "authority", emit);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: "권능" };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "권능" };
       }
 
       // 2. 부활 (revive): 영멸 보유 시 발동 불가, 부활 발동도 처치/사망 1회로 카운트
@@ -587,8 +594,8 @@ export function installDamage(ctx: BattleContext): void {
         defender.deathCount += 1;
         const rev = defender.spec.survival.revive!;
         const hpLoss = Math.max(0, prevHp);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         defender.alive = false;
         defender.hp = 0;
         ctx.wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
@@ -614,7 +621,7 @@ export function installDamage(ctx: BattleContext): void {
           ctx.watch?.emit({ type: "revive", unit: defender });
         };
         ctx.scheduleSurvival(defender, "revive", emit);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "부활" };
       }
 
       // 3. 불사 (영멸에 막힘). 처형으로 죽어도 새로 발동할 수 있다 (사용자 규칙 2026-12-05: 처형도 부활·불사·불굴로 생존,
@@ -627,8 +634,8 @@ export function installDamage(ctx: BattleContext): void {
           (defender as UnitState & { _immortalityUsed?: boolean })._immortalityUsed = true;
           defender.deathCount += 1;
           const hpLoss = Math.max(0, prevHp);
-          if (attacker) attacker.totalDamageDealt += hpLoss;
-          defender.totalDamageTaken += hpLoss;
+          if (attacker) attacker.totalDamageDealt += remaining;
+          defender.totalDamageTaken += remaining;
           defender.alive = false;
           defender.hp = 0;
           ctx.wipeOnDeath(defender);
@@ -653,22 +660,22 @@ export function installDamage(ctx: BattleContext): void {
             ctx.watch?.emit({ type: "immortal", unit: defender });
           };
           ctx.scheduleSurvival(defender, "immortality", emit);
-          return { shieldAbsorbed, hpLoss, survivalTriggered: "불사" };
+          return { shieldAbsorbed, hpLoss, received, survivalTriggered: "불사" };
         }
       }
 
       // 4. 불굴 (indomitable, pierced by execution & blocked by eternal_death)
       if (!hasEternalDeath && defender.spec.survival.indomitable && !(defender as UnitState & { _indomUsed?: boolean })._indomUsed) {
         const hpLoss = Math.max(0, prevHp);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         ctx.wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
         ctx.basicQueueOnDeath(defender);
         ctx.applyDeathAwakeningLoss(defender);
         ctx.emitSelfDeath(defender);
         const emit = ctx.activateIndomitable(defender);
         ctx.scheduleSurvival(defender, "indomitable", emit);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: "불굴" };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "불굴" };
       }
 
       // Actual Death
@@ -683,10 +690,10 @@ export function installDamage(ctx: BattleContext): void {
       ctx.basicQueueOnDeath(defender);
       ctx.applyDeathAwakeningLoss(defender);
       if (attacker) {
-        attacker.totalDamageDealt += prevHp;
+        attacker.totalDamageDealt += remaining;
         attacker.kills += 1;
       }
-      defender.totalDamageTaken += prevHp;
+      defender.totalDamageTaken += remaining;
       const emit = () => {
         ctx.pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         ctx.checkSurvivorCamouflageStrip(defender.spec.side);
@@ -696,7 +703,7 @@ export function installDamage(ctx: BattleContext): void {
       };
       if (ctx.queue.activeStackQueue) ctx.queue.activeStackQueue.push({ unit: defender, run: emit });
       else emit();
-      return { shieldAbsorbed, hpLoss: prevHp, survivalTriggered: "사망" };
+      return { shieldAbsorbed, hpLoss: prevHp, received, survivalTriggered: "사망" };
     }
 
     // Normal non-lethal HP loss
@@ -705,7 +712,7 @@ export function installDamage(ctx: BattleContext): void {
     if (attacker) attacker.totalDamageDealt += remaining;
     defender.totalDamageTaken += remaining;
     checkSleepWakeup(remaining);
-    return { shieldAbsorbed, hpLoss: remaining };
+    return { shieldAbsorbed, hpLoss: remaining, received };
   };
 
   ctx.applyDirectFixedDamage = (

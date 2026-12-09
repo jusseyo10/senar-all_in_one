@@ -31,6 +31,7 @@ import {
   GuideTeamConfig,
   sortRingFamiliesOfficial,
 } from "@/lib/guideCatalog";
+import { HeroPortraitImg } from "@/components/heroes/HeroIcon";
 
 interface CachedHeroForm {
   form: string;
@@ -621,11 +622,7 @@ export default function HeroInfoModal({
               className={`relative w-[68px] h-[68px] rounded-lg border-[1.5px] overflow-hidden shrink-0 shadow-md ${rarityStyle.cardBg} ${rarityStyle.border}`}
             >
               {hero.image_path ? (
-                <img
-                  src={hero.image_path}
-                  alt={hero.name}
-                  className="w-full h-full object-cover object-top"
-                />
+                <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt={hero.name} className="w-full h-full object-cover" />
               ) : (
                 <div className="w-full h-full grid place-items-center text-sm font-bold">
                   {hero.name}
@@ -896,11 +893,7 @@ export default function HeroInfoModal({
                   }`}
                 >
                   {hero.image_path ? (
-                    <img
-                      src={hero.image_path}
-                      alt={`${hero.name} 전용장비`}
-                      className="w-full h-full object-cover object-top"
-                    />
+                    <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt={`${hero.name} 전용장비`} className="w-full h-full object-cover" />
                   ) : (
                     <div className="w-full h-full grid place-items-center text-[10px] font-bold">
                       {hero.name}
@@ -1163,7 +1156,7 @@ export default function HeroInfoModal({
             <div className="p-3 bg-[#1e1b18] border-b border-white/10 flex items-start gap-3">
               <div className="relative w-16 h-16 rounded-md border-[1.5px] border-rose-300 bg-gradient-to-b from-rose-500/65 via-pink-700/75 to-rose-950 overflow-hidden shrink-0">
                 {hero.image_path && (
-                  <img src={hero.image_path} alt="" className="w-full h-full object-cover object-top" />
+                  <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt="" className="w-full h-full object-cover" />
                 )}
                 <div className="absolute inset-x-0 bottom-0 bg-black/85 text-center text-[9px] font-bold text-rose-100">
                   {hero.name}

@@ -295,7 +295,7 @@ export function computeSingleHitDamage(params: {
   isWeak: boolean;
   isBlock: boolean;
   isMiss: boolean;
-  breakdown: Omit<DamageBreakdown, "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered">;
+  breakdown: Omit<DamageBreakdown, "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered">;
 } {
   const {
     attacker,

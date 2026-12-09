@@ -3,7 +3,7 @@
 import { QueueLanes } from "./QueueLanes";
 import { EffectGlossaryContext } from "./effectTooltip";
 import { BuffBadge, BuffBadgeLegend, PetBadge } from "./BuffBadge";
-import { splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
+import { buffBadgeText, splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -30,9 +30,10 @@ import {
 } from "lucide-react";
 import HeroInfoModal from "@/components/heroes/HeroInfoModal";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
-import InGameTeamCard, { getHeroRarityBg } from "@/components/decks/InGameTeamCard";
+import InGameTeamCard from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
+import HeroIcon, { HERO_ROLE_ICONS, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber from "@/components/simulator/BattleTimelineScrubber";
 import SkillDetailPopover from "@/components/simulator/SkillDetailPopover";
@@ -171,6 +172,8 @@ export default function SimulatorWorkspace({
   pets: PetItem[];
 }) {
   const [simCatalog, setSimCatalog] = useState<SimCatalog | null>(null);
+  // 덱 편성 영웅 선택 카드용 도감 크롭 초상화
+  const heroPortraits = useHeroPortraits();
   const [savedDecks, setSavedDecks] = useState<RawDeckRow[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
   const [catalogError, setCatalogError] = useState<string>("");
@@ -293,9 +296,12 @@ export default function SimulatorWorkspace({
   const [showLoadoutEditor, setShowLoadoutEditor] = useState<boolean>(false);
   const [quickAssignQuery, setQuickAssignQuery] = useState<string>("");
   const [petAssignQuery, setPetAssignQuery] = useState<string>("");
-  const [showDeckBrowser, setShowDeckBrowser] = useState<boolean>(true);
-  const [deckBrowserTab, setDeckBrowserTab] = useState<"gw" | "arena" | "total_war" | "all">("gw");
   const [deckSearchQuery, setDeckSearchQuery] = useState<string>("");
+  // 편성 판 옆 빠른 덱 고르기 (사용자 2026-12-09): 아군 = 덱 프리셋, 적군 = 길드전 방어팀 → 카운터
+  const [heroStripH, setHeroStripH] = useState<number | null>(null);
+  const [quickAllyType, setQuickAllyType] = useState<"all" | "길드전" | "결투장" | "총력전">("all");
+  const [quickAllyQuery, setQuickAllyQuery] = useState<string>("");
+  const [quickDefQuery, setQuickDefQuery] = useState<string>("");
   const [selectedDefenseDeckId, setSelectedDefenseDeckId] = useState<string>("");
   const [selectedCounterDeckId, setSelectedCounterDeckId] = useState<string>("");
 
@@ -303,6 +309,8 @@ export default function SimulatorWorkspace({
   const [infoTarget, setInfoTarget] = useState<{ side: "ally" | "enemy"; slotIdx: number } | null>(null);
   const [formationModalSide, setFormationModalSide] = useState<"ally" | "enemy" | null>(null);
   const [skillModalSide, setSkillModalSide] = useState<"ally" | "enemy" | null>(null);
+  // 예약 순서 줄에서 누른 스킬의 설명 창
+  const [reserveSkillInfo, setReserveSkillInfo] = useState<{ side: "ally" | "enemy"; idx: number } | null>(null);
   const [petModalSide, setPetModalSide] = useState<"ally" | "enemy" | null>(null);
 
   // Results State
@@ -614,20 +622,26 @@ export default function SimulatorWorkspace({
 
   const handleAssignHeroToSelected = (heroId: string) => {
     if (selectedSlotIdx === null) return;
-    const maxAllowed = activeSide === "ally" ? allyMaxSize : enemyMaxSize;
+    assignHeroToSlot(activeSide, selectedSlotIdx, heroId);
+  };
+
+  // 아래 선택 줄에서 끌어다 놓기·클릭 공용 (사용자 2026-12-09 08:40Z: 드래그로 편성)
+  const assignHeroToSlot = (side: "ally" | "enemy", slotIdx: number, heroId: string) => {
+    const maxAllowed = side === "ally" ? allyMaxSize : enemyMaxSize;
     const targetHero = heroMap.get(heroId);
     if (!targetHero) return;
 
-    const currentTeam = activeSide === "ally" ? allyTeam : enemyTeam;
+    const currentTeam = side === "ally" ? allyTeam : enemyTeam;
+    if (currentTeam.slots[slotIdx]?.heroId === heroId) return;
     const currentAssigned = currentTeam.slots.filter(
-      (s, i) => i !== selectedSlotIdx && Boolean(s.heroId),
+      (s, i) => i !== slotIdx && Boolean(s.heroId) && s.heroId !== heroId,
     ).length;
-    if (!currentTeam.slots[selectedSlotIdx]?.heroId && currentAssigned >= maxAllowed) {
+    if (!currentTeam.slots[slotIdx]?.heroId && currentAssigned >= maxAllowed) {
       return;
     }
 
     const nextSlots = currentTeam.slots.map((s, i) => {
-      if (i === selectedSlotIdx) {
+      if (i === slotIdx) {
         const defaultGear = makeDefaultSlotGear();
         let nextSlot: GuideHeroSlot = {
           ...s,
@@ -649,13 +663,13 @@ export default function SimulatorWorkspace({
       return s;
     });
 
-    updateSideTeam(activeSide, (team) => ({ ...team, slots: nextSlots }));
+    updateSideTeam(side, (team) => ({ ...team, slots: nextSlots }));
 
     // Smart auto-focus: jump to lowest-index empty slot (0 -> maxAllowed - 1)
+    setActiveSide(side);
+    setIsPetSelected(false);
     const nextEmptyIdx = nextSlots.findIndex((s, i) => i < maxAllowed && !s.heroId);
-    if (nextEmptyIdx >= 0) {
-      setSelectedSlotIdx(nextEmptyIdx);
-    }
+    setSelectedSlotIdx(nextEmptyIdx >= 0 ? nextEmptyIdx : slotIdx);
   };
 
   const handleMoveOrSwapSlot = (side: "ally" | "enemy", fromIdx: number, toIdx: number) => {
@@ -995,25 +1009,6 @@ export default function SimulatorWorkspace({
     return map;
   }, [savedDecks]);
 
-  const filteredGwDefenseDecks = useMemo(() => {
-    const q = deckSearchQuery.trim();
-    return savedDecks.filter((d) => {
-      if (!(d.content_type === "길드전" && d.role_kind === "defense")) return false;
-      if (!q) return true;
-      return deckMatchesQuery(d, q);
-    });
-  }, [savedDecks, deckSearchQuery, heroMap, exactHeroOrPetMatch]);
-
-  const filteredOtherDecks = useMemo(() => {
-    const q = deckSearchQuery.trim();
-    return savedDecks.filter((d) => {
-      if (deckBrowserTab === "arena" && d.content_type !== "결투장") return false;
-      if (deckBrowserTab === "total_war" && d.content_type !== "총력전") return false;
-      if (deckBrowserTab === "gw" && d.content_type !== "길드전") return false;
-      return deckMatchesQuery(d, q);
-    });
-  }, [savedDecks, deckBrowserTab, deckSearchQuery, heroMap]);
-
   // Filtered hero & pet quick-assign lists (exact same order as 도감·스탯 DB `compareHeroes`)
   const quickAssignHeroes = useMemo(() => {
     const q = quickAssignQuery.trim().toLowerCase();
@@ -1031,7 +1026,14 @@ export default function SimulatorWorkspace({
 
   const quickAssignPets = useMemo(() => {
     const q = petAssignQuery.trim().toLowerCase();
-    return pets.filter((p) => !q || p.name.toLowerCase().includes(q));
+    // 선택 가능한 펫 = 전설 펫만, 믹·에리·더지 제외 (사용자 2026-12-09)
+    const EXCLUDED_PETS = new Set(["믹", "에리", "더지"]);
+    return pets.filter(
+      (p) =>
+        p.rarity === "전설" &&
+        !EXCLUDED_PETS.has(p.name) &&
+        (!q || p.name.toLowerCase().includes(q)),
+    );
   }, [pets, petAssignQuery]);
 
   const turnHierarchy = useMemo(() => {
@@ -1093,7 +1095,27 @@ export default function SimulatorWorkspace({
   const enemyCount = getHeroCount(enemyTeam);
   const canSimulate = Boolean(compiledPair) && !loadingCatalog;
 
+  // 아래 선택 줄 탭(영웅/펫)·역할형 필터 — 인게임 하단 형태
+  const [pickerTab, setPickerTab] = useState<"hero" | "pet">("hero");
+  const [pickerRole, setPickerRole] = useState<string>("");
+  const [pickerFilterOpen, setPickerFilterOpen] = useState<boolean>(false);
+  useEffect(() => {
+    setPickerTab(isPetSelected ? "pet" : "hero");
+  }, [isPetSelected]);
   const heroStripRef = useRef<HTMLDivElement | null>(null);
+  // 영웅 줄(스크롤바 포함) 높이를 재서 펫 탭에서도 같은 높이 유지
+  useEffect(() => {
+    const el = heroStripRef.current?.parentElement;
+    if (!el || pickerTab !== "hero") return;
+    const measure = () => {
+      const h = el.offsetHeight;
+      if (h > 0) setHeroStripH((prev) => (prev === h ? prev : h));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pickerTab, workspaceTab]);
   const petStripRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -1118,7 +1140,7 @@ export default function SimulatorWorkspace({
         el.removeEventListener("wheel", onWheel);
       }
     };
-  }, [workspaceTab]);
+  }, [workspaceTab, pickerTab]);
 
   return (
     <div className="space-y-5">
@@ -1336,14 +1358,6 @@ export default function SimulatorWorkspace({
                 임시 3v3 디버그 란 (5개 조합 · 10매치업)
                 {showDebugArena ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
-              <button
-                type="button"
-                onClick={() => setShowDeckBrowser((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-bold text-indigo-800 transition"
-              >
-                {showDeckBrowser ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                저장된 덱 · 길드전 방어덱 & 카운터 목록 ({savedDecks.length}개)
-              </button>
             </div>
 
             <button
@@ -1516,11 +1530,7 @@ export default function SimulatorWorkspace({
                             {m.side === "ally" ? "아군" : "적군"}
                           </span>
                           {m.imagePath && (
-                            <img
-                              src={m.imagePath}
-                              alt={m.name}
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200"
-                            />
+                            <UnitPortraitImg imagePath={m.imagePath} alt={m.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200" />
                           )}
                           <span className="font-bold text-slate-800">{m.name}</span>
                         </td>
@@ -2236,11 +2246,7 @@ export default function SimulatorWorkspace({
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="flex items-center gap-1.5 min-w-0">
                                         {u.imagePath && (
-                                          <img
-                                            src={u.imagePath}
-                                            alt={u.name}
-                                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
-                                          />
+                                          <UnitPortraitImg imagePath={u.imagePath} alt={u.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0" />
                                         )}
                                         <span className="text-xs font-bold text-slate-900 truncate">
                                           {u.name} ({u.row === "front" ? "전" : "후"})
@@ -2513,8 +2519,7 @@ export default function SimulatorWorkspace({
                                                       : "bg-rose-50 text-rose-800 border-rose-200"
                                                   }`}
                                                 >
-                                                  {fb.label}
-                                                  {fb.valueText ? ` ${fb.valueText}` : ""}
+                                                  {buffBadgeText(fb.label, fb.valueText, false)}
                                                 </span>
                                               ),
                                             )}
@@ -2642,8 +2647,13 @@ export default function SimulatorWorkspace({
 
                           <div className="text-right font-mono">
                             <div className="font-bold text-rose-700">
-                              실피해 {bd.finalHpLoss.toLocaleString()}
+                              받은 피해 {(bd.receivedDamage ?? bd.finalHpLoss + bd.shieldAbsorbed).toLocaleString()}
                             </div>
+                            {(bd.receivedDamage ?? 0) > bd.finalHpLoss + bd.shieldAbsorbed && (
+                              <div className="text-[11px] text-slate-500">
+                                실제 HP 감소 {bd.finalHpLoss.toLocaleString()} (초과 {(bd.receivedDamage - bd.finalHpLoss - bd.shieldAbsorbed).toLocaleString()})
+                              </div>
+                            )}
                             {(bd.shieldAbsorbed > 0 || bd.linkSharedDamage) && (
                               <div className="text-[11px] text-slate-500">
                                 {bd.shieldAbsorbed > 0 ? `보호막 ${bd.shieldAbsorbed} ` : ""}
@@ -2673,8 +2683,50 @@ export default function SimulatorWorkspace({
         <>
           {/* 1. Side-by-Side In-Game Formation Boards + Quick Reserve Swap */}
       {/* 2. Side-by-Side In-Game Formation Boards + Quick Reserve Swap */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-        {(["ally", "enemy"] as const).map((side) => {
+      {/* 인게임 연습 전투 편성 화면 재현: 남색 배경(Tex_BGA01)·흐린 원 무늬·가운데 VS + 파랑/빨강 빛 (사용자 2026-12-09) */}
+      <div
+        className="relative overflow-hidden rounded-2xl border border-[#3a4160] grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)] gap-3 xl:gap-0 items-stretch p-2"
+        style={{
+          background:
+            'radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.55) 0%, rgba(20,24,40,0) 60%), url("/sim-ui/Tex_BGA01.png") center / cover no-repeat, linear-gradient(180deg,#262c42 0%,#1a1e2e 100%)',
+        }}
+      >
+        <img
+          src="/sim-ui/Tex_Circle_ArenaLoading01.png"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute left-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen"
+        />
+        <img
+          src="/sim-ui/Tex_Circle_ArenaLoading01.png"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute right-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen"
+        />
+        {(["ally", "VS", "enemy"] as const).map((sideOrVs) => {
+          if (sideOrVs === "VS") {
+            return (
+              <div key="vs" className="hidden xl:block relative pointer-events-none">
+                {/* VS 뒤 파랑(왼쪽)·빨강(오른쪽) 빛 = Atl_Arena_HUD_01_Sprite_3/_4, VS = Atl_Arena_Result_01_Sprite_4 */}
+                <img
+                  src="/sim-ui/Atl_Arena_HUD_01_Sprite_3.png"
+                  alt=""
+                  className="absolute right-1/2 top-1/2 -translate-y-1/2 w-[230px] h-[64px] opacity-95 mix-blend-screen"
+                />
+                <img
+                  src="/sim-ui/Atl_Arena_HUD_01_Sprite_4.png"
+                  alt=""
+                  className="absolute left-1/2 top-1/2 -translate-y-1/2 w-[230px] h-[64px] opacity-95 mix-blend-screen"
+                />
+                <img
+                  src="/sim-ui/Atl_Arena_Result_01_Sprite_4.png"
+                  alt="VS"
+                  className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[104px] max-w-none drop-shadow-[0_0_18px_rgba(255,214,120,.55)]"
+                />
+              </div>
+            );
+          }
+          const side = sideOrVs;
           const team = side === "ally" ? allyTeam : enemyTeam;
           const isSideActive = activeSide === side;
           const compiledSide =
@@ -2691,52 +2743,46 @@ export default function SimulatorWorkspace({
           return (
             <div
               key={side}
-              className={`xl:col-span-6 panel-card p-4 space-y-3 border-2 transition ${
-                isSideActive
-                  ? side === "ally"
-                    ? "border-amber-400"
-                    : "border-sky-400"
-                  : "border-transparent"
-              }`}
+              className="relative z-[1] p-3 space-y-3 rounded-xl transition"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <span
                     className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
                       side === "ally"
-                        ? "bg-amber-100 text-amber-800"
-                        : "bg-sky-100 text-sky-800"
+                        ? "bg-sky-500/25 text-sky-100 border border-sky-300/40"
+                        : "bg-rose-500/25 text-rose-100 border border-rose-300/40"
                     }`}
                   >
                     {side === "ally" ? "아군 (공격)" : "적군 (방어)"} · {curCount}/{maxS}명
                   </span>
-                  <span className="text-sm font-bold text-slate-800 truncate max-w-[260px]">
-                    {team.teamLabel}
-                  </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {compiledSide && (
-                    <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg">
-                      팀 속공 {compiledSide.totalSpeed}
-                    </span>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
                       setActiveSide(side);
                       setWorkspaceTab("gear");
                     }}
-                    className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700"
+                    className="px-2.5 py-1 rounded-lg border border-white/20 bg-black/25 hover:bg-white/10 text-xs font-semibold text-slate-100"
                   >
                     장비·세부 편집 →
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-col md:flex-row gap-4 items-center md:items-start">
+              {/* 아군 카드는 오른쪽(가운데 쪽), 적군 카드는 왼쪽(가운데 쪽)에 두고 적군은 좌우 대칭 → 마주보기 (사용자 2026-12-09) */}
+              <div
+                className={`flex flex-col gap-4 items-center md:items-start ${
+                  side === "ally" ? "md:flex-row-reverse" : "md:flex-row"
+                }`}
+              >
                 <div className="shrink-0">
                   <InGameTeamCard
+                    ingameHeroBg
+                    ingameFrame
+                    mirrored={side === "enemy"}
                     team={team}
                     teamSize={maxS <= 3 ? 3 : 5}
                     heroes={heroes}
@@ -2759,6 +2805,11 @@ export default function SimulatorWorkspace({
                       }));
                     }}
                     onMoveOrSwapSlot={(from, to) => handleMoveOrSwapSlot(side, from, to)}
+                    onDropHero={(idx, heroId) => assignHeroToSlot(side, idx, heroId)}
+                    onDropPet={(petName) => {
+                      setActiveSide(side);
+                      updateSideTeam(side, (t) => ({ ...t, petName }));
+                    }}
                     onSelectPetSlot={() => {
                       setActiveSide(side);
                       setIsPetSelected(true);
@@ -2768,53 +2819,253 @@ export default function SimulatorWorkspace({
                     onOpenFormationModal={() => setFormationModalSide(side)}
                     onOpenSkillReserveModal={() => setSkillModalSide(side)}
                     onResetTeam={() =>
-                      updateSideTeam(side, () =>
-                        makeDefaultTeam(0, side === "ally" ? "아군 (공격팀)" : "적군 (방어팀)", maxS <= 3 ? 3 : 5)
-                      )
+                      // 초기화해도 진형은 그대로 (사용자 2026-12-09 08:53Z)
+                      updateSideTeam(side, (cur) => {
+                        const fresh = makeDefaultTeam(0, side === "ally" ? "아군 (공격팀)" : "적군 (방어팀)", maxS <= 3 ? 3 : 5);
+                        const { front } = formationCounts(cur.formation);
+                        return {
+                          ...fresh,
+                          formation: cur.formation,
+                          slots: fresh.slots.map((sl, i) => ({ ...sl, position: i < front ? "전열" : "후열" })),
+                        };
+                      })
                     }
                   />
                 </div>
 
                 {/* Reserve Swapper + Active Team Summary */}
-                <div className="flex-1 w-full space-y-3">
+                <div className="flex-1 w-full min-w-0 space-y-3">
                   {/* Skill reservation summary */}
-                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5">
+                  <div className="rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-700">예약 스킬 순서 (최대 3개)</span>
+                      <span className="text-xs font-bold text-slate-100">예약 스킬 순서 (최대 3개)</span>
                       <button
                         type="button"
                         onClick={() => setSkillModalSide(side)}
-                        className="text-xs font-semibold text-indigo-600 hover:underline"
+                        className="text-xs font-semibold text-[#efcf8d] hover:underline"
                       >
                         순서 변경
                       </button>
                     </div>
                     {team.reservedSkills.length > 0 ? (
+                      // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명 (사용자 2026-12-09)
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {team.reservedSkills.map((rs, idx) => (
-                          <span
-                            key={`${rs.skillId}_${idx}`}
-                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-800"
-                          >
-                            <span className="w-4 h-4 rounded-full bg-amber-500 text-white text-[11px] font-bold grid place-items-center">
-                              {idx + 1}
-                            </span>
-                            {rs.heroId && heroMap.get(rs.heroId)?.name
-                              ? `${heroMap.get(rs.heroId)!.name}: `
-                              : ""}
-                            {rs.skillName}
-                          </span>
-                        ))}
+                        {team.reservedSkills.map((rs, idx) => {
+                          const rHero = rs.heroId ? heroMap.get(rs.heroId) : undefined;
+                          const rSkill = rHero?.skills?.find((sk) => sk.id === rs.skillId);
+                          const icon = rs.iconPath || rSkill?.icon_path || null;
+                          return (
+                            <React.Fragment key={`${rs.skillId}_${idx}`}>
+                              {idx > 0 && (
+                                <ChevronRight className="w-5 h-5 text-amber-500 shrink-0" strokeWidth={3} />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setReserveSkillInfo({ side, idx })}
+                                title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName} — 눌러서 스킬 설명`}
+                                className="relative flex flex-col items-center gap-0.5 group"
+                              >
+                                <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition">
+                                  {icon ? (
+                                    <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" />
+                                  ) : (
+                                    <span className="w-full h-full grid place-items-center text-[9px] font-bold text-white p-0.5 text-center">
+                                      {rs.skillName.slice(0, 4)}
+                                    </span>
+                                  )}
+                                  <span className="absolute top-0 left-0 w-4 h-4 rounded-br-md bg-amber-500 text-white text-[10px] font-black grid place-items-center">
+                                    {idx + 1}
+                                  </span>
+                                </span>
+                                <span className="text-[10px] font-bold text-slate-200 max-w-[64px] truncate">
+                                  {rHero?.name ?? ""}
+                                </span>
+                              </button>
+                            </React.Fragment>
+                          );
+                        })}
                       </div>
                     ) : (
-                      <p className="text-xs text-slate-500">예약 없음 (AI 우선순위로 자동 발동)</p>
+                      <p className="text-xs text-slate-400">예약 없음 (AI 우선순위로 자동 발동)</p>
                     )}
                   </div>
 
+                  {/* 빠른 덱 고르기: 아군 = 저장 덱 프리셋, 적군 = 길드전 방어팀 → 카운터 (사용자 2026-12-09) */}
+                  {(() => {
+                    const deckFaces = (d: RawDeckRow) =>
+                      hydrateDeckFirstTeam(d)
+                        .slots.filter((sl) => Boolean(sl.heroId))
+                        .map((sl) => {
+                          const hm = heroMap.get(sl.heroId);
+                          if (!hm) return null;
+                          return (
+                            <img
+                              key={`${d.id}-${sl.slot}`}
+                              src={heroPortraitSrc(heroPortraits, hm.id, hm.image_path)}
+                              alt={hm.name}
+                              title={hm.name}
+                              className="w-7 h-7 rounded-md object-cover border border-white/20 bg-[#2a2f45]"
+                            />
+                          );
+                        });
+                    const boxCls =
+                      "rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-2 backdrop-blur-[2px]";
+                    const searchBox = (val: string, set: (v: string) => void, ph: string) => (
+                      <div className="relative w-36">
+                        <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1.5" />
+                        <input
+                          type="text"
+                          value={val}
+                          onChange={(e) => set(e.target.value)}
+                          placeholder={ph}
+                          className="w-full pl-6 pr-2 py-0.5 rounded-md bg-black/30 border border-white/15 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#efcf8d]/70"
+                        />
+                      </div>
+                    );
+                    if (side === "ally") {
+                      const q = quickAllyQuery.trim();
+                      const list = savedDecks.filter((d) => {
+                        if (d.content_type === "길드전" && d.role_kind === "defense") return false;
+                        if (quickAllyType !== "all" && d.content_type !== quickAllyType) return false;
+                        return !q || deckMatchesQuery(d, q);
+                      });
+                      return (
+                        <div className={boxCls}>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-slate-100">
+                              덱 프리셋
+                              <span
+                                className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  activeSide === "ally" ? "bg-sky-500/30 text-sky-100" : "bg-rose-500/30 text-rose-100"
+                                }`}
+                                title="위 편성 판을 눌러 아군/적군을 고르면 그쪽에 적용돼요"
+                              >
+                                → {activeSide === "ally" ? "아군" : "적군"}에 적용
+                              </span>
+                            </span>
+                            {searchBox(quickAllyQuery, setQuickAllyQuery, "영웅·펫·이름")}
+                          </div>
+                          <div className="flex flex-wrap gap-1">
+                            {(["all", "길드전", "결투장", "총력전"] as const).map((t) => (
+                              <button
+                                key={t}
+                                type="button"
+                                onClick={() => setQuickAllyType(t)}
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
+                                  quickAllyType === t
+                                    ? "bg-[#efcf8d] text-[#1b1e2b] border-[#efcf8d]"
+                                    : "bg-black/25 text-slate-300 border-white/15 hover:border-white/40"
+                                }`}
+                              >
+                                {t === "all" ? "전체" : t === "길드전" ? "길드전 공격" : t}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="space-y-1 max-h-[220px] overflow-y-auto pr-1">
+                            {list.length === 0 && <p className="text-[11px] text-slate-400">저장된 덱이 없어요</p>}
+                            {list.map((d) => {
+                              const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
+                              const tgtPrefix = activeSide === "ally" ? "아군" : "적군";
+                              const isOn =
+                                tgtTeam.teamLabel === `${tgtPrefix}: ${d.title}` ||
+                                tgtTeam.teamLabel.startsWith(`${tgtPrefix}: ${d.title} · `);
+                              return (
+                                <button
+                                  key={d.id}
+                                  type="button"
+                                  onClick={() => handleLoadDeck(activeSide, d.id, 0)}
+                                  title={`${d.title} — 눌러서 ${tgtPrefix}(선택한 편성 판)에 넣기`}
+                                  className={`w-full text-left flex items-center gap-2 p-1.5 rounded-lg border transition ${
+                                    isOn
+                                      ? "border-[#efcf8d] bg-[#efcf8d]/15"
+                                      : "border-white/10 bg-white/[.04] hover:border-[#efcf8d]/60 hover:bg-white/10"
+                                  }`}
+                                >
+                                  <span className="flex gap-0.5 shrink-0">{deckFaces(d)}</span>
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block text-[11px] font-bold text-slate-100 truncate">{d.title}</span>
+                                    <span className="block text-[10px] text-slate-400">
+                                      {d.content_type}
+                                      {d.role_kind === "counter" ? " · 카운터" : ""}
+                                    </span>
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    }
+                    const q = quickDefQuery.trim();
+                    const defs = savedDecks.filter(
+                      (d) => d.content_type === "길드전" && d.role_kind === "defense" && (!q || deckMatchesQuery(d, q))
+                    );
+                    return (
+                      <div className={boxCls}>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-100">길드전 방어팀 → 카운터</span>
+                          {searchBox(quickDefQuery, setQuickDefQuery, "방어덱 검색")}
+                        </div>
+                        <div className="space-y-1 max-h-[250px] overflow-y-auto pr-1">
+                          {defs.length === 0 && <p className="text-[11px] text-slate-400">저장된 방어덱이 없어요</p>}
+                          {defs.map((def) => {
+                            const counters = gwCountersByDefense.get(def.id) || [];
+                            const isDefSel = selectedDefenseDeckId === def.id;
+                            return (
+                              <div
+                                key={def.id}
+                                className={`rounded-lg border overflow-hidden transition ${
+                                  isDefSel ? "border-rose-300/70 bg-rose-400/10" : "border-white/10 bg-white/[.04]"
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleDefenseDeck(def)}
+                                  title={`${def.title} — 눌러서 적군에 넣기 (한 번 더 누르면 빼기)`}
+                                  className="w-full text-left flex items-center gap-2 p-1.5 hover:bg-white/10 transition"
+                                >
+                                  <span className="flex gap-0.5 shrink-0">{deckFaces(def)}</span>
+                                  <span className="min-w-0 flex-1 text-[11px] font-bold text-slate-100 truncate">
+                                    {def.title}
+                                  </span>
+                                  <span className="shrink-0 text-[10px] font-bold text-rose-300">카운터 {counters.length}</span>
+                                </button>
+                                {isDefSel && counters.length > 0 && (
+                                  <div className="px-1.5 pb-1.5 space-y-1">
+                                    {counters.map((c) => (
+                                      <button
+                                        key={c.id}
+                                        type="button"
+                                        onClick={() => handleLoadDeck("ally", c.id)}
+                                        title={`${c.title} — 눌러서 아군(공격)에 넣기`}
+                                        className={`w-full text-left flex items-center gap-2 p-1 pl-2 rounded-md border transition ${
+                                          selectedCounterDeckId === c.id
+                                            ? "border-[#efcf8d] bg-[#efcf8d]/15"
+                                            : "border-white/10 bg-black/20 hover:border-[#efcf8d]/60"
+                                        }`}
+                                      >
+                                        <ChevronRight className="w-3 h-3 text-[#efcf8d] shrink-0" strokeWidth={3} />
+                                        <span className="flex gap-0.5 shrink-0">{deckFaces(c)}</span>
+                                        <span className="min-w-0 flex-1 text-[11px] font-semibold text-slate-200 truncate">
+                                          {c.title}
+                                        </span>
+                                        <span className="shrink-0 text-[10px] font-bold text-sky-300">카운터 → 아군</span>
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {/* Reserve Heroes Quick Swap */}
                   {slotsWithReserves.length > 0 && (
-                    <div className="rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-3 space-y-2">
-                      <div className="text-xs font-bold text-indigo-900">
+                    <div className="rounded-xl bg-[#141827]/70 border border-indigo-300/30 p-3 space-y-2">
+                      <div className="text-xs font-bold text-indigo-100">
                         예비 영웅 1-클릭 교체 (다른 변형 조합 즉시 테스트)
                       </div>
                       <div className="space-y-1.5">
@@ -2843,11 +3094,7 @@ export default function SimulatorWorkspace({
                                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-xs font-semibold text-indigo-900 transition"
                                   >
                                     {rHero?.image_path && (
-                                      <img
-                                        src={rHero.image_path}
-                                        alt={rHero.name}
-                                        className="w-5 h-5 rounded object-cover"
-                                      />
+                                      <HeroPortraitImg heroId={rHero.id} fallback={rHero.image_path} alt={rHero.name} className="w-5 h-5 rounded object-cover" />
                                     )}
                                     {rHero?.name || rh.heroId} ({rh.transcendence}초)
                                   </button>
@@ -2862,8 +3109,8 @@ export default function SimulatorWorkspace({
 
                   {/* Reserve Pets Quick Swap */}
                   {hasReservePets && (
-                    <div className="rounded-xl bg-amber-50/60 border border-amber-200/80 p-3 space-y-1.5">
-                      <div className="text-xs font-bold text-amber-900">
+                    <div className="rounded-xl bg-[#141827]/70 border border-amber-300/30 p-3 space-y-1.5">
+                      <div className="text-xs font-bold text-amber-100">
                         예비 펫 1-클릭 교체 (현재: {team.petName || "없음"})
                       </div>
                       <div className="flex flex-wrap gap-1.5">
@@ -2899,142 +3146,246 @@ export default function SimulatorWorkspace({
         })}
       </div>
 
-      {/* 2. Middle: Hero & Pet Horizontal Portrait Pickers (immediately below formation cards) */}
-      <div className="panel-card p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
+      {/* 2. Middle: 영웅·펫 선택 — 인게임 연습 전투 화면 하단 형태 (사용자 2026-12-09) */}
+      <div className="panel-card p-0 overflow-hidden">
+        <div
+          className="relative text-white"
+          style={{ background: "linear-gradient(180deg,#3a4257 0%,#262c3d 38%,#1a1e2b 100%)" }}
+        >
+          {/* 도구 줄(한 줄로 압축, 사용자 2026-12-09 08:25Z): 편성 대상 · 진영 전환 · 필터 · 검색 */}
+          <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1.5 pb-1">
             <span
-              className={`px-2.5 py-1 rounded-lg text-xs font-extrabold ${
-                activeSide === "ally" ? "bg-amber-100 text-amber-900" : "bg-sky-100 text-sky-900"
+              className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                activeSide === "ally" ? "bg-sky-500/30 text-sky-100" : "bg-rose-500/30 text-rose-100"
               }`}
             >
               편성 대상: {activeSide === "ally" ? "아군(좌)" : "적군(우)"}{" "}
-              {selectedSlotIdx !== null ? `${selectedSlotIdx + 1}번 슬롯` : ""}
+              {pickerTab === "pet" ? "펫" : selectedSlotIdx !== null ? `${selectedSlotIdx + 1}번 슬롯` : ""}
             </span>
             <button
               type="button"
               onClick={() => setActiveSide((s) => (s === "ally" ? "enemy" : "ally"))}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-white/15 bg-black/25 hover:bg-white/10 text-[11px] font-bold text-slate-200"
             >
-              <kbd className="px-1 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-mono leading-none">
-                Tab
-              </kbd>
+              <kbd className="px-1 rounded bg-white/15 text-slate-200 text-[9px] font-mono leading-none py-0.5">Tab</kbd>
               진영 전환
             </button>
+            {/* 인게임 원형 버튼: A 검색(HeroInfoMain_01_Sprite_23) · 필터(UI-Kit_01_Sprite_65) */}
+            {pickerTab === "hero" && (
+              <button
+                type="button"
+                onClick={() => setPickerFilterOpen((v) => !v)}
+                title="역할형 필터"
+                className={`w-7 h-7 rounded-full grid place-items-center border-[1.5px] transition ${
+                  pickerFilterOpen || pickerRole
+                    ? "bg-[#3a3f52] border-[#f1e2b4]"
+                    : "bg-[#1b1f2b] border-[#8c7d5c] hover:border-[#f1e2b4]"
+                }`}
+              >
+                <img src="/sim-ui/Atl_UI-Kit_01_Sprite_65.png" alt="필터" className="w-3.5 h-4 object-contain" />
+              </button>
+            )}
+            <div className="flex items-center gap-1 h-7 pl-0.5 pr-2 rounded-full bg-[#141824]/90 border-[1.5px] border-[#8c7d5c] shadow-inner">
+              <span className="w-6 h-6 rounded-full bg-[#1b1f2b] grid place-items-center">
+                <img src="/sim-ui/Atl_HeroInfoMain_01_Sprite_23.png" alt="검색" className="w-5 h-5 object-contain" />
+              </span>
+              {pickerTab === "hero" ? (
+                <input
+                  type="text"
+                  value={quickAssignQuery}
+                  onChange={(e) => setQuickAssignQuery(e.target.value)}
+                  placeholder="영웅 이름/역할 검색"
+                  className="bg-transparent outline-none text-[11px] font-bold text-white placeholder:text-slate-400 w-32"
+                />
+              ) : (
+                <input
+                  type="text"
+                  value={petAssignQuery}
+                  onChange={(e) => setPetAssignQuery(e.target.value)}
+                  placeholder="펫 검색"
+                  className="bg-transparent outline-none text-[11px] font-bold text-white placeholder:text-slate-400 w-32"
+                />
+              )}
+            </div>
+            {pickerTab === "hero" && (pickerFilterOpen || pickerRole) && (
+              <div className="flex items-center gap-1">
+                {(["", "공격형", "마법형", "방어형", "지원형", "만능형"] as const).map((r) => {
+                  const on = pickerRole === r;
+                  return (
+                    <button
+                      key={r || "all"}
+                      type="button"
+                      onClick={() => setPickerRole(r)}
+                      title={r || "전체"}
+                      className={`h-7 min-w-7 px-1 rounded-full border grid place-items-center transition ${
+                        on
+                          ? "bg-[#f1e2b4] border-[#f1e2b4] text-slate-900"
+                          : "bg-[#141824]/90 border-[#c9b27e]/60 hover:border-[#f1e2b4] text-[#e8d7a8]"
+                      }`}
+                    >
+                      {r ? (
+                        <img src={HERO_ROLE_ICONS[r]} alt={r} className="w-[18px] h-[18px]" />
+                      ) : (
+                        <span className="text-[10px] font-black px-0.5">전체</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={quickAssignQuery}
-              onChange={(e) => setQuickAssignQuery(e.target.value)}
-              placeholder="영웅 이름/역할 검색..."
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs w-44"
-            />
-            <input
-              type="text"
-              value={petAssignQuery}
-              onChange={(e) => setPetAssignQuery(e.target.value)}
-              placeholder="펫 검색..."
-              className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs w-36"
-            />
-          </div>
-        </div>
+          <div className="flex items-stretch">
+            {/* 왼쪽 탭: 영웅 / 펫 (인게임 보유 수 칸) */}
+            <div className="w-[78px] shrink-0 flex flex-col">
+              {([
+                ["hero", "영웅", `${quickAssignHeroes.length} / ${heroes.length}`],
+                ["pet", "펫", `${quickAssignPets.length}`],
+              ] as const).map(([key, label, count]) => {
+                const on = pickerTab === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setPickerTab(key)}
+                    className={`flex-1 flex flex-col items-center justify-center gap-0 py-0.5 border-r border-black/30 transition ${
+                      on ? "text-white" : "text-slate-400 hover:text-slate-200"
+                    }`}
+                    style={{
+                      background: on
+                        ? "repeating-conic-gradient(#20242f 0% 25%, #171a23 0% 50%) 0 0/16px 16px"
+                        : "repeating-conic-gradient(#5a5f6b 0% 25%, #4d525d 0% 50%) 0 0/16px 16px",
+                      opacity: on ? 1 : 0.75,
+                    }}
+                  >
+                    <img
+                      src={key === "hero" ? "/sim-ui/Atl_TeamDeck_03_Sprite_26.png" : "/sim-ui/Atl_TeamDeck_03_Sprite_25.png"}
+                      alt=""
+                      className="w-4 h-4 object-contain"
+                    />
+                    <span className="text-[10px] font-black leading-tight">{label}</span>
+                    <span className="text-[9px] font-bold opacity-90 leading-tight">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-        {/* Hero Horizontal Portrait Strip (exact Hero DB order, wheel -> horizontal scroll) */}
-        <div className="space-y-1.5">
-          <div className="text-xs font-extrabold text-slate-700">
-            영웅 선택 (도감 DB 순 · 마우스 휠로 가로 스크롤)
-          </div>
-          <div
-            ref={heroStripRef}
-            data-hero-picker-strip="true"
-            className="flex gap-2 overflow-x-auto pb-2"
-          >
-            {quickAssignHeroes.map((h) => {
-              const rs = getHeroRarityBg(h.rarity_label);
-              const activeTeam = activeSide === "ally" ? allyTeam : enemyTeam;
-              const isAssigned = activeTeam.slots.some((sl) => sl.heroId === h.id);
-              return (
-                <button
-                  key={h.id}
-                  type="button"
-                  onClick={() => handleAssignHeroToSelected(h.id)}
-                  title={h.name}
-                  className={`w-[106px] shrink-0 rounded-xl border-2 overflow-hidden bg-white/20 backdrop-blur-sm transition flex flex-col ${
-                    isAssigned
-                      ? "border-amber-400 ring-2 ring-amber-300/60"
-                      : "border-slate-200/80 hover:border-indigo-400"
-                  }`}
-                >
-                  <div className="relative w-full h-[104px] overflow-hidden">
-                    <div className={`absolute inset-0 ${rs.cardBg} opacity-25 pointer-events-none`} aria-hidden="true" />
-                    {h.image_path ? (
-                      <img
-                        src={h.image_path}
-                        alt={h.name}
-                        className="relative w-full h-full object-cover object-top"
-                        draggable={false}
-                      />
-                    ) : (
-                      <div className="relative w-full h-full flex items-center justify-center text-xs font-bold text-slate-500">
-                        {h.name.slice(0, 3)}
-                      </div>
-                    )}
-                  </div>
-                  <div className="w-full px-1.5 py-1.5 bg-white/70 backdrop-blur-sm text-center text-[14.5px] font-bold text-slate-900 truncate border-t border-slate-200/60">
-                    {h.name}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Pet Horizontal Portrait Strip (large portrait + name, wheel -> horizontal scroll) */}
-        <div className="space-y-1.5 pt-2 border-t border-slate-100">
-          <div className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
-            <PawPrint className="w-3.5 h-3.5 text-amber-600" />
-            펫 선택 (클릭 시 {activeSide === "ally" ? "아군(좌)" : "적군(우)"} 펫 교체)
-          </div>
-          <div
-            ref={petStripRef}
-            data-pet-picker-strip="true"
-            className="flex gap-2 overflow-x-auto pb-2"
-          >
-            {quickAssignPets.map((p) => {
-              const activePetName = (activeSide === "ally" ? allyTeam : enemyTeam).petName;
-              const isSelPet = activePetName === p.name;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => updateSideTeam(activeSide, (t) => ({ ...t, petName: p.name }))}
-                  title={p.name}
-                  className={`w-[106px] shrink-0 rounded-xl border-2 overflow-hidden bg-white/25 backdrop-blur-sm transition flex flex-col ${
-                    isSelPet
-                      ? "border-amber-400 ring-2 ring-amber-300/60"
-                      : "border-slate-200/80 hover:border-amber-300"
-                  }`}
-                >
-                  <div className="w-full h-[92px] bg-slate-900/95 flex items-center justify-center p-1.5 overflow-hidden">
-                    {p.image_path ? (
-                      <img
-                        src={p.image_path}
-                        alt={p.name}
-                        className="w-full h-full object-contain"
-                        draggable={false}
-                      />
-                    ) : (
-                      <span className="text-xs font-bold text-slate-300">{p.name.slice(0, 3)}</span>
-                    )}
-                  </div>
-                  <div className="w-full px-1.5 py-1.5 bg-white/75 backdrop-blur-sm text-center text-[14.5px] font-bold text-slate-900 truncate border-t border-slate-200/60">
-                    {p.name}
-                  </div>
-                </button>
-              );
-            })}
+            {/* 카드 줄 */}
+            <div
+              className="flex-1 min-w-0 pt-1 pr-2 pl-1.5"
+              // 영웅(가로 스크롤바 있음)·펫(없음) 탭을 바꿔도 높이가 같도록 스크롤바 자리까지 고정 (사용자 2026-12-09 09:17Z)
+              style={{ minHeight: heroStripH ?? undefined }}
+            >
+              {pickerTab === "hero" ? (
+                <div ref={heroStripRef} data-hero-picker-strip="true" className="flex gap-1 overflow-x-auto pb-1.5">
+                  {quickAssignHeroes
+                    .filter((h) => !pickerRole || h.role === pickerRole)
+                    .map((h) => {
+                      const activeTeam = activeSide === "ally" ? allyTeam : enemyTeam;
+                      const assignedSlot = activeTeam.slots.find((sl) => sl.heroId === h.id);
+                      const isAssigned = Boolean(assignedSlot);
+                      // 편성돼 있으면 그 슬롯의 형태, 아니면 넣을 때 기본값(각성 있으면 각성). 초월 pill 은 편성 슬롯에만 (사용자 2026-12-09)
+                      const defaultForm = h.forms?.some((f) => f.form === "각성") ? "각성" : h.forms?.[0]?.form || "";
+                      const iconForm = assignedSlot?.form || defaultForm;
+                      const iconFormId = h.forms?.find((f) => f.form === iconForm)?.id;
+                      const iconImg =
+                        (iconFormId && heroPortraits?.form[iconFormId]) ||
+                        heroPortraits?.hero[h.id] ||
+                        h.forms?.find((f) => f.form === iconForm)?.image_path ||
+                        h.image_path ||
+                        "";
+                      return (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={() => handleAssignHeroToSelected(h.id)}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = "copy";
+                            e.dataTransfer.setData("application/x-sim-hero", h.id);
+                          }}
+                          title={`${h.name} · ${h.role}${isAssigned ? " (편성됨)" : ""}`}
+                          className={`relative w-[68px] shrink-0 rounded overflow-hidden border-[1.5px] transition ${
+                            isAssigned
+                              ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
+                              : "border-[#11141c] hover:border-[#c9b27e]"
+                          }`}
+                        >
+                          <HeroIcon
+                            name={h.name}
+                            role={h.role}
+                            rarityLabel={h.rarity_label}
+                            img={iconImg}
+                            awakened={iconForm === "각성"}
+                            ingameBg
+                            rarityCode={h.rarity_code}
+                            className="w-full"
+                          />
+                          <div className="w-full bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 leading-[15px]">
+                            {h.name}
+                          </div>
+                          {isAssigned && (
+                            <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
+                              편성
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              ) : (
+                <div ref={petStripRef} data-pet-picker-strip="true" className="flex gap-1 overflow-x-auto pb-1.5">
+                  {quickAssignPets.map((p) => {
+                    const activePetName = (activeSide === "ally" ? allyTeam : enemyTeam).petName;
+                    const isSelPet = activePetName === p.name;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => updateSideTeam(activeSide, (t) => ({ ...t, petName: p.name }))}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = "copy";
+                          e.dataTransfer.setData("application/x-sim-pet", p.name);
+                        }}
+                        title={p.name}
+                        className={`relative w-[68px] shrink-0 rounded overflow-hidden border-[1.5px] transition ${
+                          isSelPet
+                            ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
+                            : "border-[#11141c] hover:border-[#c9b27e]"
+                        }`}
+                      >
+                        <div
+                          className="relative w-full aspect-square overflow-hidden flex items-center justify-center"
+                          style={{ background: 'url("/encyclopedia/assets/herobg-orange.webp") center/cover' }}
+                        >
+                          {p.image_path ? (
+                            // 인게임 펫 카드처럼 1.3배 확대, 위쪽 기준으로 잘라 머리가 보이게 (사용자 2026-12-09)
+                            <img
+                              src={p.image_path}
+                              alt={p.name}
+                              className="absolute max-w-none drop-shadow-[0_2px_3px_rgba(0,0,0,.45)]"
+                              style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                              draggable={false}
+                            />
+                          ) : (
+                            <span className="text-xs font-bold text-white">{p.name.slice(0, 3)}</span>
+                          )}
+                        </div>
+                        <div className="w-full bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 leading-[15px]">
+                          {p.name}
+                        </div>
+                        {isSelPet && (
+                          <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
+                            장착
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -3180,137 +3531,6 @@ export default function SimulatorWorkspace({
         </div>
       )}
 
-      {showDeckBrowser && (
-        <div className="panel-card p-4 space-y-3" data-deck-browser="true">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { id: "gw" as const, label: "길드전 방어덱 ↔ 카운터" },
-                { id: "arena" as const, label: "결투장" },
-                { id: "total_war" as const, label: "총력전" },
-                { id: "all" as const, label: "전체 저장 덱" },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setDeckBrowserTab(t.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                    deckBrowserTab === t.id
-                      ? "bg-[#17263d] text-white border-[#17263d]"
-                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <div className="relative w-full sm:w-72">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={deckSearchQuery}
-                onChange={(e) => setDeckSearchQuery(e.target.value)}
-                placeholder="방어덱 영웅 · 펫 · 이름 검색..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-          </div>
-          {deckBrowserTab === "gw" ? (
-            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
-              {filteredGwDefenseDecks.map((def) => {
-                const counters = gwCountersByDefense.get(def.id) || [];
-                const isDefSel = selectedDefenseDeckId === def.id;
-                const defTeam = hydrateDeckFirstTeam(def);
-                const defHeroSlots = defTeam.slots.filter((sl) => Boolean(sl.heroId));
-                return (
-                  <div
-                    key={def.id}
-                    className={`rounded-xl border overflow-hidden transition ${
-                      isDefSel ? "border-sky-400 bg-sky-50/40 shadow-xs" : "border-slate-200 bg-white"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleToggleDefenseDeck(def)}
-                      className="w-full text-left p-2.5 space-y-1.5 hover:bg-slate-50/60 transition"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-xs font-bold">
-                            방어팀 → 우
-                          </span>
-                          <span className="text-xs font-bold text-slate-800">{def.title}</span>
-                        </div>
-                        <span className="text-xs font-bold text-rose-700">카운터 {counters.length}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {defHeroSlots.map((sl) => {
-                          const hm = heroMap.get(sl.heroId);
-                          if (!hm) return null;
-                          return (
-                            <img
-                              key={`${def.id}-${sl.slot}-${sl.heroId}`}
-                              src={hm.image_path || ""}
-                              alt={hm.name}
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200"
-                            />
-                          );
-                        })}
-                      </div>
-                    </button>
-                    {isDefSel && counters.length > 0 && (
-                      <div className="px-3 pb-3 pt-2 border-t border-sky-200/70 bg-sky-50/30 space-y-1.5">
-                        {counters.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => handleLoadDeck("ally", c.id)}
-                            className="w-full text-left flex items-center justify-between gap-2 p-2 rounded-xl border bg-white border-slate-200 hover:border-amber-300"
-                          >
-                            <span className="text-xs font-bold text-slate-800">{c.title}</span>
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-bold">
-                              카운터 → 좌
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
-              {filteredOtherDecks.map((d) => (
-                <div
-                  key={d.id}
-                  className="p-2.5 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2"
-                >
-                  <span className="text-xs font-bold text-slate-800">
-                    [{d.content_type}] {d.title}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleLoadDeck("ally", d.id, 0)}
-                      className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-bold text-amber-900"
-                    >
-                      아군(좌) 넣기
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleLoadDeck("enemy", d.id, 0)}
-                      className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-xs font-bold text-sky-900"
-                    >
-                      적군(우) 넣기
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
         </>
       )}
 
@@ -3408,6 +3628,37 @@ export default function SimulatorWorkspace({
           onClose={() => setSkillModalSide(null)}
         />
       )}
+
+      {reserveSkillInfo && (() => {
+        const team = reserveSkillInfo.side === "ally" ? allyTeam : enemyTeam;
+        const rs = team.reservedSkills[reserveSkillInfo.idx];
+        if (!rs) return null;
+        const slot = team.slots.find((sl) => sl.heroId === rs.heroId);
+        const catHero = simCatalog?.heroes.find((h) => h.id === rs.heroId);
+        const skillData = catHero?.skills.find((sk) => sk.id === rs.skillId) ?? null;
+        const unit = {
+          name: heroMap.get(rs.heroId)?.name ?? catHero?.name ?? "",
+          transcendence: slot?.transcendence ?? 6,
+        } as unknown as InterpolatedUnitState;
+        const cd = {
+          skillName: rs.skillName,
+          slot: (skillData?.slot as "skill1" | "skill2" | "awakening" | undefined) ?? undefined,
+          iconPath: rs.iconPath ?? skillData?.icon_path ?? null,
+          remainingSec: 0,
+          isAwakening: skillData?.slot === "awakening",
+        } as InterpolatedUnitState["cooldowns"][number];
+        return (
+          <EffectGlossaryContext.Provider value={glossaryCtx}>
+            <SkillDetailPopover
+              unit={unit}
+              cooldown={cd}
+              skillData={skillData}
+              effectGlossary={simCatalog?.effects ?? []}
+              onClose={() => setReserveSkillInfo(null)}
+            />
+          </EffectGlossaryContext.Provider>
+        );
+      })()}
 
       {petModalSide && (() => {
         const team = petModalSide === "ally" ? allyTeam : enemyTeam;

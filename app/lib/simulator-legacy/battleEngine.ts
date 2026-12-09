@@ -2112,12 +2112,12 @@ export function runNvsNBattle(params: {
       const res = applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false);
       activeEffectNotes?.push({
         kind: "debuff",
-        text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (실피해 ${res.hpLoss.toLocaleString()})`,
+        text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (받은 피해 ${res.received.toLocaleString()})`,
       });
       pushLog(
         "dot",
         `[수정 결정 폭발] ${target.spec.name}`,
-        `남은 피격 횟수를 다 채워 폭발 → ${fixedDmg.toLocaleString()} 고정 피해 (실피해 ${res.hpLoss.toLocaleString()}) · 이어서 스킬 쿨타임 증가 판정`,
+        `남은 피격 횟수를 다 채워 폭발 → ${fixedDmg.toLocaleString()} 고정 피해 (받은 피해 ${res.received.toLocaleString()}) · 이어서 스킬 쿨타임 증가 판정`,
         target
       );
       // 터질 때 쿨타임 증가 = 효과 사전 하위 부여 (값은 스킬에서 읽은 crystalCdIncSec 우선, 확률은 효과 적중·저항 반영)
@@ -2209,7 +2209,7 @@ export function runNvsNBattle(params: {
         const res = applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false);
         activeEffectNotes?.push({
           kind: "debuff",
-          text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
         });
       }
     }
@@ -2233,7 +2233,7 @@ export function runNvsNBattle(params: {
         const res = applyDirectSingleHpDamage(shockCaster, receiver, hitRes.damage, false, false);
         activeEffectNotes?.push({
           kind: "debuff",
-          text: `[감전 추가 피해] ${receiver.spec.name}: ${hitRes.damage.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[감전 추가 피해] ${receiver.spec.name}: ${hitRes.damage.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
         });
       }
     }
@@ -2255,7 +2255,7 @@ export function runNvsNBattle(params: {
         const res = applyDirectSingleHpDamage(fCaster, receiver, gDmg, false, false);
         activeEffectNotes?.push({
           kind: "debuff",
-          text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[빙극 해제 피해] ${receiver.spec.name}: ${gDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
         });
         if (res.survivalTriggered === "권능") activeEffectNotes?.push({ kind: "survival", text: `${receiver.spec.name}: 권능 발동` });
       }
@@ -2277,7 +2277,7 @@ export function runNvsNBattle(params: {
         const res = applyDirectSingleHpDamage(bfCaster, receiver, bfDmg, true, false);
         activeEffectNotes?.push({
           kind: "debuff",
-          text: `[마력 역류 피해] ${receiver.spec.name}: ${bfDmg.toLocaleString()} (${backflows.length}개, 실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[마력 역류 피해] ${receiver.spec.name}: ${bfDmg.toLocaleString()} (${backflows.length}개, 받은 피해 ${res.received.toLocaleString()})`,
         });
       }
     }
@@ -2295,7 +2295,7 @@ export function runNvsNBattle(params: {
         const res = applyDirectSingleHpDamage(fCaster, receiver, fDmg, false, false);
         activeEffectNotes?.push({
           kind: "debuff",
-          text: `[빙결 해제 피해] ${receiver.spec.name}: ${fDmg.toLocaleString()} (실피해 ${res.hpLoss.toLocaleString()})`,
+          text: `[빙결 해제 피해] ${receiver.spec.name}: ${fDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
         });
         if (res.survivalTriggered === "권능") activeEffectNotes?.push({ kind: "survival", text: `${receiver.spec.name}: 권능 발동` });
       }
@@ -2326,17 +2326,17 @@ export function runNvsNBattle(params: {
     isExecution: boolean,
     isFixedDamage: boolean,
     painBatch?: Map<string, number>
-  ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
-    if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0 };
+  ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
+    if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (target.nullifyHitsRemaining > 0) {
       target.nullifyHitsRemaining -= 1;
       consumeIndomitableOnBlockedHit(target);
-      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
+      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "피해 무효화" };
     }
     if (!isPenetrate && hasDamageImmunity(target, attacker?.spec.attackType)) {
       consumeIndomitableOnBlockedHit(target);
-      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
+      return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "피해 면역" };
     }
     if (
       painBatch &&
@@ -2345,7 +2345,7 @@ export function runNvsNBattle(params: {
       target.permanentMods.some((m) => m.stat === "pain_endurance")
     ) {
       painBatch.set(target.spec.unitId, (painBatch.get(target.spec.unitId) || 0) + Math.max(0, Math.floor(dmg)));
-      return { blocked: false, shieldAbsorbed: 0, hpLoss: 0 };
+      return { blocked: false, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     }
     const res = applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution);
     return { blocked: false, ...res };
@@ -2404,7 +2404,7 @@ export function runNvsNBattle(params: {
    * (권능 후속·HP N% 이하 반응 다음에) 타수 순서대로 넣는다. 권능의 '같은 공격 남은 피해로 사망 X' 는 직접 타격만 → 전이 피해는
    * 권능 보호막을 깎고 넘치면 사망(부활·불사·불굴로 이어짐). 정산 중에 새로 터진 권능은 정산 안의 다음 전이 피해를 막음
    */
-  type TransferTally = (u: UnitState, how: "방호" | "링크", from: string, r: { blocked: boolean; shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string }) => void;
+  type TransferTally = (u: UnitState, how: "방호" | "링크", from: string, r: { blocked: boolean; shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string }) => void;
   type TransferFn = (pb: Map<string, number>, tally: TransferTally) => void;
   let activeTransferDefer: TransferFn[] | null = null;
   /** 정산 시작 전에 이미 권능으로 버티던 영웅: 전이 피해는 권능 보호(권능 유지)를 받지 않음 */
@@ -2434,7 +2434,7 @@ export function runNvsNBattle(params: {
           const k = `${u.spec.unitId}|${how}`;
           const e = sums.get(k) ?? { unit: u, life: lifeAtStart.get(u) ?? u.deathCount, how, from: new Set<string>(), dmg: 0, shield: 0, blocked: 0, surv: [] };
           e.from.add(from);
-          e.dmg += r.hpLoss;
+          e.dmg += r.received;
           e.shield += r.shieldAbsorbed;
           if (r.blocked && e.unit.alive) e.blocked += 1;
           if (r.survivalTriggered && !e.surv.includes(r.survivalTriggered)) e.surv.push(r.survivalTriggered);
@@ -2467,7 +2467,7 @@ export function runNvsNBattle(params: {
     isExecution: boolean,
     baseBreakdown?: Omit<
       DamageBreakdown,
-      "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered"
+      "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered"
     >,
     isFixedDamage = false,
     painBatch?: Map<string, number>
@@ -2486,6 +2486,7 @@ export function runNvsNBattle(params: {
         ...baseBreakdown,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
+        receivedDamage: 0,
         survivalTriggered: "피해 무효화",
       };
     }
@@ -2496,6 +2497,7 @@ export function runNvsNBattle(params: {
         ...baseBreakdown,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
+        receivedDamage: 0,
         survivalTriggered: "피해 면역",
       };
     }
@@ -2540,13 +2542,13 @@ export function runNvsNBattle(params: {
               defender.spec.unitId,
               (painBatch.get(defender.spec.unitId) || 0) + Math.max(0, Math.floor(primaryDmg))
             );
-            return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: undefined };
+            return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: undefined };
           })()
         : applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
 
     if (res.hpLoss + res.shieldAbsorbed > 0) activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
-      triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
+      triggerOnDirectDamageReceived(attacker, defender, res.hpLoss, true);
     }
 
     // 3. Guard (방호) or Link (링크) 전이 피해: 이번 공격의 직접 타격이 모두 끝난 뒤 따로 정산 (사용자 2026-12-07)
@@ -2566,7 +2568,7 @@ export function runNvsNBattle(params: {
           });
         }
         if (!gRes.blocked && guardian.alive) {
-          triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss + gRes.shieldAbsorbed, false);
+          triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss, false);
         }
       }, painBatch);
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
@@ -2577,7 +2579,7 @@ export function runNvsNBattle(params: {
             const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
             tally(ally, "링크", fromName, lRes);
             if (!lRes.blocked && ally.alive) {
-              triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss + lRes.shieldAbsorbed, false);
+              triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss, false);
             }
           }, painBatch);
         }
@@ -2590,6 +2592,7 @@ export function runNvsNBattle(params: {
       linkSharedDamage: linkShared > 0 ? linkShared : undefined,
       shieldAbsorbed: res.shieldAbsorbed,
       finalHpLoss: res.hpLoss,
+      receivedDamage: res.received,
       survivalTriggered: res.survivalTriggered,
     };
   };
@@ -2600,32 +2603,32 @@ export function runNvsNBattle(params: {
     dmg: number,
     isPenetrate: boolean,
     isExecution: boolean
-  ): { shieldAbsorbed: number; hpLoss: number; survivalTriggered?: string } => {
-    if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0 };
+  ): { shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
+    if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0, received: 0 };
 
     // 생명력 고정: 피해 및 회복 차단
     if (defender.fifoMods.some((m) => m.stat === "hp_lock")) {
-      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "생명력 고정" };
+      return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "생명력 고정" };
     }
 
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
     if (defender.nullifyHitsRemaining > 0) {
       defender.nullifyHitsRemaining -= 1;
       consumeIndomitableOnBlockedHit(defender);
-      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 무효화" };
+      return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "피해 무효화" };
     }
 
     // Damage immunity (turn-based all/physical/magic, ignored by penetrate!)
     if (!isPenetrate && hasDamageImmunity(defender, attacker?.spec.attackType)) {
       consumeIndomitableOnBlockedHit(defender);
-      return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: "피해 면역" };
+      return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: "피해 면역" };
     }
 
     // Indomitable active state at 1 HP: consumes 1 hit count per incoming hit! (Execution pierces indomitable)
     if (!isExecution && defender.indomitableHitsRemaining > 0 && defender.hp <= 1) {
       defender.indomitableHitsRemaining -= 1;
       if (defender.indomitableHitsRemaining > 0) {
-        return { shieldAbsorbed: 0, hpLoss: 0, survivalTriggered: `불굴(${defender.indomitableHitsRemaining}회 남음)` };
+        return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: `불굴(${defender.indomitableHitsRemaining}회 남음)` };
       }
       // When hits drop to 0, subsequent check below may kill if lethal!
     }
@@ -2640,6 +2643,8 @@ export function runNvsNBattle(params: {
       remaining = Math.min(remaining, Math.floor(defender.maxHp * blessing));
     }
 
+    // 받은 피해(초과분 포함, 사용자 2026-12-09) — lib/simulator 와 같은 변경
+    const received = remaining;
     let shieldAbsorbed = 0;
     if (defender.shield > 0 && remaining > 0) {
       shieldAbsorbed = Math.min(defender.shield, remaining);
@@ -2652,7 +2657,7 @@ export function runNvsNBattle(params: {
     }
 
     if (remaining <= 0) {
-      return { shieldAbsorbed, hpLoss: 0 };
+      return { shieldAbsorbed, hpLoss: 0, received };
     }
 
     const prevHp = defender.hp;
@@ -2684,10 +2689,10 @@ export function runNvsNBattle(params: {
         defender.hp = 1;
         hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         checkSleepWakeup(hpLoss);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: "권능 유지" };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "권능 유지" };
       }
 
       // Check 불사 active already (Execution pierces immortality)
@@ -2695,10 +2700,10 @@ export function runNvsNBattle(params: {
         defender.hp = 1;
         hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         checkSleepWakeup(hpLoss);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: `불사(${defender.immortalityTurnsRemaining}턴)` };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: `불사(${defender.immortalityTurnsRemaining}턴)` };
       }
 
       // Check 불굴 if not yet depleted (Execution pierces indomitable)
@@ -2706,10 +2711,10 @@ export function runNvsNBattle(params: {
         defender.hp = 1;
         hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         checkSleepWakeup(hpLoss);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: `불굴 유지` };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: `불굴 유지` };
       }
 
       // Survival priority strictly: 권능 -> 부활 -> 불사 -> 불굴
@@ -2723,8 +2728,8 @@ export function runNvsNBattle(params: {
         defender.hp = 1;
         hpDropped(defender);
         const hpLoss = Math.max(0, prevHp - 1);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         checkSleepWakeup(hpLoss);
 
         // 스킬로 받은 권능(reviveWithAuthority 등)은 생존 칸이 없을 수 있음 → 보호막 없음
@@ -2759,7 +2764,7 @@ export function runNvsNBattle(params: {
           watch?.emit({ type: "authority", unit: defender });
         };
         scheduleSurvival(defender, "authority", emit);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: "권능" };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "권능" };
       }
 
       // 2. 부활 (revive): 영멸 보유 시 발동 불가, 부활 발동도 처치/사망 1회로 카운트
@@ -2768,8 +2773,8 @@ export function runNvsNBattle(params: {
         defender.deathCount += 1;
         const rev = defender.spec.survival.revive!;
         const hpLoss = Math.max(0, prevHp);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         defender.alive = false;
         defender.hp = 0;
         wipeOnDeath(defender); // 버프도 지워짐 (사용자 2026-12-06)
@@ -2795,7 +2800,7 @@ export function runNvsNBattle(params: {
           watch?.emit({ type: "revive", unit: defender });
         };
         scheduleSurvival(defender, "revive", emit);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: "부활" };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "부활" };
       }
 
       // 3. 불사 (영멸에 막힘). 처형으로 죽어도 새로 발동할 수 있다 (사용자 규칙 2026-12-05: 처형도 부활·불사·불굴로 생존,
@@ -2808,8 +2813,8 @@ export function runNvsNBattle(params: {
           (defender as UnitState & { _immortalityUsed?: boolean })._immortalityUsed = true;
           defender.deathCount += 1;
           const hpLoss = Math.max(0, prevHp);
-          if (attacker) attacker.totalDamageDealt += hpLoss;
-          defender.totalDamageTaken += hpLoss;
+          if (attacker) attacker.totalDamageDealt += remaining;
+          defender.totalDamageTaken += remaining;
           defender.alive = false;
           defender.hp = 0;
           wipeOnDeath(defender);
@@ -2834,22 +2839,22 @@ export function runNvsNBattle(params: {
             watch?.emit({ type: "immortal", unit: defender });
           };
           scheduleSurvival(defender, "immortality", emit);
-          return { shieldAbsorbed, hpLoss, survivalTriggered: "불사" };
+          return { shieldAbsorbed, hpLoss, received, survivalTriggered: "불사" };
         }
       }
 
       // 4. 불굴 (indomitable, pierced by execution & blocked by eternal_death)
       if (!hasEternalDeath && defender.spec.survival.indomitable && !(defender as UnitState & { _indomUsed?: boolean })._indomUsed) {
         const hpLoss = Math.max(0, prevHp);
-        if (attacker) attacker.totalDamageDealt += hpLoss;
-        defender.totalDamageTaken += hpLoss;
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
         wipeOnDeath(defender); // 불굴도 사망 후 부활 (사용자 2026-12-06)
         basicQueueOnDeath(defender);
         applyDeathAwakeningLoss(defender);
         emitSelfDeath(defender);
         const emit = activateIndomitable(defender);
         scheduleSurvival(defender, "indomitable", emit);
-        return { shieldAbsorbed, hpLoss, survivalTriggered: "불굴" };
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "불굴" };
       }
 
       // Actual Death
@@ -2864,10 +2869,10 @@ export function runNvsNBattle(params: {
       basicQueueOnDeath(defender);
       applyDeathAwakeningLoss(defender);
       if (attacker) {
-        attacker.totalDamageDealt += prevHp;
+        attacker.totalDamageDealt += remaining;
         attacker.kills += 1;
       }
-      defender.totalDamageTaken += prevHp;
+      defender.totalDamageTaken += remaining;
       const emit = () => {
         pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         checkSurvivorCamouflageStrip(defender.spec.side);
@@ -2877,7 +2882,7 @@ export function runNvsNBattle(params: {
       };
       if (activeStackQueue) activeStackQueue.push({ unit: defender, run: emit });
       else emit();
-      return { shieldAbsorbed, hpLoss: prevHp, survivalTriggered: "사망" };
+      return { shieldAbsorbed, hpLoss: prevHp, received, survivalTriggered: "사망" };
     }
 
     // Normal non-lethal HP loss
@@ -2886,7 +2891,7 @@ export function runNvsNBattle(params: {
     if (attacker) attacker.totalDamageDealt += remaining;
     defender.totalDamageTaken += remaining;
     checkSleepWakeup(remaining);
-    return { shieldAbsorbed, hpLoss: remaining };
+    return { shieldAbsorbed, hpLoss: remaining, received };
   };
 
   const applyDirectFixedDamage = (
@@ -4002,7 +4007,7 @@ export function runNvsNBattle(params: {
 
               let rawHitDmg = 0;
               let singleMiss = hitIsMiss;
-              let baseBd: Omit<DamageBreakdown, "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered">;
+              let baseBd: Omit<DamageBreakdown, "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered">;
 
               if (isSkillFixed) {
                 singleMiss = false; // 고정 피해 = 빗나감 불가 (인게임 도움말)
@@ -4108,7 +4113,7 @@ export function runNvsNBattle(params: {
                 }
                 // 조건 대상에게 준 피해량의 N% 만큼 모든 아군 회복 (팔라누스 '[표식] 1중첩 이상일 경우 피해량의 17%')
                 const dha = skill.damageHealAllies;
-                const dealt = fullBreakdown.finalHpLoss + (fullBreakdown.shieldAbsorbed ?? 0);
+                const dealt = fullBreakdown.finalHpLoss; // 보호막에 막힌 피해는 흡혈·회복 안 됨 (사용자 2026-12-09)
                 if (dha && dealt > 0 && caster.alive && (!dha.req || unitHasStatus(target, dha.req.name, dha.req.minStacks ?? 1))) {
                   const amt = Math.floor((dealt * dha.pct) / 100);
                   if (amt > 0) for (const a of units.filter((x) => x.alive && x.spec.side === caster.spec.side)) applyHeal(caster, a, amt, "피해량 비례 회복");
@@ -4176,7 +4181,7 @@ export function runNvsNBattle(params: {
                 const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
                 const atkLim = Math.floor(casterSnap.atk * (ex.atkCapPct / 100));
                 if (et.hp <= hpLim && et.hp <= atkLim) {
-                  const exRes = applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
+                  const exRes = applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true);
                   notes.push({
                     kind: "survival",
                     text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}`,
@@ -4202,7 +4207,7 @@ export function runNvsNBattle(params: {
             for (const m of caster.fifoMods) if (m.stat === "confusion") m.value -= skill.hits;
             caster.fifoMods = caster.fifoMods.filter((m) => !(m.stat === "confusion" && m.value <= 0));
           }
-          const totalDmg = breakdowns.reduce((s, b) => s + b.finalHpLoss + b.shieldAbsorbed, 0);
+          const totalDmg = breakdowns.reduce((s, b) => s + b.receivedDamage, 0);
           pushLog(
             kindLog,
             `${baseTitle} -데미지`,
@@ -4305,7 +4310,7 @@ export function runNvsNBattle(params: {
               if (!et.alive) continue;
               const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
               if (et.hp <= hpLim && et.hp <= atkLim) {
-                const exRes = applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
+                const exRes = applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true);
                 notes.push({ kind: "survival", text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}` });
               }
             }
@@ -4316,7 +4321,7 @@ export function runNvsNBattle(params: {
               splashKilled.add(t.spec.unitId);
             }
           }
-          const totalDmg = breakdowns.reduce((sum, b) => sum + b.finalHpLoss + b.shieldAbsorbed, 0);
+          const totalDmg = breakdowns.reduce((sum, b) => sum + b.receivedDamage, 0);
           pushLog(
             "skill",
             `${baseTitle} -데미지 (같은 열)`,
@@ -5263,7 +5268,7 @@ export function runNvsNBattle(params: {
           let singleMiss = false;
           let baseBd: Omit<
             DamageBreakdown,
-            "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered"
+            "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered"
           >;
 
           if (isSkillFixed) {
@@ -5487,7 +5492,7 @@ export function runNvsNBattle(params: {
             const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
             const atkLim = Math.floor(casterSnap.atk * (ex.atkCapPct / 100));
             if (et.hp <= hpLim && et.hp <= atkLim) {
-              const exRes = applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
+              const exRes = applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true);
               effectNotes.push({
                 kind: "survival",
                 text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}`,
@@ -5525,7 +5530,7 @@ export function runNvsNBattle(params: {
       applySingleModifierGroup(afterMods);
     }
 
-    const totalDmg = breakdowns.reduce((s, b) => s + b.finalHpLoss + b.shieldAbsorbed, 0);
+    const totalDmg = breakdowns.reduce((s, b) => s + b.receivedDamage, 0);
     const kindLog: BattleEventLog["kind"] =
       reasonTag === "chain"
         ? "chain"

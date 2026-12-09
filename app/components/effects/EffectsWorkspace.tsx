@@ -15,6 +15,7 @@ import {
 import type { EffectMicroOp, EffectTriggerEvent, MicroOpKind } from "@/lib/simulator/simTypes";
 import type { EffectSubOpsRecord } from "@/lib/simulator/effectSubOps";
 import EffectSubOpsEditor from "./EffectSubOpsEditor";
+import { HeroPortraitImg } from "@/components/heroes/HeroIcon";
 
 export interface EffectRecord {
   id: string;
@@ -1000,11 +1001,7 @@ export default function EffectsWorkspace({
                             >
                               {h.imagePath ? (
                                 // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={h.imagePath}
-                                  alt={h.name}
-                                  className="w-9 h-9 rounded-lg object-cover border border-slate-200 bg-slate-100 shrink-0"
-                                />
+                                <HeroPortraitImg heroId={h.heroId} fallback={h.imagePath} alt={h.name} className="w-9 h-9 rounded-lg object-cover border border-slate-200 bg-slate-100 shrink-0" />
                               ) : (
                                 <div className="w-9 h-9 rounded-lg bg-slate-200 grid place-items-center text-[11px] font-bold text-slate-600 shrink-0">
                                   {h.name.slice(0, 2)}

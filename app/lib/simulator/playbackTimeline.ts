@@ -90,6 +90,10 @@ export interface PlaybackTimeline {
 
 export const POPUP_LIFETIME_SEC = 2.0;
 export const POPUP_UNIT_STAGGER_SEC = 0.3;
+/** 전투 끝 꼬리: 마지막 시간 있는 줄 뒤 0초 줄마다 주는 시간 */
+export const TAIL_STEP_SEC = 0.25;
+/** 전투 끝 줄 뒤 머무는 시간 (피해 숫자가 다 사라질 때까지는 더 길어짐) */
+export const END_HOLD_SEC = 1.0;
 export const SKILL_CUTIN_DURATION_SEC = 3.0;
 export const AWAKENING_CUTIN_DURATION_SEC = 4.0;
 export const VISUAL_MICRO_STEP_SEC = 0.05;
@@ -629,6 +633,15 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     }
   }
 
+  // 전투 끝 꼬리 (2026-12-09 사용자: 시간 초과 뒤 정산이 끝까지 안 보임). 마지막 시간 있는 줄 뒤의 0초 줄들
+  // (사망·방호·링크 피해 정산·행동 정산·전투 끝)이 한 시각에 몰려 재생이 그 앞 줄에서 멈춘 것처럼 보였다.
+  // → 꼬리 줄마다 TAIL_STEP_SEC 를 줘서 로그가 끝 줄까지 차례로 넘어가게 한다 (엔진 끝 시각보다 그만큼 길어짐).
+  {
+    let t = logs.length - 1;
+    while (t >= 0 && visDur[t] <= 0.0001) t--;
+    for (let m = t + 1; m < logs.length - 1; m++) visDur[m] = TAIL_STEP_SEC;
+  }
+
   let cursor = 0;
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
@@ -1048,9 +1061,16 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   );
   scheduledDotHotPopups.sort((a, b) => a.spawnSec - b.spawnSec || a.stepIdx - b.stepIdx);
 
+  // 끝 줄 뒤에도 피해 숫자가 다 떠오르고 사라질 때까지(최소 END_HOLD_SEC) 재생을 이어 간다.
+  // 그 사이 시각은 어느 구간에도 안 들어가 sampleTimelineAt 이 마지막 줄(전투 끝)을 고른다.
+  let popupEndSec = 0;
+  for (const p of scheduledHitPopups) popupEndSec = Math.max(popupEndSec, p.spawnSec + p.lifetimeSec);
+  for (const p of scheduledDotHotPopups) popupEndSec = Math.max(popupEndSec, p.spawnSec + p.lifetimeSec);
+  const totalDurationSec = Math.round(Math.max(0.1, cursor + END_HOLD_SEC, popupEndSec) * 1000) / 1000;
+
   return {
     segments,
-    totalDurationSec: Math.max(0.1, cursor),
+    totalDurationSec,
     markers,
     stepTimeSec,
     scheduledHitPopups,
@@ -1077,6 +1097,10 @@ export function sampleTimelineAt(
         activeIndex = idx;
       }
     }
+  }
+
+  if (activeIndex < 0 && playheadSec >= segments[segments.length - 1].startSec - 0.0005) {
+    activeIndex = segments.length - 1; // 전투 끝 줄 (같은 시각 구간이 여럿이어도 끝 줄)
   }
 
   if (activeIndex < 0) {
