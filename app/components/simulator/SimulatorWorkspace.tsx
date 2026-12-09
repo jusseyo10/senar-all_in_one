@@ -185,7 +185,7 @@ export default function SimulatorWorkspace({
   // Workspace Sub-Tabs: 덱 편성 | 템 편성 | 시뮬레이션 | 통계
   const [workspaceTab, setWorkspaceTab] = useState<"deck" | "gear" | "replay" | "montecarlo">("deck");
   // 로그 패널: 기본 펼침, 폭은 가운데 손잡이로 끌어서 조절(사용자 2026-12-08), 마지막 폭은 브라우저에 저장
-  const [showSidePane, setShowSidePane] = useState<boolean>(true);
+  const [showSidePane, setShowSidePane] = useState<boolean>(false);
   const [sidePaneWidth, setSidePaneWidth] = useState<number>(680);
   useEffect(() => {
     const v = Number(window.localStorage.getItem("sim.sidePaneWidth"));

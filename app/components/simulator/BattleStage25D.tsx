@@ -1340,7 +1340,7 @@ function BattleStage25DInner({
               SLOT_TOP_PCT[slots.length] ??
               slots.map((_, i) => ((i + 0.5) / Math.max(1, slots.length)) * 100);
             return (
-              <div className="relative w-[112px] lg:w-[126px] h-[340px] lg:h-[370px] shrink-0">
+              <div className="relative w-[112px] lg:w-[126px] h-[374px] lg:h-[408px] shrink-0">
                 {slots.map((slotNum, idx) => {
                   const unit = rowUnits.find((u) => u.slot === slotNum);
                   // Top closer to center, bottom further apart (mirrored for enemy)
