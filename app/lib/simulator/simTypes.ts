@@ -501,6 +501,8 @@ export interface CompiledUnitSpec {
   focusMark?: FocusMarkSpec;
   /** 스킬 교체 (변신·저격 자세) */
   transforms?: SkillTransformSpec[];
+  /** PvE 적군 칸 (보스·면역·HP 하한·감쇄·광폭화·기믹) */
+  pve?: PveUnitFlags;
   /** 패시브 '방호 [상시]' 대상 배정 (원문 머리줄: 아군 후열(만능형) / 아군 후열 2명 + 대상이 만능형일 경우) */
   guard?: GuardSpec;
   /** Ring effects like 불사/권능/부활/건강/생명/기합/방어/철벽 etc. */
@@ -510,6 +512,57 @@ export interface CompiledUnitSpec {
     refBaseName: string;
     refGrade: number;
   };
+}
+
+/** PvE(공성전) 적군 칸 (PVE_SIEGE_SPEC.md, 2026-12-09). PVP 유닛은 없음 = 동작 그대로 */
+export interface PveUnitFlags {
+  /** 몇 라운드 적군인지 (1~3) */
+  round: number;
+  /** 보스 몬스터 취급 ('보스 대상 피해량 증가' 적용) */
+  isBoss?: boolean;
+  /** 행동 제어(CC) 면역 */
+  ccImmune?: boolean;
+  /** 처형 면역 */
+  executeImmune?: boolean;
+  /** HP 하한: 최대 생명력의 이 비율 밑으로 안 내려감 (받은 피해 숫자·점수는 전부 집계) */
+  hpFloorRatio?: number;
+  /** 공성전 감쇄 (받는 피해 감소 %, 서로 곱함) */
+  reduction?: { physicalPct?: number; magicPct?: number; singlePct?: number; fivePct?: number; allPct?: number };
+  /** '30턴 후 광폭화 [상시]': 30턴 +50% / 40턴 +100% / 50턴 +150% / 55턴 +200% / 60턴 +500% 주는 피해량 증가 */
+  berserk?: boolean;
+  /**
+   * 엔진 칸으로 처리하는 요일 기믹 (나머지 기믹은 패시브 op·감시표):
+   * jave_counter_crit = 제이브 반격 피해 치명타 피해 +500%,
+   * frost_giver = 토 3R 챈슬러 '분쇄' 시 공격력 최고 아군에게 혹한의 기운·숨결 [5턴],
+   * spike_frost = 스파이크 액티브 스킬: 혹한의 기운 보유 시 치확 100%, 혹한의 숨결 보유 시 치피 +500%
+   */
+  gimmick?: "jave_counter_crit" | "frost_giver" | "spike_frost";
+}
+
+/** PvE 결과 (BattleResult.pveResult): 공성전 점수 = 아군이 준 누적 피해 (초과 피해 포함, HP 하한에 막힌 피해 포함) */
+export interface PveResult {
+  mode: "siege";
+  label?: string;
+  /** 도달한 라운드 (1~3) */
+  roundReached: number;
+  /** 모든 라운드 적군을 전멸시켰는가 (공성전 3R 은 HP 하한이라 보통 false) */
+  allCleared: boolean;
+  /** 아군 총 피해 (= 점수) */
+  totalDamage: number;
+  rounds: Array<{ round: number; startTurn: number; cleared: boolean; clearedTurn?: number; damage: number; byHero: Array<{ unitId: string; name: string; damage: number }> }>;
+  byHero: Array<{ unitId: string; name: string; damage: number }>;
+  /** 마지막 라운드 적군 상태 */
+  finalEnemies: Array<{ unitId: string; name: string; hp: number; maxHp: number; damageTaken: number }>;
+}
+
+/** PvE 전투 설정 (Battle params.pve). enemyTeam = 1라운드, waves = 그 뒤 라운드 적군 */
+export interface PveBattleConfig {
+  mode: "siege";
+  label?: string;
+  /** 전체 라운드 통산 턴 상한 (공성전 70) */
+  maxTurns: number;
+  /** 2라운드부터의 적군 팀 (순서대로) */
+  waves: CompiledTeamSpec[];
 }
 
 export interface CompiledTeamSpec {
@@ -528,6 +581,12 @@ export interface CompiledTeamSpec {
   /** 해제 가능 여부 편집 값 (효과 이름 → dispellable/undispellable) */
   dispelRules?: Record<string, string>;
   effectOpsByName?: Record<string, EffectMicroOp[]>;
+  /** PvE: 적군 진형 버프 무시 (진형 표시 배지도 안 붙임) */
+  ignoreFormationBonus?: boolean;
+  /** PvE 3라운드: 스킬 우선순위 (스킬 이름 순서). 있으면 무작위 대신 쓸 수 있는 첫 스킬 */
+  skillPriority?: string[];
+  /** PvE: 이 팀이 몇 라운드인지 */
+  pveRound?: number;
   /** 효과 사전 (name·detail_template·sub_ops_json, sub-op 있는 효과만) */
   effectDict?: Array<{ name: string; detail_template?: string | null; sub_ops_json?: string | null }>;
 }
@@ -815,6 +874,8 @@ export interface BattleResult {
     damageTaken: number;
     kills: number;
   }>;
+  /** PvE(공성전)일 때만: 라운드별·영웅별 누적 피해 (점수) */
+  pveResult?: PveResult;
 }
 
 export interface MonteCarloSummary {

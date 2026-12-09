@@ -154,6 +154,12 @@ export function installSkillExec(ctx: BattleContext): void {
     forcedTarget?: UnitState
   ) => {
     if (!caster.alive) return;
+    // PvE 라운드 개전 중 조건 발동 스킬(귀면 6중첩 등)은 새 라운드 첫 스킬 차례 뒤로 (사용자 2026-12-09)
+    if (ctx.pve?.deferring) {
+      (ctx.pve.deferredSkills ??= []).push({ caster, skill, reason, label, powerScale });
+      ctx.pushLog("passive_proc", `${label} 대기`, `라운드 시작 처리 중 발동 → 새 라운드 첫 스킬 차례 뒤에 실행`, caster);
+      return;
+    }
     ctx.executeSkill(caster, skill, reason, label, powerScale, forcedTarget);
   };
 }

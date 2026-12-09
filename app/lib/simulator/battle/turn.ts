@@ -1,6 +1,7 @@
 // 전투 엔진 (D 2단계에서 battleEngine.ts 에서 옮김): 턴 진행 (스킬 고르기·쿨타임 경과·개인 턴·기본 공격 순서·종료 판정)
 // 함수는 전부 ctx(전투 상황 상자)에 등록되고, 서로 ctx.<이름> 으로 부른다. 내용은 옮기기 전과 같음.
 import { computeDotTick, computeHealValue, computeUnitCombatSnapshot, isUnitCrowdControlled } from "../formulas";
+import { pveDotMult } from "../pve/pveRules";
 import { onFifoModifierExpired } from "../heroHooks";
 import { CompiledSkillSpec, FifoModifier, SimSide, UnitState } from "../simTypes";
 
@@ -71,6 +72,19 @@ export function installTurn(ctx: BattleContext): void {
           owner
         );
       }
+    }
+
+    // 1-b. PvE 공성전 3라운드: 요일별 스킬 우선순위 (스킬 이름 순서, 쓸 수 있는 첫 스킬). 없으면 아래 무작위 AI
+    const prio = (side === "enemy" ? ctx.params.enemyTeam : ctx.params.allyTeam).skillPriority;
+    if (prio?.length) {
+      for (const nm of prio) {
+        for (const u of ctx.units) {
+          if (u.spec.side !== side || !u.alive || isUnitCrowdControlled(u)) continue;
+          const sk = u.spec.activeSkills.find((x) => x.name === nm);
+          if (sk && canCastSkill(u, sk, ctx.units, ctx.tuning).ok) return { caster: u, skill: sk };
+        }
+      }
+      return null;
     }
 
     // 2. AI Priority Fallback
@@ -196,7 +210,10 @@ export function installTurn(ctx: BattleContext): void {
               dotStat: mod.stat,
               bleedCount: bleedCnt,
             });
-            const tickDmg = mod.dotBasis === "target_current_hp_pct" ? rawTickDmg : Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
+            const tickDmg0 = mod.dotBasis === "target_current_hp_pct" ? rawTickDmg : Math.max(0, Math.floor(rawTickDmg * (mod.dotDmgMult ?? 1)));
+            // PvE(공성전): 감쇄(물리/마법/모든 피해)·광폭화. PVP 는 배수 1
+            const dotPve = pveDotMult(caster, actor, mod.dotAttackType ?? caster.spec.attackType);
+            const tickDmg = dotPve === 1 ? tickDmg0 : Math.max(0, Math.floor(tickDmg0 * dotPve));
             ctx.pushLog(
               "dot",
               `${actor.spec.name} ${mod.label} 피해`,

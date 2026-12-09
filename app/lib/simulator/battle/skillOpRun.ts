@@ -212,6 +212,7 @@ export function createSkillOpRun(ctx: BattleContext, caster: UnitState, skill: C
         caster.skillCount += 1;
         ctx.watch?.emit({ type: "skill_cast", unit: caster });
         ctx.startTransformOnCast(caster, skill);
+        ctx.pveOnSkillCast(caster, skill); // PvE 기믹 (혹한의 기운·숨결). PVP 는 아무것도 안 함
       } else {
         caster.basicCount += 1;
       }

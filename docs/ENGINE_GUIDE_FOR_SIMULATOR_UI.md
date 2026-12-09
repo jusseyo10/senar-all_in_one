@@ -104,6 +104,7 @@ compiler 가 op 를 두 갈래로 나눕니다.
 | `formulas.ts` | 스탯·피해·효과 적중 확률 계산식 |
 | `modText.ts` / `buffClass.ts` | 로그 글자 도우미 / 버프 배지 분류 |
 | `simTypes.ts` | 타입·시간값 `DEFAULT_SIM_TUNING` |
+| `pve/siegeData.ts`·`pve/siegeOps.ts`·`pve/siege.ts`·`pve/pveRules.ts` + `battle/pve.ts` | **PvE 공성전** (적군 데이터·팀 만들기·피해 규칙·라운드 진행, 9-7) |
 | `playbackTimeline.ts` | **화면 재생 시간표**(2.5D 무대). 엔진 결과를 읽기만 함 (giwook/dev 에서 크게 바뀌는 중) |
 | `engine.ts`·`types.ts`·`monteCarlo.ts`·`debugPresets.ts`·`prng.ts` 등 | 입구·옛 타입·반복 실행·디버그 덱·난수 |
 
@@ -332,6 +333,35 @@ compiler 가 op 를 두 갈래로 나눕니다.
 
 ---
 
+### 9-7. PvE 공성전 엔진 (2026-12-09, `docs/PVE_SIEGE_SPEC.md`)
+
+PVP 와 같은 엔진에 **`Battle` params.pve 가 있을 때만** 켜지는 기능으로 넣었습니다. PVP 는 한 줄도 안 바뀜 (425판 같음, 사례 35/35).
+
+| 무엇 | 어디 | 내용 |
+|---|---|---|
+| 적군 데이터 | `lib/simulator/pve/siegeData.ts` | 요일 7개 × 1~3R 적군 스탯(명세서 고정값)·진형(1·2R 전열 3, 3R 전열 보스 1 + 후열 룩·챈슬러)·스킬 원문·**op**(`siegeOps.ts` 로 손으로 적음: 원문 해석기는 '동일 열'·보호막 10,000%·연속 발동 등을 놓침)·3R 스킬 우선순위 |
+| 팀 만들기 | `lib/simulator/pve/siege.ts` `buildSiegeBattle(day, catalog)` | 적군을 영웅처럼 컴파일 → 스탯 덮어쓰기(진형·장비 무시) → `{ enemyTeam(1R), pve: { maxTurns: 70, waves: [2R, 3R] } }`. 사용: `new Battle({ allyTeam, enemyTeam, pve })` |
+| 유닛 칸 | `CompiledUnitSpec.pve` | `isBoss`·`ccImmune`·`executeImmune`·`hpFloorRatio`(보스 0.2, 3R 쫄 0.25)·`reduction`(공성전 감쇄)·`berserk`·`gimmick` |
+| 팀 칸 | `CompiledTeamSpec` | `ignoreFormationBonus`(진형 배지 X), `skillPriority`(3R: 이름 순서대로 쓸 수 있는 첫 스킬, 없으면 그 차례 넘김), `pveRound` |
+| 진행 | `battle/pve.ts` | 라운드 전이·광폭화·혹한의 기운·결과 집계 |
+| 피해 규칙 | `pve/pveRules.ts` | 감쇄·광폭화·보스 대상 피해·치명 강화·HP 하한 값 |
+
+**라운드 전이** (적군 전멸, `ctx.pveTryNextWave`, 사용자 2026-12-09 확정 = '이로운 버프만 들고 새 전투 시작'): 누적 턴·경과 시간·아군 쿨타임·각성 게이지 유지 → 아군 **디버프 전부 제거**([상시]·턴제·스택형·행동 제어·지속 피해), **이로운 버프는 전부 유지**([상시]·턴제·중첩·보호막·남은 생존 상태) → **개전 시 패시브 다시 읽기**: 개전 무효화·귀면 같은 중첩은 더해짐(권능·부활·불사·불굴은 원문 '전투당 1회' = 다시 안 생김)(선란 귀면 3 → 2R 6) → 첫 스킬 차례 = 살아 있는 아군 속공 합 vs 새 적군 속공 합 → 평타 대기열 비움 → **개전 큐 다시**. 개전 큐 중 조건이 맞아 나가는 스킬(귀면 6중첩 무영비검 등)은 바로 안 나가고 `… 대기` 로그 뒤 **새 라운드 첫 스킬 차례 다음에 적재로 실행**(`ctx.pveRunDeferredSkills`). **'전투당 N회' = 모든 라운드 통틀어 N회**(감시표·HP N% 이하 사용 기록 그대로, 사용자 확정), **'라운드당 N회'(바엘·태오 연속 발동, 메이·리나·녹스 등 보호막) = 라운드마다 새로**(감시표 `getRound`; PVP 는 한 라운드라 전투 전체 — 예전엔 엔진 턴마다였지만 425판 결과 같음). 스킬 차례에 클리어하면 턴 그대로, 첫 평타 차례에 클리어하면 턴 +1 뒤 새 라운드는 스킬 차례부터. 로그 `N라운드 클리어` / `N라운드 전투 시작` (kind `init`). 같은 칸 번호라 unitId(`enemy_1`…)는 라운드마다 다시 쓰임.
+
+**턴**: 엔진 턴 = 기본 공격 차례 1번. 통산 70턴(`maxTurns`)이 되면 그 턴은 스킬·평타 없이 바로 끝(끝 턴 표시 70), 또는 아군 전멸 시 끝. 시간 초과 없음. 광폭화는 통산 턴 기준(30→+50% … 60→+500%), [상시] 배지 `광폭화 (주는 피해 +N%)`(stat `pve_berserk_pct`), 다른 피해량 증가와 따로 곱함.
+
+**공성전 감쇄** (받는 쪽 배수, 서로 곱함): 물리/마법 N% × 1인기 70% × 5인기 90% × (일요일 쫄) 모든 피해 99%. **1인/5인 = 공격의 원래 대상 수**(적이 줄어도 '모든 적군' 스킬은 5인기), **기본 공격·반격 등 모든 공격에 적용**(사용자 2026-12-09). 지속 피해 틱은 물리/마법·모든 피해만. 배수는 `breakdowns[].condMult` 에 들어감. 배지 `공성전 감쇄 (…)`, `보스 · 행동 제어 면역 · 처형 면역 · 생명력 하한 N%`.
+
+**HP 하한**: HP 는 하한에서 멈추고 `survivalTriggered: "생명력 하한"`, 받은 피해·가한 피해(점수)는 전부 집계. 생명력 전환·생명력 교환·즉사 만료도 하한 밑으로 못 내림. 처형 면역 = 처형 판정 자체를 건너뜀.
+
+**요일 기믹**: 레이첼 '적중당할 시 적군 3명 화상', 델론즈 '적군 사망 시 무효화 4회', 일요일 쫄 '적중당할 시 공격력 최고 아군 쿨 −15초'는 **패시브 op(감시표)**. 제이브 반격 치명(+500%), 토 3R 챈슬러 분쇄 → 공격력 최고 아군 `혹한의 기운`·`혹한의 숨결` [5턴](스파이크 액티브: 치확 100% / 치피 +500%)은 엔진 칸(`gimmick`).
+
+**결과**: `BattleResult.pveResult` = `{ roundReached, allCleared, totalDamage(점수), rounds[{round, startTurn, cleared, clearedTurn, damage, byHero}], byHero, finalEnemies }`. 끝 줄 `공성전 종료 (턴 상한/아군 전멸)` 또는 `공성전 클리어`. `winner` 는 전부 클리어 = ally, 아니면 enemy.
+
+**시험**: `npm run sim:siege` (7요일, 기본 아군 아일린·파이·에반·리·이브) · `-- --day mon --log --bd`(로그·타격 내역) · `-- --ally 이름,이름,…` · `-- --dump-enemies --ops`(적군 컴파일 결과).
+
+**사용자 확정 (2026-12-09)**: 70턴·광폭화 턴 = 엔진 턴, 감쇄는 곱·모든 공격에 원래 대상 수로, 라운드 전이 = 디버프 전부 제거·이로운 버프 유지·개전 패시브 다시 읽기, 결과 = 누적 피해. **추정**: 2R 기본 공격 계수(명세서에 없음 → 1R 과 같게), 3R 챈슬러 기본 공격 100%, 3R 진형 번호(보스 1, 룩 2, 챈슬러 3), 라운드 전이 때 '전투당 N회' 기록 유지. 아직 안 한 것: 명세서 3절 PvE 적군 DB 분리·시뮬레이터 화면(공성전 선택·라운드 미리보기·점수 표시), 구 엔진(legacy)은 PVP 비교용이라 PvE 미반영.
+
 ## 10. 더 읽을 문서
 
 | 문서 | 내용 |
@@ -341,4 +371,5 @@ compiler 가 op 를 두 갈래로 나눕니다.
 | `docs/MICRO_OPS_DECODER_V3.md` | 분해기 v3 |
 | `docs/BUFF_CLASSIFICATION.md` | 버프 4분류를 엔진 출력에서 가져오는 법 |
 | `scripts/order-cases/cases.ts` | 확정 순서 사례 C01~C35 (각 사례 주석 = 사용자 인게임 근거) |
+| `docs/PVE_SIEGE_SPEC.md` | PvE 공성전 명세 (요일별 적군·규칙). 엔진 반영 내용은 9-7 |
 | `scripts/sim-regression/README.md`, `lib/simulator-legacy/README.md` | 회귀 도구·구 엔진 |

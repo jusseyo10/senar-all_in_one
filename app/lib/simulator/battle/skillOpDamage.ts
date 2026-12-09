@@ -4,6 +4,7 @@ import { computeSingleHitDamage, computeUnitCombatSnapshot } from "../formulas";
 import { getPreHitConditionalMult } from "../heroHooks";
 import { unitHasStatus } from "../targetStatus";
 import { evalBonusDamage } from "../bonusDamage";
+import { pveCritBoost, pveHitMult } from "../pve/pveRules";
 import { CompiledSkillSpec, DamageBreakdown, UnitState } from "../simTypes";
 import type { SkillOpRun } from "./skillOpRun";
 
@@ -46,6 +47,9 @@ export function opDamage(r: SkillOpRun): void {
             const hitIsMiss = targetHadCamouflage || (hitDecision ? !hitDecision.hit : false);
             const defSnap = computeUnitCombatSnapshot(target);
             const hookCond = getPreHitConditionalMult(caster, target, skill, r.orderedEnemyTargets.length);
+            // PvE(공성전): 감쇄·광폭화·보스 대상 피해 / 혹한의 기운·숨결·제이브 반격 치명 (PVP 는 배수 1·변화 없음)
+            hookCond.condMult *= pveHitMult(caster, target, skill);
+            const pveCrit = pveCritBoost(caster, skill, reasonTag === "counter");
             const bonus = evalBonusDamage(caster, target, skill, h, ctx.units);
 
             let rawHitDmg = 0;
@@ -86,7 +90,7 @@ export function opDamage(r: SkillOpRun): void {
               const single = computeSingleHitDamage({
                 attacker: caster,
                 defender: target,
-                atkSnap: r.casterSnap,
+                atkSnap: pveCrit.critDmgAdd ? { ...r.casterSnap, critDamage: r.casterSnap.critDamage + pveCrit.critDmgAdd } : r.casterSnap,
                 defSnap,
                 rng: ctx.rng,
                 atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff + bonus.extraAtkCoeff) * powerScale,
@@ -100,7 +104,7 @@ export function opDamage(r: SkillOpRun): void {
                 skillDefIgnorePct: skill.ignoreDefensePct + hookCond.extraIgnoreDefPct,
                 condMult: hookCond.condMult,
                 isPenetrate: hookCond.forcePenetrate,
-                isGuaranteedCrit: skill.isGuaranteedCrit,
+                isGuaranteedCrit: skill.isGuaranteedCrit || pveCrit.forceCrit,
                 isGuaranteedWeak: skill.isGuaranteedWeak,
                 weakRolled: r.actionIsWeak,
                 isExecution: skill.isExecution,
@@ -223,7 +227,7 @@ export function opDamage(r: SkillOpRun): void {
               const prevEtDeath = prevDeathCountMap.get(et.spec.unitId) ?? et.deathCount;
               const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
               const atkLim = Math.floor(r.casterSnap.atk * (ex.atkCapPct / 100));
-              if (et.hp <= hpLim && et.hp <= atkLim) {
+              if (et.hp <= hpLim && et.hp <= atkLim && !et.spec.pve?.executeImmune) {
                 const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true) // 처형: 남은 보호막+HP 만큼 (예전 +999999 는 받은 피해 숫자에 섞여 바꿈, 2026-12-09);
                 notes.push({
                   kind: "survival",
@@ -319,10 +323,12 @@ export function opRowSplashDamage(r: SkillOpRun): void {
             const miss = target.fifoMods.some((m) => m.stat === "camouflage");
             const defSnap = computeUnitCombatSnapshot(target);
             const bonus = evalBonusDamage(caster, target, splashSkill, h, ctx.units);
+            const pveCrit = pveCritBoost(caster, skill, reasonTag === "counter");
+            const pveMult = pveHitMult(caster, target, skill);
             const single = computeSingleHitDamage({
               attacker: caster,
               defender: target,
-              atkSnap: casterSnap,
+              atkSnap: pveCrit.critDmgAdd ? { ...casterSnap, critDamage: casterSnap.critDamage + pveCrit.critDmgAdd } : casterSnap,
               defSnap,
               rng: ctx.rng,
               atkCoeff: (splash.atkCoeff + bonus.extraAtkCoeff) * powerScale,
@@ -333,6 +339,8 @@ export function opRowSplashDamage(r: SkillOpRun): void {
               targetMaxHpCoeff: (splash.targetMaxHpCoeff + bonus.extraTargetMaxHpCoeff) * powerScale,
               targetMaxHpAtkCap: splash.targetMaxHpAtkCap,
               skillDefIgnorePct: skill.ignoreDefensePct,
+              ...(pveMult !== 1 ? { condMult: pveMult } : {}),
+              ...(pveCrit.forceCrit ? { isGuaranteedCrit: true } : {}),
               isPenetrate: splash.piercing,
               isMiss: miss,
               precomputedMiss: miss,
@@ -355,7 +363,7 @@ export function opRowSplashDamage(r: SkillOpRun): void {
           for (const et of rowTargets) {
             if (!et.alive) continue;
             const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
-            if (et.hp <= hpLim && et.hp <= atkLim) {
+            if (et.hp <= hpLim && et.hp <= atkLim && !et.spec.pve?.executeImmune) {
               const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true) // 처형: 남은 보호막+HP 만큼 (예전 +999999 는 받은 피해 숫자에 섞여 바꿈, 2026-12-09);
               notes.push({ kind: "survival", text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}` });
             }

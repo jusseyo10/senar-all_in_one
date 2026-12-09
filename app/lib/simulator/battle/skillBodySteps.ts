@@ -1,6 +1,7 @@
 // 전투 엔진 (D 3단계): 스킬 본문 처리기 (피해 단계 말고 나머지). 순서는 skillBodyTable.ts 의 표.
 // 내용은 옮기기 전(skillExec.ts executeSkillBody)과 같음.
 import { computeHealValue, computeShieldValue, computeUnitCombatSnapshot } from "../formulas";
+import { pveFloorHp } from "../pve/pveRules";
 import { applyModGroup, type SkillBodyRun } from "./skillBodyRun";
 
 /** 1. 부활 (죽은 아군) */
@@ -205,7 +206,7 @@ export function stepHpConversion(r: SkillBodyRun): void {
             ct.permanentMods.some((m) => m.stat === conv.requireTargetStat);
           if (!hasReq) continue;
         }
-        const convertedHp = Math.max(1, Math.floor(ct.maxHp * (conv.targetPct / 100)));
+        const convertedHp = Math.max(1, Math.floor(ct.maxHp * (conv.targetPct / 100)), pveFloorHp(ct)); // PvE HP 하한 밑으로는 전환 X
         if (ct.hp > convertedHp) {
           const prevHp = ct.hp;
           ct.hp = convertedHp;

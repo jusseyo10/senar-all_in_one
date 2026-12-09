@@ -13,6 +13,7 @@
  * 엔진이 이미 다른 경로로 처리하는 op(권능 보호막, 부활 체력·무효화, 반격 스킬 등)는 컴파일 단계에서 빼서
  * 두 번 적용되지 않게 한다 (watchSkipReason).
  */
+import { pveFloorHp } from "./pve/pveRules";
 import type {
   CompiledModifierTemplate,
   CompiledSkillSpec,
@@ -218,6 +219,8 @@ export interface WatchRuntime extends HookRuntime {
   getTurn: () => number;
   /** 지금 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (getTurn 은 스킬 턴과 첫 기본 공격 턴이 같은 번호라 따로) */
   getPhase?: () => number;
+  /** '라운드당 N회' 의 라운드 번호 (PvE 공성전 1R·2R·3R, PVP 는 늘 1). 없으면 getTurn */
+  getRound?: () => number;
   dispelAllyDebuffs: (target: UnitState, count: number) => number;
 }
 
@@ -382,14 +385,16 @@ export function createWatchTable(rt: WatchRuntime) {
   const counterHeld = (g: CompiledWatchGroup) => isCounterGroup(g) && g.trigger !== "self_hp_below";
   const isQueued = (st: WatchState) => st.queuedLife !== undefined && st.queuedLife === st.owner.deathCount;
   /** 역할·각성 패시브·자기 상태·전투당/라운드당/턴당 횟수 확인 (라운드·턴 번호도 맞춤) */
+  /** '라운드당' 횟수의 라운드 번호 (PvE = 공성전 라운드, PVP = 1) */
+  const roundKey = () => (rt.getRound ? rt.getRound() : rt.getTurn());
   const canFire = (st: WatchState) => {
     const g = st.group;
     if (!roleOk(st)) return false;
     if (g.requireAwakeningPassive && !st.owner.awakeningPassiveActive) return false;
     if (g.selfStatus && !hasSelfStatus(st.owner, g.selfStatus)) return false;
     const turn = rt.getTurn();
-    if (st.roundIdx !== turn) {
-      st.roundIdx = turn;
+    if (st.roundIdx !== roundKey()) {
+      st.roundIdx = roundKey();
       st.firedRound = 0;
     }
     const phase = rt.getPhase ? rt.getPhase() : turn;
@@ -447,8 +452,8 @@ export function createWatchTable(rt: WatchRuntime) {
       if (g.requireAwakeningPassive && !st.owner.awakeningPassiveActive) continue;
       if (g.maxPerBattle && st.firedBattle >= g.maxPerBattle) continue;
       const turn = rt.getTurn();
-      if (st.roundIdx !== turn) {
-        st.roundIdx = turn;
+      if (st.roundIdx !== roundKey()) {
+        st.roundIdx = roundKey();
         st.firedRound = 0;
       }
       if (g.maxPerRound && st.firedRound >= g.maxPerRound) continue;
@@ -556,8 +561,8 @@ export function createWatchTable(rt: WatchRuntime) {
                 return;
               }
               const turn = rt.getTurn();
-              if (st.roundIdx !== turn) {
-                st.roundIdx = turn;
+              if (st.roundIdx !== roundKey()) {
+                st.roundIdx = roundKey();
                 st.firedRound = 0;
               }
               if ((g.maxPerBattle && st.firedBattle >= g.maxPerBattle) || (g.maxPerRound && st.firedRound >= g.maxPerRound)) return;
@@ -1018,7 +1023,7 @@ export function createWatchTable(rt: WatchRuntime) {
         const enemyPct = enemy.hp / Math.max(1, enemy.maxHp);
         if (enemyPct > ownPct) {
           owner.hp = Math.max(1, Math.min(owner.maxHp, Math.floor(owner.maxHp * enemyPct)));
-          enemy.hp = Math.max(1, Math.min(enemy.maxHp, Math.floor(enemy.maxHp * ownPct)));
+          enemy.hp = Math.max(1, pveFloorHp(enemy), Math.min(enemy.maxHp, Math.floor(enemy.maxHp * ownPct))); // PvE HP 하한 밑으로는 X
           // 생명력 교환으로 HP 가 바뀜 → 'HP N% 이하' 감시 (교환받은 적이 N% 아래로 내려갈 수 있음)
           emit({ type: "hp_check", unit: enemy });
           emit({ type: "hp_check", unit: owner });
@@ -1064,7 +1069,25 @@ export function createWatchTable(rt: WatchRuntime) {
     }
   };
 
-  return { emit, resetCounters, size: states.length };
+  /** PvE 라운드 전이: 빠진 유닛의 감시 항목을 지우고 새 유닛 것을 더함 (남은 유닛의 횟수·전투당 사용 기록은 그대로) */
+  const replaceOwners = (removed: UnitState[], added: UnitState[]) => {
+    const gone = new Set(removed);
+    for (let i = states.length - 1; i >= 0; i--) if (gone.has(states[i].owner)) states.splice(i, 1);
+    for (const u of added) {
+      for (const g of u.spec.watchGroups ?? []) {
+        states.push({ owner: u, group: g, count: 0, firedBattle: 0, roundIdx: -1, firedRound: 0, phaseIdx: -1, firedPhase: 0 });
+      }
+    }
+  };
+
+  return {
+    emit,
+    resetCounters,
+    replaceOwners,
+    get size() {
+      return states.length;
+    },
+  };
 }
 
 /** 카운터(N회·N명·N중첩 셈)를 채워야 발동하는 묶음인지. 사건 하나로 바로 발동(부활 시·사망 시 등)하면 false */

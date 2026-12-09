@@ -425,6 +425,8 @@ export function installDamage(ctx: BattleContext): void {
     isExecution: boolean
   ): { shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
     if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0, received: 0 };
+    // PvE 공성전 3라운드 적군: 처형 면역 → 처형 판정 피해는 일반 피해로 (처형 즉사는 각 처형 자리에서 막음)
+    if (isExecution && defender.spec.pve?.executeImmune) isExecution = false;
 
     // 생명력 고정: 피해 및 회복 차단
     if (defender.fifoMods.some((m) => m.stat === "hp_lock")) {
@@ -482,6 +484,20 @@ export function installDamage(ctx: BattleContext): void {
     }
 
     const prevHp = defender.hp;
+    // PvE 공성전 3라운드 적군 HP 하한 (전열 보스 20%·후열 쫄 25%): HP 는 하한에서 멈추지만 받은 피해·가한 피해(점수)는 전부 집계
+    const pveFloorRatio = defender.spec.pve?.hpFloorRatio;
+    if (pveFloorRatio) {
+      const floorHp = Math.max(1, Math.ceil(defender.maxHp * pveFloorRatio));
+      if (defender.hp - remaining < floorHp) {
+        const newHp = Math.min(defender.hp, floorHp);
+        const hpLoss = Math.max(0, prevHp - newHp);
+        defender.hp = newHp;
+        if (hpLoss > 0) ctx.hpDropped(defender);
+        if (attacker) attacker.totalDamageDealt += remaining;
+        defender.totalDamageTaken += remaining;
+        return { shieldAbsorbed, hpLoss, received, survivalTriggered: "생명력 하한" };
+      }
+    }
     const wouldDie = defender.hp - remaining <= 0;
     const hasEternalDeath = defender.fifoMods.some((m) => m.stat === "eternal_death");
 
