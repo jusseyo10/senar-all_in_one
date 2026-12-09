@@ -30,6 +30,47 @@ export function FormationModal({
   const initial = list.find((f) => f.label === currentFormation) || list[0];
   const [picked, setPicked] = useState<FormationInfo>(initial);
 
+  // "모든 공격력(%) +18%" → ["모든 공격력(%)", "18%"] (인게임은 항목·수치를 따로 표시)
+  const splitEffect = (t: string): [string, string] => {
+    const m = t.match(/^(.*?)\s*\+?\s*(-?\d+(?:\.\d+)?%)\s*$/);
+    return m ? [m[1], m[2]] : [t, ""];
+  };
+  const sparkles = (n: number, kind: "back" | "front") => (
+    <span className="flex items-center -space-x-0.5">
+      {Array.from({ length: n }).map((_, i) => (
+        <img
+          key={i}
+          src={kind === "back" ? "/sim-ui/Atl_TeamDeck_01_Sprite_Deck_S_05.png" : "/sim-ui/Atl_TeamDeck_01_Sprite_Deck_S_06.png"}
+          alt=""
+          className="w-[15px] h-[15px]"
+        />
+      ))}
+    </span>
+  );
+  const statRow = (kind: "back" | "front", count: number, effect: string) => {
+    const [label, value] = splitEffect(effect);
+    return (
+      <div className="relative flex items-center h-9 rounded-full bg-gradient-to-r from-[#e4e2dd] via-[#ecebe7] to-[#e4e2dd]">
+        <div className="relative z-10 flex items-center gap-3 h-9 pl-5 pr-4 rounded-full bg-gradient-to-b from-[#3a3c42] to-[#1f2126] border border-[#6d6a63] shadow-[0_1px_3px_rgba(0,0,0,.35)] min-w-[150px]">
+          <span className={`text-[15px] font-black ${kind === "back" ? "text-[#ff6b7d]" : "text-[#6f95ff]"}`}>
+            {kind === "back" ? "후방" : "전방"}
+          </span>
+          <span className="ml-auto">{sparkles(count, kind)}</span>
+        </div>
+        <span className="flex-1 text-center text-[14px] font-bold text-slate-800">{label}</span>
+        <span className="w-20 text-[15px] font-black text-slate-900">{value}</span>
+      </div>
+    );
+  };
+  const ornament = (flip?: boolean) => (
+    <span className={`flex items-center gap-1 text-[#b8b2a5] ${flip ? "flex-row-reverse" : ""}`}>
+      <span className="w-1 h-1 rounded-full bg-current" />
+      <span className="w-2.5 h-2.5 rounded-full border border-current" />
+      <span className="w-2.5 h-2.5 rounded-full border border-current" />
+      <span className="text-sm leading-none">✧</span>
+    </span>
+  );
+
   return (
     <div
       onClick={onClose}
@@ -37,24 +78,36 @@ export function FormationModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-[#f4f3ef] rounded-2xl shadow-2xl border border-[#d6cfc0] w-full max-w-3xl overflow-hidden"
+        className="relative w-full max-w-5xl overflow-hidden rounded-xl shadow-2xl border-y-2 border-[#e9e6df]"
+        style={{
+          background:
+            "linear-gradient(115deg,#f7f6f3 0%,#e7e5e0 22%,#f6f5f2 38%,#e2e0da 55%,#f4f3f0 72%,#e6e4de 100%)",
+        }}
       >
-        {/* Header */}
-        <div className="px-6 py-3.5 bg-gradient-to-r from-[#eceae3] via-[#f8f7f3] to-[#eceae3] border-b border-[#dad4c6] flex items-center justify-between">
-          <div className="w-6" />
-          <h3 className="text-base font-black text-slate-900 tracking-wide">✦ 진형 ✦</h3>
+        {/* Title (◆ = 드라이브 Atl_UI-PopUP_06_Sprite_3, 물음표는 뺌 — 사용자 2026-12-09) */}
+        <img
+          src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+          alt=""
+          className="absolute left-1/2 -translate-x-1/2 -top-1 w-9 h-9 pointer-events-none"
+        />
+        <div className="relative pt-7 pb-3 flex items-center justify-center gap-6">
+          {ornament(true)}
+          <h3 className="text-lg font-black text-slate-900 tracking-wide">진형</h3>
+          {ornament()}
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-slate-500 hover:bg-black/10"
+            className="absolute right-3 top-3 p-1 rounded-lg text-slate-500 hover:bg-black/10"
+            aria-label="닫기"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
+        <div className="mx-5 h-px bg-gradient-to-r from-transparent via-[#9d988c] to-transparent" />
 
         {/* Body */}
-        <div className="p-6 grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch">
-          {/* Left 2x2 Formation Cards */}
+        <div className="px-8 pt-5 pb-4 grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch">
+          {/* Left 2x2 Formation Cards (진형 그림 = Atl_TeamDeck_01_Sprite_Deck_01~04) */}
           <div className="md:col-span-6 grid grid-cols-2 gap-3">
             {list.map((f) => {
               const isSel = picked.id === f.id;
@@ -63,64 +116,79 @@ export function FormationModal({
                   key={f.id}
                   type="button"
                   onClick={() => setPicked(f)}
-                  className={`relative rounded-xl border-2 overflow-hidden text-left transition flex flex-col justify-between ${
-                    isSel
-                      ? "border-amber-400 shadow-[0_0_16px_rgba(245,158,11,0.35)] bg-gradient-to-b from-[#d8c9a9] to-[#bfa982]"
-                      : "border-slate-300 bg-gradient-to-b from-[#c7c5be] to-[#9b9992] hover:border-slate-400"
-                  }`}
+                  className="relative text-left transition hover:brightness-105"
                 >
+                  <div
+                    className="relative overflow-hidden flex flex-col"
+                    style={{
+                      borderRadius: "14px 4px 14px 4px",
+                      background: isSel
+                        ? "linear-gradient(180deg,#e9d8ae 0%,#cfb27a 55%,#b48d4f 100%)"
+                        : "linear-gradient(180deg,#d5d3cd 0%,#b5b3ad 55%,#8f8d88 100%)",
+                      boxShadow: "inset 0 0 0 1px rgba(255,255,255,.35), 0 1px 3px rgba(0,0,0,.3)",
+                    }}
+                  >
+                    <div className="h-[104px] flex items-center justify-center px-2 pt-2">
+                      <FormationIcon formation={f.label} variant="large" className="h-full" />
+                    </div>
+                    <div className="bg-gradient-to-b from-[#2c2e33] to-[#17181c] text-white text-center py-1.5 text-[13px] font-extrabold">
+                      {f.name} Lv.40
+                    </div>
+                  </div>
+                  {/* 선택 금빛 테두리 = Atl_TeamDeck_01_Sprite_27 (9분할) */}
                   {isSel && (
-                    <span className="absolute top-1.5 left-1.5 w-5 h-5 rounded bg-slate-900 text-amber-300 grid place-items-center">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </span>
+                    <div
+                      aria-hidden="true"
+                      className="absolute -inset-[5px] pointer-events-none"
+                      style={{
+                        borderStyle: "solid",
+                        borderWidth: 14,
+                        borderImage: 'url("/sim-ui/Atl_TeamDeck_01_Sprite_27.png") 40 / 14px / 0 stretch',
+                      }}
+                    />
                   )}
-                  <div className="h-24 flex items-center justify-center px-2 pt-3">
-                    <FormationIcon formation={f.label} variant="large" className="h-full" />
-                  </div>
-                  <div className="bg-[#23252c] text-white text-center py-1.5 text-xs font-extrabold">
-                    {f.name} Lv.40
-                  </div>
+                  {/* 체크 = Atl_TeamDeck_02_Sprite_21 */}
+                  {isSel && (
+                    <img
+                      src="/sim-ui/Atl_TeamDeck_02_Sprite_21.png"
+                      alt="선택됨"
+                      className="absolute top-1 left-1.5 w-7 h-7 z-10"
+                    />
+                  )}
                 </button>
               );
             })}
           </div>
 
           {/* Right Detail Panel */}
-          <div className="md:col-span-6 rounded-xl border border-[#cfc8b8] bg-[#faf9f5] flex flex-col overflow-hidden">
-            <div className="bg-[#3a3c42] text-white text-center py-2 text-sm font-black">
+          <div className="md:col-span-6 rounded-lg border border-[#c9bf9f] bg-[#f8f7f4] flex flex-col overflow-hidden shadow-[0_1px_4px_rgba(0,0,0,.12)]">
+            <div className="relative bg-gradient-to-b from-[#4a4b50] to-[#323338] text-white text-center py-2.5 text-[17px] font-black">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 opacity-60">{ornament(true)}</span>
               {picked.name}
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 opacity-60">{ornament()}</span>
             </div>
-            <div className="bg-[#d7c69c] text-center py-1.5">
-              <span className="px-3 py-0.5 rounded bg-[#4b4335] text-amber-100 text-xs font-black">
+            <div
+              className="relative text-center py-2.5"
+              style={{
+                background:
+                  "repeating-linear-gradient(90deg,#ddd6b9 0 44px,#d2c9a6 44px 88px), linear-gradient(#dcd4b4,#cfc6a2)",
+              }}
+            >
+              <span className="absolute left-1/4 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-[#9c8f6a]" />
+              <span className="absolute right-1/4 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full bg-[#9c8f6a]" />
+              <span className="inline-block px-4 py-1 rounded-md bg-gradient-to-b from-[#3b3a36] to-[#24231f] border border-[#8d826a] text-[#f2ead6] text-[15px] font-black">
                 Lv.40
               </span>
             </div>
-            <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-center">
-              <div className="flex items-center justify-between gap-2 bg-[#eceae3] rounded-full px-3 py-1.5">
-                <div className="flex items-center gap-2 bg-[#23252c] text-white rounded-full px-3 py-0.5 text-xs font-bold">
-                  <span>후방</span>
-                  <span className="flex items-center gap-0.5">
-                    {Array.from({ length: picked.back }).map((_, i) => (
-                      <span key={i} className="w-2 h-2 rotate-45 bg-rose-400 inline-block" />
-                    ))}
-                  </span>
-                </div>
-                <span className="text-xs font-black text-slate-900">{picked.backEffect}</span>
+            <div className="px-4 pt-5 pb-4 space-y-2.5 flex-1 flex flex-col">
+              {statRow("back", picked.back, picked.backEffect)}
+              {statRow("front", picked.front, picked.frontEffect)}
+              <div className="flex items-center gap-2 pt-3">
+                <span className="flex-1 h-px bg-[#c8c2b4]" />
+                <span className="w-1.5 h-1.5 rotate-45 bg-[#c8c2b4]" />
+                <span className="flex-1 h-px bg-[#c8c2b4]" />
               </div>
-
-              <div className="flex items-center justify-between gap-2 bg-[#eceae3] rounded-full px-3 py-1.5">
-                <div className="flex items-center gap-2 bg-[#23252c] text-white rounded-full px-3 py-0.5 text-xs font-bold">
-                  <span>전방</span>
-                  <span className="flex items-center gap-0.5">
-                    {Array.from({ length: picked.front }).map((_, i) => (
-                      <span key={i} className="w-2 h-2 rotate-45 bg-sky-400 inline-block" />
-                    ))}
-                  </span>
-                </div>
-                <span className="text-xs font-black text-slate-900">{picked.frontEffect}</span>
-              </div>
-
-              <div className="text-center text-xs font-bold text-[#7c6642] pt-3">
+              <div className="flex-1 flex items-center justify-center text-[15px] font-bold text-[#4a3f33] py-2">
                 최고 레벨 달성!
               </div>
             </div>
@@ -135,7 +203,7 @@ export function FormationModal({
               onSelect(picked.label);
               onClose();
             }}
-            className="px-10 py-2.5 rounded-full bg-[#23252c] hover:bg-[#111318] border-2 border-[#b9a06a] text-white text-sm font-black shadow-lg"
+            className="w-64 py-2.5 rounded-full bg-gradient-to-b from-[#2f3136] to-[#16171a] hover:brightness-125 border-2 border-[#b9a06a] text-white text-base font-black shadow-lg"
           >
             선택
           </button>
