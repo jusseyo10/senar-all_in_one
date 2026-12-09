@@ -69,6 +69,7 @@ import {
   SimHeroData,
   UnitMiniSnapshot,
 } from "@/lib/simulator/simTypes";
+import { petCropSrc, hasPetCrop } from "@/components/pets/petCrop";
 
 interface RawDeckRow {
   id: string;
@@ -3127,7 +3128,7 @@ export default function SimulatorWorkspace({
                             >
                               {petObj?.image_path && (
                                 <img
-                                  src={petObj.image_path}
+                                  src={petCropSrc(petObj.image_path)}
                                   alt={rp.petName}
                                   className="w-5 h-5 rounded object-contain"
                                 />
@@ -3362,10 +3363,14 @@ export default function SimulatorWorkspace({
                           {p.image_path ? (
                             // 인게임 펫 카드처럼 1.3배 확대, 위쪽 기준으로 잘라 머리가 보이게 (사용자 2026-12-09)
                             <img
-                              src={p.image_path}
+                              src={petCropSrc(p.image_path)}
                               alt={p.name}
                               className="absolute max-w-none drop-shadow-[0_2px_3px_rgba(0,0,0,.45)]"
-                              style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                              style={
+                                hasPetCrop(p.image_path)
+                                  ? { width: "100%", height: "100%", left: 0, top: 0, objectFit: "cover" }
+                                  : { width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }
+                              }
                               draggable={false}
                             />
                           ) : (

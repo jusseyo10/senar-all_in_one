@@ -12,6 +12,7 @@ import {
   GuideSkillStep,
   GuideTeamConfig,
 } from "@/lib/guideCatalog";
+import { petCropSrc } from "@/components/pets/petCrop";
 
 /* ============================================================================
  * 1. In-Game Formation Picker Modal (Lv.40 — Always 5-Slot Formations incl. GW)
@@ -722,7 +723,7 @@ export function PetDetailModal({
               }`}
             >
               {pet.image_path ? (
-                <img src={pet.image_path} alt={pet.name} className="w-full h-full object-contain p-0.5" />
+                <img src={petCropSrc(pet.image_path)} alt={pet.name} className="w-full h-full object-contain p-0.5" />
               ) : (
                 <PawPrint className="w-5 h-5 text-white" />
               )}
