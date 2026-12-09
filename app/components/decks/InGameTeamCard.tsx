@@ -1,7 +1,8 @@
 "use client";
 
 import React from "react";
-import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor } from "@/components/decks/DrawnDecor";
+import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor, useUrlFlag } from "@/components/decks/DrawnDecor";
+import TranscendStars from "@/components/heroes/TranscendStars";
 import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import HeroIcon, { useHeroPortraits } from "@/components/heroes/HeroIcon";
@@ -207,6 +208,8 @@ export default function InGameTeamCard({
   maxHeroes?: number;
 }) {
   const drawnDecor = useDrawnDecor();
+  // 미리보기(사용자 2026-12-09 19:05Z): ?stars=board 면 편성 판 영웅 칸 아래에 인게임처럼 별 6개 줄
+  const boardStars = useUrlFlag("stars", "board") && Boolean(ingameFrame);
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
   const [petDragOver, setPetDragOver] = React.useState(false);
@@ -407,14 +410,23 @@ export default function InGameTeamCard({
                   hero.image_path ||
                   ""
                 }
-                transcendence={s.transcendence}
+                transcendence={boardStars ? undefined : s.transcendence}
                 awakened={s.form === "각성"}
                 square={false}
                 pillSize="sm"
                 ingameBg={ingameHeroBg}
                 rarityCode={hero.rarity_code}
+                roleLift={boardStars ? 14 : 0}
                 className={`w-full ${ingameFrame ? "h-full" : imgHeight}`}
               />
+              {boardStars && (
+                <span
+                  className="absolute inset-x-0 bottom-0 h-[14px] flex items-center justify-center pointer-events-none"
+                  style={{ background: "linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.72) 45%,rgba(0,0,0,.85) 100%)" }}
+                >
+                  <TranscendStars transcendence={s.transcendence} awakened={s.form === "각성"} size={13} className="" />
+                </span>
+              )}
 
               {/* 시뮬레이터 편성 판(ingameFrame)은 '각' 표시·속공 숫자 없이 (사용자 2026-12-09 19:00Z). 덱 편성 탭은 그대로 */}
               {!ingameFrame && (
@@ -464,7 +476,7 @@ export default function InGameTeamCard({
               onOpenHeroInfo(idx);
             }}
             title="영웅 상세 정보 보기"
-            className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
+            className={`absolute ${boardStars ? "-top-1" : "-bottom-1"} -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10`}
           >
             <Search className="w-[15px] h-[15px]" />
           </button>

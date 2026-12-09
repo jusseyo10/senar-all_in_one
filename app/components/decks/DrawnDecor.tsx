@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 
 // 게임 클라이언트 그림 대신 직접 그린 장식 (사용자 2026-12-09 미리보기)
 // 진형·예약 원 테두리, 판 위·아래 ◆, 배경 나침반 무늬, 배경 판을 SVG·CSS 로 재현
@@ -138,15 +138,79 @@ export const DRAWN_STAGE_BG = [
   "linear-gradient(180deg,#24222f 0%,#2c2a3a 45%,#4a4858 100%)",
 ].join(", ");
 
-/** 미리보기 스위치: 주소에 ?decor=drawn 이 있으면 직접 그린 장식 사용 (기본은 기존 그림) */
+/** 직접 그린 장식 사용 여부: 기본 = 직접 그림 (사용자 2026-12-09 19:04Z). 주소에 ?decor=client 면 예전 클라이언트 그림 */
 export function useDrawnDecor(): boolean {
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(true);
   useEffect(() => {
-    setOn(new URLSearchParams(window.location.search).get("decor") === "drawn");
+    setOn(new URLSearchParams(window.location.search).get("decor") !== "client");
   }, []);
   return on;
 }
 
+/** 주소 ?name=value 미리보기 스위치 */
+export function useUrlFlag(name: string, value: string): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    setOn(new URLSearchParams(window.location.search).get(name) === value);
+  }, [name, value]);
+  return on;
+}
+
+/** 영웅 반짝이 미리보기 스위치: ?spark=drawn 이면 직접 그린 반짝이, ?spark=none 이면 없음 */
+export function useSparkMode(): "client" | "drawn" | "none" {
+  const [m, setM] = useState<"client" | "drawn" | "none">("client");
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("spark");
+    setM(v === "drawn" ? "drawn" : v === "none" ? "none" : "client");
+  }, []);
+  return m;
+}
+
+/** 영웅 카드 오른쪽 위 반짝이 (Hero_L2_SP1 주황 / SP2 보라 대체) — 모서리 빛 + 가는 테두리 빛 + 조각 + 4갈래 별 */
+export function DrawnHeroSparkle({ tone, className = "", style }: { tone: "purple" | "orange"; className?: string; style?: React.CSSProperties }) {
+  const P = tone === "purple";
+  const id = `dhs-${tone}`;
+  const main = P ? "#c77dff" : "#ff9a3c";
+  const deep = P ? "#7b2fd0" : "#c2410c";
+  const edge = P ? "#f5d0ff" : "#ffe0b0";
+  const shards: [number, number, number, number, number, number][] = [
+    [62, 18, 80, 12, 70, 30],
+    [74, 30, 90, 26, 82, 44],
+    [52, 8, 64, 4, 58, 20],
+    [84, 50, 94, 46, 90, 60],
+  ];
+  return (
+    <svg viewBox="0 0 100 100" className={className} style={style} aria-hidden="true">
+      <defs>
+        <radialGradient id={`${id}-g`} cx="1" cy="0" r="1">
+          <stop offset="0" stopColor={main} stopOpacity=".95" />
+          <stop offset=".35" stopColor={deep} stopOpacity=".6" />
+          <stop offset=".75" stopColor={deep} stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`${id}-t`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor={edge} stopOpacity="0" />
+          <stop offset="1" stopColor={edge} stopOpacity="1" />
+        </linearGradient>
+        <linearGradient id={`${id}-r`} x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0" stopColor={edge} stopOpacity="0" />
+          <stop offset="1" stopColor={edge} stopOpacity="1" />
+        </linearGradient>
+      </defs>
+      <rect x="0" y="0" width="100" height="100" fill={`url(#${id}-g)`} />
+      {/* 위·오른쪽 가는 빛 테두리 */}
+      <rect x="18" y="1" width="80" height="2.2" rx="1" fill={`url(#${id}-t)`} />
+      <rect x="96.8" y="2" width="2.2" height="76" rx="1" fill={`url(#${id}-r)`} />
+      {/* 조각 */}
+      {shards.map((t, i) => (
+        <polygon key={i} points={`${t[0]},${t[1]} ${t[2]},${t[3]} ${t[4]},${t[5]}`} fill="#fff" opacity={0.28 - i * 0.04} />
+      ))}
+      {/* 모서리 4갈래 별 + 고리 */}
+      <circle cx="86" cy="13" r="9.5" fill="none" stroke={edge} strokeWidth="1.6" opacity=".9" />
+      <path d="M86 2 L88.2 10.8 L97 13 L88.2 15.2 L86 24 L83.8 15.2 L75 13 L83.8 10.8 Z" fill="#fff" />
+      <circle cx="86" cy="13" r="2.2" fill={main} />
+    </svg>
+  );
+}
 /** 가운데 VS 글자 (Atl_Arena_Result_01_Sprite_4 대체): 각진 V·S 를 금색 그라데이션으로 */
 export function DrawnVS({ className = "" }: { className?: string }) {
   const V = "M 0 0 L 32 0 L 30 6 L 40 54 L 50 6 L 48 0 L 80 0 L 74 8 L 50 90 L 30 90 L 6 8 Z";

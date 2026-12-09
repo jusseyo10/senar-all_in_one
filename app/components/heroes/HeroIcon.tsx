@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { DrawnHeroSparkle, useSparkMode } from "@/components/decks/DrawnDecor";
 
 /**
  * 도감(백과사전)과 같은 영웅 아이콘: 크롭 초상화 + 등급 반짝이 + 역할형 아이콘 + 초월 pill.
@@ -140,6 +141,8 @@ export interface HeroIconProps {
   ingameBg?: boolean;
   /** 등급 코드 (4 미만 = 희귀 → 파랑 배경) */
   rarityCode?: number;
+  /** 아래에 별 줄 등을 겹칠 때 역할형 아이콘을 이만큼(px) 위로 올림 */
+  roleLift?: number;
 }
 
 export default function HeroIcon({
@@ -154,13 +157,15 @@ export default function HeroIcon({
   pillSize = "md",
   ingameBg = false,
   rarityCode,
+  roleLift = 0,
 }: HeroIconProps) {
   const bgImg = ingameBg
     ? A + (rarityCode !== undefined && rarityCode < 4 ? "herobg-blue.webp" : "herobg-orange.webp")
     : null;
   const sm = pillSize === "sm";
+  const sparkMode = useSparkMode();
   const sp =
-    rarityLabel === "구세나"
+    sparkMode !== "none" && rarityLabel === "구세나"
       ? { img: A + "sparkle-legend.png", g: "rgba(175,120,255,.62)" }
       : rarityLabel === "전설 스페셜"
         ? { img: A + "sparkle-special.webp", g: "rgba(255,160,90,.55)" }
@@ -191,13 +196,21 @@ export default function HeroIcon({
               opacity: 0.7,
             }}
           />
-          <img
-            src={sp.img}
-            alt=""
-            draggable={false}
-            className="absolute pointer-events-none"
-            style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: spkMask, maskImage: spkMask }}
-          />
+          {sparkMode === "drawn" ? (
+            <DrawnHeroSparkle
+              tone={rarityLabel === "구세나" ? "purple" : "orange"}
+              className="absolute pointer-events-none"
+              style={{ right: -1, top: -1, width: "58%", height: "58%", WebkitMaskImage: spkMask, maskImage: spkMask }}
+            />
+          ) : (
+            <img
+              src={sp.img}
+              alt=""
+              draggable={false}
+              className="absolute pointer-events-none"
+              style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: spkMask, maskImage: spkMask }}
+            />
+          )}
         </>
       )}
       {roleIcon && (
@@ -207,7 +220,7 @@ export default function HeroIcon({
           title={role}
           draggable={false}
           className="absolute pointer-events-none"
-          style={{ left: sm ? 2 : "4%", bottom: sm ? 2 : "4%", width: sm ? "26%" : "24%" }}
+          style={{ left: sm ? 2 : "4%", bottom: roleLift ? roleLift : sm ? 2 : "4%", width: sm ? "26%" : "24%" }}
         />
       )}
       {transcendence !== undefined && (
