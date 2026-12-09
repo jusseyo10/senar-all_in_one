@@ -1,7 +1,8 @@
-import type {
-  BattleEventLog,
-  DamageBreakdown,
-  UnitMiniSnapshot,
+import {
+  DEFAULT_SIM_TUNING,
+  type BattleEventLog,
+  type DamageBreakdown,
+  type UnitMiniSnapshot,
 } from "./simTypes";
 
 export interface TimelineMarker {
@@ -42,6 +43,8 @@ export interface TimelineSegment {
   cutInPostLog?: BattleEventLog;
   /** Elapsed seconds already ticked in this skill window before this segment starts (keeps cooldown countdown 100% continuous from cut-in -> Pre -> damage) */
   cooldownTickOffsetSec?: number;
+  /** Total duration of this skill window in seconds (used to interpolate newly-cast skill's post-hit self-tail smoothly) */
+  cooldownWindowTotalSec?: number;
   /** Pre-computed HUD state before & after this segment's transition point */
   hudTurnBefore?: number;
   hudTurnAfter?: number;
@@ -402,6 +405,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   const cutInPostLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const basicQueuePreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const cooldownTickOffsets = new Array<number | undefined>(logs.length).fill(undefined);
+  const cooldownWindowTotals = new Array<number | undefined>(logs.length).fill(undefined);
   const firstSkillDamageIndices = new Set<number>();
   const handledSkillIndices = new Set<number>();
   let activeCastKey: string | null = null;
@@ -430,10 +434,10 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     activeCastKey = castKey;
     const isAwakeningSkill = log.skillMeta.skillSlot === "awakening" || isAwakeningLog(log);
     const baseSkillBudget = isAwakeningSkill
-      ? 6.0
+      ? DEFAULT_SIM_TUNING.dtAwakeningSec
       : log.skillMeta.skillSlot === "skill1"
-        ? 4.1
-        : 4.9;
+        ? DEFAULT_SIM_TUNING.dtSkill1Sec
+        : DEFAULT_SIM_TUNING.dtSkillSec;
 
     // Find contiguous skill window [winStart .. winEnd]
     // Walk backward to include `[스킬 차례]` (`turn_start`) or the start of this skill/chain cast.
@@ -561,9 +565,14 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
 
     // Track continuous cooldown offset across [winStart + 1 .. winEnd] so cooldowns never bounce back
     let accOffset = cutInSeparateFromFirstDmg ? cutInSec : 0;
-    for (let m = winStart + (cutInSeparateFromFirstDmg ? 1 : 0); m <= winEnd; m++) {
+    const tickStart = winStart + (cutInSeparateFromFirstDmg ? 1 : 0);
+    for (let m = tickStart; m <= winEnd; m++) {
       cooldownTickOffsets[m] = Math.round(accOffset * 1000) / 1000;
       accOffset += durations[m];
+    }
+    const totalWinSec = Math.round(accOffset * 1000) / 1000;
+    for (let m = tickStart; m <= winEnd; m++) {
+      cooldownWindowTotals[m] = totalWinSec;
     }
   }
 
@@ -754,6 +763,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       cutInPostLog: cutInPostLogs[i],
       basicQueuePreLog: basicQueuePreLogs[i],
       cooldownTickOffsetSec: cooldownTickOffsets[i],
+      cooldownWindowTotalSec: cooldownWindowTotals[i],
       pveScore: pveScoreByIdx[i],
       isRoundTransition: isRoundTransitionFlags[i] || undefined,
       roundTransitionLabel: roundTransitionLabels[i],
@@ -1370,6 +1380,16 @@ export function sampleTimelineAt(
           preWinCd!.remainingSec <= 0.05 &&
           cd.remainingSec > 0.5;
         if (isJustCastSelf) {
+          const selfTail = DEFAULT_SIM_TUNING.dtSkillSelfTailSec ?? 0;
+          if (selfTail > 0 && seg.cooldownWindowTotalSec && seg.cooldownWindowTotalSec > 0) {
+            const elapsedInWin = seg.cooldownTickOffsetSec + progress * seg.durationSec;
+            const tailStart = Math.max(0, seg.cooldownWindowTotalSec - selfTail);
+            const selfTicked = Math.max(0, Math.min(selfTail, elapsedInWin - tailStart));
+            return {
+              ...cd,
+              remainingSec: Math.max(0, Math.round((cd.remainingSec - selfTicked) * 100) / 100),
+            };
+          }
           return { ...cd };
         }
         const ticked = cd.remainingSec > 0.05

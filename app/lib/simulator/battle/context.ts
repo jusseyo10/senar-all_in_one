@@ -229,7 +229,7 @@ export interface BattleContext {
   initQueueOps: BattleQueueOp[];
   teamAwakeningLockSkillTurns: Record<SimSide, number>;
   pickSkillForSide: (side: SimSide) => { caster: UnitState; skill: CompiledSkillSpec; } | null;
-  elapseCooldowns: (dtSec: number, exclude?: { unitId: string; skillId: string }) => void;
+  elapseCooldowns: (dtSec: number, exclude?: { unitId: string; skillId: string; selfDt?: number }) => void;
   runPersonalTurn: (actor: UnitState) => void;
   refillBasicQueue: () => void;
   resultOutcome: { winner: SimSide | "draw"; reason: "wipeout" | "timeout" };

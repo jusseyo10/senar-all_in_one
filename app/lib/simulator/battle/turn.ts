@@ -189,13 +189,17 @@ export function installTurn(ctx: BattleContext): void {
     return { caster: picked.caster, skill: picked.skill };
   };
 
-  ctx.elapseCooldowns = (dtSec: number, exclude?: { unitId: string; skillId: string }) => {
+  ctx.elapseCooldowns = (dtSec: number, exclude?: { unitId: string; skillId: string; selfDt?: number }) => {
     ctx.elapsedSec += dtSec;
     ctx.hookRt.elapsedSec = ctx.elapsedSec;
     for (const u of ctx.units) {
-      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다 (단, 방금 시전한 스킬 자체는 자기 시전 시간 동안 줄어들지 않음)
+      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다 (방금 시전한 스킬 자체는 자기 후딜 selfDt만 경과)
       for (const id of Object.keys(u.cooldowns)) {
-        if (exclude && u.spec.unitId === exclude.unitId && id === exclude.skillId) continue;
+        if (exclude && u.spec.unitId === exclude.unitId && id === exclude.skillId) {
+          const selfDt = exclude.selfDt ?? 0;
+          if (selfDt > 0 && u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - selfDt);
+          continue;
+        }
         if (u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - dtSec);
       }
     }

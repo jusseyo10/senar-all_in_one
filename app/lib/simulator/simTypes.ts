@@ -86,6 +86,10 @@ export interface SimTuningConfig {
   dtSkillSec: number;
   /** Real-time cooldown seconds elapsed per awakening skill cast */
   dtAwakeningSec: number;
+  /** Newly-cast skill's own post-hit animation tail cooldown tick (default 0) */
+  dtSkillSelfTailSec?: number;
+  /** Real-time cooldown seconds elapsed on PvE wave clear transition (default 0) */
+  dtWaveClearSec?: number;
   /** Real-time cooldown seconds elapsed per DoT damage or HoT heal tick */
   dtDotHotSec: number;
   /** Real-time cooldown seconds elapsed per survival trigger (revive/indomitable/immortality) */
@@ -105,14 +109,16 @@ export interface SimTuningConfig {
 }
 
 export const DEFAULT_SIM_TUNING: SimTuningConfig = {
-  dtBasicSec: 1.6,
-  dtCounterSec: 1.6,
-  dtSkipSec: 0.1,
+  dtBasicSec: 1.55,
+  dtCounterSec: 1.55,
+  dtSkipSec: 0.6,
   dtCcSkipSec: 1.0,
   dtSkill1Sec: 4.1,
-  dtSkillSec: 4.9,
+  dtSkillSec: 4.93,
   dtAwakeningSec: 6.0,
-  dtDotHotSec: 0.5,
+  dtSkillSelfTailSec: 0.9,
+  dtWaveClearSec: 0.0,
+  dtDotHotSec: 0.4,
   dtSurvivalSec: 1.5,
   skillGaugeGain: 45,
   basicGaugeGain: 15,
