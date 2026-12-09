@@ -3120,11 +3120,15 @@ export default function SimulatorWorkspace({
 
       {/* 2. Middle: 영웅·펫 선택 — 인게임 연습 전투 화면 하단 형태 (사용자 2026-12-09) */}
       <div className="panel-card p-0 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2">
+        <div
+          className="relative text-white"
+          style={{ background: "linear-gradient(180deg,#3a4257 0%,#262c3d 38%,#1a1e2b 100%)" }}
+        >
+          {/* 도구 줄(한 줄로 압축, 사용자 2026-12-09 08:25Z): 편성 대상 · 진영 전환 · 필터 · 검색 */}
+          <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1.5 pb-1">
             <span
-              className={`px-2.5 py-1 rounded-lg text-xs font-extrabold ${
-                activeSide === "ally" ? "bg-amber-100 text-amber-900" : "bg-sky-100 text-sky-900"
+              className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
+                activeSide === "ally" ? "bg-sky-500/30 text-sky-100" : "bg-rose-500/30 text-rose-100"
               }`}
             >
               편성 대상: {activeSide === "ally" ? "아군(좌)" : "적군(우)"}{" "}
@@ -3133,41 +3137,29 @@ export default function SimulatorWorkspace({
             <button
               type="button"
               onClick={() => setActiveSide((s) => (s === "ally" ? "enemy" : "ally"))}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md border border-white/15 bg-black/25 hover:bg-white/10 text-[11px] font-bold text-slate-200"
             >
-              <kbd className="px-1 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-mono leading-none">
-                Tab
-              </kbd>
+              <kbd className="px-1 rounded bg-white/15 text-slate-200 text-[9px] font-mono leading-none py-0.5">Tab</kbd>
               진영 전환
             </button>
-          </div>
-          <span className="text-[11px] font-semibold text-slate-500">마우스 휠로 가로 스크롤 · 도감 DB 순</span>
-        </div>
-
-        <div
-          className="relative text-white"
-          style={{ background: "linear-gradient(180deg,#3a4257 0%,#262c3d 38%,#1a1e2b 100%)" }}
-        >
-          {/* 도구 줄: 검색 · 필터(역할형) — 인게임 원형 버튼 */}
-          <div className="flex flex-wrap items-center gap-2 px-3 pt-3 pb-2">
             {/* 인게임 원형 버튼: A 검색(HeroInfoMain_01_Sprite_23) · 필터(UI-Kit_01_Sprite_65) */}
             {pickerTab === "hero" && (
               <button
                 type="button"
                 onClick={() => setPickerFilterOpen((v) => !v)}
                 title="역할형 필터"
-                className={`w-10 h-10 rounded-full grid place-items-center border-2 transition ${
+                className={`w-7 h-7 rounded-full grid place-items-center border-[1.5px] transition ${
                   pickerFilterOpen || pickerRole
                     ? "bg-[#3a3f52] border-[#f1e2b4]"
                     : "bg-[#1b1f2b] border-[#8c7d5c] hover:border-[#f1e2b4]"
                 }`}
               >
-                <img src="/sim-ui/Atl_UI-Kit_01_Sprite_65.png" alt="필터" className="w-5 h-6 object-contain" />
+                <img src="/sim-ui/Atl_UI-Kit_01_Sprite_65.png" alt="필터" className="w-3.5 h-4 object-contain" />
               </button>
             )}
-            <div className="flex items-center gap-1.5 h-10 pl-0.5 pr-3 rounded-full bg-[#141824]/90 border-2 border-[#8c7d5c] shadow-inner">
-              <span className="w-8 h-8 rounded-full bg-[#1b1f2b] grid place-items-center">
-                <img src="/sim-ui/Atl_HeroInfoMain_01_Sprite_23.png" alt="검색" className="w-7 h-7 object-contain" />
+            <div className="flex items-center gap-1 h-7 pl-0.5 pr-2 rounded-full bg-[#141824]/90 border-[1.5px] border-[#8c7d5c] shadow-inner">
+              <span className="w-6 h-6 rounded-full bg-[#1b1f2b] grid place-items-center">
+                <img src="/sim-ui/Atl_HeroInfoMain_01_Sprite_23.png" alt="검색" className="w-5 h-5 object-contain" />
               </span>
               {pickerTab === "hero" ? (
                 <input
@@ -3175,7 +3167,7 @@ export default function SimulatorWorkspace({
                   value={quickAssignQuery}
                   onChange={(e) => setQuickAssignQuery(e.target.value)}
                   placeholder="영웅 이름/역할 검색"
-                  className="bg-transparent outline-none text-xs font-bold text-white placeholder:text-slate-400 w-40"
+                  className="bg-transparent outline-none text-[11px] font-bold text-white placeholder:text-slate-400 w-32"
                 />
               ) : (
                 <input
@@ -3183,7 +3175,7 @@ export default function SimulatorWorkspace({
                   value={petAssignQuery}
                   onChange={(e) => setPetAssignQuery(e.target.value)}
                   placeholder="펫 검색"
-                  className="bg-transparent outline-none text-xs font-bold text-white placeholder:text-slate-400 w-40"
+                  className="bg-transparent outline-none text-[11px] font-bold text-white placeholder:text-slate-400 w-32"
                 />
               )}
             </div>
@@ -3197,27 +3189,28 @@ export default function SimulatorWorkspace({
                       type="button"
                       onClick={() => setPickerRole(r)}
                       title={r || "전체"}
-                      className={`h-9 min-w-9 px-1.5 rounded-full border grid place-items-center transition ${
+                      className={`h-7 min-w-7 px-1 rounded-full border grid place-items-center transition ${
                         on
                           ? "bg-[#f1e2b4] border-[#f1e2b4] text-slate-900"
                           : "bg-[#141824]/90 border-[#c9b27e]/60 hover:border-[#f1e2b4] text-[#e8d7a8]"
                       }`}
                     >
                       {r ? (
-                        <img src={HERO_ROLE_ICONS[r]} alt={r} className="w-6 h-6" />
+                        <img src={HERO_ROLE_ICONS[r]} alt={r} className="w-[18px] h-[18px]" />
                       ) : (
-                        <span className="text-[11px] font-black px-1">전체</span>
+                        <span className="text-[10px] font-black px-0.5">전체</span>
                       )}
                     </button>
                   );
                 })}
               </div>
             )}
+            <span className="ml-auto text-[10px] font-semibold text-slate-400">마우스 휠로 가로 스크롤 · 도감 DB 순</span>
           </div>
 
           <div className="flex items-stretch">
             {/* 왼쪽 탭: 영웅 / 펫 (인게임 보유 수 칸) */}
-            <div className="w-[132px] shrink-0 flex flex-col">
+            <div className="w-[78px] shrink-0 flex flex-col">
               {([
                 ["hero", "영웅", `${quickAssignHeroes.length} / ${heroes.length}`],
                 ["pet", "펫", `${quickAssignPets.length}`],
@@ -3228,7 +3221,7 @@ export default function SimulatorWorkspace({
                     key={key}
                     type="button"
                     onClick={() => setPickerTab(key)}
-                    className={`flex-1 flex flex-col items-center justify-center gap-0.5 py-2 border-r border-black/30 transition ${
+                    className={`flex-1 flex flex-col items-center justify-center gap-0 py-0.5 border-r border-black/30 transition ${
                       on ? "text-white" : "text-slate-400 hover:text-slate-200"
                     }`}
                     style={{
@@ -3241,19 +3234,19 @@ export default function SimulatorWorkspace({
                     <img
                       src={key === "hero" ? "/sim-ui/Atl_TeamDeck_03_Sprite_26.png" : "/sim-ui/Atl_TeamDeck_03_Sprite_25.png"}
                       alt=""
-                      className="w-7 h-7 object-contain"
+                      className="w-4 h-4 object-contain"
                     />
-                    <span className="text-[11px] font-black">{label}</span>
-                    <span className="text-[11px] font-bold opacity-90">{count}</span>
+                    <span className="text-[10px] font-black leading-tight">{label}</span>
+                    <span className="text-[9px] font-bold opacity-90 leading-tight">{count}</span>
                   </button>
                 );
               })}
             </div>
 
             {/* 카드 줄 */}
-            <div className="flex-1 min-w-0 py-2.5 pr-3 pl-2">
+            <div className="flex-1 min-w-0 pt-1 pr-2 pl-1.5">
               {pickerTab === "hero" ? (
-                <div ref={heroStripRef} data-hero-picker-strip="true" className="flex gap-1.5 overflow-x-auto pb-2">
+                <div ref={heroStripRef} data-hero-picker-strip="true" className="flex gap-1 overflow-x-auto pb-1.5">
                   {quickAssignHeroes
                     .filter((h) => !pickerRole || h.role === pickerRole)
                     .map((h) => {
@@ -3276,9 +3269,9 @@ export default function SimulatorWorkspace({
                           type="button"
                           onClick={() => handleAssignHeroToSelected(h.id)}
                           title={`${h.name} · ${h.role}${isAssigned ? " (편성됨)" : ""}`}
-                          className={`relative w-[100px] shrink-0 rounded-md overflow-hidden border-2 transition ${
+                          className={`relative w-[68px] shrink-0 rounded overflow-hidden border-[1.5px] transition ${
                             isAssigned
-                              ? "border-[#ffd76a] shadow-[0_0_12px_rgba(255,200,70,.8)]"
+                              ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
                               : "border-[#11141c] hover:border-[#c9b27e]"
                           }`}
                         >
@@ -3292,11 +3285,11 @@ export default function SimulatorWorkspace({
                             rarityCode={h.rarity_code}
                             className="w-full"
                           />
-                          <div className="w-full bg-black/95 text-center text-[13px] font-black text-white truncate px-1 py-0.5">
+                          <div className="w-full bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 leading-[15px]">
                             {h.name}
                           </div>
                           {isAssigned && (
-                            <span className="absolute top-1 left-1 px-1 rounded bg-black/75 text-[10px] font-black text-[#ffd76a]">
+                            <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
                               편성
                             </span>
                           )}
@@ -3305,7 +3298,7 @@ export default function SimulatorWorkspace({
                     })}
                 </div>
               ) : (
-                <div ref={petStripRef} data-pet-picker-strip="true" className="flex gap-1.5 overflow-x-auto pb-2">
+                <div ref={petStripRef} data-pet-picker-strip="true" className="flex gap-1 overflow-x-auto pb-1.5">
                   {quickAssignPets.map((p) => {
                     const activePetName = (activeSide === "ally" ? allyTeam : enemyTeam).petName;
                     const isSelPet = activePetName === p.name;
@@ -3315,9 +3308,9 @@ export default function SimulatorWorkspace({
                         type="button"
                         onClick={() => updateSideTeam(activeSide, (t) => ({ ...t, petName: p.name }))}
                         title={p.name}
-                        className={`relative w-[100px] shrink-0 rounded-md overflow-hidden border-2 transition ${
+                        className={`relative w-[68px] shrink-0 rounded overflow-hidden border-[1.5px] transition ${
                           isSelPet
-                            ? "border-[#ffd76a] shadow-[0_0_12px_rgba(255,200,70,.8)]"
+                            ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
                             : "border-[#11141c] hover:border-[#c9b27e]"
                         }`}
                       >
@@ -3338,11 +3331,11 @@ export default function SimulatorWorkspace({
                             <span className="text-xs font-bold text-white">{p.name.slice(0, 3)}</span>
                           )}
                         </div>
-                        <div className="w-full bg-black/95 text-center text-[13px] font-black text-white truncate px-1 py-0.5">
+                        <div className="w-full bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 leading-[15px]">
                           {p.name}
                         </div>
                         {isSelPet && (
-                          <span className="absolute top-1 left-1 px-1 rounded bg-black/75 text-[10px] font-black text-[#ffd76a]">
+                          <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
                             장착
                           </span>
                         )}
