@@ -11,6 +11,7 @@ import DamageNumberOverlay, {
   type FloatingDamageHit,
   type FloatingPopupItem,
 } from "./DamageNumberOverlay";
+import { UnitPortraitImg } from "@/components/heroes/HeroIcon";
 
 interface BattleStage25DProps {
   frame: PlaybackFrame;
@@ -849,12 +850,7 @@ function BattleStage25DInner({
             <div className="hidden sm:block w-11 h-11 rounded-full p-[2px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg shrink-0">
               <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
                 {allyLeader.imagePath ? (
-                  <img
-                    src={allyLeader.imagePath}
-                    alt={allyLeader.name}
-                    className="w-full h-full object-cover object-top"
-                    draggable={false}
-                  />
+                  <UnitPortraitImg imagePath={allyLeader.imagePath} alt={allyLeader.name} className="w-full h-full object-cover" draggable={false} />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
                     {allyLeader.name.slice(0, 2)}
@@ -889,12 +885,7 @@ function BattleStage25DInner({
             <div className="hidden sm:block w-11 h-11 rounded-full p-[2px] bg-gradient-to-b from-amber-200 via-yellow-400 to-red-500 shadow-lg shrink-0">
               <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
                 {enemyLeader.imagePath ? (
-                  <img
-                    src={enemyLeader.imagePath}
-                    alt={enemyLeader.name}
-                    className="w-full h-full object-cover object-top"
-                    draggable={false}
-                  />
+                  <UnitPortraitImg imagePath={enemyLeader.imagePath} alt={enemyLeader.name} className="w-full h-full object-cover" draggable={false} />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
                     {enemyLeader.name.slice(0, 2)}
@@ -1025,12 +1016,7 @@ function BattleStage25DInner({
                         }`}
                       >
                         {outgoingUnit.imagePath ? (
-                          <img
-                            src={outgoingUnit.imagePath}
-                            alt={outgoingUnit.name}
-                            className="w-full h-full object-cover object-top"
-                            draggable={false}
-                          />
+                          <UnitPortraitImg imagePath={outgoingUnit.imagePath} alt={outgoingUnit.name} className="w-full h-full object-cover" draggable={false} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
                             {outgoingUnit.name.slice(0, 2)}
@@ -1096,12 +1082,7 @@ function BattleStage25DInner({
                           }`}
                         >
                           {u.imagePath ? (
-                            <img
-                              src={u.imagePath}
-                              alt={u.name}
-                              className="w-full h-full object-cover object-top"
-                              draggable={false}
-                            />
+                            <UnitPortraitImg imagePath={u.imagePath} alt={u.name} className="w-full h-full object-cover" draggable={false} />
                           ) : (
                             <div className="w-full h-full flex items-center justify-center text-xs font-black text-white">
                               {u.name.slice(0, 2)}

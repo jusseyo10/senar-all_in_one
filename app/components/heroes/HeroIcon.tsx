@@ -91,6 +91,36 @@ export function HeroPortraitImg({
   return <img src={src} alt={alt ?? ""} className={className} draggable={draggable} />;
 }
 
+/**
+ * 영웅 id 를 모르고 원본 그림 경로만 있을 때(전투 엔진 유닛 등) 같은 크롭 초상화를 찾음.
+ * /image/101906.png → hero 101906, /image/namu_kr-eve-awk.webp → hero kr-eve
+ */
+export function heroPortraitSrcByImage(portraits: PortraitMap | null, imagePath: string | null | undefined): string {
+  if (!imagePath) return "";
+  if (!portraits) return "";
+  const m = imagePath.match(/\/image\/(?:namu_)?([0-9]{6}|kr-[a-z]+)(?:-awk)?\.(?:png|webp|jpg)$/);
+  if (m && portraits.hero[m[1]]) return portraits.hero[m[1]];
+  return imagePath;
+}
+
+/** 원본 그림 경로만 아는 곳(시뮬레이터 유닛·타임라인)용 크롭 초상화 <img> */
+export function UnitPortraitImg({
+  imagePath,
+  alt,
+  className,
+  draggable,
+}: {
+  imagePath: string | null | undefined;
+  alt?: string;
+  className?: string;
+  draggable?: boolean;
+}) {
+  const portraits = useHeroPortraits();
+  const src = heroPortraitSrcByImage(portraits, imagePath);
+  if (!src) return <span className={className} />;
+  return <img src={src} alt={alt ?? ""} className={className} draggable={draggable} />;
+}
+
 export interface HeroIconProps {
   name: string;
   role: string;

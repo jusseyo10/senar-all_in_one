@@ -6,6 +6,7 @@ import type {
   PlaybackFrame,
   TimelineMarker,
 } from "../../lib/simulator/playbackTimeline";
+import { UnitPortraitImg } from "@/components/heroes/HeroIcon";
 
 interface BattleTimelineScrubberProps {
   frame: PlaybackFrame;
@@ -104,12 +105,7 @@ export default function BattleTimelineScrubber({
               >
                 <div className="relative w-full h-full rounded-full overflow-hidden bg-slate-950 border border-slate-900">
                   {u.imagePath ? (
-                    <img
-                      src={u.imagePath}
-                      alt={u.name}
-                      className="w-full h-full object-cover object-top"
-                      draggable={false}
-                    />
+                    <UnitPortraitImg imagePath={u.imagePath} alt={u.name} className="w-full h-full object-cover" draggable={false} />
                   ) : (
                     <div className="w-full h-full bg-slate-800 flex items-center justify-center text-sm font-black text-white">
                       {u.name.slice(0, 2)}
@@ -408,12 +404,7 @@ export default function BattleTimelineScrubber({
                             className="relative w-7 h-7 sm:w-8 sm:h-8 rounded-md overflow-hidden border-2 border-rose-300 bg-slate-950 shadow-lg shrink-0"
                           >
                             {dh.imagePath ? (
-                              <img
-                                src={dh.imagePath}
-                                alt={dh.name}
-                                className="w-full h-full object-cover object-top grayscale brightness-75"
-                                draggable={false}
-                              />
+                              <UnitPortraitImg imagePath={dh.imagePath} alt={dh.name} className="w-full h-full object-cover grayscale brightness-75" draggable={false} />
                             ) : (
                               <div className="w-full h-full flex items-center justify-center text-xs font-black text-rose-200">
                                 {dh.name.slice(0, 2)}

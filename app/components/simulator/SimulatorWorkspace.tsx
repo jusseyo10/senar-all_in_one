@@ -34,7 +34,7 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
-import HeroIcon, { HERO_ROLE_ICONS, useHeroPortraits } from "@/components/heroes/HeroIcon";
+import HeroIcon, { HERO_ROLE_ICONS, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber from "@/components/simulator/BattleTimelineScrubber";
 import SkillDetailPopover from "@/components/simulator/SkillDetailPopover";
@@ -1535,11 +1535,7 @@ export default function SimulatorWorkspace({
                             {m.side === "ally" ? "아군" : "적군"}
                           </span>
                           {m.imagePath && (
-                            <img
-                              src={m.imagePath}
-                              alt={m.name}
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200"
-                            />
+                            <UnitPortraitImg imagePath={m.imagePath} alt={m.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200" />
                           )}
                           <span className="font-bold text-slate-800">{m.name}</span>
                         </td>
@@ -2255,11 +2251,7 @@ export default function SimulatorWorkspace({
                                     <div className="flex items-center justify-between gap-2">
                                       <span className="flex items-center gap-1.5 min-w-0">
                                         {u.imagePath && (
-                                          <img
-                                            src={u.imagePath}
-                                            alt={u.name}
-                                            className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
-                                          />
+                                          <UnitPortraitImg imagePath={u.imagePath} alt={u.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0" />
                                         )}
                                         <span className="text-xs font-bold text-slate-900 truncate">
                                           {u.name} ({u.row === "front" ? "전" : "후"})
@@ -2890,11 +2882,7 @@ export default function SimulatorWorkspace({
                                     className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-xs font-semibold text-indigo-900 transition"
                                   >
                                     {rHero?.image_path && (
-                                      <img
-                                        src={rHero.image_path}
-                                        alt={rHero.name}
-                                        className="w-5 h-5 rounded object-cover"
-                                      />
+                                      <HeroPortraitImg heroId={rHero.id} fallback={rHero.image_path} alt={rHero.name} className="w-5 h-5 rounded object-cover" />
                                     )}
                                     {rHero?.name || rh.heroId} ({rh.transcendence}초)
                                   </button>
@@ -3372,12 +3360,7 @@ export default function SimulatorWorkspace({
                           const hm = heroMap.get(sl.heroId);
                           if (!hm) return null;
                           return (
-                            <img
-                              key={`${def.id}-${sl.slot}-${sl.heroId}`}
-                              src={hm.image_path || ""}
-                              alt={hm.name}
-                              className="w-8 h-8 rounded-lg object-cover border border-slate-200"
-                            />
+                            <HeroPortraitImg key={`${def.id}-${sl.slot}-${sl.heroId}`} heroId={hm.id} fallback={hm.image_path} alt={hm.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200" />
                           );
                         })}
                       </div>
