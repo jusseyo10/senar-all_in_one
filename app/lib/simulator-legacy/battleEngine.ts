@@ -2548,7 +2548,7 @@ export function runNvsNBattle(params: {
 
     if (res.hpLoss + res.shieldAbsorbed > 0) activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
-      triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
+      triggerOnDirectDamageReceived(attacker, defender, res.hpLoss, true);
     }
 
     // 3. Guard (방호) or Link (링크) 전이 피해: 이번 공격의 직접 타격이 모두 끝난 뒤 따로 정산 (사용자 2026-12-07)
@@ -2568,7 +2568,7 @@ export function runNvsNBattle(params: {
           });
         }
         if (!gRes.blocked && guardian.alive) {
-          triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss + gRes.shieldAbsorbed, false);
+          triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss, false);
         }
       }, painBatch);
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
@@ -2579,7 +2579,7 @@ export function runNvsNBattle(params: {
             const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
             tally(ally, "링크", fromName, lRes);
             if (!lRes.blocked && ally.alive) {
-              triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss + lRes.shieldAbsorbed, false);
+              triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss, false);
             }
           }, painBatch);
         }
@@ -4113,7 +4113,7 @@ export function runNvsNBattle(params: {
                 }
                 // 조건 대상에게 준 피해량의 N% 만큼 모든 아군 회복 (팔라누스 '[표식] 1중첩 이상일 경우 피해량의 17%')
                 const dha = skill.damageHealAllies;
-                const dealt = fullBreakdown.finalHpLoss + (fullBreakdown.shieldAbsorbed ?? 0);
+                const dealt = fullBreakdown.finalHpLoss; // 보호막에 막힌 피해는 흡혈·회복 안 됨 (사용자 2026-12-09)
                 if (dha && dealt > 0 && caster.alive && (!dha.req || unitHasStatus(target, dha.req.name, dha.req.minStacks ?? 1))) {
                   const amt = Math.floor((dealt * dha.pct) / 100);
                   if (amt > 0) for (const a of units.filter((x) => x.alive && x.spec.side === caster.spec.side)) applyHeal(caster, a, amt, "피해량 비례 회복");

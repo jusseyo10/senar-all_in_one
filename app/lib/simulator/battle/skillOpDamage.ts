@@ -156,7 +156,7 @@ export function opDamage(r: SkillOpRun): void {
               }
               // 조건 대상에게 준 피해량의 N% 만큼 모든 아군 회복 (팔라누스 '[표식] 1중첩 이상일 경우 피해량의 17%')
               const dha = skill.damageHealAllies;
-              const dealt = fullBreakdown.finalHpLoss + (fullBreakdown.shieldAbsorbed ?? 0);
+              const dealt = fullBreakdown.finalHpLoss; // 보호막에 막힌 피해는 흡혈·회복 안 됨 (사용자 2026-12-09)
               if (dha && dealt > 0 && caster.alive && (!dha.req || unitHasStatus(target, dha.req.name, dha.req.minStacks ?? 1))) {
                 const amt = Math.floor((dealt * dha.pct) / 100);
                 if (amt > 0) for (const a of ctx.units.filter((x) => x.alive && x.spec.side === caster.spec.side)) ctx.applyHeal(caster, a, amt, "피해량 비례 회복");

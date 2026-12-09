@@ -10,6 +10,7 @@ export function installDamage(ctx: BattleContext): void {
   ctx.triggerOnDirectDamageReceived = (
     attacker: UnitState | null,
     receiver: UnitState,
+    /** 실제 깎인 HP (보호막 흡수분 제외: 보호막에 막힌 피해는 빙극 회복 안 됨, 사용자 2026-12-09) */
     directDmgDealt: number,
     isDirectTarget: boolean
   ) => {
@@ -367,7 +368,7 @@ export function installDamage(ctx: BattleContext): void {
 
     if (res.hpLoss + res.shieldAbsorbed > 0) ctx.activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
-      ctx.triggerOnDirectDamageReceived(attacker, defender, res.hpLoss + res.shieldAbsorbed, true);
+      ctx.triggerOnDirectDamageReceived(attacker, defender, res.hpLoss, true);
     }
 
     // 3. Guard (방호) or Link (링크) 전이 피해: 이번 공격의 직접 타격이 모두 끝난 뒤 따로 정산 (사용자 2026-12-07)
@@ -387,7 +388,7 @@ export function installDamage(ctx: BattleContext): void {
           });
         }
         if (!gRes.blocked && guardian.alive) {
-          ctx.triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss + gRes.shieldAbsorbed, false);
+          ctx.triggerOnDirectDamageReceived(attacker, guardian, gRes.hpLoss, false);
         }
       }, painBatch);
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
@@ -398,7 +399,7 @@ export function installDamage(ctx: BattleContext): void {
             const lRes = ctx.applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
             tally(ally, "링크", fromName, lRes);
             if (!lRes.blocked && ally.alive) {
-              ctx.triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss + lRes.shieldAbsorbed, false);
+              ctx.triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss, false);
             }
           }, painBatch);
         }
