@@ -2849,7 +2849,7 @@ export default function SimulatorWorkspace({
                       </button>
                     </div>
                     {team.reservedSkills.length > 0 ? (
-                      // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명 (사용자 2026-12-09)
+                      // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명. 번호·영웅 이름은 표시 안 함 (사용자 2026-12-09 17:54Z)
                       <div className="flex flex-wrap items-center gap-1.5">
                         {team.reservedSkills.map((rs, idx) => {
                           const rHero = rs.heroId ? heroMap.get(rs.heroId) : undefined;
@@ -2864,7 +2864,7 @@ export default function SimulatorWorkspace({
                                 type="button"
                                 onClick={() => setReserveSkillInfo({ side, idx })}
                                 title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName} — 눌러서 스킬 설명`}
-                                className="relative flex flex-col items-center gap-0.5 group"
+                                className="relative flex items-center group"
                               >
                                 <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition">
                                   {icon ? (
@@ -2874,12 +2874,6 @@ export default function SimulatorWorkspace({
                                       {rs.skillName.slice(0, 4)}
                                     </span>
                                   )}
-                                  <span className="absolute top-0 left-0 w-4 h-4 rounded-br-md bg-amber-500 text-white text-[10px] font-black grid place-items-center">
-                                    {idx + 1}
-                                  </span>
-                                </span>
-                                <span className="text-[10px] font-bold text-slate-200 max-w-[64px] truncate">
-                                  {rHero?.name ?? ""}
                                 </span>
                               </button>
                             </React.Fragment>
