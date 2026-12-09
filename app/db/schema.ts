@@ -164,3 +164,79 @@ export const petPotentials = sqliteTable("pet_potentials", {
   probability: text("probability").notNull(),
   updatedAt: text("updated_at").notNull(),
 });
+
+// PvE 컨텐츠 적군 DB (0069). mode(advent·siege) → content(보스/요일) → round → enemy → skill
+export const pveModes = sqliteTable("pve_modes", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  rulesJson: text("rules_json").notNull().default("{}"),
+  rulesText: text("rules_text").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const pveContents = sqliteTable("pve_contents", {
+  id: text("id").primaryKey(),
+  modeId: text("mode_id").notNull(),
+  name: text("name").notNull(),
+  bossName: text("boss_name").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  notes: text("notes").notNull().default(""),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const pveRounds = sqliteTable("pve_rounds", {
+  id: text("id").primaryKey(),
+  contentId: text("content_id").notNull(),
+  roundNo: integer("round_no").notNull(),
+  teamSpeed: integer("team_speed").notNull().default(0),
+  skillPriorityJson: text("skill_priority_json").notNull().default("[]"),
+  rulesJson: text("rules_json").notNull().default("{}"),
+  notes: text("notes").notNull().default(""),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const pveEnemies = sqliteTable("pve_enemies", {
+  id: text("id").primaryKey(),
+  roundId: text("round_id").notNull(),
+  unitKey: text("unit_key").notNull(),
+  name: text("name").notNull(),
+  role: text("role").notNull(),
+  level: integer("level").notNull().default(1),
+  slot: integer("slot"),
+  row: text("row").notNull().default("front"),
+  isMainBoss: integer("is_main_boss").notNull().default(0),
+  isBoss: integer("is_boss").notNull().default(1),
+  attackType: text("attack_type").notNull().default("physical"),
+  atk: integer("atk").notNull().default(0),
+  def: integer("def").notNull().default(0),
+  hp: integer("hp").notNull().default(0),
+  speed: integer("speed").notNull().default(0),
+  critRate: real("crit_rate").notNull().default(0),
+  critDamage: real("crit_damage").notNull().default(150),
+  effectHit: real("effect_hit").notNull().default(0),
+  effectResist: real("effect_resist").notNull().default(0),
+  extraStatsJson: text("extra_stats_json").notNull().default("{}"),
+  reductionJson: text("reduction_json").notNull().default("{}"),
+  immunitiesJson: text("immunities_json").notNull().default("[]"),
+  hpFloorRatio: real("hp_floor_ratio"),
+  imagePath: text("image_path").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  notes: text("notes").notNull().default(""),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const pveEnemySkills = sqliteTable("pve_enemy_skills", {
+  id: text("id").primaryKey(),
+  enemyId: text("enemy_id").notNull(),
+  slot: text("slot").notNull(),
+  name: text("name").notNull(),
+  cooldown: integer("cooldown"),
+  priority: integer("priority"),
+  rawText: text("raw_text").notNull().default(""),
+  microOpsJson: text("micro_ops_json").notNull().default("[]"),
+  opsStatus: text("ops_status").notNull().default("pending"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  notes: text("notes").notNull().default(""),
+  updatedAt: text("updated_at").notNull(),
+});

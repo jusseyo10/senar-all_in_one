@@ -327,6 +327,8 @@ const extraMigrations = [
   { marker: ".seeded-v88", file: "0066_macro_groups_single.sql", msg: "macro op 나누기를 정리합니다 (스킬 1개 = macro 1개, 사용자 확인 스킬만 나눔, v88)..." },
   { marker: ".seeded-v89", file: "0067_fix_yongimumo_magic_90.sql", msg: "여포 용이무모 마법 공격력 감소를 90% 로 바로잡습니다 (v89)..." },
   { marker: ".seeded-v90", file: "0068_fix_ailin_awakened_passive_name.sql", msg: "아일린 각성 패시브 이름(불꽃의 화신)을 복구합니다 (v90)..." },
+  { marker: ".seeded-v91", file: "0069_pve_enemy_tables.sql", msg: "PvE 적군 DB 표(pve_modes·contents·rounds·enemies·enemy_skills, v91)를 만듭니다..." },
+  { marker: ".seeded-v93", file: "0070_seed_pve_advent.sql", msg: "강림원정대(태오·카일·연희·카르마·파괴신) 1·2라운드 적군 스펙·스킬 원문(v93 사용자 답 반영)을 넣습니다..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
