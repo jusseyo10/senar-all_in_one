@@ -2911,6 +2911,40 @@ export default function SimulatorWorkspace({
                             />
                           );
                         });
+                    // 덱 프리셋 한 줄 정보 (사용자 2026-12-09): 큰 영웅 사진 3장 + 이름 + 펫 + 전적·승률
+                    const presetRow = (d: RawDeckRow) => {
+                      const team0 = hydrateDeckFirstTeam(d);
+                      const hs = team0.slots
+                        .filter((sl) => Boolean(sl.heroId))
+                        .map((sl) => ({ sl, hm: heroMap.get(sl.heroId) }))
+                        .filter((x): x is { sl: (typeof team0.slots)[number]; hm: HeroListItem } => Boolean(x.hm));
+                      const faces = hs.map(({ sl, hm }) => (
+                        <span
+                          key={`${d.id}-${sl.slot}`}
+                          className="relative w-11 h-11 shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
+                          style={{
+                            borderRadius: "9px 2px 9px 2px",
+                            background: `url("/encyclopedia/assets/herobg-${(hm.rarity_code ?? 4) < 4 ? "blue" : "orange"}.webp") center/cover`,
+                          }}
+                          title={hm.name}
+                        >
+                          <img
+                            src={heroPortraitSrc(heroPortraits, hm.id, hm.image_path)}
+                            alt={hm.name}
+                            className="absolute inset-0 w-full h-full object-cover"
+                            draggable={false}
+                          />
+                        </span>
+                      ));
+                      const m = /^(.*?)\s*\(([^)]*)\)\s*·\s*([\d,]+)\s*전\s*승률\s*(\d+)\s*%/.exec(d.title || "");
+                      const names = m ? m[1] : hs.map((x) => x.hm.name).join("·") || d.title;
+                      const games = m ? m[3] : null;
+                      const rate = m ? Number(m[4]) : null;
+                      // 제목 괄호 안 = 펫 이름
+                      const petName = team0.petName || d.pet_name || (m ? m[2] : "");
+                      const pet = petName ? petMap.get(petName) : undefined;
+                      return { faces, names, games, rate, petName, pet };
+                    };
                     const boxCls =
                       "rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-2 backdrop-blur-[2px]";
                     const searchBox = (val: string, set: (v: string) => void, ph: string) => (
@@ -2964,7 +2998,7 @@ export default function SimulatorWorkspace({
                               </button>
                             ))}
                           </div>
-                          <div className="space-y-1 max-h-[220px] overflow-y-auto pr-1">
+                          <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
                             {list.length === 0 && <p className="text-[11px] text-slate-400">저장된 덱이 없어요</p>}
                             {list.map((d) => {
                               const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
@@ -2972,26 +3006,66 @@ export default function SimulatorWorkspace({
                               const isOn =
                                 tgtTeam.teamLabel === `${tgtPrefix}: ${d.title}` ||
                                 tgtTeam.teamLabel.startsWith(`${tgtPrefix}: ${d.title} · `);
+                              const row = presetRow(d);
                               return (
                                 <button
                                   key={d.id}
                                   type="button"
                                   onClick={() => handleLoadDeck(activeSide, d.id, 0)}
                                   title={`${d.title} — 눌러서 ${tgtPrefix}(선택한 편성 판)에 넣기`}
-                                  className={`w-full text-left flex items-center gap-2 p-1.5 rounded-lg border transition ${
+                                  className={`w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-lg border transition ${
                                     isOn
                                       ? "border-[#efcf8d] bg-[#efcf8d]/15"
                                       : "border-white/10 bg-white/[.04] hover:border-[#efcf8d]/60 hover:bg-white/10"
                                   }`}
                                 >
-                                  <span className="flex gap-0.5 shrink-0">{deckFaces(d)}</span>
+                                  <span className="flex gap-1 shrink-0">{row.faces}</span>
                                   <span className="min-w-0 flex-1">
-                                    <span className="block text-[11px] font-bold text-slate-100 truncate">{d.title}</span>
-                                    <span className="block text-[10px] text-slate-400">
-                                      {d.content_type}
-                                      {d.role_kind === "counter" ? " · 카운터" : ""}
+                                    <span className="block text-[13px] font-bold text-slate-100 truncate">{row.names}</span>
+                                    <span className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-300 min-w-0">
+                                      {row.petName ? (
+                                        <>
+                                          <span
+                                            className="relative w-[18px] h-[18px] shrink-0 rounded-[4px] overflow-hidden"
+                                            style={{ background: 'url("/encyclopedia/assets/herobg-orange.webp") center/cover' }}
+                                          >
+                                            {row.pet?.image_path && (
+                                              <img
+                                                src={row.pet.image_path}
+                                                alt={row.petName}
+                                                className="absolute max-w-none"
+                                                style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                                                draggable={false}
+                                              />
+                                            )}
+                                          </span>
+                                          <span className="shrink-0 font-semibold text-slate-200">{row.petName}</span>
+                                        </>
+                                      ) : (
+                                        <span className="text-slate-500">펫 없음</span>
+                                      )}
+                                      <span className="text-slate-500 truncate">
+                                        · {d.content_type}
+                                        {d.role_kind === "counter" ? " 카운터" : ""}
+                                      </span>
                                     </span>
                                   </span>
+                                  {row.games && (
+                                    <span className="shrink-0 text-right leading-tight">
+                                      <span className="block text-[11px] text-slate-400">{row.games}전</span>
+                                      <span
+                                        className={`block text-[13px] font-extrabold ${
+                                          (row.rate ?? 0) >= 60
+                                            ? "text-emerald-300"
+                                            : (row.rate ?? 0) >= 50
+                                              ? "text-amber-300"
+                                              : "text-rose-300"
+                                        }`}
+                                      >
+                                        {row.rate}%
+                                      </span>
+                                    </span>
+                                  )}
                                 </button>
                               );
                             })}
