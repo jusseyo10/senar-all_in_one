@@ -296,8 +296,6 @@ export default function SimulatorWorkspace({
   const [showLoadoutEditor, setShowLoadoutEditor] = useState<boolean>(false);
   const [quickAssignQuery, setQuickAssignQuery] = useState<string>("");
   const [petAssignQuery, setPetAssignQuery] = useState<string>("");
-  const [showDeckBrowser, setShowDeckBrowser] = useState<boolean>(true);
-  const [deckBrowserTab, setDeckBrowserTab] = useState<"gw" | "arena" | "total_war" | "all">("gw");
   const [deckSearchQuery, setDeckSearchQuery] = useState<string>("");
   // 편성 판 옆 빠른 덱 고르기 (사용자 2026-12-09): 아군 = 덱 프리셋, 적군 = 길드전 방어팀 → 카운터
   const [quickAllyType, setQuickAllyType] = useState<"all" | "길드전" | "결투장" | "총력전">("all");
@@ -1004,25 +1002,6 @@ export default function SimulatorWorkspace({
     return map;
   }, [savedDecks]);
 
-  const filteredGwDefenseDecks = useMemo(() => {
-    const q = deckSearchQuery.trim();
-    return savedDecks.filter((d) => {
-      if (!(d.content_type === "길드전" && d.role_kind === "defense")) return false;
-      if (!q) return true;
-      return deckMatchesQuery(d, q);
-    });
-  }, [savedDecks, deckSearchQuery, heroMap, exactHeroOrPetMatch]);
-
-  const filteredOtherDecks = useMemo(() => {
-    const q = deckSearchQuery.trim();
-    return savedDecks.filter((d) => {
-      if (deckBrowserTab === "arena" && d.content_type !== "결투장") return false;
-      if (deckBrowserTab === "total_war" && d.content_type !== "총력전") return false;
-      if (deckBrowserTab === "gw" && d.content_type !== "길드전") return false;
-      return deckMatchesQuery(d, q);
-    });
-  }, [savedDecks, deckBrowserTab, deckSearchQuery, heroMap]);
-
   // Filtered hero & pet quick-assign lists (exact same order as 도감·스탯 DB `compareHeroes`)
   const quickAssignHeroes = useMemo(() => {
     const q = quickAssignQuery.trim().toLowerCase();
@@ -1358,14 +1337,6 @@ export default function SimulatorWorkspace({
                 <Zap className="w-3.5 h-3.5" />
                 임시 3v3 디버그 란 (5개 조합 · 10매치업)
                 {showDebugArena ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowDeckBrowser((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-bold text-indigo-800 transition"
-              >
-                {showDeckBrowser ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                저장된 덱 · 길드전 방어덱 & 카운터 목록 ({savedDecks.length}개)
               </button>
             </div>
 
@@ -2933,7 +2904,17 @@ export default function SimulatorWorkspace({
                       return (
                         <div className={boxCls}>
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-slate-100">덱 프리셋</span>
+                            <span className="text-xs font-bold text-slate-100">
+                              덱 프리셋
+                              <span
+                                className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                  activeSide === "ally" ? "bg-sky-500/30 text-sky-100" : "bg-rose-500/30 text-rose-100"
+                                }`}
+                                title="위 편성 판을 눌러 아군/적군을 고르면 그쪽에 적용돼요"
+                              >
+                                → {activeSide === "ally" ? "아군" : "적군"}에 적용
+                              </span>
+                            </span>
                             {searchBox(quickAllyQuery, setQuickAllyQuery, "영웅·펫·이름")}
                           </div>
                           <div className="flex flex-wrap gap-1">
@@ -2955,13 +2936,17 @@ export default function SimulatorWorkspace({
                           <div className="space-y-1 max-h-[220px] overflow-y-auto pr-1">
                             {list.length === 0 && <p className="text-[11px] text-slate-400">저장된 덱이 없어요</p>}
                             {list.map((d) => {
-                              const isOn = team.teamLabel === `아군: ${d.title}` || team.teamLabel.startsWith(`아군: ${d.title} · `);
+                              const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
+                              const tgtPrefix = activeSide === "ally" ? "아군" : "적군";
+                              const isOn =
+                                tgtTeam.teamLabel === `${tgtPrefix}: ${d.title}` ||
+                                tgtTeam.teamLabel.startsWith(`${tgtPrefix}: ${d.title} · `);
                               return (
                                 <button
                                   key={d.id}
                                   type="button"
-                                  onClick={() => handleLoadDeck("ally", d.id, 0)}
-                                  title={`${d.title} — 눌러서 아군에 넣기`}
+                                  onClick={() => handleLoadDeck(activeSide, d.id, 0)}
+                                  title={`${d.title} — 눌러서 ${tgtPrefix}(선택한 편성 판)에 넣기`}
                                   className={`w-full text-left flex items-center gap-2 p-1.5 rounded-lg border transition ${
                                     isOn
                                       ? "border-[#efcf8d] bg-[#efcf8d]/15"
@@ -3512,132 +3497,6 @@ export default function SimulatorWorkspace({
         </div>
       )}
 
-      {showDeckBrowser && (
-        <div className="panel-card p-4 space-y-3" data-deck-browser="true">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[
-                { id: "gw" as const, label: "길드전 방어덱 ↔ 카운터" },
-                { id: "arena" as const, label: "결투장" },
-                { id: "total_war" as const, label: "총력전" },
-                { id: "all" as const, label: "전체 저장 덱" },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setDeckBrowserTab(t.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                    deckBrowserTab === t.id
-                      ? "bg-[#17263d] text-white border-[#17263d]"
-                      : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-            <div className="relative w-full sm:w-72">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={deckSearchQuery}
-                onChange={(e) => setDeckSearchQuery(e.target.value)}
-                placeholder="방어덱 영웅 · 펫 · 이름 검색..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-          </div>
-          {deckBrowserTab === "gw" ? (
-            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
-              {filteredGwDefenseDecks.map((def) => {
-                const counters = gwCountersByDefense.get(def.id) || [];
-                const isDefSel = selectedDefenseDeckId === def.id;
-                const defTeam = hydrateDeckFirstTeam(def);
-                const defHeroSlots = defTeam.slots.filter((sl) => Boolean(sl.heroId));
-                return (
-                  <div
-                    key={def.id}
-                    className={`rounded-xl border overflow-hidden transition ${
-                      isDefSel ? "border-sky-400 bg-sky-50/40 shadow-xs" : "border-slate-200 bg-white"
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleToggleDefenseDeck(def)}
-                      className="w-full text-left p-2.5 space-y-1.5 hover:bg-slate-50/60 transition"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-xs font-bold">
-                            방어팀 → 우
-                          </span>
-                          <span className="text-xs font-bold text-slate-800">{def.title}</span>
-                        </div>
-                        <span className="text-xs font-bold text-rose-700">카운터 {counters.length}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        {defHeroSlots.map((sl) => {
-                          const hm = heroMap.get(sl.heroId);
-                          if (!hm) return null;
-                          return (
-                            <HeroPortraitImg key={`${def.id}-${sl.slot}-${sl.heroId}`} heroId={hm.id} fallback={hm.image_path} alt={hm.name} className="w-8 h-8 rounded-lg object-cover border border-slate-200" />
-                          );
-                        })}
-                      </div>
-                    </button>
-                    {isDefSel && counters.length > 0 && (
-                      <div className="px-3 pb-3 pt-2 border-t border-sky-200/70 bg-sky-50/30 space-y-1.5">
-                        {counters.map((c) => (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() => handleLoadDeck("ally", c.id)}
-                            className="w-full text-left flex items-center justify-between gap-2 p-2 rounded-xl border bg-white border-slate-200 hover:border-amber-300"
-                          >
-                            <span className="text-xs font-bold text-slate-800">{c.title}</span>
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[11px] font-bold">
-                              카운터 → 좌
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
-              {filteredOtherDecks.map((d) => (
-                <div
-                  key={d.id}
-                  className="p-2.5 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2"
-                >
-                  <span className="text-xs font-bold text-slate-800">
-                    [{d.content_type}] {d.title}
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleLoadDeck("ally", d.id, 0)}
-                      className="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-xs font-bold text-amber-900"
-                    >
-                      아군(좌) 넣기
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleLoadDeck("enemy", d.id, 0)}
-                      className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-xs font-bold text-sky-900"
-                    >
-                      적군(우) 넣기
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
         </>
       )}
 
