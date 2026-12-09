@@ -2801,9 +2801,16 @@ export default function SimulatorWorkspace({
                     onOpenFormationModal={() => setFormationModalSide(side)}
                     onOpenSkillReserveModal={() => setSkillModalSide(side)}
                     onResetTeam={() =>
-                      updateSideTeam(side, () =>
-                        makeDefaultTeam(0, side === "ally" ? "아군 (공격팀)" : "적군 (방어팀)", maxS <= 3 ? 3 : 5)
-                      )
+                      // 초기화해도 진형은 그대로 (사용자 2026-12-09 08:53Z)
+                      updateSideTeam(side, (cur) => {
+                        const fresh = makeDefaultTeam(0, side === "ally" ? "아군 (공격팀)" : "적군 (방어팀)", maxS <= 3 ? 3 : 5);
+                        const { front } = formationCounts(cur.formation);
+                        return {
+                          ...fresh,
+                          formation: cur.formation,
+                          slots: fresh.slots.map((sl, i) => ({ ...sl, position: i < front ? "전열" : "후열" })),
+                        };
+                      })
                     }
                   />
                 </div>
