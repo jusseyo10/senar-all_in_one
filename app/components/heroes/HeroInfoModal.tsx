@@ -31,6 +31,21 @@ import {
   GuideTeamConfig,
   sortRingFamiliesOfficial,
 } from "@/lib/guideCatalog";
+import {
+  DRAWN_GRADE_BG,
+  DRAWN_GUILDWAR_STYLE,
+  DRAWN_PANEL_STYLE,
+  DRAWN_PILL_STYLE,
+  DRAWN_ROUND_SLOT_STYLE,
+  DrawnCastle,
+  DrawnCloseRing,
+  DrawnEnhance,
+  DrawnGearCog,
+  DrawnHeroSilhouette,
+  DrawnStar,
+  drawnBandStyle,
+} from "@/components/heroes/HeroInfoDrawn";
+import { useUrlFlag } from "@/components/decks/DrawnDecor";
 import HeroIcon, { HERO_ROLE_ICONS, HeroPortraitImg, heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
 
 interface CachedHeroForm {
@@ -267,7 +282,7 @@ function ringGradeBg(cat: string): string {
  * 각성 형태는 보라 별 — 드라이브엔 노란 별만 있어서 노란 칠만 보라로 바꾼 사본(Atl_Symbol_Star_awk_M01~03) 사용.
  */
 // 인게임 캡처 실측: 별 높이 ≈ LV 알약 높이의 0.65, 별 간격 = 별 폭의 0.72 (서로 약간 겹침) — 사용자 2026-12-09 18:05Z
-function TranscendStars({ transcendence, awakened }: { transcendence: number; awakened: boolean }) {
+function TranscendStars({ transcendence, awakened, drawn = false }: { transcendence: number; awakened: boolean; drawn?: boolean }) {
   const t = Math.max(0, Math.min(12, transcendence || 0));
   const red = Math.max(0, t - 6);
   const blue = t > 6 ? 6 - red : t;
@@ -276,6 +291,7 @@ function TranscendStars({ transcendence, awakened }: { transcendence: number; aw
     <span className="flex items-center ml-0.5" title={`${t}초월${awakened ? " · 각성" : ""}`}>
       {Array.from({ length: 6 }, (_, i) => {
         const kind = i < red ? 3 : i < red + blue ? 2 : 1;
+        if (drawn) return <DrawnStar key={i} kind={kind as 1 | 2 | 3} awakened={awakened} size={22} style={{ marginLeft: i > 0 ? -7 : 0, flexShrink: 0 }} />;
         return <img key={i} src={`${HI}${pre}${kind}.png`} alt="" className={`w-[22px] h-[22px] shrink-0 ${i > 0 ? "-ml-[7px]" : ""}`} />;
       })}
     </span>
@@ -306,11 +322,17 @@ function GearPlus15() {
 }
 
 /** 장비 칸 아래 별 6개 줄 (Atl_Symbol_Star_S01) */
-function GearStarStrip() {
+function GearStarStrip({ drawn = false }: { drawn?: boolean }) {
   return (
     <span className="absolute inset-x-[4%] bottom-[2%] h-[15%] flex items-center justify-center rounded-b-[5px] bg-black/35 pointer-events-none">
       {Array.from({ length: 6 }, (_, i) => (
-        <img key={i} src={`${HI}Atl_Symbol_Star_S01.png`} alt="" className="w-[15%] -mx-[0.5px] drop-shadow-[0_0_1px_rgba(0,0,0,.9)]" />
+        drawn ? (
+          <span key={i} className="w-[15%] -mx-[0.5px] flex">
+            <DrawnStar kind={1} awakened={false} size={8} style={{ width: "100%", height: "auto" }} />
+          </span>
+        ) : (
+          <img key={i} src={`${HI}Atl_Symbol_Star_S01.png`} alt="" className="w-[15%] -mx-[0.5px] drop-shadow-[0_0_1px_rgba(0,0,0,.9)]" />
+        )
       ))}
     </span>
   );
@@ -350,6 +372,9 @@ export default function HeroInfoModal({
   pets: PetItem[];
   onClose: () => void;
 }) {
+  // 미리보기(사용자 2026-12-09 19:18Z): ?info=drawn 이면 클라이언트 그림 장식 대신 직접 그린 장식
+  const drawnInfo = useUrlFlag("info", "drawn");
+  const gradeBg = (file: string) => (drawnInfo ? DRAWN_GRADE_BG[file] ?? `${HI}${file}` : `${HI}${file}`);
   const [formsList, setFormsList] = useState<CachedHeroForm[] | null>(null);
   const [fullSkills, setFullSkills] = useState<CachedHeroSkill[]>([]);
   const [effectGlossary, setEffectGlossary] = useState<GlossaryDictItem[]>([]);
@@ -631,7 +656,7 @@ export default function HeroInfoModal({
         className={`relative w-[58px] h-[58px] rounded-[6px] border shadow-[0_2px_4px_rgba(0,0,0,.5)] cursor-pointer overflow-visible select-none hover:brightness-110 transition ${
           isSel ? "border-amber-200 ring-2 ring-amber-300 scale-105" : "border-[#ffd27a]/80"
         }`}
-        style={{ background: `url("${HI}Item_GradeBG04.png") center / cover` }}
+        style={{ background: `url("${gradeBg("Item_GradeBG04.png")}") center / cover` }}
       >
         {/* 인게임 장비 칸 비율(사용자 2026-12-09 18:00Z 캡처): 그림은 칸을 꽉 채우고 살짝 위로, 왼쪽 위 ⁘ · 왼쪽 세트 칸 · 오른쪽 +15 · 아래 별 6개 */}
         <span className="absolute inset-0 rounded-[6px] overflow-hidden">
@@ -652,7 +677,7 @@ export default function HeroInfoModal({
           </span>
         )}
         <GearPlus15 />
-        <GearStarStrip />
+        <GearStarStrip drawn={drawnInfo} />
       </button>
     );
   };
@@ -678,13 +703,17 @@ export default function HeroInfoModal({
           if (selectedDetail) setSelectedDetail(null);
         }}
         className="w-full max-w-[700px] text-white relative shadow-[0_24px_64px_rgba(0,0,0,0.9)]"
-        style={{
-          // 판 = UI-PopUP_06_Sprite_86 (왼쪽 위·오른쪽 아래가 크게 둥근 잎 모양, 연갈색 테두리) 9분할
-          borderStyle: "solid",
-          borderWidth: 0,
-          borderImage: `url("${HI}Atl_UI-PopUP_06_Sprite_86.png") 58 fill / 46px stretch`,
-          borderRadius: 46,
-        }}
+        style={
+          drawnInfo
+            ? DRAWN_PANEL_STYLE
+            : {
+                // 판 = UI-PopUP_06_Sprite_86 (왼쪽 위·오른쪽 아래가 크게 둥근 잎 모양, 연갈색 테두리) 9분할
+                borderStyle: "solid",
+                borderWidth: 0,
+                borderImage: `url("${HI}Atl_UI-PopUP_06_Sprite_86.png") 58 fill / 46px stretch`,
+                borderRadius: 46,
+              }
+        }
       >
         {/* 머리: 초상화 · 소속 · 이름 · 역할 · LV · 별 */}
         <div className="pl-6 pr-5 pt-5 pb-3 flex items-start justify-between gap-3">
@@ -722,16 +751,20 @@ export default function HeroInfoModal({
                 {/* LV 알약 = UI-Kit_01_Sprite_164 (검정 + 얇은 갈색 테두리) */}
                 <span
                   className="inline-flex items-center px-3.5 h-[27px] text-[15px] font-extrabold leading-none tabular-nums"
-                  style={{
-                    borderStyle: "solid",
-                    borderWidth: 0,
-                    borderImage: `url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch`,
-                  }}
+                  style={
+                    drawnInfo
+                      ? DRAWN_PILL_STYLE
+                      : {
+                          borderStyle: "solid",
+                          borderWidth: 0,
+                          borderImage: `url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch`,
+                        }
+                  }
                 >
                   <span className="text-white">LV.30</span>
                   <span className="text-[#a3e635]">+5</span>
                 </span>
-                <TranscendStars transcendence={slot.transcendence} awakened={slot.form === "각성"} />
+                <TranscendStars transcendence={slot.transcendence} awakened={slot.form === "각성"} drawn={drawnInfo} />
               </div>
             </div>
           </div>
@@ -746,7 +779,11 @@ export default function HeroInfoModal({
             title="닫기"
             className="relative w-[46px] h-[46px] grid place-items-center shrink-0 hover:brightness-125 transition"
           >
-            <img src={`${HI}Atl_HeroInfoMain_01_Sprite_27.png`} alt="" className="absolute inset-0 w-full h-full" />
+            {drawnInfo ? (
+              <DrawnCloseRing className="absolute inset-0 w-full h-full" />
+            ) : (
+              <img src={`${HI}Atl_HeroInfoMain_01_Sprite_27.png`} alt="" className="absolute inset-0 w-full h-full" />
+            )}
             <X className="relative w-5 h-5 text-[#efe1aa]" strokeWidth={3} />
           </button>
         </div>
@@ -786,12 +823,16 @@ export default function HeroInfoModal({
           <div className="rounded-[10px] bg-black/25 relative flex flex-col overflow-hidden">
             <div
               className="h-[34px] grid place-items-center text-[16px] font-bold text-[#f3ede5]"
-              style={{
-                borderStyle: "solid",
-                borderWidth: 0,
-                borderImage: `url("${HI}Atl_UI-Kit_01_Sprite_236.png") 30 62 fill / 17px 34px stretch`,
-                backgroundColor: "rgba(140,134,128,.55)",
-              }}
+              style={
+                drawnInfo
+                  ? drawnBandStyle()
+                  : {
+                      borderStyle: "solid",
+                      borderWidth: 0,
+                      borderImage: `url("${HI}Atl_UI-Kit_01_Sprite_236.png") 30 62 fill / 17px 34px stretch`,
+                      backgroundColor: "rgba(140,134,128,.55)",
+                    }
+              }
             >
               스킬
             </div>
@@ -829,20 +870,28 @@ export default function HeroInfoModal({
                     {isAwk && (
                       <span
                         className="absolute -inset-[3px] pointer-events-none"
-                        style={{
-                          borderStyle: "solid",
-                          borderWidth: 0,
-                          borderImage: `url("${HI}Atl_UI-Item_SelectChange02.png") 12 / 7px stretch`,
-                          filter: "hue-rotate(28deg) saturate(1.6)",
-                        }}
+                        style={
+                          drawnInfo
+                            ? { border: "2.5px solid #c9a6ff", borderRadius: 9, boxShadow: "0 0 6px rgba(190,140,255,.8), inset 0 0 3px rgba(190,140,255,.6)" }
+                            : {
+                                borderStyle: "solid",
+                                borderWidth: 0,
+                                borderImage: `url("${HI}Atl_UI-Item_SelectChange02.png") 12 / 7px stretch`,
+                                filter: "hue-rotate(28deg) saturate(1.6)",
+                              }
+                        }
                       />
                     )}
                     {/* 스킬 강화 표시 = UI-Kit/Tex_Icon_Enchance_On */}
-                    <img
-                      src={`${HI}Tex_Icon_Enchance_On.png`}
-                      alt=""
-                      className="absolute -top-[5px] -left-[5px] w-[22px] h-[22px] pointer-events-none drop-shadow"
-                    />
+                    {drawnInfo ? (
+                      <DrawnEnhance className="absolute -top-[5px] -left-[5px] w-[22px] h-[22px] pointer-events-none drop-shadow" />
+                    ) : (
+                      <img
+                        src={`${HI}Tex_Icon_Enchance_On.png`}
+                        alt=""
+                        className="absolute -top-[5px] -left-[5px] w-[22px] h-[22px] pointer-events-none drop-shadow"
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -855,9 +904,13 @@ export default function HeroInfoModal({
               <span className="flex items-center gap-2 min-w-0 h-full">
                 <span
                   className="relative h-full w-[38px] grid place-items-center shrink-0"
-                  style={{ background: `url("${HI}Atl_GuildWar_Sprite_19.png") left center / cover` }}
+                  style={drawnInfo ? DRAWN_GUILDWAR_STYLE : { background: `url("${HI}Atl_GuildWar_Sprite_19.png") left center / cover` }}
                 >
-                  <img src={`${HI}Atl_Guild_03_Sprite_11.png`} alt="" className="w-[22px] h-[22px] object-contain" />
+                  {drawnInfo ? (
+                    <DrawnCastle className="w-[22px] h-[22px]" />
+                  ) : (
+                    <img src={`${HI}Atl_Guild_03_Sprite_11.png`} alt="" className="w-[22px] h-[22px] object-contain" />
+                  )}
                 </span>
                 <span className="text-[15px] font-bold text-[#f0708c] truncate">{team.teamLabel}</span>
               </span>
@@ -888,9 +941,21 @@ export default function HeroInfoModal({
                     title={i === 0 ? "장비" : "장비 설정"}
                     className="relative w-[50px] h-[50px] grid place-items-center"
                   >
-                    <img src={`${HI}Atl_HeroInfoMain_01_Sprite_15.png`} alt="" className="absolute inset-0 w-full h-full opacity-80" />
+                    {drawnInfo ? (
+                      <span className="absolute inset-0 opacity-90" style={DRAWN_ROUND_SLOT_STYLE} />
+                    ) : (
+                      <img src={`${HI}Atl_HeroInfoMain_01_Sprite_15.png`} alt="" className="absolute inset-0 w-full h-full opacity-80" />
+                    )}
                     <span className="absolute inset-0 rounded-full border border-white/25" />
-                    <img src={ic} alt="" className="relative w-[30px] h-[30px] object-contain opacity-90" />
+                    {drawnInfo ? (
+                      i === 0 ? (
+                        <DrawnHeroSilhouette className="relative w-[28px] h-[28px] opacity-90" />
+                      ) : (
+                        <DrawnGearCog className="relative w-[28px] h-[28px] opacity-90" />
+                      )
+                    ) : (
+                      <img src={ic} alt="" className="relative w-[30px] h-[30px] object-contain opacity-90" />
+                    )}
                   </span>
                 ))}
               </div>
@@ -912,7 +977,7 @@ export default function HeroInfoModal({
                       ? "border-[#ffd27a]/80 shadow-[0_2px_4px_rgba(0,0,0,.5)]"
                       : "border-white/15 bg-[#161412] opacity-55 cursor-default"
                   }`}
-                  style={displayRingFam ? { background: `url("${HI}${ringGradeBg(displayRingFam.category)}") center / cover` } : undefined}
+                  style={displayRingFam ? { background: `url("${gradeBg(ringGradeBg(displayRingFam.category))}") center / cover` } : undefined}
                 >
                   {displayRingFam?.byGrade[displayRingGrade]?.image_path || displayRingFam?.image_path ? (
                     <span className="absolute inset-0 rounded-[6px] overflow-hidden">
@@ -939,7 +1004,7 @@ export default function HeroInfoModal({
                         />
                       )}
                       <GearPlus15 />
-                      <GearStarStrip />
+                      <GearStarStrip drawn={drawnInfo} />
                     </>
                   )}
                 </button>
