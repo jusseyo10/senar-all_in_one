@@ -93,6 +93,7 @@ export function FormationDiamondSymbol({
 }
 
 export default function InGameTeamCard({
+  ingameHeroBg = false,
   team,
   heroes,
   pets,
@@ -136,6 +137,8 @@ export default function InGameTeamCard({
   onOpenFormationModal?: () => void;
   onOpenSkillReserveModal?: () => void;
   onResetTeam?: () => void;
+  /** 영웅 아이콘 뒤에 인게임 등급 배경(주황/파랑) 깔기 — 시뮬레이터 편성에서만 */
+  ingameHeroBg?: boolean;
 }) {
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
@@ -283,6 +286,8 @@ export default function InGameTeamCard({
                 awakened={s.form === "각성"}
                 square={false}
                 pillSize="sm"
+                ingameBg={ingameHeroBg}
+                rarityCode={hero.rarity_code}
                 className={`w-full ${imgHeight}`}
               />
 

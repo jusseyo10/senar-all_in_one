@@ -67,6 +67,10 @@ export interface HeroIconProps {
   square?: boolean;
   /** 초월 pill 크기 (sm = 편성 슬롯 같은 작은 카드용) */
   pillSize?: "md" | "sm";
+  /** 인게임 등급 배경(드라이브 Hero_L2_Grade04 주황 / 희귀 Grade03 파랑)을 뒤에 깔기. 시뮬레이터 편성용 (사용자 2026-12-09) */
+  ingameBg?: boolean;
+  /** 등급 코드 (4 미만 = 희귀 → 파랑 배경) */
+  rarityCode?: number;
 }
 
 export default function HeroIcon({
@@ -79,7 +83,12 @@ export default function HeroIcon({
   className,
   square = true,
   pillSize = "md",
+  ingameBg = false,
+  rarityCode,
 }: HeroIconProps) {
+  const bgImg = ingameBg
+    ? A + (rarityCode !== undefined && rarityCode < 4 ? "herobg-blue.webp" : "herobg-orange.webp")
+    : null;
   const sm = pillSize === "sm";
   const sp =
     rarityLabel === "구세나"
@@ -92,7 +101,9 @@ export default function HeroIcon({
   return (
     <div
       className={`relative overflow-hidden ${square ? "aspect-square" : ""} ${className ?? ""}`}
-      style={{ background: "linear-gradient(160deg,#eef2f7,#dfe6ee)" }}
+      style={{
+        background: bgImg ? `url("${bgImg}") center/cover` : "linear-gradient(160deg,#eef2f7,#dfe6ee)",
+      }}
     >
       {img ? (
         <img src={img} alt={name} draggable={false} className="absolute inset-0 w-full h-full object-cover" />

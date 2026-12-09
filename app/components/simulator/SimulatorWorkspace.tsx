@@ -2747,6 +2747,7 @@ export default function SimulatorWorkspace({
               <div className="flex flex-col md:flex-row gap-4 items-center md:items-start">
                 <div className="shrink-0">
                   <InGameTeamCard
+                    ingameHeroBg
                     team={team}
                     teamSize={maxS <= 3 ? 3 : 5}
                     heroes={heroes}
@@ -2993,6 +2994,8 @@ export default function SimulatorWorkspace({
                     rarityLabel={h.rarity_label}
                     img={iconImg}
                     awakened={iconForm === "각성"}
+                    ingameBg
+                    rarityCode={h.rarity_code}
                     className="w-full"
                   />
                   <div className="w-full px-1.5 py-1.5 bg-white/70 backdrop-blur-sm text-center text-[14.5px] font-bold text-slate-900 truncate border-t border-slate-200/60">
