@@ -37,7 +37,7 @@ export function installDamage(ctx: BattleContext): void {
       const cSnap = computeUnitCombatSnapshot(auraCaster);
       const auraDmg = Math.max(0, Math.floor(cSnap.atk * ((am.auraFixedAtkPct ?? ctx.mp("오라", "percentage_1", 15)) / 100)));
       if (auraDmg > 0) {
-        const res = ctx.applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false);
+        const res = ctx.applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false, true); // 오라 = 고정 피해 (축복 무시)
         ctx.activeEffectNotes?.push({
           kind: "debuff",
           text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
@@ -178,7 +178,7 @@ export function installDamage(ctx: BattleContext): void {
       painBatch.set(target.spec.unitId, (painBatch.get(target.spec.unitId) || 0) + Math.max(0, Math.floor(dmg)));
       return { blocked: false, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     }
-    const res = ctx.applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution);
+    const res = ctx.applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution, isFixedDamage);
     return { blocked: false, ...res };
   };
 
@@ -364,7 +364,7 @@ export function installDamage(ctx: BattleContext): void {
             );
             return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: undefined };
           })()
-        : ctx.applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
+        : ctx.applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution, isFixedDamage);
 
     if (res.hpLoss + res.shieldAbsorbed > 0) ctx.activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
@@ -422,7 +422,8 @@ export function installDamage(ctx: BattleContext): void {
     defender: UnitState,
     dmg: number,
     isPenetrate: boolean,
-    isExecution: boolean
+    isExecution: boolean,
+    isFixedDamage = false
   ): { shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
     if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     // PvE 공성전 3라운드 적군: 처형 면역 → 처형 판정 피해는 일반 피해로 (처형 즉사는 각 처형 자리에서 막음)
@@ -456,12 +457,13 @@ export function installDamage(ctx: BattleContext): void {
     }
 
     // Blessing cap (from buff window blessing_cap_pct or ring/passive survival.blessingRatio), floored
+    // 고정 피해는 축복으로 감소되지 않음 (인게임 도움말, 사용자 2026-12-09). 지속 피해·빙결/석화/폭탄 피해는 고정 피해 아님 → 상한 적용
     let remaining = Math.max(0, Math.floor(dmg));
     const blessingPerm = defender.permanentMods.find((m) => m.stat === "blessing_cap_pct");
     const blessing = blessingPerm
       ? Math.min(defender.spec.survival.blessingRatio ?? 1, blessingPerm.value / 100)
       : defender.spec.survival.blessingRatio;
-    if (blessing && !isExecution && defender.maxHp > 0) {
+    if (blessing && !isExecution && !isFixedDamage && defender.maxHp > 0) {
       remaining = Math.min(remaining, Math.floor(defender.maxHp * blessing));
     }
 
