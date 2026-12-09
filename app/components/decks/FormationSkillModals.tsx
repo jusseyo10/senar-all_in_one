@@ -266,9 +266,10 @@ export function GoldSpinBorder({
   radius?: number;
 }) {
   // 인게임 스킬 칸: 바깥 얇은 밝은 테두리 + 안쪽 어두운 선. 선택 = 차분한 연금색 (사용자 2026-12-09)
-  const pad = active ? 3 : awakening ? 2 : 1; // 사용자 07:52Z: 전부 얇게, 08:38Z: 선택 금빛 회전만 약간 굵게
+  // 선택 = 편성 화면 '예약 스킬 순서' 아이콘과 같은 테두리(2px amber-400 + 금빛 그림자) 위에 회전 반짝임만 (사용자 09:35Z)
+  const pad = active ? 2 : awakening ? 2 : 1;
   const frame = active
-    ? "linear-gradient(160deg,#f6ecc8 0%,#dcc690 45%,#c9b07a 100%)"
+    ? "#fbbf24"
     : awakening
       ? "linear-gradient(160deg,#c6a2ff 0%,#9a63ee 55%,#7b45d6 100%)"
       : "linear-gradient(160deg,#f2f0eb 0%,#d9d6cf 100%)";
@@ -280,7 +281,7 @@ export function GoldSpinBorder({
         padding: pad,
         background: frame,
         boxShadow: active
-          ? "0 0 0 0.5px rgba(120,100,60,.5), 0 0 6px rgba(235,215,160,.6)"
+          ? "0 0 8px rgba(251,191,36,.55)"
           : "0 0 0 0.5px rgba(70,64,56,.35), 0 1px 2px rgba(0,0,0,.2)",
       }}
     >
@@ -493,7 +494,7 @@ export function SkillReserveModal({
                                 active={isReserved}
                                 awakening={isAw}
                                 className="w-[48px] h-[48px]"
-                                radius={6}
+                                radius={isReserved ? 8 : 6}
                               >
                                 {sk.icon_path ? (
                                   <img src={sk.icon_path} alt={sk.name} className="w-full h-full object-cover" draggable={false} />
