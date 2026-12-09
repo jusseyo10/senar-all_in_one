@@ -276,6 +276,7 @@ export class Battle {
       if (ph === "skill") {
         kind = "skill";
         runSkillTurn(ctx);
+        ctx.pveRunDeferredSkills();
         // PvE: 스킬 차례에 라운드 클리어 → 턴 그대로 새 라운드 스킬 차례부터
         if (ctx.pveTryNextWave()) {
           this.phase = "loop";
@@ -294,6 +295,11 @@ export class Battle {
           ctx.pveOnTurn();
         }
         if (ctx.isBattleOver()) {
+          // PvE: 70턴이 되면 그 턴은 아무 행동 없이 바로 끝 (턴 번호도 70 그대로, 사용자 2026-12-09)
+          if (ctx.pve) {
+            this.phase = "end";
+            continue;
+          }
           // 예전 for (b) 의 break → 턴 끝 처리 후 while 확인
           this.endRound();
           continue;

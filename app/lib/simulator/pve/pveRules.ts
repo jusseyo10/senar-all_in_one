@@ -1,6 +1,6 @@
 // PvE(공성전) 피해 규칙 (PVE_SIEGE_SPEC.md 1·2절). spec.pve 가 없는 유닛(PVP 전부)에는 아무것도 안 함 = 배수 1
 // - 공성전 감쇄: 받는 물리/마법 피해 N% 감소 × 1인 공격기 N% 감소 × 5인 공격기 N% 감소 × 받는 모든 피해 N% 감소 (서로 곱함)
-//   1인/5인 = 스킬의 원래 대상 수 (적이 줄어 실제로 덜 맞아도 '모든 적군' 스킬은 5인기). 기본 공격·반격·패시브 타격은 공격기가 아님
+//   1인/5인 = 공격의 원래 대상 수 (적이 줄어 실제로 덜 맞아도 '모든 적군' 스킬은 5인기). 기본 공격·반격 등 모든 공격에 적용 (사용자 2026-12-09)
 // - 30턴 후 광폭화 [상시]: 주는 피해량 증가 (30턴 +50% / 40턴 +100% / 50턴 +150% / 55턴 +200% / 60턴 +500%), 다른 피해량 증가와 따로 곱함
 // - 보스 대상: 공격자의 '보스 대상 피해량 증가'(boss_dmg_up_pct) 를 보스(3R 적군)에게만 곱함
 // - 혹한의 기운·숨결(스파이크), 제이브 반격: 치명타 확률 100% / 치명타 피해 +500%
@@ -19,10 +19,9 @@ export function berserkPct(turn: number): number {
   return 0;
 }
 
-/** 공격기 대상 수 (1인기 = 1, 5인기 = 5, 그 밖 0). 스킬 칸(1·2스·각성)만 */
+/** 공격 대상 수 (1인 = 1, 5인 = 5, 그 밖 0). 기본 공격·반격·스킬 모두 (지속 피해는 skill 없이 불러 0) */
 export function attackSkillTargetSize(skill: CompiledSkillSpec | null | undefined): 0 | 1 | 5 {
   if (!skill) return 0;
-  if (skill.slot !== "skill1" && skill.slot !== "skill2" && skill.slot !== "awakening") return 0;
   if (skill.targetKind === "all_enemies" || skill.targetCount >= 5) return 5;
   if (skill.targetCount === 1 && /^single_enemy/.test(skill.targetKind)) return 1;
   return 0;

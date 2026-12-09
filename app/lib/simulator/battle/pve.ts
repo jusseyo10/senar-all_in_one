@@ -1,11 +1,12 @@
 // PvE(공성전) 진행: 멀티 웨이브(1R→2R→3R)·라운드 전이·광폭화·혹한의 기운·결과 집계 (PVE_SIEGE_SPEC.md 1·2절, 2026-12-09)
 // params.pve 가 없으면(PVP) ctx.pve = null 이고 여기 함수는 아무것도 안 함
 //
-// 라운드 전이 (적군 전멸 → 다음 라운드):
+// 라운드 전이 (적군 전멸 → 다음 라운드) = '이로운 버프만 들고 새 전투 시작' (사용자 2026-12-09 10:28Z):
 // - 누적 턴·경과 시간·아군 쿨타임·각성 게이지는 그대로
-// - 아군: [상시] 버프·디버프를 모두 지우고(패시브 [상시]는 다시 붙임) 턴제 디버프·행동 제어·지속 피해도 지움.
-//   턴제·스택형 버프(귀면처럼 [상시] 칸에 쌓는 중첩 포함), 보호막, 불사·불굴·무효화 등 남은 생존 상태는 유지
-// - 다음 라운드 진입 = '전투 시작 시' 판정: 개전 큐(펫·[상시] 오라·전투 시작 시 패시브·방호·개시 보호막…)를 다시 돌림
+// - 아군: 디버프는 [상시]·턴제·스택형·행동 제어·지속 피해 모두 지움. 이로운 버프([상시]·턴제·중첩·보호막·남은 생존 상태)는 유지
+// - 개전 시 패시브를 다시 읽음(부활 때 패시브 다시 읽기처럼): 권능·부활·불사·불굴 다시 쓸 수 있고, 개전 무효화·귀면 같은 중첩은 더해짐
+//   (예: 선란 귀면 개전 3 → 2라운드 6)
+// - 개전 처리 중 조건이 맞아 나가는 스킬(귀면 6중첩 무영비검 등)은 바로 안 나가고, 새 라운드 첫 스킬 차례 뒤에 적재로 실행
 // - '전투당 N회'(감시표 사용 기록, HP N% 이하 사용 여부)는 그대로 → 재발동 X
 // - 평타 대기열은 비워서 양 팀 생존자 속공 순으로 다시 세움, 첫 스킬 차례 = 살아 있는 아군 속공 합 vs 새 적군 속공 합
 import { makeUnitState } from "./unitState";
@@ -16,8 +17,6 @@ import type { BattleContext } from "./context";
 import type { CompiledSkillSpec, PveResult, UnitState } from "../simTypes";
 
 const DEBUFF_KINDS = new Set(["debuff", "cc", "dot"]);
-/** formulas.ts sumUnitStatModsPair 의 중첩 묶음과 같은 기준 */
-const STACK_GROUP = /^(passive_gwimyeon|passive_freya|passive_stack_|custom_)/;
 
 export function installPve(ctx: BattleContext): void {
   const cfg = ctx.params.pve;
@@ -108,14 +107,21 @@ export function installPve(ctx: BattleContext): void {
     ctx.watch?.replaceOwners(old, fresh);
     for (const [k, v] of [...ctx.focusMarkTarget.entries()]) if (old.includes(v)) ctx.focusMarkTarget.delete(k);
 
-    // 2) 아군: [상시] 버프·디버프 전부 지우고 패시브 [상시]만 다시, 턴제 디버프·행동 제어·지속 피해 지움 (버프·보호막·생존 상태 유지)
+    // 2) 아군: 디버프 전부 지우고 이로운 버프는 유지, 패시브 [상시] 다시 붙이고 생존 패시브 다시 읽기
     for (const u of ctx.units) {
       if (u.spec.side !== "ally") continue;
-      const base = makeUnitState(u.spec).permanentMods;
-      // 스택형(귀면·신성·passive_stack_·custom_ 중첩)은 [상시] 칸에 있어도 버프로 유지 (명세서 예: 선란 귀면 3 + 개전 3 = 6)
-      const stacks = u.permanentMods.filter((m) => STACK_GROUP.test(m.groupKey) && !base.some((b) => b.key === m.key));
-      u.permanentMods = [...base, ...stacks];
+      u.permanentMods = u.permanentMods.filter((m) => m.kind !== "debuff");
+      for (const m of makeUnitState(u.spec).permanentMods) if (m.kind !== "debuff") ctx.addPermMod(u, m);
       u.fifoMods = u.fifoMods.filter((m) => !DEBUFF_KINDS.has(m.kind));
+      if (!u.alive) continue;
+      const sv = u.spec.survival;
+      if (sv.authority) u.authorityAvailable = true;
+      if (sv.revive) u.reviveAvailable = true;
+      const flags = u as UnitState & { _immortalityUsed?: boolean; _indomUsed?: boolean; _reviveExtrasUsed?: boolean };
+      flags._immortalityUsed = false;
+      flags._indomUsed = false;
+      flags._reviveExtrasUsed = false;
+      if (sv.nullifyHits) u.nullifyHitsRemaining += sv.nullifyHits;
     }
 
     // 3) 첫 스킬 차례·개전 순서 다시
@@ -144,10 +150,35 @@ export function installPve(ctx: BattleContext): void {
       `아군 속공 ${ctx.allySpeed} vs 적군 속공 ${ctx.enemySpeed} -> 선공: ${ctx.firstSkillSide === "ally" ? "아군" : "적군"}`
     );
     ctx.initQueueOps = buildInitQueueOps(ctx);
-    ctx.queue.runSingleTurnQueue(ctx.initQueueOps);
+    st.deferredSkills = [];
+    st.deferring = true;
+    try {
+      ctx.queue.runSingleTurnQueue(ctx.initQueueOps);
+    } finally {
+      st.deferring = false;
+    }
 
     st.rounds.push({ round: next.pveRound ?? st.round, startTurn: ctx.turn, startDealt: dealtNow() });
     return true;
+  };
+
+  /** 라운드 개전 중 미룬 조건 발동 스킬: 새 라운드 첫 스킬 차례 뒤에 적재로 실행 */
+  ctx.pveRunDeferredSkills = () => {
+    const st = ctx.pve;
+    const list = st?.deferredSkills;
+    if (!st || !list?.length) return;
+    st.deferredSkills = [];
+    const ops = list.map((d) => ({
+      source: "enqueue" as const,
+      label: d.label,
+      ownerUnitId: d.caster.spec.unitId,
+      actionId: ++ctx.queue.actionSeq,
+      run: () => {
+        if (!d.caster.alive) return;
+        ctx.executeSkill(d.caster, d.skill, d.reason, d.label, d.powerScale);
+      },
+    }));
+    ctx.queue.runSingleTurnQueue(ops);
   };
 
   ctx.pveBuildResult = (): PveResult | undefined => {

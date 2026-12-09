@@ -246,6 +246,8 @@ export interface BattleContext {
   pveOnSkillCast: (caster: UnitState, skill: CompiledSkillSpec) => void;
   /** PvE: 결과 요약 (라운드별·영웅별 누적 피해) */
   pveBuildResult: () => PveResult | undefined;
+  /** PvE: 라운드 개전 중 미룬 조건 발동 스킬을 실행 (새 라운드 첫 스킬 차례 뒤) */
+  pveRunDeferredSkills: () => void;
 }
 
 export interface PveState {
@@ -254,4 +256,7 @@ export interface PveState {
   round: number;
   /** 라운드마다: 시작 턴, 클리어 턴, 그 라운드 시작 때 영웅별 누적 가한 피해 */
   rounds: Array<{ round: number; startTurn: number; clearedTurn?: number; startDealt: Record<string, number>; endDealt?: Record<string, number> }>;
+  /** 라운드 개전 큐를 도는 중 (이때 조건 발동 스킬은 deferredSkills 로 미룸) */
+  deferring?: boolean;
+  deferredSkills?: Array<{ caster: UnitState; skill: CompiledSkillSpec; reason: "chain" | "counter" | "passive" | "reaction"; label: string; powerScale: number }>;
 }
