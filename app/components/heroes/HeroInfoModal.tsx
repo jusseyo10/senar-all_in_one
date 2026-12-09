@@ -689,7 +689,10 @@ export default function HeroInfoModal({
         {/* 머리: 초상화 · 소속 · 이름 · 역할 · LV · 별 */}
         <div className="pl-6 pr-5 pt-5 pb-3 flex items-start justify-between gap-3">
           <div className="flex items-center gap-4 min-w-0">
-            <div className="relative w-[96px] h-[96px] rounded-[10px] overflow-hidden shrink-0 shadow-[0_2px_8px_rgba(0,0,0,.6)] ring-1 ring-[#f3d27a]/70">
+            <div
+              className="relative w-[96px] h-[96px] overflow-hidden shrink-0 shadow-[0_2px_8px_rgba(0,0,0,.6)]"
+              style={{ borderRadius: "19px 4px 19px 4px" }}
+            >
               <HeroIcon
                 name={hero.name}
                 role=""

@@ -117,6 +117,12 @@ function IngameEmptyMark({ pet = false }: { pet?: boolean }) {
   );
 }
 
+/**
+ * 인게임 칸 모양: 왼쪽 위·오른쪽 아래만 둥글고 오른쪽 위·왼쪽 아래는 거의 각진 모양.
+ * 드라이브 Item/BG/Item_GradeBG04(126px)의 모서리를 잰 값(둥근 쪽 반지름 ≈ 21%, 각진 쪽 ≈ 3%)을 칸 크기에 맞춤 (사용자 2026-12-09 18:06Z)
+ */
+export const INGAME_TILE_RADIUS = "13px 3px 13px 3px";
+
 /** 정원이 찬 빈 칸: 인게임 연습 전투의 붉은 칸 + 대각선 (드라이브에 그림 없음 → CSS·SVG 로 재현, 사용자 2026-12-09) */
 function IngameBlockedMark() {
   return (
@@ -234,9 +240,10 @@ export default function InGameTeamCard({
   // Fixed dimensions so formation changes NEVER resize the card, and 5 teams fit cleanly in 1 row!
   const cardWidth = compact ? "w-[186px]" : "w-[228px]";
   const bodyHeight = compact ? "h-[246px]" : "h-[304px]";
-  const tileSize = compact ? "w-[54px] h-[56px]" : "w-[66px] h-[70px]";
+  // 시뮬레이터 편성 판(ingameFrame)은 인게임처럼 정사각 (66x70 은 세로로 길어 보임, 사용자 2026-12-09 18:07Z)
+  const tileSize = compact ? "w-[54px] h-[56px]" : ingameFrame ? "w-[66px] h-[66px]" : "w-[66px] h-[70px]";
   const imgHeight = compact ? "h-[40px]" : "h-[52px]";
-  const petBoxSize = compact ? "w-[50px] h-[54px]" : "w-[60px] h-[64px]";
+  const petBoxSize = compact ? "w-[50px] h-[54px]" : ingameFrame ? "w-[62px] h-[62px]" : "w-[60px] h-[64px]";
   const circleSize = compact ? "w-[44px] h-[44px]" : "w-[54px] h-[54px]";
 
   const renderSlotTile = (entry: { s: GuideHeroSlot; idx: number }) => {
@@ -345,7 +352,8 @@ export default function InGameTeamCard({
               onSelectSlot?.(idx);
             }
           }}
-          className={`relative ${tileSize} rounded-xl border-2 transition flex flex-col items-center justify-center overflow-hidden ${
+          style={ingameFrame ? { borderRadius: INGAME_TILE_RADIUS } : undefined}
+          className={`relative ${tileSize} ${ingameFrame ? "" : "rounded-xl"} ${ingameFrame && hero && !isDropTarget ? "border-0" : "border-2"} transition flex flex-col items-center justify-center overflow-hidden ${
             isDropTarget
               ? `border-cyan-300 ring-2 ring-cyan-300/90 shadow-[0_0_16px_rgba(34,211,238,0.75)] scale-[1.06] ${rarityStyle?.cardBg || "bg-slate-800"}`
               : isSelected
@@ -353,12 +361,15 @@ export default function InGameTeamCard({
                 ? // 인게임: 칸 자체 테두리만 금빛 강조 (사용자 2026-12-09 09:22Z)
                   hero
                   ? // 편성된 영웅 선택(자리 교체·대신 편성 대기): 금빛 테두리 + 밝은 빛을 더 강하게 (사용자 2026-12-09 17:58Z)
-                    `border-[#fff0b3] ring-2 ring-[#f3d27a] shadow-[0_0_16px_4px_rgba(255,206,92,0.85)] scale-[1.04] z-[2] ${rarityStyle?.cardBg || "bg-slate-900"}`
+                    `ring-[2.5px] ring-[#f6d77e] shadow-[0_0_16px_4px_rgba(255,206,92,0.85)] scale-[1.04] z-[2] ${rarityStyle?.cardBg || "bg-slate-900"}`
                   : `border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] bg-[#9aa3c4]/15`
                 : `border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] scale-[1.03] ${rarityStyle?.cardBg || "bg-slate-900"}`
               : hero
               ? isDup
                 ? `border-red-400 ${rarityStyle?.cardBg || "bg-slate-900"}`
+                : ingameFrame
+                ? // 선택 안 된 영웅은 틀 그대로(테두리 없음), 선택된 칸만 금테 (사용자 2026-12-09 18:10Z)
+                  `${rarityStyle?.cardBg || "bg-slate-900"} hover:brightness-110 cursor-grab active:cursor-grabbing`
                 : `${rarityStyle?.border || "border-amber-300"} ${rarityStyle?.cardBg || "bg-slate-900"} hover:border-amber-200 cursor-grab active:cursor-grabbing`
               : isBlocked && ingameFrame
               ? "border-[#a8767a]/45 bg-[#7a3f45]/45 cursor-not-allowed"
@@ -594,9 +605,14 @@ export default function InGameTeamCard({
                 onSelectTeam?.();
                 if (!readOnly) onSelectPetSlot?.();
               }}
-              className={`relative ${petBoxSize} rounded-xl border-2 overflow-hidden flex flex-col items-center justify-center text-center transition ${
+              style={ingameFrame ? { borderRadius: INGAME_TILE_RADIUS } : undefined}
+              className={`relative ${petBoxSize} ${ingameFrame ? "" : "rounded-xl"} ${ingameFrame && matchedPet ? "border-0" : "border-2"} overflow-hidden flex flex-col items-center justify-center text-center transition ${
                 isActive && isPetSelected && ingameFrame
-                  ? `border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] ${matchedPet ? "bg-gradient-to-b from-amber-300 via-amber-500 to-orange-700" : "bg-[#9aa3c4]/15"}`
+                  ? matchedPet
+                    ? "ring-[2.5px] ring-[#f6d77e] shadow-[0_0_14px_3px_rgba(255,206,92,0.8)] bg-gradient-to-b from-amber-300 via-amber-500 to-orange-700"
+                    : "border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] bg-[#9aa3c4]/15"
+                  : ingameFrame && matchedPet
+                  ? "bg-gradient-to-b from-amber-300 via-amber-500 to-orange-700 hover:brightness-110"
                   : isActive && isPetSelected
                   ? "border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] bg-slate-900"
                   : matchedPet
