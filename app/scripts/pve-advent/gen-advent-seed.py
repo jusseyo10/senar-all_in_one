@@ -9,6 +9,11 @@ def q(s):
     return "'" + str(s).replace("'", "''") + "'"
 def J(o): return json.dumps(o, ensure_ascii=False)
 
+SKILL_NOTES = {
+  "철쇄폭압": "사용자 확정(2026-12-09): 해제한 디버프 1개당 공격력 증가 1중첩(3개 해제 = 3중첩). 이 버프는 해제불가, 최대 10중첩까지 계속 쌓임",
+  "절망의 폭풍": "사용자 확정(2026-12-09): 모든 아군(적군 측)의 인고가 8중첩씩 다 쌓였을 때 그것을 소모(0중첩으로)하여 추가 피해. 추가 피해는 각 공격마다 = 3타 모두에 붙음",
+  "과오의 화옥": "인고 중첩은 절망의 폭풍에서 8개 소모 시 0으로 돌아감 (사용자 확정 2026-12-09)",
+}
 PHYS = "받는 물리 피해량이 90% 감소합니다."
 MAG = "받는 마법 피해량이 90% 감소합니다."
 def red_text(kind, counts):
@@ -34,11 +39,13 @@ modes = [("advent", "강림원정대", {
   "berserk": False,
   "allEnemiesBoss": True, "enemyImmunities": ["cc", "execute"],
   "scoring": "damageDealt",
+  "reductionStacking": "multiply",
   "enemyAi": "skillPriority",
 }, """1. 진형·편성: 적군은 진형 버프를 받지 않음(슬롯 번호·전열/후열만 평타 순서·타겟팅에 사용). 2팀 고정 편성(1팀 → 1라운드, 2팀 → 2라운드), 1팀·2팀 사이 영웅·펫 중복 불가(장비는 중복 허용). 적군 편성은 읽기 전용.
 2. 라운드·턴: 전체 라운드 통산 70턴, 현재 팀 전멸, 2라운드 적군 전멸 시 전투 종료. 1R 클리어 시 누적 턴 수만 이어받고 나머지(아군 쿨타임·버프/디버프·적군 상태·평타 큐)는 전부 초기화해 2팀 vs 2R 적군으로 새 전투. 2R 진입 시 2팀의 [상시]·전투 시작 시 효과가 새로 발동. 광폭화 없음.
 3. 보스·면역·HP 하한·점수: 1·2R 메인 보스와 쫄(파괴석) 모두 보스 취급. 모든 적군 행동제어(CC) 면역·처형 면역. 구사황 4종 1·2R과 파괴신 1R은 HP 0이면 정상 사망, 가한 피해량이 점수. 파괴신 2R은 HP 10% 미만으로 내려가지 않고 들어간 피해량이 계속 누적되어 점수.
-4. 적군 AI: 우선순위대로 사용 가능한 첫 스킬 사용(쫄은 평타만).""")]
+4. 적군 AI: 우선순위대로 사용 가능한 첫 스킬 사용(쫄은 평타만).
+5. 감쇄 겹침(사용자 확정 2026-12-09): 피해 종류 감쇄(물리/마법)와 대상 수 감쇄가 둘 다 맞으면 곱한다 (예: 태오에게 물리 광역기 = 0.1 × 0.1 → 99% 감소).""")]
 
 contents = []  # (id, name, boss, order, rounds)
 def basic(target, line):
@@ -172,7 +179,7 @@ for cid, name, boss, order, rounds in contents:
         for i, u in enumerate(rd["units"]):
             eid = f"{rid}_{u['key']}"
             s = u["stats"]
-            note = "" if u["main"] and len(rd["units"]) == 1 else "슬롯 번호는 추정(메인 보스 1, 파괴석 2·3), 사용자 확인 대기"
+            note = ""
             out.append("INSERT INTO `pve_enemies` (`id`,`round_id`,`unit_key`,`name`,`role`,`level`,`slot`,`row`,`is_main_boss`,`is_boss`,`attack_type`,`atk`,`def`,`hp`,`speed`,`crit_rate`,`crit_damage`,`effect_hit`,`effect_resist`,`extra_stats_json`,`reduction_json`,`immunities_json`,`hp_floor_ratio`,`image_path`,`sort_order`,`notes`,`updated_at`) VALUES (" +
                 ",".join([q(eid), q(rid), q(u["key"]), q(u["name"]), q(u["role"]), str(u["level"]), str(u["slot"]), q(u["row"]), q(u["main"]), "1", q(s["attackType"]),
                           str(s["atk"]), str(s["def"]), str(s["hp"]), str(s["speed"]), str(s["critRate"]), str(s["critDamage"]), str(s["effectHit"]), str(s["effectResist"]),
@@ -180,7 +187,7 @@ for cid, name, boss, order, rounds in contents:
             for j, (slot, sname, cd, text) in enumerate(u["skills"]):
                 pri = rd["priority"].index(sname) + 1 if sname in rd["priority"] else None
                 out.append("INSERT INTO `pve_enemy_skills` (`id`,`enemy_id`,`slot`,`name`,`cooldown`,`priority`,`raw_text`,`micro_ops_json`,`ops_status`,`sort_order`,`notes`,`updated_at`) VALUES (" +
-                    ",".join([q(f"{eid}_{slot}"), q(eid), q(slot), q(sname), q(cd), q(pri), q(text), "'[]'", "'pending'", str(j + 1), "''", q(NOW)]) + ");")
+                    ",".join([q(f"{eid}_{slot}"), q(eid), q(slot), q(sname), q(cd), q(pri), q(text), "'[]'", "'pending'", str(j + 1), q(SKILL_NOTES.get(sname, "")), q(NOW)]) + ");")
 import os
 open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "drizzle", "0070_seed_pve_advent.sql"), "w", encoding="utf-8").write("\n".join(out) + "\n")
 print(len(out))
