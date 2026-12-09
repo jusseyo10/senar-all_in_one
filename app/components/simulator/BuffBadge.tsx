@@ -55,14 +55,14 @@ export function BuffBadge({ b }: { b: BuffBadgeView }) {
       }}
       onMouseLeave={() => setTip(null)}
       style={style}
-      className="inline-flex items-center gap-[3px] text-[12px] leading-[18px] px-1.5 rounded-[5px] border whitespace-nowrap max-w-full font-semibold"
+      className="inline-flex flex-wrap items-center gap-[3px] text-[12px] leading-[18px] px-1.5 rounded-[5px] border whitespace-normal break-words max-w-full font-semibold"
     >
       {b.stacks !== undefined && (
         <span className="font-extrabold px-1 rounded-[3px]" style={{ background: c.fg, color: "#fff" }}>
           ×{b.stacks}
         </span>
       )}
-      <em className="not-italic overflow-hidden text-ellipsis">
+      <em className="not-italic break-words">
         {buffBadgeText(b.name, b.valueText)}
       </em>
       {countTxt && <span className="font-extrabold tabular-nums">[{countTxt}]</span>}
