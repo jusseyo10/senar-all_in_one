@@ -619,11 +619,11 @@ export default function InGameTeamCard({
                 {totalSpeed}
               </button>
               {speedOpen && (() => {
-                // 엔진 규칙(battle/turn.ts refillBasicQueue): 평타 줄 = 속공 높은 순, 같으면 무작위 → 여기선 칸 순서로 표시
+                // 평타 줄 = 속공 높은 순, 같으면 진형 번호 순 (사용자 2026-12-09 19:13Z)
                 const order = team.slots
                   .map((sl, i) => ({ sl, i, h: heroMap.get(sl.heroId), spd: calcSlotSpeed(sl) }))
                   .filter((x) => x.h)
-                  .sort((a, b) => b.spd - a.spd || a.i - b.i);
+                  .sort((a, b) => b.spd - a.spd || a.sl.slot - b.sl.slot);
                 return (
                   <div
                     onClick={(e) => e.stopPropagation()}
