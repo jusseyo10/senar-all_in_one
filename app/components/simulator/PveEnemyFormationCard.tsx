@@ -147,15 +147,14 @@ export default function PveEnemyFormationCard({
     );
   };
 
-  // Arrange mirrored enemy formation: Left column = Front row (faces ally), Right column = Back row
-  const frontSlots: Array<SiegeEnemyDef | null> =
-    selectedRound === 3
-      ? [null, frontUnits[0] ?? null, null]
-      : [frontUnits[0] ?? null, frontUnits[1] ?? null, frontUnits[2] ?? null];
-  const backSlots: Array<SiegeEnemyDef | null> =
-    selectedRound === 3
-      ? [backUnits[0] ?? null, backUnits[1] ?? null]
-      : [null, null];
+  // Arrange mirrored 밸런스 진형 (전3/후2) by exact slot numbers top-to-bottom:
+  // Front: [3 (top), 2 (center), 1 (bottom)], Back: [5 (top), 4 (bottom)]
+  const frontSlots: Array<SiegeEnemyDef | null> = [3, 2, 1].map(
+    (s) => frontUnits.find((u) => u.slot === s) ?? null,
+  );
+  const backSlots: Array<SiegeEnemyDef | null> = [5, 4].map(
+    (s) => backUnits.find((u) => u.slot === s) ?? null,
+  );
 
   return (
     <div className="space-y-3">

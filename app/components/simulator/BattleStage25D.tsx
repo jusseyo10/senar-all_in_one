@@ -593,7 +593,13 @@ function BattleStage25DInner({
       .filter((p) => p.unitId === u.unitId)
       .map((p) => {
         const b = p.breakdown;
-        const dmgVal = (b.receivedDamage ?? b.finalHpLoss + (b.shieldAbsorbed ?? 0)) || b.rawDamage || 0; // 받은 피해(초과분 포함)
+        // 피해 면역 / 무효화 / 보호막 완전 흡수 -> 반드시 0 피해 표시
+        const isZeroHit =
+          b.finalHpLoss === 0 &&
+          (b.receivedDamage === 0 || (b.shieldAbsorbed ?? 0) > 0 || b.rawDamage === 0);
+        const dmgVal = isZeroHit
+          ? 0
+          : (b.receivedDamage ?? b.finalHpLoss + (b.shieldAbsorbed ?? 0)) || b.rawDamage || 0;
         return {
           id: p.id,
           amount: dmgVal,
@@ -625,7 +631,7 @@ function BattleStage25DInner({
         ageSec: p.ageSec,
         lifetimeSec: p.lifetimeSec,
       }))
-      .filter((p) => p.amount > 0);
+      .filter((p) => (p.kind === "dot" ? p.amount >= 0 : p.amount > 0));
 
     const lungeTransform =
       isActor && isLungeWindow
@@ -1314,33 +1320,34 @@ function BattleStage25DInner({
           const descRange = (start: number, count: number) =>
             Array.from({ length: count }, (_, i) => start + count - 1 - i);
 
+          // Exact geometric vertical coordinates (%) for 1..5 slots per column (top-to-bottom)
+          // Guarantees e.g. 밸런스 Front [3:22%, 2:50%, 1:78%] centers slot 2 exactly between Back [5:36%, 4:64%]
+          const SLOT_TOP_PCT: Record<number, number[]> = {
+            1: [50],
+            2: [36, 64],
+            3: [22, 50, 78],
+            4: [14, 38, 62, 86],
+            5: [10, 30, 50, 70, 90],
+          };
+
           const renderFormationColumn = (
             slots: number[],
             rowUnits: InterpolatedUnitState[],
             side: "ally" | "enemy",
             row: "front" | "back",
           ) => {
-            const exactMatchedIds = new Set(
-              slots.map((s) => rowUnits.find((u) => u.slot === s)?.unitId).filter((id): id is string => Boolean(id)),
-            );
-            const unmatchedUnits =
-              side === "enemy" ? rowUnits.filter((u) => !exactMatchedIds.has(u.unitId)) : [];
-            let unmatchedIdx = 0;
-            const isDenseCol = slots.length >= 4;
+            const topPcts =
+              SLOT_TOP_PCT[slots.length] ??
+              slots.map((_, i) => ((i + 0.5) / Math.max(1, slots.length)) * 100);
             return (
-              <div
-                className={`flex flex-col items-center ${
-                  isDenseCol ? "-space-y-16 lg:-space-y-14" : "-space-y-11 lg:-space-y-10"
-                } ${row === "front" ? "translate-y-1" : "-translate-y-2"}`}
-              >
+              <div className="relative w-[112px] lg:w-[126px] h-[340px] lg:h-[370px] shrink-0">
                 {slots.map((slotNum, idx) => {
-                  const unit =
-                    rowUnits.find((u) => u.slot === slotNum) ??
-                    (unmatchedIdx < unmatchedUnits.length ? unmatchedUnits[unmatchedIdx++] : undefined);
+                  const unit = rowUnits.find((u) => u.slot === slotNum);
                   // Top closer to center, bottom further apart (mirrored for enemy)
                   const centerIdx = (slots.length - 1) / 2;
-                  const stepOffset = (centerIdx - idx) * 20;
+                  const stepOffset = (centerIdx - idx) * 18;
                   const staggerX = side === "ally" ? stepOffset : -stepOffset;
+                  const yPct = topPcts[idx] ?? 50;
                   return (
                     <div
                       key={`${side}-${row}-slot-${slotNum}`}
@@ -1348,12 +1355,12 @@ function BattleStage25DInner({
                       data-formation-row={row}
                       data-empty-slot={unit ? "false" : "true"}
                       style={{
-                        transform: `translateX(${staggerX}px)`,
+                        top: `${yPct}%`,
+                        left: "50%",
+                        transform: `translate(-50%, -50%) translateX(${staggerX}px)`,
                         zIndex: 10 + idx,
                       }}
-                      className={`relative flex items-center justify-center ${
-                        isDenseCol ? "min-h-[82px] lg:min-h-[88px]" : "min-h-[96px] lg:min-h-[102px]"
-                      }`}
+                      className="absolute flex items-center justify-center"
                     >
                       {unit ? (
                         renderStandee(unit, side)
