@@ -156,12 +156,12 @@ export function useUrlFlag(name: string, value: string): boolean {
   return on;
 }
 
-/** 영웅 반짝이 미리보기 스위치: ?spark=drawn 이면 직접 그린 반짝이, ?spark=none 이면 없음 */
+/** 영웅 반짝이: 기본은 직접 그린 반짝이 (사용자 2026-12-09 19:09Z). ?spark=client 면 예전 그림, ?spark=none 이면 없음 */
 export function useSparkMode(): "client" | "drawn" | "none" {
-  const [m, setM] = useState<"client" | "drawn" | "none">("client");
+  const [m, setM] = useState<"client" | "drawn" | "none">("drawn");
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("spark");
-    setM(v === "drawn" ? "drawn" : v === "none" ? "none" : "client");
+    setM(v === "client" ? "client" : v === "none" ? "none" : "drawn");
   }, []);
   return m;
 }
