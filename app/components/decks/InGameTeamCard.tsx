@@ -423,8 +423,8 @@ export default function InGameTeamCard({
       )}
       {/* Top Bar */}
       {ingameFrame ? (
-        <div className="relative flex items-center justify-center px-6 pb-1">
-          <div className="text-[12px] font-black tracking-wide text-white truncate drop-shadow">{team.teamLabel}</div>
+        <div className="relative h-3">
+          {/* 덱 이름 글씨는 뺌 (사용자 2026-12-09 08:29Z) — 되돌리기 버튼만 */}
           {!readOnly && onResetTeam && (
             <button
               type="button"
@@ -606,24 +606,8 @@ export default function InGameTeamCard({
 
       {/* Bottom Bar */}
       {ingameFrame ? (
-        <div className="flex justify-center pb-1">
-          <button
-            type="button"
-            disabled={readOnly}
-            onClick={(e) => {
-              e.stopPropagation();
-              onSelectTeam?.();
-              if (!readOnly) onOpenFormationModal?.();
-            }}
-            title={`${team.formation} — 클릭하여 진형 변경`}
-            className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[140px] px-4 text-[12px] font-black text-white hover:brightness-125"
-            style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_185.png") center / 100% 100% no-repeat' }}
-          >
-            {/* 판 = Atl_UI-Kit_01_Sprite_185 (인게임 프리셋 버튼 판), 진형 그림 = Deck_S */}
-            <FormationIcon formation={team.formation} mirrored={mirrored} variant="small" className="w-5 h-5" />
-            {team.formation.split(" (")[0]}
-          </button>
-        </div>
+        // 진형 이름 알약은 뺌 (사용자 2026-12-09 08:29Z) — 진형은 오른쪽 원형 버튼으로 바꿈
+        <div className="h-1" />
       ) : (
       <div className="pt-1 border-t border-white/10 flex items-center justify-between text-[9px]">
         <span className="text-slate-400 truncate max-w-[110px]">

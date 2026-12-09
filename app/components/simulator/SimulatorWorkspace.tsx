@@ -2732,17 +2732,9 @@ export default function SimulatorWorkspace({
                   >
                     {side === "ally" ? "아군 (공격)" : "적군 (방어)"} · {curCount}/{maxS}명
                   </span>
-                  <span className="text-sm font-bold text-slate-100 truncate max-w-[260px]">
-                    {team.teamLabel}
-                  </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {compiledSide && (
-                    <span className="text-xs font-bold text-[#efcf8d] bg-black/35 border border-white/10 px-2.5 py-1 rounded-lg">
-                      팀 속공 {compiledSide.totalSpeed}
-                    </span>
-                  )}
                   <button
                     type="button"
                     onClick={() => {
