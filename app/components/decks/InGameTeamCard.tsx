@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor } from "@/components/decks/DrawnDecor";
 import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import HeroIcon, { useHeroPortraits } from "@/components/heroes/HeroIcon";
@@ -205,6 +206,7 @@ export default function InGameTeamCard({
   /** 이 판에 넣을 수 있는 영웅 수(3대3 = 3). 다 차면 남은 빈 칸은 금지 표시 + 클릭·드롭 막음 */
   maxHeroes?: number;
 }) {
+  const drawnDecor = useDrawnDecor();
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
   const [petDragOver, setPetDragOver] = React.useState(false);
@@ -494,18 +496,27 @@ export default function InGameTeamCard({
       {/* 인게임 판 위·아래 가운데 ◆ (Atl_UI-PopUP_06_Sprite_3) */}
       {ingameFrame && (
         <>
-          <img
-            src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
-            alt=""
-            aria-hidden="true"
-            className="absolute left-1/2 -translate-x-1/2 -top-[11px] w-5 h-5 pointer-events-none"
-          />
-          <img
-            src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
-            alt=""
-            aria-hidden="true"
-            className="absolute left-1/2 -translate-x-1/2 -bottom-[11px] w-5 h-5 pointer-events-none rotate-180"
-          />
+          {drawnDecor ? (
+            <>
+              <DrawnDiamond className="absolute left-1/2 -translate-x-1/2 -top-[11px] w-5 h-5 pointer-events-none" />
+              <DrawnDiamond className="absolute left-1/2 -translate-x-1/2 -bottom-[11px] w-5 h-5 pointer-events-none rotate-180" />
+            </>
+          ) : (
+            <>
+              <img
+                src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+                alt=""
+                aria-hidden="true"
+                className="absolute left-1/2 -translate-x-1/2 -top-[11px] w-5 h-5 pointer-events-none"
+              />
+              <img
+                src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+                alt=""
+                aria-hidden="true"
+                className="absolute left-1/2 -translate-x-1/2 -bottom-[11px] w-5 h-5 pointer-events-none rotate-180"
+              />
+            </>
+          )}
         </>
       )}
       {/* Top Bar */}
@@ -706,8 +717,17 @@ export default function InGameTeamCard({
             {ingameFrame && (
               <>
                 {/* 원 안 보라빛 = Atl_TeamDeck_03_Sprite_13, 바깥 점 달린 원호 2개 = Atl_TeamDeck_01_Sprite_13 */}
-                <img src="/sim-ui/Atl_TeamDeck_03_Sprite_13.png" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover rounded-full opacity-70 pointer-events-none" />
-                <img src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png" alt="" aria-hidden="true" className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+                {drawnDecor ? (
+                  <>
+                    <span aria-hidden="true" className="absolute inset-0 rounded-full pointer-events-none" style={{ background: DRAWN_RING_GLOW }} />
+                    <DrawnRing className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+                  </>
+                ) : (
+                  <>
+                    <img src="/sim-ui/Atl_TeamDeck_03_Sprite_13.png" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover rounded-full opacity-70 pointer-events-none" />
+                    <img src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png" alt="" aria-hidden="true" className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+                  </>
+                )}
               </>
             )}
             <FormationIcon formation={team.formation} mirrored={mirrored} variant="small" className="relative w-[80%] h-[80%]" />
@@ -732,8 +752,17 @@ export default function InGameTeamCard({
             {ingameFrame && (
               <>
                 {/* 원 안 보라빛 = Atl_TeamDeck_03_Sprite_13, 바깥 점 달린 원호 2개 = Atl_TeamDeck_01_Sprite_13 */}
-                <img src="/sim-ui/Atl_TeamDeck_03_Sprite_13.png" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover rounded-full opacity-70 pointer-events-none" />
-                <img src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png" alt="" aria-hidden="true" className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+                {drawnDecor ? (
+                  <>
+                    <span aria-hidden="true" className="absolute inset-0 rounded-full pointer-events-none" style={{ background: DRAWN_RING_GLOW }} />
+                    <DrawnRing className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+                  </>
+                ) : (
+                  <>
+                    <img src="/sim-ui/Atl_TeamDeck_03_Sprite_13.png" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover rounded-full opacity-70 pointer-events-none" />
+                    <img src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png" alt="" aria-hidden="true" className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+                  </>
+                )}
               </>
             )}
             {/* 인게임 예약 반짝이 그림: 예약 0~3개 (드라이브 Atl_TeamDeck_01_Reserve0~3) */}

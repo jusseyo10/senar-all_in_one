@@ -1,0 +1,148 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+// 게임 클라이언트 그림 대신 직접 그린 장식 (사용자 2026-12-09 미리보기)
+// 진형·예약 원 테두리, 판 위·아래 ◆, 배경 나침반 무늬, 배경 판을 SVG·CSS 로 재현
+
+/** 원 버튼 바깥 점 달린 원호 2개 (Atl_TeamDeck_01_Sprite_13 대체) */
+export function DrawnRing({ className = "" }: { className?: string }) {
+  const c = "#a8917b";
+  return (
+    <svg viewBox="0 0 108 108" className={className} aria-hidden="true">
+      {/* 오른쪽 위 원호: 12시 조금 오른쪽 → 3시 */}
+      <path d="M 62 6.7 A 48 48 0 0 1 101.5 52" fill="none" stroke={c} strokeWidth="1.6" strokeLinecap="round" />
+      {/* 왼쪽 아래 원호: 9시 → 6시 조금 왼쪽 */}
+      <path d="M 6.5 56 A 48 48 0 0 0 46 101.3" fill="none" stroke={c} strokeWidth="1.6" strokeLinecap="round" />
+      {/* 원호 끝 점 두 개씩 */}
+      <circle cx="52" cy="6.2" r="1.7" fill={c} />
+      <circle cx="56.5" cy="6.1" r="1.7" fill={c} />
+      <circle cx="51.5" cy="101.9" r="1.7" fill={c} />
+      <circle cx="56" cy="101.8" r="1.7" fill={c} />
+    </svg>
+  );
+}
+
+/** 원 버튼 안 보랏빛 (Atl_TeamDeck_03_Sprite_13 대체) */
+export const DRAWN_RING_GLOW =
+  "radial-gradient(ellipse 70% 55% at 50% 50%, rgba(120,104,160,.55) 0%, rgba(80,72,120,.25) 45%, rgba(30,34,54,0) 75%)";
+
+/** 판 위·아래 가운데 4갈래 별 ◆ (Atl_UI-PopUP_06_Sprite_3 대체) */
+export function DrawnDiamond({ className = "" }: { className?: string }) {
+  const star = (r: number, k: number) => {
+    // 4갈래 별: 꼭짓점 r, 오목한 허리 k
+    const p = [
+      [0, -r],
+      [k, -k],
+      [r, 0],
+      [k, k],
+      [0, r],
+      [-k, k],
+      [-r, 0],
+      [-k, -k],
+    ];
+    return p.map(([x, y], i) => `${i ? "L" : "M"} ${(28.5 + x).toFixed(2)} ${(28.5 + y).toFixed(2)}`).join(" ") + " Z";
+  };
+  return (
+    <svg viewBox="0 0 57 57" className={className} aria-hidden="true">
+      <defs>
+        <linearGradient id="dd-gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#f3dfb8" />
+          <stop offset="1" stopColor="#b8946a" />
+        </linearGradient>
+        <radialGradient id="dd-core" cx="0.5" cy="0.45" r="0.6">
+          <stop offset="0" stopColor="#f6e8cf" />
+          <stop offset="1" stopColor="#a98a68" />
+        </radialGradient>
+      </defs>
+      <path d={star(26, 7.5)} fill="url(#dd-gold)" />
+      <path d={star(21, 6)} fill="#2a2633" />
+      <path d={star(16, 4.2)} fill="url(#dd-core)" />
+    </svg>
+  );
+}
+
+/** 배경 나침반 무늬 (Tex_Circle_ArenaLoading01 대체) — 흰 선, 바깥에서 opacity 로 흐리게 */
+export function DrawnCompass({ className = "" }: { className?: string }) {
+  const C = 256;
+  const pt = (r: number, deg: number) => {
+    const a = ((deg - 90) * Math.PI) / 180;
+    return [C + r * Math.cos(a), C + r * Math.sin(a)] as const;
+  };
+  // 긴 갈래(4방향)·짧은 갈래(대각 4방향) 별
+  const spike = (deg: number, len: number, w: number) => {
+    const [tx, ty] = pt(len, deg);
+    const [lx, ly] = pt(w, deg - 90);
+    const [rx, ry] = pt(w, deg + 90);
+    return `M ${lx} ${ly} L ${tx} ${ty} L ${rx} ${ry} Z`;
+  };
+  const twinkle = (x: number, y: number, s: number) =>
+    `M ${x} ${y - s} L ${x + s * 0.28} ${y - s * 0.28} L ${x + s} ${y} L ${x + s * 0.28} ${y + s * 0.28} L ${x} ${y + s} L ${x - s * 0.28} ${y + s * 0.28} L ${x - s} ${y} L ${x - s * 0.28} ${y - s * 0.28} Z`;
+  // 바깥 별자리 점선 (갈래 사이마다 작은 별 3개를 점선으로 잇기)
+  const constel: string[] = [];
+  const twinkles: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    const base = i * 45 + 22.5;
+    const pts = [pt(212, base - 12), pt(236, base), pt(214, base + 13)];
+    constel.push(`M ${pts[0][0]} ${pts[0][1]} L ${pts[1][0]} ${pts[1][1]} L ${pts[2][0]} ${pts[2][1]}`);
+    pts.forEach(([x, y], j) => twinkles.push(twinkle(x, y, j === 1 ? 7 : 4.5)));
+  }
+  return (
+    <svg viewBox="0 0 512 512" className={className} aria-hidden="true" fill="none" stroke="#fff">
+      {/* 고리 */}
+      <circle cx={C} cy={C} r="150" strokeWidth="3" />
+      <circle cx={C} cy={C} r="138" strokeWidth="9" />
+      <circle cx={C} cy={C} r="122" strokeWidth="2" />
+      <circle cx={C} cy={C} r="112" strokeWidth="2" strokeDasharray="1.5 6" strokeLinecap="round" />
+      <circle cx={C} cy={C} r="92" strokeWidth="2.5" />
+      <circle cx={C} cy={C} r="60" strokeWidth="1.6" strokeDasharray="1.5 5" strokeLinecap="round" />
+      {/* 큰 갈래 8개 */}
+      <g fill="#fff" stroke="none">
+        {[0, 90, 180, 270].map((d) => (
+          <path key={`L${d}`} d={spike(d, 200, 14)} />
+        ))}
+        {[45, 135, 225, 315].map((d) => (
+          <path key={`S${d}`} d={spike(d, 165, 11)} />
+        ))}
+      </g>
+      {/* 안쪽 원 속 별 무늬 (선으로 이은 다이아몬드) */}
+      {[0, 30, 60].map((r) => {
+        const p = [0, 90, 180, 270].map((d) => pt(92, d + r));
+        return <path key={r} d={`M ${p.map(([x, y]) => `${x} ${y}`).join(" L ")} Z`} strokeWidth="1.4" />;
+      })}
+      <g fill="#fff" stroke="none">
+        {[0, 90, 180, 270].map((d) => {
+          const [x, y] = pt(76, d);
+          return <path key={`m${d}`} d={twinkle(x, y, 13)} />;
+        })}
+        <path d={twinkle(C, C, 42)} />
+        <path d={twinkle(C, C, 26)} transform={`rotate(45 ${C} ${C})`} />
+      </g>
+      {/* 바깥 별자리 */}
+      <path d={constel.join(" ")} strokeWidth="2" strokeDasharray="1.5 5" strokeLinecap="round" />
+      <g fill="#fff" stroke="none">
+        {twinkles.map((d, i) => (
+          <path key={i} d={d} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+/** 편성 화면 배경 판 (Tex_BGA01 대체): 위는 어둡고 아래로 갈수록 연보라 안개 */
+export const DRAWN_STAGE_BG = [
+  "radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.55) 0%, rgba(20,24,40,0) 60%)",
+  "radial-gradient(ellipse 60% 40% at 15% 90%, rgba(120,112,140,.35) 0%, rgba(0,0,0,0) 70%)",
+  "radial-gradient(ellipse 55% 35% at 85% 95%, rgba(120,112,140,.3) 0%, rgba(0,0,0,0) 70%)",
+  "radial-gradient(ellipse 70% 30% at 50% 10%, rgba(10,10,18,.55) 0%, rgba(0,0,0,0) 70%)",
+  "linear-gradient(180deg,#24222f 0%,#2c2a3a 45%,#4a4858 100%)",
+].join(", ");
+
+/** 미리보기 스위치: 주소에 ?decor=drawn 이 있으면 직접 그린 장식 사용 (기본은 기존 그림) */
+export function useDrawnDecor(): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    setOn(new URLSearchParams(window.location.search).get("decor") === "drawn");
+  }, []);
+  return on;
+}

@@ -6,6 +6,7 @@ import { BuffBadge, BuffBadgeLegend, PetBadge } from "./BuffBadge";
 import { buffBadgeText, splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { DrawnCompass, DRAWN_STAGE_BG, useDrawnDecor } from "@/components/decks/DrawnDecor";
 import {
   ArrowLeftRight,
   BarChart3,
@@ -171,6 +172,7 @@ export default function SimulatorWorkspace({
   accessories: AccessoryItem[];
   pets: PetItem[];
 }) {
+  const drawnDecor = useDrawnDecor();
   const [simCatalog, setSimCatalog] = useState<SimCatalog | null>(null);
   // 덱 편성 영웅 선택 카드용 도감 크롭 초상화
   const heroPortraits = useHeroPortraits();
@@ -2695,22 +2697,31 @@ export default function SimulatorWorkspace({
       <div
         className="relative overflow-hidden rounded-2xl border border-[#3a4160] grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)] gap-3 xl:gap-0 items-stretch p-2"
         style={{
-          background:
-            'radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.55) 0%, rgba(20,24,40,0) 60%), url("/sim-ui/Tex_BGA01.png") center / cover no-repeat, linear-gradient(180deg,#262c42 0%,#1a1e2e 100%)',
+          background: drawnDecor
+            ? DRAWN_STAGE_BG
+            : 'radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.55) 0%, rgba(20,24,40,0) 60%), url("/sim-ui/Tex_BGA01.png") center / cover no-repeat, linear-gradient(180deg,#262c42 0%,#1a1e2e 100%)',
         }}
       >
-        <img
-          src="/sim-ui/Tex_Circle_ArenaLoading01.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute left-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen"
-        />
-        <img
-          src="/sim-ui/Tex_Circle_ArenaLoading01.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute right-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen"
-        />
+        {drawnDecor ? (
+          <DrawnCompass className="pointer-events-none absolute left-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen" />
+        ) : (
+          <img
+            src="/sim-ui/Tex_Circle_ArenaLoading01.png"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute left-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen"
+          />
+        )}
+        {drawnDecor ? (
+          <DrawnCompass className="pointer-events-none absolute right-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen" />
+        ) : (
+          <img
+            src="/sim-ui/Tex_Circle_ArenaLoading01.png"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute right-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen"
+          />
+        )}
         {(["ally", "VS", "enemy"] as const).map((sideOrVs) => {
           if (sideOrVs === "VS") {
             return (
