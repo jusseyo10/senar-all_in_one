@@ -852,6 +852,8 @@ export interface BattleEventLog {
   };
   /** 현재 생존 유닛들의 기본 공격(평타) 턴 대기열 순서 (index 0 = 다음 평타 head, 끝 = tail) */
   basicTurnQueue?: string[];
+  /** PvE(공성전) 실시간 누적 점수 (1R/2R은 처치 HP 상한, 3R은 하한 무시 전체 피해 누적) */
+  pveScore?: number;
   snapshot: UnitMiniSnapshot[];
 }
 

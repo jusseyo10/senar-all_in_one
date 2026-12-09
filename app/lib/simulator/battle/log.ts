@@ -72,6 +72,9 @@ export function installLog(ctx: BattleContext): void {
     const depthMark = ctx.logExtraDepth > 0 ? `${"↳".repeat(ctx.logExtraDepth)} ` : "";
     const phaseMark = ctx.logPhasePrefix && !title.startsWith("[") ? `${ctx.logPhasePrefix} ` : "";
     title = `${depthMark}${phaseMark}${title}`;
+    const pveScore = ctx.pve
+      ? ctx.units.filter((u) => u.spec.side === "ally").reduce((s, u) => s + u.totalDamageDealt, 0)
+      : undefined;
     ctx.logs.push({
       stepIdx: ctx.stepIdx++,
       depth: ctx.logExtraDepth > 0 ? ctx.logExtraDepth : undefined,
@@ -89,6 +92,7 @@ export function installLog(ctx: BattleContext): void {
       effectNotes: effectNotes && effectNotes.length > 0 ? effectNotes : undefined,
       skillMeta,
       basicTurnQueue: ctx.getCurrentBasicTurnQueue(),
+      ...(pveScore !== undefined ? { pveScore } : {}),
       snapshot: ctx.captureSnapshots ? buildSnapshot(ctx.units, ctx.snapshotDispelRules) : [],
     });
   };
