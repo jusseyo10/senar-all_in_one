@@ -146,3 +146,61 @@ export function useDrawnDecor(): boolean {
   }, []);
   return on;
 }
+
+/** 가운데 VS 글자 (Atl_Arena_Result_01_Sprite_4 대체): 각진 V·S 를 금색 그라데이션으로 */
+export function DrawnVS({ className = "" }: { className?: string }) {
+  const V = "M 0 0 L 32 0 L 30 6 L 40 54 L 50 6 L 48 0 L 80 0 L 74 8 L 50 90 L 30 90 L 6 8 Z";
+  const S =
+    "M 12 0 L 72 0 L 80 8 L 80 26 L 56 26 L 56 18 L 28 18 L 28 34 L 68 34 L 80 46 L 80 82 L 72 90 L 8 90 L 0 82 L 0 62 L 24 62 L 24 72 L 52 72 L 52 52 L 12 52 L 0 40 L 0 12 Z";
+  return (
+    <svg viewBox="-8 -8 180 140" className={className} aria-label="VS">
+      <defs>
+        <linearGradient id="dvs-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fffbe0" />
+          <stop offset="0.35" stopColor="#ffe08a" />
+          <stop offset="0.7" stopColor="#f6bb45" />
+          <stop offset="1" stopColor="#e8952a" />
+        </linearGradient>
+        <linearGradient id="dvs-edge" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#f0a03a" />
+          <stop offset="1" stopColor="#b8621c" />
+        </linearGradient>
+      </defs>
+      {[
+        { d: V, t: "translate(0 0) scale(1 1.2) skewX(-6)" },
+        { d: S, t: "translate(82 16) scale(1 1.2) skewX(-6)" },
+      ].map(({ d, t }, i) => (
+        <g key={i} transform={t}>
+          <path d={d} fill="url(#dvs-edge)" stroke="url(#dvs-edge)" strokeWidth="9" strokeLinejoin="round" />
+          <path d={d} fill="url(#dvs-fill)" stroke="#fff6cf" strokeWidth="1.6" strokeLinejoin="round" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** VS 뒤 빛줄기 (Atl_Arena_HUD_01_Sprite_3/4 대체): side=left 파랑(오른쪽으로 갈수록 밝음), right 빨강 */
+export function DrawnVsBeam({ side, className = "" }: { side: "left" | "right"; className?: string }) {
+  const blue = side === "left";
+  const c = blue ? "88,140,255" : "236,72,72";
+  const dir = blue ? "90deg" : "270deg";
+  return (
+    <div className={className} aria-hidden="true">
+      <div
+        className="absolute inset-y-[18%] inset-x-0"
+        style={{
+          transform: "skewX(-24deg)",
+          background: `linear-gradient(${dir}, rgba(${c},0) 0%, rgba(${c},.8) 50%, rgba(${c},1) 100%)`,
+          filter: "blur(3px)",
+        }}
+      />
+      <div
+        className="absolute top-1/2 -translate-y-1/2 h-[4px] inset-x-[18%]"
+        style={{
+          background: `linear-gradient(${dir}, rgba(255,255,255,0) 0%, rgba(255,255,255,.9) 70%, rgba(255,255,255,0) 100%)`,
+          filter: "blur(1px)",
+        }}
+      />
+    </div>
+  );
+}

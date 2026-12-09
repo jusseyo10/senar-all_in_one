@@ -6,7 +6,7 @@ import { BuffBadge, BuffBadgeLegend, PetBadge } from "./BuffBadge";
 import { buffBadgeText, splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { DrawnCompass, DRAWN_STAGE_BG, useDrawnDecor } from "@/components/decks/DrawnDecor";
+import { DrawnCompass, DrawnVS, DrawnVsBeam, DRAWN_STAGE_BG, useDrawnDecor } from "@/components/decks/DrawnDecor";
 import {
   ArrowLeftRight,
   BarChart3,
@@ -2800,6 +2800,14 @@ export default function SimulatorWorkspace({
             return (
               <div key="vs" className="hidden xl:block relative pointer-events-none">
                 {/* VS 뒤 파랑(왼쪽)·빨강(오른쪽) 빛 = Atl_Arena_HUD_01_Sprite_3/_4, VS = Atl_Arena_Result_01_Sprite_4 */}
+                {drawnDecor ? (
+                  <>
+                    <DrawnVsBeam side="left" className="absolute right-1/2 top-1/2 -translate-y-1/2 w-[230px] h-[64px] opacity-95 mix-blend-screen" />
+                    <DrawnVsBeam side="right" className="absolute left-1/2 top-1/2 -translate-y-1/2 w-[230px] h-[64px] opacity-95 mix-blend-screen" />
+                    <DrawnVS className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[104px] max-w-none drop-shadow-[0_0_18px_rgba(255,214,120,.55)]" />
+                  </>
+                ) : (
+                  <>
                 <img
                   src="/sim-ui/Atl_Arena_HUD_01_Sprite_3.png"
                   alt=""
@@ -2815,6 +2823,8 @@ export default function SimulatorWorkspace({
                   alt="VS"
                   className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[104px] max-w-none drop-shadow-[0_0_18px_rgba(255,214,120,.55)]"
                 />
+                  </>
+                )}
               </div>
             );
           }

@@ -416,11 +416,14 @@ export default function InGameTeamCard({
                 className={`w-full ${ingameFrame ? "h-full" : imgHeight}`}
               />
 
-              <span className="absolute top-0.5 right-0.5 px-0.5 rounded bg-black/75 text-[8px] font-bold text-amber-200">
-                {spd}
-              </span>
+              {/* 시뮬레이터 편성 판(ingameFrame)은 '각' 표시·속공 숫자 없이 (사용자 2026-12-09 19:00Z). 덱 편성 탭은 그대로 */}
+              {!ingameFrame && (
+                <span className="absolute top-0.5 right-0.5 px-0.5 rounded bg-black/75 text-[8px] font-bold text-amber-200">
+                  {spd}
+                </span>
+              )}
 
-              {s.form === "각성" && !isDup && (
+              {s.form === "각성" && !isDup && !ingameFrame && (
                 <span className="absolute top-0.5 left-0.5 px-0.5 rounded bg-purple-600/95 text-[7px] font-black text-white">
                   각
                 </span>
