@@ -681,6 +681,23 @@ export default function SimulatorWorkspace({
     setSelectedSlotIdx(nextEmptyIdx >= 0 ? nextEmptyIdx : null);
   };
 
+  // 편성된 영웅(또는 펫)이 선택된 상태에서 편성 판·아래 목록 밖을 누르면 선택 해제 (사용자 2026-12-09 18:46Z)
+  // 빈 칸 선택(다음에 넣을 자리)은 그대로 둠
+  useEffect(() => {
+    const team = activeSide === "ally" ? allyTeam : enemyTeam;
+    const heroSelected = selectedSlotIdx !== null && !isPetSelected && Boolean(team.slots[selectedSlotIdx]?.heroId);
+    const petSelected = isPetSelected && Boolean(team.petName);
+    if (!heroSelected && !petSelected) return;
+    const onDown = (e: PointerEvent) => {
+      const el = e.target as Element | null;
+      if (el?.closest?.("[data-keep-selection]")) return;
+      if (heroSelected) setSelectedSlotIdx(null);
+      setIsPetSelected(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [activeSide, allyTeam, enemyTeam, selectedSlotIdx, isPetSelected]);
+
   // 대체 영웅 = 편성과 같은 기본 세팅(각성 우선·6초·장비 프리셋 1번)으로 만들어 그 칸의 reserveHeroes 에 추가
   const addSubstituteHero = (side: "ally" | "enemy", slotIdx: number, heroId: string) => {
     const h = heroMap.get(heroId);
@@ -2850,7 +2867,7 @@ export default function SimulatorWorkspace({
                   side === "ally" ? "md:flex-row-reverse" : "md:flex-row"
                 }`}
               >
-                <div className="shrink-0">
+                <div className="shrink-0" data-keep-selection>
                   <InGameTeamCard
                     ingameHeroBg
                     ingameFrame
@@ -2884,6 +2901,12 @@ export default function SimulatorWorkspace({
                       updateSideTeam(side, (t) => ({ ...t, petName }));
                     }}
                     onSelectPetSlot={() => {
+                      // 펫도 영웅처럼: 첫 클릭 = 선택, 선택된 펫을 한 번 더 누르면 편성 해제 (사용자 2026-12-09 18:46Z)
+                      if (isSideActive && isPetSelected && team.petName) {
+                        updateSideTeam(side, (t) => ({ ...t, petName: "" }));
+                        setIsPetSelected(false);
+                        return;
+                      }
                       setActiveSide(side);
                       setIsPetSelected(true);
                     }}
@@ -3407,7 +3430,7 @@ export default function SimulatorWorkspace({
       </div>
 
       {/* 2. Middle: 영웅·펫 선택 — 인게임 연습 전투 화면 하단 형태 (사용자 2026-12-09) */}
-      <div className="panel-card p-0 overflow-hidden">
+      <div className="panel-card p-0 overflow-hidden" data-keep-selection>
         <div
           className="relative text-white"
           style={{ background: "linear-gradient(180deg,#3a4257 0%,#262c3d 38%,#1a1e2b 100%)" }}
