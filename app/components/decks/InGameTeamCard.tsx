@@ -558,11 +558,18 @@ export default function InGameTeamCard({
             >
               {matchedPet?.image_path ? (
                 <>
-                  <img
-                    src={matchedPet.image_path}
-                    alt={matchedPet.name}
-                    className="w-full h-[calc(100%-15px)] object-contain p-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]"
-                  />
+                  {/* 아래 선택 줄 펫 카드와 같은 크롭: 정사각 칸에서 1.3배 확대, 위쪽 기준 (사용자 2026-12-09 09:32Z) */}
+                  <div className="relative w-full h-[calc(100%-15px)] overflow-hidden">
+                    <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 h-full aspect-square">
+                      <img
+                        src={matchedPet.image_path}
+                        alt={matchedPet.name}
+                        className="absolute max-w-none drop-shadow-[0_2px_3px_rgba(0,0,0,.45)]"
+                        style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                        draggable={false}
+                      />
+                    </div>
+                  </div>
                   <span className="absolute top-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
                     {team.petSkillLevel}강
                   </span>
