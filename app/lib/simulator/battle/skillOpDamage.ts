@@ -140,15 +140,23 @@ export function opDamage(r: SkillOpRun): void {
               hitTable.anyDamageHit = true;
             }
 
+            // 추가 고정 피해: 같은 타격에 더함 (방어·치명·막기·감소·축복 없음, 사용자 2026-12-09)
+
+            const fixedAdd = Math.max(0, Math.floor(bonus.fixedFlat * powerScale));
+
+            if (fixedAdd > 0) baseBd = { ...baseBd, fixedBonusDamage: fixedAdd };
+
             const fullBreakdown = ctx.applyDamageToTargetWithSurvival(
               caster,
               target,
-              rawHitDmg,
+              rawHitDmg + fixedAdd,
               hookCond.forcePenetrate,
               skill.executionSpec ? false : skill.isExecution,
               baseBd,
               isSkillFixed,
-              painBatch
+              painBatch,
+
+              fixedAdd
             );
             if (fullBreakdown) {
               breakdowns.push(fullBreakdown);
@@ -348,7 +356,8 @@ export function opRowSplashDamage(r: SkillOpRun): void {
             });
             if (!single.isMiss) ctx.judgeCounterOnStrike(caster, target, reasonTag);
             if (single.isBlock) ctx.emitBlock(target, caster, reasonTag, splash.piercing);
-            const bd = ctx.applyDamageToTargetWithSurvival(caster, target, single.damage, splash.piercing, false, single.breakdown, false);
+            const splashFixed = Math.max(0, Math.floor(bonus.fixedFlat * powerScale)); // 추가 고정 피해 (같은 타격)
+            const bd = ctx.applyDamageToTargetWithSurvival(caster, target, single.damage + splashFixed, splash.piercing, false, splashFixed > 0 ? { ...single.breakdown, fixedBonusDamage: splashFixed } : single.breakdown, false, undefined, splashFixed);
             if (bd) {
               breakdowns.push(bd);
               if (!hitTargets.includes(target)) hitTargets.push(target);

@@ -129,15 +129,23 @@ export function stepDamage(r: SkillBodyRun): void {
           nonMissedTargetIds.add(target.spec.unitId);
         }
 
+        // 추가 고정 피해: 같은 타격에 더함 (방어·치명·막기·감소·축복 없음, 사용자 2026-12-09)
+
+        const fixedAdd = Math.max(0, Math.floor(bonus.fixedFlat * powerScale));
+
+        if (fixedAdd > 0) baseBd = { ...baseBd, fixedBonusDamage: fixedAdd };
+
         const fullBreakdown = ctx.applyDamageToTargetWithSurvival(
           caster,
           target,
-          rawHitDmg,
+          rawHitDmg + fixedAdd,
           hookCond.forcePenetrate,
           skill.executionSpec ? false : skill.isExecution,
           baseBd,
           isSkillFixed,
-          painBatch
+          painBatch,
+
+          fixedAdd
         );
         if (fullBreakdown) {
           breakdowns.push(fullBreakdown);
