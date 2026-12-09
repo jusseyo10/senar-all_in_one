@@ -308,6 +308,8 @@ export default function SimulatorWorkspace({
   const [quickDefQuery, setQuickDefQuery] = useState<string>("");
   const [selectedDefenseDeckId, setSelectedDefenseDeckId] = useState<string>("");
   const [selectedCounterDeckId, setSelectedCounterDeckId] = useState<string>("");
+  // 적군에 넣지 않고 카운터 목록만 펼쳐 본 방어덱 (사용자 2026-12-09 19:02Z)
+  const [peekDefense, setPeekDefense] = useState<Record<string, boolean>>({});
   // 대체 영웅/펫 고르기 창 (사용자 2026-12-09): 어느 편의 어느 칸(영웅 칸 번호 또는 "pet")
   const [subPicker, setSubPicker] = useState<{ side: "ally" | "enemy"; target: number | "pet" } | null>(null);
   const [subQuery, setSubQuery] = useState<string>("");
@@ -794,6 +796,7 @@ export default function SimulatorWorkspace({
     }
     setSelectedDefenseDeckId(def.id);
     setSelectedCounterDeckId("");
+    setPeekDefense((prev) => ({ ...prev, [def.id]: true }));
     const team = hydrateDeckFirstTeam(def);
     setEnemyTeam({ ...limitTeamToMaxHeroes(team, enemyMaxSize), teamLabel: `적군: ${def.title}` });
   };
@@ -3384,6 +3387,7 @@ export default function SimulatorWorkspace({
                           {defs.map((def) => {
                             const counters = gwCountersByDefense.get(def.id) || [];
                             const isDefSel = selectedDefenseDeckId === def.id;
+                            const isOpen = peekDefense[def.id] ?? isDefSel;
                             return (
                               <div
                                 key={def.id}
@@ -3391,20 +3395,33 @@ export default function SimulatorWorkspace({
                                   isDefSel ? "border-rose-300/70 bg-rose-400/10" : "border-white/10 bg-white/[.04]"
                                 }`}
                               >
-                                <button
-                                  type="button"
-                                  onClick={() => handleToggleDefenseDeck(def)}
-                                  title={`${def.title} — 눌러서 적군에 넣기 (한 번 더 누르면 빼기)`}
-                                  className="w-full text-left flex items-center gap-2.5 px-2 py-2 hover:bg-white/10 transition"
-                                >
-                                  {presetRowInner(
-                                    presetRow(def),
-                                    <span className="shrink-0 px-1.5 rounded bg-rose-500/20 text-[10px] font-bold text-rose-200">
-                                      카운터 {counters.length}
-                                    </span>
-                                  )}
-                                </button>
-                                {isDefSel && counters.length > 0 && (
+                                <div className="flex items-stretch">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleToggleDefenseDeck(def)}
+                                    title={`${def.title} — 눌러서 적군에 넣기 (한 번 더 누르면 빼기)`}
+                                    className="min-w-0 flex-1 text-left flex items-center gap-2.5 px-2 py-2 hover:bg-white/10 transition"
+                                  >
+                                    {presetRowInner(presetRow(def))}
+                                  </button>
+                                  {/* 적군에 넣지 않고 카운터 덱 목록만 펼쳐 보기 (사용자 2026-12-09 19:02Z) */}
+                                  <button
+                                    type="button"
+                                    disabled={counters.length === 0}
+                                    onClick={() =>
+                                      setPeekDefense((prev) => ({ ...prev, [def.id]: !isOpen }))
+                                    }
+                                    title={isOpen ? "카운터 목록 접기" : "카운터 덱 목록 펼쳐 보기 (적군에는 안 넣음)"}
+                                    className={`shrink-0 w-[52px] flex flex-col items-center justify-center gap-0.5 border-l border-white/10 text-[10px] font-bold transition disabled:opacity-40 ${
+                                      isOpen ? "bg-rose-500/20 text-rose-100" : "text-rose-200 hover:bg-white/10"
+                                    }`}
+                                  >
+                                    <span>카운터</span>
+                                    <span className="text-[13px] leading-none">{counters.length}</span>
+                                    <ChevronDown className={`w-3.5 h-3.5 transition ${isOpen ? "rotate-180" : ""}`} strokeWidth={3} />
+                                  </button>
+                                </div>
+                                {isOpen && counters.length > 0 && (
                                   <div className="px-1.5 pb-1.5 space-y-1">
                                     {counters.map((c) => (
                                       <button
