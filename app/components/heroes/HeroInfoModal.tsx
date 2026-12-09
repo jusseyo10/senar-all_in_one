@@ -309,30 +309,37 @@ function GearSlotDots() {
   );
 }
 
-/** 장비 칸 오른쪽 +15 (연두 글자 + 진한 테두리) */
+/** 장비 칸 오른쪽 +15 — 인게임 캡처 기준: 밝은 연두 + 굵은 진녹색 테두리(테두리는 글자 바깥에만 그림) */
 function GearPlus15() {
   return (
     <span
-      className="absolute right-[5%] top-[50%] text-[13px] font-black leading-none text-[#9be33c] pointer-events-none"
-      style={{ WebkitTextStroke: "0.6px #1d3b06", textShadow: "0 1px 2px rgba(0,0,0,.85)" }}
+      className="absolute right-[4%] top-[47%] text-[15px] font-black leading-none tracking-[-0.5px] text-[#aef58c] pointer-events-none"
+      style={{
+        WebkitTextStroke: "3px #0c2a07",
+        paintOrder: "stroke fill",
+        textShadow: "0 1px 2px rgba(0,0,0,.9)",
+      }}
     >
       +15
     </span>
   );
 }
 
-/** 장비 칸 아래 별 6개 줄 (Atl_Symbol_Star_S01) */
-function GearStarStrip({ drawn = false }: { drawn?: boolean }) {
+/** 장비 칸 아래 별 6개 줄 — 영웅 별(TranscendStars)처럼 서로 약간 겹친 노란 별, 아래 어두운 갈색 띠 위 */
+function GearStarStrip() {
   return (
-    <span className="absolute inset-x-[4%] bottom-[2%] h-[15%] flex items-center justify-center rounded-b-[5px] bg-black/35 pointer-events-none">
+    <span
+      className="absolute inset-x-0 bottom-0 h-[24%] flex items-center justify-center rounded-b-[inherit] pointer-events-none"
+      style={{ background: "linear-gradient(to bottom, rgba(70,40,8,0) 0%, rgba(70,40,8,.75) 45%, rgba(45,25,6,.9) 100%)" }}
+    >
       {Array.from({ length: 6 }, (_, i) => (
-        drawn ? (
-          <span key={i} className="w-[15%] -mx-[0.5px] flex">
-            <DrawnStar kind={1} awakened={false} size={8} style={{ width: "100%", height: "auto" }} />
-          </span>
-        ) : (
-          <img key={i} src={`${HI}Atl_Symbol_Star_S01.png`} alt="" className="w-[15%] -mx-[0.5px] drop-shadow-[0_0_1px_rgba(0,0,0,.9)]" />
-        )
+        <img
+          key={i}
+          src={`${HI}Atl_Symbol_Star_M01.png`}
+          alt=""
+          className="w-[19%] shrink-0 drop-shadow-[0_0_1px_rgba(0,0,0,.9)]"
+          style={{ marginLeft: i > 0 ? "-6%" : 0 }}
+        />
       ))}
     </span>
   );
@@ -373,7 +380,8 @@ export default function HeroInfoModal({
   onClose: () => void;
 }) {
   // 미리보기(사용자 2026-12-09 19:18Z): ?info=drawn 이면 클라이언트 그림 장식 대신 직접 그린 장식
-  const drawnInfo = useUrlFlag("info", "drawn");
+  // 직접 그린 장식이 기본, ?info=client 이면 예전 클라이언트 그림 (별은 클라이언트 별 유지 — 사용자 2026-12-09 19:27Z)
+  const drawnInfo = !useUrlFlag("info", "client");
   const gradeBg = (file: string) => (drawnInfo ? DRAWN_GRADE_BG[file] ?? `${HI}${file}` : `${HI}${file}`);
   const [formsList, setFormsList] = useState<CachedHeroForm[] | null>(null);
   const [fullSkills, setFullSkills] = useState<CachedHeroSkill[]>([]);
@@ -677,7 +685,7 @@ export default function HeroInfoModal({
           </span>
         )}
         <GearPlus15 />
-        <GearStarStrip drawn={drawnInfo} />
+        <GearStarStrip />
       </button>
     );
   };
@@ -764,7 +772,7 @@ export default function HeroInfoModal({
                   <span className="text-white">LV.30</span>
                   <span className="text-[#a3e635]">+5</span>
                 </span>
-                <TranscendStars transcendence={slot.transcendence} awakened={slot.form === "각성"} drawn={drawnInfo} />
+                <TranscendStars transcendence={slot.transcendence} awakened={slot.form === "각성"} />
               </div>
             </div>
           </div>
@@ -1004,7 +1012,7 @@ export default function HeroInfoModal({
                         />
                       )}
                       <GearPlus15 />
-                      <GearStarStrip drawn={drawnInfo} />
+                      <GearStarStrip />
                     </>
                   )}
                 </button>
