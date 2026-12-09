@@ -266,7 +266,7 @@ export function GoldSpinBorder({
   radius?: number;
 }) {
   // 인게임 스킬 칸: 바깥 얇은 밝은 테두리 + 안쪽 어두운 선. 선택 = 차분한 연금색 (사용자 2026-12-09)
-  const pad = active ? 2 : awakening ? 2 : 1; // 사용자 07:52Z: 전부 얇게
+  const pad = active ? 3 : awakening ? 2 : 1; // 사용자 07:52Z: 전부 얇게, 08:38Z: 선택 금빛 회전만 약간 굵게
   const frame = active
     ? "linear-gradient(160deg,#f6ecc8 0%,#dcc690 45%,#c9b07a 100%)"
     : awakening
@@ -457,11 +457,6 @@ export function SkillReserveModal({
                         <img src={img} alt={hero.name} className="w-full h-full object-cover" draggable={false} />
                       )}
                     </div>
-                    {hero && (
-                      <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-white/90 border border-[#c9b27e] text-[10px] font-black text-slate-800 whitespace-nowrap shadow-sm">
-                        {hero.name}
-                      </span>
-                    )}
                   </div>
 
                   {/* Vertical Skill Icons */}

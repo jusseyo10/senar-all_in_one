@@ -101,7 +101,11 @@ function IngameEmptyMark({ pet = false }: { pet?: boolean }) {
         src={pet ? "/sim-ui/Atl_UI-Kit_01_Sprite_24.png" : "/sim-ui/Atl_UI-Kit_01_Sprite_23.png"}
         alt=""
         draggable={false}
-        className={`absolute inset-0 m-auto pointer-events-none ${pet ? "w-[78%] h-[78%] object-contain opacity-40" : "w-[135%] h-[135%] max-w-none object-contain opacity-60 -translate-x-[13%] -translate-y-[13%]"}`}
+        className={`absolute left-1/2 top-1/2 -translate-x-1/2 pointer-events-none ${
+          pet
+            ? "-translate-y-1/2 w-[78%] h-[78%] object-contain opacity-40"
+            : "-translate-y-[52%] w-[85%] h-[85%] object-contain opacity-[.28] brightness-[1.8] grayscale"
+        }`}
       />
       <img
         src="/sim-ui/Atl_TeamDeck_03_Sprite_4.png"
@@ -276,6 +280,7 @@ export default function InGameTeamCard({
               onSelectSlot?.(idx);
             }
           }}
+          style={ingameFrame && !hero ? { borderRadius: "40% 8%" } : undefined}
           className={`relative ${tileSize} rounded-xl border-2 transition flex flex-col items-center justify-center overflow-hidden ${
             isDropTarget
               ? `border-cyan-300 ring-2 ring-cyan-300/90 shadow-[0_0_16px_rgba(34,211,238,0.75)] scale-[1.06] ${rarityStyle?.cardBg || "bg-slate-800"}`
@@ -286,7 +291,7 @@ export default function InGameTeamCard({
                 ? `border-red-400 ${rarityStyle?.cardBg || "bg-slate-900"}`
                 : `${rarityStyle?.border || "border-amber-300"} ${rarityStyle?.cardBg || "bg-slate-900"} hover:border-amber-200 cursor-grab active:cursor-grabbing`
               : ingameFrame
-              ? "border-white/15 bg-[#9aa3c4]/15 hover:border-white/40 hover:bg-[#9aa3c4]/25 !rounded-md"
+              ? "border-[1.5px] border-white/25 bg-[#9aa3c4]/15 hover:border-white/50 hover:bg-[#9aa3c4]/25"
               : "border-slate-500/40 border-dashed bg-slate-800/50 hover:border-amber-300/70 hover:bg-slate-700/60"
           }`}
           title={
@@ -501,6 +506,7 @@ export default function InGameTeamCard({
                 onSelectTeam?.();
                 if (!readOnly) onSelectPetSlot?.();
               }}
+              style={ingameFrame && !matchedPet ? { borderRadius: "40% 8%" } : undefined}
               className={`relative ${petBoxSize} rounded-xl border-2 overflow-hidden flex flex-col items-center justify-center text-center transition ${
                 isActive && isPetSelected
                   ? "border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] bg-slate-900"
@@ -513,7 +519,7 @@ export default function InGameTeamCard({
                     ? "border-emerald-300 bg-gradient-to-b from-emerald-400 via-emerald-600 to-green-800 hover:border-emerald-100"
                     : "border-slate-300 bg-gradient-to-b from-slate-200 via-slate-300 to-slate-500 hover:border-white"
                   : ingameFrame
-                  ? "border-white/15 bg-[#9aa3c4]/15 hover:border-white/40 !rounded-md"
+                  ? "border-[1.5px] border-white/25 bg-[#9aa3c4]/15 hover:border-white/50"
                   : "border-slate-500/50 border-dashed bg-[#151824] hover:border-amber-300"
               }`}
               title={
@@ -575,10 +581,21 @@ export default function InGameTeamCard({
               onSelectTeam?.();
               if (!readOnly) onOpenFormationModal?.();
             }}
-            className={`${circleSize} rounded-full bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438] flex items-center justify-center transition disabled:cursor-default`}
+            className={`relative ${circleSize} rounded-full flex items-center justify-center transition disabled:cursor-default ${
+              ingameFrame
+                ? "bg-[#1d2236]/70 border border-transparent [border-bottom-color:rgba(255,255,255,.35)] [border-right-color:rgba(255,255,255,.35)] hover:brightness-125"
+                : "bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438]"
+            }`}
             title={`${team.formation} — 클릭하여 진형 변경`}
           >
-            <FormationIcon formation={team.formation} mirrored={mirrored} variant="small" className="w-[80%] h-[80%]" />
+            {ingameFrame && (
+              <>
+                {/* 원 안 보라빛 = Atl_TeamDeck_03_Sprite_13, 바깥 점 달린 원호 2개 = Atl_TeamDeck_01_Sprite_13 */}
+                <img src="/sim-ui/Atl_TeamDeck_03_Sprite_13.png" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover rounded-full opacity-70 pointer-events-none" />
+                <img src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png" alt="" aria-hidden="true" className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+              </>
+            )}
+            <FormationIcon formation={team.formation} mirrored={mirrored} variant="small" className="relative w-[80%] h-[80%]" />
           </button>
 
           {/* 3-Star Skill Reservation Circle */}
@@ -590,15 +607,26 @@ export default function InGameTeamCard({
               onSelectTeam?.();
               if (!readOnly) onOpenSkillReserveModal?.();
             }}
-            className={`${circleSize} rounded-full bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438] flex items-center justify-center transition disabled:cursor-default`}
+            className={`relative ${circleSize} rounded-full flex items-center justify-center transition disabled:cursor-default ${
+              ingameFrame
+                ? "bg-[#1d2236]/70 border border-transparent [border-bottom-color:rgba(255,255,255,.35)] [border-right-color:rgba(255,255,255,.35)] hover:brightness-125"
+                : "bg-[#151824]/90 border border-white/20 hover:border-amber-300 hover:bg-[#1f2438]"
+            }`}
             title={`클릭하여 스킬 사전 예약 (${reservedCount}/3)`}
           >
+            {ingameFrame && (
+              <>
+                {/* 원 안 보라빛 = Atl_TeamDeck_03_Sprite_13, 바깥 점 달린 원호 2개 = Atl_TeamDeck_01_Sprite_13 */}
+                <img src="/sim-ui/Atl_TeamDeck_03_Sprite_13.png" alt="" aria-hidden="true" className="absolute inset-0 w-full h-full object-cover rounded-full opacity-70 pointer-events-none" />
+                <img src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png" alt="" aria-hidden="true" className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none" />
+              </>
+            )}
             {/* 인게임 예약 반짝이 그림: 예약 0~3개 (드라이브 Atl_TeamDeck_01_Reserve0~3) */}
             <img
               src={`/sim-ui/Atl_TeamDeck_01_Reserve${Math.min(3, reservedCount)}.png`}
               alt={`스킬 예약 ${reservedCount}개`}
               draggable={false}
-              className={`${reservedCount >= 3 ? "w-[92%] h-[92%]" : "w-[66%] h-[66%]"} object-contain`}
+              className={`relative ${reservedCount >= 3 ? "w-[92%] h-[92%]" : "w-[66%] h-[66%]"} object-contain`}
             />
           </button>
         </div>
