@@ -117,10 +117,30 @@ function IngameEmptyMark({ pet = false }: { pet?: boolean }) {
   );
 }
 
+/** 정원이 찬 빈 칸: 인게임 연습 전투의 붉은 칸 + 대각선 (드라이브에 그림 없음 → CSS·SVG 로 재현, 사용자 2026-12-09) */
+function IngameBlockedMark() {
+  return (
+    <>
+      <img
+        src="/sim-ui/Atl_UI-Kit_01_Sprite_23.png"
+        alt=""
+        draggable={false}
+        className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[52%] w-[85%] h-[85%] object-contain opacity-[.12] grayscale pointer-events-none"
+      />
+      <svg viewBox="0 0 100 100" className="absolute inset-[10%] pointer-events-none" aria-hidden>
+        <line x1="8" y1="92" x2="92" y2="8" stroke="#b98a86" strokeWidth="3.2" strokeLinecap="round" />
+        <circle cx="8" cy="92" r="4.2" fill="#b98a86" />
+        <circle cx="92" cy="8" r="4.2" fill="#b98a86" />
+      </svg>
+    </>
+  );
+}
+
 export default function InGameTeamCard({
   ingameHeroBg = false,
   ingameFrame = false,
   mirrored = false,
+  maxHeroes,
   team,
   heroes,
   pets,
@@ -176,6 +196,8 @@ export default function InGameTeamCard({
   mirrored?: boolean;
   /** 인게임 연습 전투 편성 판 모양(반투명 남색 판·연보라 테두리·◆·별 무늬 빈 칸·장화 속공) — 시뮬레이터 편성에서만 */
   ingameFrame?: boolean;
+  /** 이 판에 넣을 수 있는 영웅 수(3대3 = 3). 다 차면 남은 빈 칸은 금지 표시 + 클릭·드롭 막음 */
+  maxHeroes?: number;
 }) {
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
@@ -186,6 +208,7 @@ export default function InGameTeamCard({
   heroes.forEach((h) => heroMap.set(h.id, h));
   const heroPortraits = useHeroPortraits();
 
+  const heroCount = team.slots.filter((s) => Boolean(s.heroId)).length;
   const totalSpeed = team.slots.reduce((sum, s) => sum + calcSlotSpeed(s), 0);
   const { front, back } = formationCounts(team.formation);
 
@@ -220,7 +243,8 @@ export default function InGameTeamCard({
     const { s, idx } = entry;
     const hero = heroMap.get(s.heroId);
     const isDup = Boolean(s.heroId && duplicateHeroIds?.has(s.heroId));
-    const isSelected = isActive && selectedSlotIdx === idx && !isPetSelected;
+    const isBlocked = !hero && maxHeroes !== undefined && heroCount >= maxHeroes;
+    const isSelected = isActive && selectedSlotIdx === idx && !isPetSelected && !isBlocked;
     const rarityStyle = hero ? getHeroRarityBg(hero.rarity_label) : null;
     const spd = calcSlotSpeed(s);
     const isDropTarget = dragOverIdx === idx;
@@ -232,6 +256,7 @@ export default function InGameTeamCard({
         className={`relative group ${isDraggingThis ? "opacity-50" : ""}`}
         onDragOver={(e) => {
           if (readOnly) return;
+          if (isBlocked && e.dataTransfer.types.includes("application/x-sim-hero")) return;
           if (onDropHero && e.dataTransfer.types.includes("application/x-sim-hero")) {
             e.preventDefault();
             e.dataTransfer.dropEffect = "copy";
@@ -296,6 +321,8 @@ export default function InGameTeamCard({
             if (hero) {
               if (onRemoveSlot) onRemoveSlot(idx);
               else onSelectSlot?.(idx);
+            } else if (isBlocked) {
+              return;
             } else {
               onSelectSlot?.(idx);
             }
@@ -312,6 +339,10 @@ export default function InGameTeamCard({
               ? isDup
                 ? `border-red-400 ${rarityStyle?.cardBg || "bg-slate-900"}`
                 : `${rarityStyle?.border || "border-amber-300"} ${rarityStyle?.cardBg || "bg-slate-900"} hover:border-amber-200 cursor-grab active:cursor-grabbing`
+              : isBlocked && ingameFrame
+              ? "border-[#a8767a]/45 bg-[#7a3f45]/45 cursor-not-allowed"
+              : isBlocked
+              ? "border-red-400/40 border-dashed bg-red-950/40 cursor-not-allowed"
               : ingameFrame
               ? "border-white/25 bg-[#9aa3c4]/15 hover:border-white/50 hover:bg-[#9aa3c4]/25"
               : "border-slate-500/40 border-dashed bg-slate-800/50 hover:border-amber-300/70 hover:bg-slate-700/60"
@@ -321,6 +352,8 @@ export default function InGameTeamCard({
               ? readOnly
                 ? `${hero.name} (${s.transcendence}초 · ${s.position})`
                 : `${hero.name} (${s.transcendence}초 · ${s.position}) — 클릭: 편성 빼기 / 드래그: 위치 이동·교체 / 우하단: 정보 보기`
+              : isBlocked
+              ? `편성 인원 ${maxHeroes}명이 다 찼어요 — 다른 영웅을 빼야 넣을 수 있어요`
               : "클릭하여 슬롯 활성화 또는 영웅을 여기로 드래그"
           }
         >
@@ -367,6 +400,8 @@ export default function InGameTeamCard({
                 <span className="text-[9px] font-black text-white truncate">{hero.name}</span>
               </div>
             </>
+          ) : isBlocked ? (
+            <IngameBlockedMark />
           ) : ingameFrame ? (
             <IngameEmptyMark />
           ) : (

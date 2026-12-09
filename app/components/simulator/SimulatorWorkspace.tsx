@@ -2784,6 +2784,7 @@ export default function SimulatorWorkspace({
                     ingameFrame
                     mirrored={side === "enemy"}
                     team={team}
+                    maxHeroes={maxS}
                     teamSize={maxS <= 3 ? 3 : 5}
                     heroes={heroes}
                     gearSets={gearSets}
