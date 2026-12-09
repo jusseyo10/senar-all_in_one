@@ -89,7 +89,7 @@ export function beginSkillBody(
       ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 2.0);
       ctx.declareAttack(caster, false, false);
     } else if (reasonTag === "counter") {
-      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 2.0);
+      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 1.6);
       // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
       ctx.declareAttack(caster, true, false);
       const nd = caster.spec.nullifyOnDeclare;
@@ -116,7 +116,7 @@ export function beginSkillBody(
         skill.targetMaxHpCoeffPerHit > 0 ||
         (skill.fixedDamagePerHit ?? 0) > 0)
     ) {
-      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 2.0);
+      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 1.6);
     }
   }
 

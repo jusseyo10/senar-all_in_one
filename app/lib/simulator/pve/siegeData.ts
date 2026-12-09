@@ -263,7 +263,7 @@ function round3Minions(day: SiegeDay): SiegeEnemyDef[] {
       name: "친위대 룩",
       role: "방어형",
       level: 100,
-      slot: 2,
+      slot: 4,
       row: "back",
       stats: { atk: s.rookAtk, def: s.def, hp: s.hp, speed: 19, effectHit: 100 },
       skills: [basic(100), rookSkill],
@@ -273,7 +273,7 @@ function round3Minions(day: SiegeDay): SiegeEnemyDef[] {
       name: "친위대장 챈슬러",
       role: "만능형",
       level: 100,
-      slot: 3,
+      slot: 5,
       row: "back",
       stats: { atk: s.chanAtk, def: s.def, hp: s.hp, speed: 25, effectHit: 100 },
       // 챈슬러 3R 기본 공격 계수는 명세서에 '룩 기본 공격 100%' 만 있음 → 같게
@@ -283,14 +283,14 @@ function round3Minions(day: SiegeDay): SiegeEnemyDef[] {
 }
 
 // ---------------------------------------------------------------------------
-// 3라운드 보스 (전열 1번 칸)
+// 3라운드 보스 (밸런스 진형 전열 중앙 2번 칸, 후열 4·5번 사이)
 
 const boss = (key: string, name: string, role: SiegeEnemyDef["role"], stats: SiegeStats, skills: SiegeSkillDef[]): SiegeEnemyDef => ({
   key,
   name,
   role,
   level: 100,
-  slot: 1,
+  slot: 2,
   row: "front",
   stats: { effectHit: 100, ...stats },
   skills,

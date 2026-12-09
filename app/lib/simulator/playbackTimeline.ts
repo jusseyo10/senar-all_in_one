@@ -821,12 +821,17 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   let curHudTurn = 0;
   let curBasicPips: 0 | 1 | 2 = 0;
   let curSkillTurnSide: "ally" | "enemy" = initSkillSide;
+  let basicTurnCounted = false;
   const accountedDeathLogIndices = new Set<number>();
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     const log = seg.log;
+    if (log.kind === "turn_start" && !log.title.includes("[스킬 차례]")) {
+      basicTurnCounted = false;
+    }
     if (log.kind === "init" && log.title.includes("라운드 전투 시작")) {
+      basicTurnCounted = false;
       curBasicPips = 0;
       if (log.detail.includes("선공: 아군")) {
         curSkillTurnSide = "ally";
@@ -855,7 +860,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const isCcSkip = log.kind === "cc_skip";
     const isSkillDmg = firstSkillDamageIndices.has(i);
 
-    if (isBasicDmg || isCcSkip) {
+    if (!basicTurnCounted && (isBasicDmg || isCcSkip)) {
+      basicTurnCounted = true;
       curHudTurn += 1;
       curBasicPips = Math.min(2, curBasicPips + 1) as 0 | 1 | 2;
       seg.hudTransitionAtSec = isCcSkip ? seg.endSec : computeImpactStartSec(seg);
