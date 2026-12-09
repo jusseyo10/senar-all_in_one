@@ -93,8 +93,29 @@ export function FormationDiamondSymbol({
   );
 }
 
+/** 인게임 빈 칸: 별 무늬 판(Hero_L2_GradeEmpty02) + 흰 +(Atl_TeamDeck_03_Sprite_4) */
+function IngameEmptyMark({ pet = false }: { pet?: boolean }) {
+  return (
+    <>
+      <img
+        src={pet ? "/sim-ui/Atl_UI-Kit_01_Sprite_24.png" : "/sim-ui/Atl_UI-Kit_01_Sprite_23.png"}
+        alt=""
+        draggable={false}
+        className={`absolute inset-0 m-auto pointer-events-none ${pet ? "w-[78%] h-[78%] object-contain opacity-40" : "w-[135%] h-[135%] max-w-none object-contain opacity-60 -translate-x-[13%] -translate-y-[13%]"}`}
+      />
+      <img
+        src="/sim-ui/Atl_TeamDeck_03_Sprite_4.png"
+        alt="+"
+        draggable={false}
+        className="relative w-[42%] h-[42%] object-contain pointer-events-none drop-shadow-[0_1px_2px_rgba(0,0,0,.6)]"
+      />
+    </>
+  );
+}
+
 export default function InGameTeamCard({
   ingameHeroBg = false,
+  ingameFrame = false,
   mirrored = false,
   team,
   heroes,
@@ -143,6 +164,8 @@ export default function InGameTeamCard({
   ingameHeroBg?: boolean;
   /** 좌우 대칭(적군): 영웅 칸만 뒤집어 전열이 왼쪽(아군 쪽)을 보게. 펫·진형·예약 줄은 인게임처럼 오른쪽 그대로 (사용자 2026-12-09) */
   mirrored?: boolean;
+  /** 인게임 연습 전투 편성 판 모양(반투명 남색 판·연보라 테두리·◆·별 무늬 빈 칸·장화 속공) — 시뮬레이터 편성에서만 */
+  ingameFrame?: boolean;
 }) {
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
@@ -262,6 +285,8 @@ export default function InGameTeamCard({
               ? isDup
                 ? `border-red-400 ${rarityStyle?.cardBg || "bg-slate-900"}`
                 : `${rarityStyle?.border || "border-amber-300"} ${rarityStyle?.cardBg || "bg-slate-900"} hover:border-amber-200 cursor-grab active:cursor-grabbing`
+              : ingameFrame
+              ? "border-white/15 bg-[#9aa3c4]/15 hover:border-white/40 hover:bg-[#9aa3c4]/25 !rounded-md"
               : "border-slate-500/40 border-dashed bg-slate-800/50 hover:border-amber-300/70 hover:bg-slate-700/60"
           }`}
           title={
@@ -315,6 +340,8 @@ export default function InGameTeamCard({
                 <span className="text-[9px] font-black text-white truncate">{hero.name}</span>
               </div>
             </>
+          ) : ingameFrame ? (
+            <IngameEmptyMark />
           ) : (
             <div className="flex flex-col items-center gap-0.5 text-slate-400">
               <Plus className="w-3.5 h-3.5" />
@@ -322,6 +349,19 @@ export default function InGameTeamCard({
             </div>
           )}
         </button>
+
+        {/* 인게임: 선택 칸 금빛 테두리 = Atl_TeamDeck_01_Sprite_27 (9분할) */}
+        {ingameFrame && isSelected && (
+          <div
+            aria-hidden="true"
+            className="absolute -inset-[4px] pointer-events-none z-[5]"
+            style={{
+              borderStyle: "solid",
+              borderWidth: 12,
+              borderImage: 'url("/sim-ui/Atl_TeamDeck_01_Sprite_27.png") 40 / 12px / 0 stretch',
+            }}
+          />
+        )}
 
         {hero && onOpenHeroInfo && (
           <button
@@ -341,12 +381,67 @@ export default function InGameTeamCard({
     );
   };
 
+  const ingameBorder = isActive
+    ? "border-[#e8c77a] shadow-[0_0_18px_rgba(232,199,122,.45),inset_0_0_12px_rgba(232,199,122,.18)]"
+    : "border-[#a5a3c9]/80 shadow-[0_6px_20px_rgba(0,0,0,.35)]";
+
   return (
     <div
       onClick={onSelectTeam}
-      className={`rounded-2xl bg-gradient-to-b from-[#2b3042]/95 via-[#232736]/95 to-[#1b1e2b]/95 border p-2.5 text-white flex flex-col justify-between gap-2 cursor-pointer transition select-none shrink-0 ${cardWidth} ${borderClass}`}
+      className={
+        ingameFrame
+          ? `relative rounded-[16px] border-[1.5px] p-2.5 pt-3 text-white flex flex-col justify-between gap-2 cursor-pointer transition select-none shrink-0 ${cardWidth} ${ingameBorder}`
+          : `rounded-2xl bg-gradient-to-b from-[#2b3042]/95 via-[#232736]/95 to-[#1b1e2b]/95 border p-2.5 text-white flex flex-col justify-between gap-2 cursor-pointer transition select-none shrink-0 ${cardWidth} ${borderClass}`
+      }
+      style={
+        ingameFrame
+          ? {
+              background: isActive
+                ? "linear-gradient(180deg,rgba(78,74,70,.62) 0%,rgba(46,44,52,.72) 100%)"
+                : "linear-gradient(180deg,rgba(74,78,108,.55) 0%,rgba(40,43,64,.68) 100%)",
+              backdropFilter: "blur(2px)",
+            }
+          : undefined
+      }
     >
+      {/* 인게임 판 위·아래 가운데 ◆ (Atl_UI-PopUP_06_Sprite_3) */}
+      {ingameFrame && (
+        <>
+          <img
+            src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+            alt=""
+            aria-hidden="true"
+            className="absolute left-1/2 -translate-x-1/2 -top-[11px] w-5 h-5 pointer-events-none"
+          />
+          <img
+            src="/sim-ui/Atl_UI-PopUP_06_Sprite_3.png"
+            alt=""
+            aria-hidden="true"
+            className="absolute left-1/2 -translate-x-1/2 -bottom-[11px] w-5 h-5 pointer-events-none rotate-180"
+          />
+        </>
+      )}
       {/* Top Bar */}
+      {ingameFrame ? (
+        <div className="relative flex items-center justify-center px-6 pb-1">
+          <div className="text-[12px] font-black tracking-wide text-white truncate drop-shadow">{team.teamLabel}</div>
+          {!readOnly && onResetTeam && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onResetTeam();
+              }}
+              title="팀 초기화"
+              className="absolute -right-4 -top-5 w-8 h-8 rounded-full grid place-items-center hover:brightness-125"
+              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_123.png") center / 100% 100% no-repeat' }}
+            >
+              {/* 되돌리기 = Atl_UI-Kit_01_Sprite_69, 원형 판 = Atl_UI-Kit_01_Sprite_123 */}
+              <img src="/sim-ui/Atl_UI-Kit_01_Sprite_69.png" alt="" className="w-5 h-5" />
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="flex items-center justify-between gap-1 border-b border-white/10 pb-1.5">
         <div className="text-[11px] font-black tracking-wide text-slate-100 truncate">
           {team.teamLabel}
@@ -371,6 +466,7 @@ export default function InGameTeamCard({
           )}
         </div>
       </div>
+      )}
 
       {/* Main Body — Fixed Height so formation changes NEVER alter card size! */}
       <div className={`flex items-center justify-between gap-1.5 ${bodyHeight}`}>
@@ -385,6 +481,16 @@ export default function InGameTeamCard({
 
         {/* Right Column: Pet Portrait + ⚙ Detail | 2D Formation | 3-Star Skill Reserve */}
         <div className="flex flex-col items-center justify-evenly h-full shrink-0">
+          {/* 인게임: 속공 합계 알약 (날개 장화 = Atl_HUD_05_Sprite_27) */}
+          {ingameFrame && (
+            <span
+              className="inline-flex items-center gap-1 h-6 pl-1.5 pr-2.5 text-[12px] font-black text-white"
+              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
+            >
+              <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-5 h-5 object-contain" />
+              {totalSpeed}
+            </span>
+          )}
           {/* Pet Tile with Portrait + ⚙ Settings Button */}
           <div className="relative">
             <button
@@ -406,6 +512,8 @@ export default function InGameTeamCard({
                     : matchedPet.rarity === "고급"
                     ? "border-emerald-300 bg-gradient-to-b from-emerald-400 via-emerald-600 to-green-800 hover:border-emerald-100"
                     : "border-slate-300 bg-gradient-to-b from-slate-200 via-slate-300 to-slate-500 hover:border-white"
+                  : ingameFrame
+                  ? "border-white/15 bg-[#9aa3c4]/15 hover:border-white/40 !rounded-md"
                   : "border-slate-500/50 border-dashed bg-[#151824] hover:border-amber-300"
               }`}
               title={
@@ -430,6 +538,8 @@ export default function InGameTeamCard({
                     </span>
                   </div>
                 </>
+              ) : ingameFrame ? (
+                <IngameEmptyMark pet />
               ) : (
                 <div className="p-1 flex flex-col items-center">
                   <PawPrint className="w-3.5 h-3.5 text-[#efcf8d]" />
@@ -495,6 +605,26 @@ export default function InGameTeamCard({
       </div>
 
       {/* Bottom Bar */}
+      {ingameFrame ? (
+        <div className="flex justify-center pb-1">
+          <button
+            type="button"
+            disabled={readOnly}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectTeam?.();
+              if (!readOnly) onOpenFormationModal?.();
+            }}
+            title={`${team.formation} — 클릭하여 진형 변경`}
+            className="inline-flex items-center justify-center gap-1.5 h-8 min-w-[140px] px-4 text-[12px] font-black text-white hover:brightness-125"
+            style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_185.png") center / 100% 100% no-repeat' }}
+          >
+            {/* 판 = Atl_UI-Kit_01_Sprite_185 (인게임 프리셋 버튼 판), 진형 그림 = Deck_S */}
+            <FormationIcon formation={team.formation} mirrored={mirrored} variant="small" className="w-5 h-5" />
+            {team.formation.split(" (")[0]}
+          </button>
+        </div>
+      ) : (
       <div className="pt-1 border-t border-white/10 flex items-center justify-between text-[9px]">
         <span className="text-slate-400 truncate max-w-[110px]">
           {team.formation.split(" (")[0]}
@@ -503,6 +633,7 @@ export default function InGameTeamCard({
           {readOnly ? "방어팀" : isActive ? "● 선택" : "선택"}
         </span>
       </div>
+      )}
     </div>
   );
 }
