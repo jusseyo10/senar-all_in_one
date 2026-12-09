@@ -340,7 +340,7 @@ export default function SimulatorWorkspace({
   const [logFilter, setLogFilter] = useState<"all" | "skill" | "survival" | "control">("all");
   const [isAutoPlaying, setIsAutoPlaying] = useState<boolean>(false);
   const [playheadSec, setPlayheadSec] = useState<number>(0);
-  const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2 | 4>(2);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(2);
   const [selectedStageUnitId, setSelectedStageUnitId] = useState<string | null>(null);
   const [selectedSkillInfo, setSelectedSkillInfo] = useState<{
     unit: InterpolatedUnitState;
@@ -588,10 +588,10 @@ export default function SimulatorWorkspace({
         }
       } else if (e.code === "KeyA" && workspaceTab === "replay") {
         e.preventDefault();
-        setPlaybackSpeed((cur) => speeds[Math.max(0, speeds.indexOf(cur) - 1)]);
+        setPlaybackSpeed((cur) => [...speeds].reverse().find((s) => s < cur - 0.05) ?? speeds[0]);
       } else if (e.code === "KeyD" && workspaceTab === "replay") {
         e.preventDefault();
-        setPlaybackSpeed((cur) => speeds[Math.min(speeds.length - 1, speeds.indexOf(cur) + 1)]);
+        setPlaybackSpeed((cur) => speeds.find((s) => s > cur + 0.05) ?? speeds[speeds.length - 1]);
       } else if (e.code === "Space" && workspaceTab === "replay" && playbackTimeline) {
         e.preventDefault();
         if (!isAutoPlaying && playheadSec >= playbackTimeline.totalDurationSec - 0.01) {

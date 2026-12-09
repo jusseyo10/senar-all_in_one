@@ -25,9 +25,9 @@ interface BattleTimelineScrubberProps {
   frame: PlaybackFrame;
   markers: TimelineMarker[];
   isPlaying: boolean;
-  playbackSpeed: 0.5 | 1 | 2 | 4;
+  playbackSpeed: number;
   onTogglePlay: () => void;
-  onChangeSpeed: (speed: 0.5 | 1 | 2 | 4) => void;
+  onChangeSpeed: (speed: number) => void;
   onScrubSec: (sec: number, targetStepIdx?: number) => void;
   onStepDelta: (delta: -1 | 1) => void;
   onSelectUnit?: (unit: InterpolatedUnitState) => void;
@@ -436,23 +436,91 @@ export default function BattleTimelineScrubber({
             )}
           </div>
 
-          {/* Speed Selector */}
-          <div className="flex items-center gap-1.5">
-            {([0.5, 1, 2, 4] as const).map((spd) => (
-              <button
-                key={spd}
-                type="button"
-                onClick={() => onChangeSpeed(spd)}
-                className={`px-3 py-1 rounded-md text-xs font-black border transition-colors ${
-                  playbackSpeed === spd
-                    ? "bg-indigo-500 text-white border-indigo-300 shadow"
-                    : "bg-slate-800 text-slate-200 border-slate-600 hover:text-white hover:border-slate-400"
-                }`}
-              >
-                x{spd}
-              </button>
-            ))}
-          </div>
+          {/* Logarithmic Speed Slider (0.5x ~ 4.0x in 0.1 steps, 4 major clickable nodes 0.5 / 1 / 2 / 4) */}
+          {(() => {
+            const MIN_LOG = Math.log2(0.5);
+            const MAX_LOG = Math.log2(4.0);
+            const SPAN = MAX_LOG - MIN_LOG;
+            const clampedSpeed = Math.max(0.5, Math.min(4.0, playbackSpeed));
+            const speedToPct = (s: number) =>
+              Math.max(0, Math.min(100, ((Math.log2(s) - MIN_LOG) / SPAN) * 100));
+            const pctToSpeed = (ratio: number) => {
+              const raw = Math.pow(2, MIN_LOG + Math.max(0, Math.min(1, ratio)) * SPAN);
+              return Math.max(0.5, Math.min(4.0, Math.round(raw * 10) / 10));
+            };
+            const curPct = speedToPct(clampedSpeed);
+            const updateFromClientX = (el: HTMLDivElement, clientX: number) => {
+              const rect = el.getBoundingClientRect();
+              const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+              onChangeSpeed(pctToSpeed(ratio));
+            };
+            return (
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-black text-cyan-300 tabular-nums w-10 text-right">
+                  x{clampedSpeed.toFixed(1)}
+                </span>
+                <div className="relative w-44 sm:w-52 pt-1 pb-4 select-none">
+                  <div
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      updateFromClientX(e.currentTarget, e.clientX);
+                    }}
+                    onPointerMove={(e) => {
+                      if (e.buttons !== 1) return;
+                      updateFromClientX(e.currentTarget, e.clientX);
+                    }}
+                    className="relative h-4 flex items-center cursor-ew-resize touch-none"
+                  >
+                    <div className="w-full h-1.5 rounded-full bg-slate-700 overflow-hidden">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-400 to-indigo-400"
+                        style={{ width: `${curPct}%` }}
+                      />
+                    </div>
+                    {/* 4 Major Clickable Nodes: 0.5, 1, 2, 4 */}
+                    {[0.5, 1, 2, 4].map((node) => {
+                      const nPct = speedToPct(node);
+                      const isActive = Math.abs(clampedSpeed - node) < 0.05;
+                      return (
+                        <button
+                          key={node}
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onChangeSpeed(node);
+                          }}
+                          style={{ left: `${nPct}%` }}
+                          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group cursor-pointer"
+                          title={`x${node} 배속으로 스냅`}
+                        >
+                          <span
+                            className={`w-2.5 h-2.5 rounded-full border transition ${
+                              isActive
+                                ? "bg-cyan-300 border-white scale-125 shadow-[0_0_6px_rgba(34,211,238,0.9)]"
+                                : "bg-slate-900 border-slate-400 group-hover:border-cyan-300"
+                            }`}
+                          />
+                          <span
+                            className={`absolute top-3.5 text-[10px] font-extrabold tabular-nums whitespace-nowrap ${
+                              isActive ? "text-cyan-300" : "text-slate-400 group-hover:text-slate-200"
+                            }`}
+                          >
+                            {node}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {/* Draggable Thumb */}
+                    <div
+                      style={{ left: `${curPct}%` }}
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-cyan-400 shadow-md pointer-events-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Draggable Seekbar with Event Markers */}
@@ -715,8 +783,8 @@ export function HeroSkillBarOverlay({
         </div>
       )}
 
-      {/* Borderless 5-equal-column proportional bottom skill bar (left-packed slot 1..5, centered in each 1/5 zone) */}
-      <div className="grid grid-cols-5 gap-2 items-end max-w-[780px] ml-auto">
+      {/* Borderless 5-equal-column proportional bottom skill bar (left-packed slot 1..5, centered in each 1/5 zone, in-game scale 64-72px portraits & 44-48px skills) */}
+      <div className="grid grid-cols-5 gap-2.5 items-end max-w-[920px] ml-auto">
         {allies.map((u) => {
           const awPct = Math.round(u.awakeningRatio * 100);
           const verticalSlots = mapVerticalSkillSlots(u.cooldowns);
@@ -729,23 +797,23 @@ export function HeroSkillBarOverlay({
               }`}
             >
               <div className="flex flex-col items-center shrink-0">
-                <div className="relative w-14 h-14 sm:w-16 sm:h-16 rounded-full p-[2.5px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg">
+                <div className="relative w-16 h-16 lg:w-[72px] lg:h-[72px] rounded-full p-[3px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg">
                   <div className="relative w-full h-full rounded-full overflow-hidden bg-slate-950 border border-slate-900">
                     {u.imagePath ? (
                       <UnitPortraitImg imagePath={u.imagePath} alt={u.name} className="w-full h-full object-cover" draggable={false} />
                     ) : (
-                      <div className="w-full h-full bg-slate-800 flex items-center justify-center text-xs font-black text-white">
+                      <div className="w-full h-full bg-slate-800 flex items-center justify-center text-sm font-black text-white">
                         {u.name.slice(0, 2)}
                       </div>
                     )}
                     {!u.alive && (
-                      <div className="absolute inset-0 bg-black/65 flex items-center justify-center text-base">
+                      <div className="absolute inset-0 bg-black/65 flex items-center justify-center text-lg">
                         💀
                       </div>
                     )}
                   </div>
                 </div>
-                <span className="mt-0.5 max-w-[64px] truncate text-[11px] font-black text-slate-900 drop-shadow-[0_1px_1px_rgba(255,255,255,0.95)]">
+                <span className="mt-0.5 max-w-[74px] truncate text-xs font-black text-slate-900 drop-shadow-[0_1px_1px_rgba(255,255,255,0.95)]">
                   {u.name}
                 </span>
               </div>
@@ -753,7 +821,7 @@ export function HeroSkillBarOverlay({
               <div className="flex flex-col gap-1 shrink-0">
                 {verticalSlots.map((cd, i) => {
                   if (!cd) {
-                    return <div key={`${u.unitId}-ov-empty-${i}`} className="w-9 h-9 sm:w-10 sm:h-10" aria-hidden="true" />;
+                    return <div key={`${u.unitId}-ov-empty-${i}`} className="w-11 h-11 lg:w-12 lg:h-12" aria-hidden="true" />;
                   }
                   const ready = cd.remainingSec <= 0.05;
                   const isAw = Boolean(cd.isAwakening || cd.slot === "awakening");
@@ -791,7 +859,7 @@ export function HeroSkillBarOverlay({
                         }
                       }}
                       title={`${cd.skillName}${isAw ? " (각성기)" : ""} · 2초 길게 누르면 상세 보기`}
-                      className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-md border-2 overflow-hidden flex items-center justify-center tabular-nums shadow-md cursor-pointer hover:ring-2 hover:ring-cyan-300 transition ${
+                      className={`relative w-11 h-11 lg:w-12 lg:h-12 rounded-lg border-2 overflow-hidden flex items-center justify-center tabular-nums shadow-md cursor-pointer hover:ring-2 hover:ring-cyan-300 transition ${
                         isManualCastable
                           ? "border-emerald-300 ring-2 ring-emerald-400/90 shadow-[0_0_12px_rgba(52,211,153,0.9)] scale-105 bg-emerald-950/60"
                           : isAw
@@ -820,7 +888,7 @@ export function HeroSkillBarOverlay({
                         />
                       )}
                       {isCoolingDown && (
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white text-sm font-black drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]">
+                        <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white text-base lg:text-lg font-black drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]">
                           {cdDisplay}
                         </span>
                       )}
