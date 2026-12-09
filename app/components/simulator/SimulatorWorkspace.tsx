@@ -2809,7 +2809,7 @@ export default function SimulatorWorkspace({
                 </div>
 
                 {/* Reserve Swapper + Active Team Summary */}
-                <div className="flex-1 w-full space-y-3">
+                <div className="flex-1 w-full min-w-0 space-y-3">
                   {/* Skill reservation summary */}
                   <div className="rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
                     <div className="flex items-center justify-between">

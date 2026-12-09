@@ -392,9 +392,6 @@ export function SkillReserveModal({
           {ornament}
           <h3 className="text-lg font-black text-slate-900 tracking-wide">스킬 사전 예약</h3>
           <span className="text-[#b9b3a6] text-xs tracking-[0.2em] select-none">○○ ✧</span>
-          <div className="absolute left-0 top-3.5 text-[11px] font-extrabold text-slate-500 pl-5 truncate max-w-[220px]">
-            {team.teamLabel}
-          </div>
           <button
             type="button"
             onClick={onClose}
