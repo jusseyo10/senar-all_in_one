@@ -298,6 +298,7 @@ export default function SimulatorWorkspace({
   const [petAssignQuery, setPetAssignQuery] = useState<string>("");
   const [deckSearchQuery, setDeckSearchQuery] = useState<string>("");
   // 편성 판 옆 빠른 덱 고르기 (사용자 2026-12-09): 아군 = 덱 프리셋, 적군 = 길드전 방어팀 → 카운터
+  const [heroStripH, setHeroStripH] = useState<number | null>(null);
   const [quickAllyType, setQuickAllyType] = useState<"all" | "길드전" | "결투장" | "총력전">("all");
   const [quickAllyQuery, setQuickAllyQuery] = useState<string>("");
   const [quickDefQuery, setQuickDefQuery] = useState<string>("");
@@ -1102,6 +1103,19 @@ export default function SimulatorWorkspace({
     setPickerTab(isPetSelected ? "pet" : "hero");
   }, [isPetSelected]);
   const heroStripRef = useRef<HTMLDivElement | null>(null);
+  // 영웅 줄(스크롤바 포함) 높이를 재서 펫 탭에서도 같은 높이 유지
+  useEffect(() => {
+    const el = heroStripRef.current?.parentElement;
+    if (!el || pickerTab !== "hero") return;
+    const measure = () => {
+      const h = el.offsetHeight;
+      if (h > 0) setHeroStripH((prev) => (prev === h ? prev : h));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pickerTab, workspaceTab]);
   const petStripRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -3220,7 +3234,6 @@ export default function SimulatorWorkspace({
                 })}
               </div>
             )}
-            <span className="ml-auto text-[10px] font-semibold text-slate-400">마우스 휠로 가로 스크롤 · 도감 DB 순</span>
           </div>
 
           <div className="flex items-stretch">
@@ -3259,7 +3272,11 @@ export default function SimulatorWorkspace({
             </div>
 
             {/* 카드 줄 */}
-            <div className="flex-1 min-w-0 pt-1 pr-2 pl-1.5">
+            <div
+              className="flex-1 min-w-0 pt-1 pr-2 pl-1.5"
+              // 영웅(가로 스크롤바 있음)·펫(없음) 탭을 바꿔도 높이가 같도록 스크롤바 자리까지 고정 (사용자 2026-12-09 09:17Z)
+              style={{ minHeight: heroStripH ?? undefined }}
+            >
               {pickerTab === "hero" ? (
                 <div ref={heroStripRef} data-hero-picker-strip="true" className="flex gap-1 overflow-x-auto pb-1.5">
                   {quickAssignHeroes
