@@ -377,7 +377,7 @@ export default function InGameTeamCard({
                 pillSize="sm"
                 ingameBg={ingameHeroBg}
                 rarityCode={hero.rarity_code}
-                className={`w-full ${imgHeight}`}
+                className={`w-full ${ingameFrame ? "h-full" : imgHeight}`}
               />
 
               <span className="absolute top-0.5 right-0.5 px-0.5 rounded bg-black/75 text-[8px] font-bold text-amber-200">
@@ -396,9 +396,12 @@ export default function InGameTeamCard({
                 </span>
               )}
 
-              <div className="w-full h-[16px] bg-black/95 px-0.5 flex items-center justify-center">
-                <span className="text-[9px] font-black text-white truncate">{hero.name}</span>
-              </div>
+              {/* 시뮬레이터 편성 판(ingameFrame)은 이름 띠 없이 사진만 (사용자 2026-12-09 17:55Z). 덱 편성 탭은 그대로 */}
+              {!ingameFrame && (
+                <div className="w-full h-[16px] bg-black/95 px-0.5 flex items-center justify-center">
+                  <span className="text-[9px] font-black text-white truncate">{hero.name}</span>
+                </div>
+              )}
             </>
           ) : isBlocked ? (
             <IngameBlockedMark />
