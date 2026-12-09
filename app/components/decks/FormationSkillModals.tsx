@@ -151,23 +151,35 @@ export function FormationModal({
 /** 선택된(예약된) 스킬 아이콘 테두리를 도는 금빛 반짝임 (사용자 2026-12-09) */
 export function GoldSpinBorder({
   active,
+  awakening = false,
   children,
   className,
-  radius = 8,
+  radius = 6,
 }: {
   active: boolean;
+  /** 각성기 = 보라 테두리, 상대적으로 굵게 (인게임) */
+  awakening?: boolean;
   children: React.ReactNode;
   className?: string;
   radius?: number;
 }) {
+  // 인게임 스킬 칸: 바깥 얇은 밝은 테두리 + 안쪽 어두운 선. 선택 = 차분한 연금색 (사용자 2026-12-09)
+  const pad = active ? 3 : awakening ? 4 : 2;
+  const frame = active
+    ? "linear-gradient(160deg,#f6ecc8 0%,#dcc690 45%,#c9b07a 100%)"
+    : awakening
+      ? "linear-gradient(160deg,#c6a2ff 0%,#9a63ee 55%,#7b45d6 100%)"
+      : "linear-gradient(160deg,#f2f0eb 0%,#d9d6cf 100%)";
   return (
     <div
       className={`relative overflow-hidden ${className ?? ""}`}
       style={{
         borderRadius: radius,
-        padding: active ? 3 : 2,
-        background: active ? "#b07d1e" : "transparent",
-        boxShadow: active ? "0 0 10px rgba(255,200,60,.85)" : undefined,
+        padding: pad,
+        background: frame,
+        boxShadow: active
+          ? "0 0 0 1px rgba(120,100,60,.55), 0 0 9px rgba(235,215,160,.75)"
+          : "0 0 0 1px rgba(70,64,56,.45), 0 1px 2px rgba(0,0,0,.25)",
       }}
     >
       {active && (
@@ -177,13 +189,21 @@ export function GoldSpinBorder({
           style={{
             inset: "-60%",
             background:
-              "conic-gradient(from 0deg, transparent 0deg, transparent 200deg, #fff3b0 250deg, #ffffff 270deg, #ffd23f 290deg, transparent 340deg)",
-            animation: "skill-gold-spin 2.2s linear infinite",
+              "conic-gradient(from 0deg, transparent 0deg, transparent 210deg, rgba(255,250,230,.0) 230deg, #fffaf0 268deg, #efe0b4 290deg, transparent 330deg)",
+            animation: "skill-gold-spin 2.4s linear infinite",
           }}
         />
       )}
-      <div className="relative w-full h-full overflow-hidden" style={{ borderRadius: Math.max(0, radius - 3) }}>
+      <div
+        className="relative w-full h-full overflow-hidden"
+        style={{ borderRadius: Math.max(0, radius - 2) }}
+      >
         {children}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none"
+          style={{ borderRadius: Math.max(0, radius - 2), boxShadow: "inset 0 0 0 1px rgba(0,0,0,.55)" }}
+        />
       </div>
       <style>{`@keyframes skill-gold-spin{to{transform:rotate(360deg)}}`}</style>
     </div>
@@ -361,9 +381,8 @@ export function SkillReserveModal({
                             >
                               <GoldSpinBorder
                                 active={isReserved}
-                                className={`w-[46px] h-[46px] ${
-                                  !isReserved ? (isAw ? "bg-[#9b6bff]" : "bg-[#e9dfc5]") : ""
-                                }`}
+                                awakening={isAw}
+                                className="w-[48px] h-[48px]"
                                 radius={6}
                               >
                                 {sk.icon_path ? (
@@ -387,7 +406,7 @@ export function SkillReserveModal({
                             key={k}
                             src="/sim-ui/Atl_UI-PopUP_06_Sprite_57.png"
                             alt=""
-                            className="w-[46px] h-[46px]"
+                            className="w-[48px] h-[48px]"
                           />
                         ))}
                   </div>
