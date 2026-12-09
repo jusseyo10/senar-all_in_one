@@ -147,6 +147,23 @@ export function abbrevBuffName(name: string): string {
   return s;
 }
 
+/**
+ * 배지 글씨: 이름 괄호 안에 같은 % 가 이미 있으면 뒤 수치를 붙이지 않고 괄호 안 수치를 부호 있는 값으로 바꿈
+ * (사용자 2026-12-09: '위태로운 공존 (받회감 -52%) -52%' → '위태로운 공존 (받회감 -52%)', '방비례 막확증 (33%) +33%' → '방비례 막확증 (+33%)')
+ */
+export function buffBadgeText(name: string, valueText?: string, abbreviate = true): string {
+  const label = abbreviate ? abbrevBuffName(name) : name;
+  const v = (valueText ?? "").trim();
+  if (!v) return label;
+  const num = v.match(/(\d+(?:\.\d+)?)\s*%/)?.[1];
+  const paren = label.match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+  if (num && paren) {
+    const re = new RegExp(`(?<![\\d.])[-+]?\\s*${num.replace(".", "\\.")}\\s*%`);
+    if (re.test(paren[2])) return `${paren[1]} (${paren[2].replace(re, v)})`;
+  }
+  return `${label} ${v}`;
+}
+
 /** 버프 칸 나누기 (사용자 2026-12-08): 해제가능(위) / 해제불가(아래: 스택형 · 턴제 · 상시) */
 export function splitByDispel(list: BuffBadgeView[]): {
   dispellable: BuffBadgeView[];

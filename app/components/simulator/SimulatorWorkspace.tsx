@@ -3,7 +3,7 @@
 import { QueueLanes } from "./QueueLanes";
 import { EffectGlossaryContext } from "./effectTooltip";
 import { BuffBadge, BuffBadgeLegend, PetBadge } from "./BuffBadge";
-import { splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
+import { buffBadgeText, splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -2519,8 +2519,7 @@ export default function SimulatorWorkspace({
                                                       : "bg-rose-50 text-rose-800 border-rose-200"
                                                   }`}
                                                 >
-                                                  {fb.label}
-                                                  {fb.valueText ? ` ${fb.valueText}` : ""}
+                                                  {buffBadgeText(fb.label, fb.valueText, false)}
                                                 </span>
                                               ),
                                             )}
