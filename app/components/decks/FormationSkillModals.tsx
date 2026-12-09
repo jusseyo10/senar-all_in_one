@@ -448,9 +448,25 @@ export function SkillReserveModal({
                       alt=""
                       className="absolute -inset-[12px] w-[calc(100%+24px)] h-[calc(100%+24px)] max-w-none pointer-events-none"
                     />
+                    {/* 왼쪽 아래 점 달린 원호 = Atl_TeamDeck_01_Sprite_13, 오른쪽 아래 선+점 = 01_Sprite_11·_14 (인게임 빈 칸 장식) */}
+                    <img
+                      src="/sim-ui/Atl_TeamDeck_01_Sprite_13.png"
+                      alt=""
+                      className="absolute -inset-[7px] w-[calc(100%+14px)] h-[calc(100%+14px)] max-w-none pointer-events-none opacity-80"
+                    />
+                    <img
+                      src="/sim-ui/Atl_TeamDeck_01_Sprite_11.png"
+                      alt=""
+                      className="absolute -right-[22px] bottom-[2px] w-[40px] h-auto rotate-[40deg] pointer-events-none opacity-80"
+                    />
+                    <img
+                      src="/sim-ui/Atl_TeamDeck_01_Sprite_14.png"
+                      alt=""
+                      className="absolute right-[-30px] -bottom-[14px] w-[56px] h-auto rotate-[40deg] pointer-events-none opacity-70"
+                    />
                     <div
                       className={`absolute inset-0 rounded-full overflow-hidden border-[3px] ${
-                        hero ? "border-[#f3ead6] bg-gradient-to-b from-[#e9e6e0] to-[#bdb9b0]" : "border-[#e7e4dd] bg-gradient-to-br from-[#f1f0ec] via-[#c9c7c1] to-[#9f9d97]"
+                        hero ? "border-[#f3ead6] bg-gradient-to-b from-[#e9e6e0] to-[#bdb9b0]" : "border-[#e7e4dd] bg-gradient-to-b from-[#ecebe7] via-[#c4c3bf] to-[#8f8e8b]"
                       } shadow-[inset_0_2px_6px_rgba(0,0,0,.25)]`}
                     >
                       {hero && img && (
@@ -499,11 +515,11 @@ export function SkillReserveModal({
                           );
                         })
                       : [0, 1].map((k) => (
-                          <img
+                          // 빈 스킬 칸: Atl_UI-PopUP_06_Sprite_57(반투명 회색 칸) 을 어두운 회색 판 위에 (인게임 캡처 색)
+                          <span
                             key={k}
-                            src="/sim-ui/Atl_UI-PopUP_06_Sprite_57.png"
-                            alt=""
-                            className="w-[48px] h-[48px]"
+                            className="block w-[48px] h-[48px] rounded-[7px] shadow-[0_0_0_2px_rgba(255,255,255,.45),inset_0_1px_3px_rgba(0,0,0,.35)]"
+                            style={{ background: 'url("/sim-ui/Atl_UI-PopUP_06_Sprite_57.png") center / 100% 100% no-repeat, #6f6e6b' }}
                           />
                         ))}
                   </div>
