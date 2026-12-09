@@ -432,8 +432,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const baseSkillBudget = isAwakeningSkill
       ? 6.0
       : log.skillMeta.skillSlot === "skill1"
-        ? 4.5
-        : 5.0;
+        ? 4.1
+        : 4.9;
 
     // Find contiguous skill window [winStart .. winEnd]
     // Walk backward to include `[스킬 차례]` (`turn_start`) or the start of this skill/chain cast.

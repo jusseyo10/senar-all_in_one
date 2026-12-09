@@ -86,7 +86,7 @@ export function beginSkillBody(
       (skill.slot === "awakening" && !skill.isAwakeningPassive);
     if (reasonTag === "reaction") {
       // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
-      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 2.0);
+      ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 1.6);
       ctx.declareAttack(caster, false, false);
     } else if (reasonTag === "counter") {
       ctx.elapseHook?.(ctx.tuning.dtCounterSec ?? 1.6);
