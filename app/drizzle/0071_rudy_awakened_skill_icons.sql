@@ -29,3 +29,6 @@ UPDATE decks SET skill_order_json=replace(skill_order_json,'"skillId": "100496-a
 UPDATE decks SET teams_json=replace(teams_json,'"skillId": "100496-awakened-passive", "skillName": "심연의 저주", "iconPath": "/image/skills/Tex_Skill_1004904.png"','"skillId": "100496-awakened-passive", "skillName": "심연의 저주", "iconPath": "/image/skills/namu_kr-knox-awk-passive.webp"') WHERE instr(teams_json,'100496-awakened-passive')>0;
 UPDATE decks SET skill_order_json=replace(skill_order_json,'"skillId":"100496-awakened-passive","skillName":"심연의 저주","iconPath":"/image/skills/Tex_Skill_1004904.png"','"skillId":"100496-awakened-passive","skillName":"심연의 저주","iconPath":"/image/skills/namu_kr-knox-awk-passive.webp"') WHERE instr(skill_order_json,'100496-awakened-passive')>0;
 UPDATE decks SET teams_json=replace(teams_json,'"skillId":"100496-awakened-passive","skillName":"심연의 저주","iconPath":"/image/skills/Tex_Skill_1004904.png"','"skillId":"100496-awakened-passive","skillName":"심연의 저주","iconPath":"/image/skills/namu_kr-knox-awk-passive.webp"') WHERE instr(teams_json,'100496-awakened-passive')>0;
+
+-- 각성 벨리카 패시브(흑월의 축복): 6성=방패(Tex_Skill_1008104), 각성=천구의 (사용자 확인 2026-12-09)
+UPDATE hero_skills SET icon_path='/image/skills/namu_kr-velica-awk-passive.webp' WHERE form_id='100816-awakened' AND slot='passive';
