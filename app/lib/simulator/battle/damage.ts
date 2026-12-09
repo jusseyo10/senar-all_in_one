@@ -705,11 +705,12 @@ export function installDamage(ctx: BattleContext): void {
       if (deadBackflows.length) ctx.transferBackflow(defender, deadBackflows, "사망");
       ctx.basicQueueOnDeath(defender);
       ctx.applyDeathAwakeningLoss(defender);
+      const dealtAmt = defender.spec.pve ? prevHp : remaining;
       if (attacker) {
-        attacker.totalDamageDealt += remaining;
+        attacker.totalDamageDealt += dealtAmt;
         attacker.kills += 1;
       }
-      defender.totalDamageTaken += remaining;
+      defender.totalDamageTaken += dealtAmt;
       const emit = () => {
         ctx.pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         ctx.checkSurvivorCamouflageStrip(defender.spec.side);

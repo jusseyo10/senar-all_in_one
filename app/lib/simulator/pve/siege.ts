@@ -4,13 +4,44 @@
 import { compileTeamSetup } from "../compiler";
 import type { GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
 import type { CompiledTeamSpec, CompiledUnitSpec, PveBattleConfig, PveUnitFlags, SimCatalog, SimHeroData } from "../simTypes";
-import { DAY_REDUCTION, getSiegeDay, type SiegeDay, type SiegeEnemyDef, type SiegeRoundDef } from "./siegeData";
+import { DAY_REDUCTION, SIEGE_DAYS, getSiegeDay, type SiegeDay, type SiegeEnemyDef, type SiegeRoundDef } from "./siegeData";
 
 const FORMATION = "밸런스 진형 (전3 / 후2)"; // 진형 버프는 고정 스탯 덮어쓰기로 무시됨, 열은 적군 칸의 row
 
-function enemyHero(day: SiegeDay, round: number, e: SiegeEnemyDef): SimHeroData {
+/** PvE 적군 이름(예: '절대 수호자 루디', '친위대 룩')에서 도감 영웅을 범용적으로 찾아 초상화·스킬 아이콘을 재사용 */
+export function resolveSiegeEnemyVisuals(
+  e: SiegeEnemyDef,
+  heroes: ReadonlyArray<{ id: string; name: string; image_path?: string | null; skills?: ReadonlyArray<{ name: string; slot: string; icon_path?: string | null }> }>,
+): { matchedHeroId: string | null; imagePath: string | null; skillIconBySlot: Record<string, string | null>; skillIconByName: Record<string, string | null> } {
+  const tokens = e.name.trim().split(/\s+/);
+  const lastWord = tokens[tokens.length - 1] ?? e.name;
+  const matched =
+    heroes.find((h) => h.name === e.name) ??
+    heroes.find((h) => h.name === lastWord) ??
+    heroes.find((h) => lastWord.length >= 2 && h.name.includes(lastWord)) ??
+    null;
+  const skillIconBySlot: Record<string, string | null> = {};
+  const skillIconByName: Record<string, string | null> = {};
+  if (matched?.skills) {
+    for (const sk of matched.skills) {
+      if (sk.icon_path) {
+        if (!skillIconBySlot[sk.slot]) skillIconBySlot[sk.slot] = sk.icon_path;
+        if (!skillIconByName[sk.name]) skillIconByName[sk.name] = sk.icon_path;
+      }
+    }
+  }
+  return {
+    matchedHeroId: matched?.id ?? null,
+    imagePath: matched?.image_path ?? null,
+    skillIconBySlot,
+    skillIconByName,
+  };
+}
+
+function enemyHero(day: SiegeDay, round: number, e: SiegeEnemyDef, catalog?: SimCatalog): SimHeroData {
   const id = `pve_siege_${day}_r${round}_${e.key}`;
   const formId = `${id}-form`;
+  const vis = catalog ? resolveSiegeEnemyVisuals(e, catalog.heroes) : null;
   return {
     id,
     name: e.name,
@@ -20,13 +51,13 @@ function enemyHero(day: SiegeDay, round: number, e: SiegeEnemyDef): SimHeroData 
     faction: "공성전",
     weapon_type: null,
     attack_type: "물리",
-    image_path: null,
+    image_path: vis?.imagePath ?? null,
     forms: [
       {
         id: formId,
         hero_id: id,
         form: "각성",
-        image_path: null,
+        image_path: vis?.imagePath ?? null,
         base_stats_json: JSON.stringify({ physical_attack: e.stats.atk, magic_attack: 0, defense: e.stats.def, hp: e.stats.hp, speed: e.stats.speed }),
         transcendence_json: "[]",
         potentials_json: JSON.stringify({ stage_rules: [], levels: [] }),
@@ -42,7 +73,7 @@ function enemyHero(day: SiegeDay, round: number, e: SiegeEnemyDef): SimHeroData 
       name: sk.name,
       cooldown_seconds: sk.cooldown ?? null,
       awakening_gauge_cost: null,
-      icon_path: null,
+      icon_path: vis?.skillIconByName[sk.name] ?? vis?.skillIconBySlot[sk.slot] ?? null,
       raw_excerpt: sk.text,
       components_json: "[]",
       // 엔진이 읽는 op (siegeOps.ts 로 손으로 적은 것). 원문은 표시용
@@ -99,7 +130,7 @@ function applyFixedStats(u: CompiledUnitSpec, e: SiegeEnemyDef): void {
 }
 
 export function compileSiegeRound(day: SiegeDay, round: SiegeRoundDef, catalog: SimCatalog): CompiledTeamSpec {
-  const heroes = round.units.map((e) => enemyHero(day, round.round, e));
+  const heroes = round.units.map((e) => enemyHero(day, round.round, e, catalog));
   const slots: GuideHeroSlot[] = round.units.map((e, i) => ({
     slot: e.slot,
     position: e.row === "front" ? "전열" : "후열",
@@ -152,4 +183,23 @@ export function buildSiegeBattle(day: SiegeDay, catalog: SimCatalog): { enemyTea
     enemyTeam: teams[0],
     pve: { mode: "siege", label: def.label, maxTurns: 70, waves: teams.slice(1) },
   };
+}
+
+/** UI 도감/스킬 팝오버용: 월~일 1R~3R 모든 공성전 적군 영웅·스킬 목록 반환 */
+export function getAllSiegeEnemyHeroes(catalog: SimCatalog): SimHeroData[] {
+  const seen = new Set<string>();
+  const out: SimHeroData[] = [];
+  for (const day of SIEGE_DAYS) {
+    const def = getSiegeDay(day);
+    for (const round of def.rounds) {
+      for (const e of round.units) {
+        const hero = enemyHero(day, round.round, e, catalog);
+        if (!seen.has(hero.id)) {
+          seen.add(hero.id);
+          out.push(hero);
+        }
+      }
+    }
+  }
+  return out;
 }

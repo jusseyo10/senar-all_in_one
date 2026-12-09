@@ -94,7 +94,7 @@ export function stepDamage(r: SkillBodyRun): void {
             isExecution: skill.isExecution,
             isMiss: hitIsMiss,
             isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-            aoeTargetCount: orderedEnemyTargets.length,
+            aoeTargetCount: skill.targetKind === "all_enemies" || skill.targetCount >= 5 ? 5 : skill.targetCount,
           });
           rawHitDmg = single.damage;
           singleMiss = single.isMiss;

@@ -60,6 +60,10 @@ export function pveDotMult(caster: UnitState, target: UnitState, attackType: Sim
   let m = siegeReductionMult(target, attackType, null);
   const bz = sumStat(caster, "pve_berserk_pct");
   if (bz > 0) m *= 1 + bz / 100;
+  if (target.spec.pve?.isBoss) {
+    const boss = sumStat(caster, "boss_dmg_up_pct");
+    if (boss > 0) m *= 1 + boss / 100;
+  }
   return m;
 }
 

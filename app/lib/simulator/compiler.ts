@@ -3551,8 +3551,13 @@ function compileHeroSurvivalAndPassives(params: {
       const txt = (varTxt ?? OP_BASE_TEXT.get(o) ?? o.coeffOrValue ?? "").replace(/\([^)]*\)/g, "");
       if (!/\[상시\]/.test(txt) || TRIG.test(txt)) continue;
       const effName = String(o.payload?.effectName ?? o.name ?? "").replace(/^-/, "").trim();
+      const aoeDmgUpM = o.opKind === "stat_mod" ? effName.replace(/[\s\[\]]+/g, "").match(/^([1-5])인공격기피해량증가$/) : null;
       const n = nkP(effName);
-      const hit = o.opKind === "stat_mod" ? permMapX.find(([k]) => k.replace(/\s+/g, "") === n) : undefined;
+      const hit = aoeDmgUpM
+        ? ([`${aoeDmgUpM[1]}인 공격기 피해량 증가`, `aoe_dmg_up_${aoeDmgUpM[1]}`, 25] as [string, string, number])
+        : o.opKind === "stat_mod"
+          ? permMapX.find(([k]) => k.replace(/\s+/g, "") === n)
+          : undefined;
       // 고유 효과(용이무모·내비치는 세계·무도의 경지 등): 효과 사전 sub-op 의 스탯들 (값: 사전, 스탯 하나면 op 값)
       const customStats = !hit && !permMapX.some(([k]) => k.replace(/\s+/g, "") === n) ? customEffectStats(detailFor(passiveDetails, effName), effName, compilingSkillEnhanced, transcendence) : [];
       if (!hit && !customStats.length) continue;
@@ -3644,16 +3649,20 @@ function compilePetStats(
 
   for (const [k, v] of Object.entries(stats)) {
     if (!v) continue;
-    // 응원 대상이 적군뿐인 펫은 모든 키가 적군 대상, 아군·적군 둘 다인 펫(요랑)은 enemy_ 키만 적군
-    const isEnemyTarget = k.startsWith("enemy_") || (pet.cheer_target.includes("적") && !pet.cheer_target.includes("아군"));
+    // 응원 대상이 적군뿐인 펫은 모든 키가 적군 대상, 아군·적군 둘 다인 펫(요랑·윈디)은 enemy_ 키 또는 보스 취약만 적군
+    const isEnemyTarget =
+      k.startsWith("enemy_") ||
+      k === "boss_vulnerability_pct" ||
+      (pet.cheer_target.includes("적") && !pet.cheer_target.includes("아군"));
     if (isEnemyTarget) {
       const cleanStat = k.replace(/^enemy_/, "");
+      const signedVal = cleanStat.includes("vuln") ? Math.abs(v) : -Math.abs(v);
       enemyMods.push({
         key: `pet_${pet.name}_${k}`,
         label: `${pet.name} 응원`,
         kind: "debuff",
         stat: cleanStat,
-        value: -Math.abs(v),
+        value: signedVal,
         turns: 99,
         baseChance: 100,
         undispellable: true,
@@ -5116,6 +5125,122 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
       refAccText: refAcc?.effect_text_6star || "",
       passiveOps: compiledSkills.filter((s) => /^passive/.test(s.slot)).flatMap((s) => s.microOps ?? []),
     });
+
+    // 4세트 특수 효과 (복수자 4세트 '보스 대상으로 피해량 40%' 등 DB four_set_special 반영)
+    if (!noGear) {
+      const s1 = sl.set1Id || "set_2";
+      const s2 = sl.set2Id || s1;
+      const g1 = s1 === s2 ? catalog.gearSets.find((g) => g.id === s1) : undefined;
+      const spec4 = String(g1?.four_set_special || "");
+      const boss4 = spec4.match(/보스\s*대상[^\n]*피해량\s*(\d+(?:\.\d+)?)%/);
+      if (g1 && boss4) {
+        const pctVal = Number(boss4[1]);
+        if (pctVal > 0) {
+          passiveInfo.permanentMods.push({
+            key: `gear_${g1.id}_boss_dmg_up`,
+            label: `${g1.name} 4세트 (보스 피해 +${pctVal}%)`,
+            kind: "buff",
+            stat: "boss_dmg_up_pct",
+            value: pctVal,
+            turns: 99,
+            baseChance: 100,
+            undispellable: true,
+          });
+        }
+      }
+    }
+
+    // 메인·세공 장신구 전투 시작 시 부가 능력치·특수 패시브 반영 (동일 계열 중복 제외)
+    {
+      const RING_STAT_MAP: Record<string, string> = {
+        attack_pct: "all_atk_pct",
+        defense_pct: "def_pct",
+        hp_pct: "hp_pct",
+        crit_rate: "crit_rate_pct",
+        crit_damage: "crit_dmg_pct",
+        weak_attack_rate: "weak_rate_pct",
+        weak_attack_damage: "weak_dmg_up_pct",
+        block_rate: "block_rate_pct",
+        effect_hit: "effect_hit_pct",
+        effect_resist: "effect_resist_pct",
+        effect_apply_rate: "effect_apply_pct",
+        damage_reduction: "dr_pct",
+        damage_amplification: "damage_amp_pct",
+      };
+      const ringEntries: Array<{ tag: "main" | "ref"; acc: NonNullable<typeof mainAcc> }> = [];
+      if (mainAcc) ringEntries.push({ tag: "main", acc: mainAcc });
+      if (refAcc && refAcc.base_name !== mainAcc?.base_name) ringEntries.push({ tag: "ref", acc: refAcc });
+      for (const { tag, acc } of ringEntries) {
+        for (const [rk, rv] of Object.entries(acc.parsed_stats || {})) {
+          const val = Number(rv);
+          const mapped = RING_STAT_MAP[rk];
+          if (!mapped || !val) continue;
+          passiveInfo.permanentMods.push({
+            key: `ring_${tag}_${mapped}`,
+            label: `${acc.name}`,
+            kind: "buff",
+            stat: mapped,
+            value: val,
+            turns: 99,
+            baseChance: 100,
+            undispellable: true,
+          });
+        }
+        const effTxt = String(acc.effect_text_6star || "");
+        const bossRing = effTxt.match(/전투\s*시작\s*시\s*보스\s*대상[^\n]*피해량\s*(\d+(?:\.\d+)?)%\s*상승/);
+        if (bossRing) {
+          const val = Number(bossRing[1]);
+          if (val > 0) {
+            passiveInfo.permanentMods.push({
+              key: `ring_${tag}_boss_dmg_up`,
+              label: `${acc.name} (보스 피해 +${val}%)`,
+              kind: "buff",
+              stat: "boss_dmg_up_pct",
+              value: val,
+              turns: 99,
+              baseChance: 100,
+              undispellable: true,
+            });
+          }
+        }
+        const siegeRing = effTxt.match(/전투\s*시작\s*시\s*1~3인\s*공격기\s*피해량\s*(\d+(?:\.\d+)?)%\s*상승/);
+        if (siegeRing) {
+          const val = Number(siegeRing[1]);
+          if (val > 0) {
+            for (const n of [1, 2, 3]) {
+              passiveInfo.permanentMods.push({
+                key: `ring_${tag}_aoe_dmg_up_${n}`,
+                label: `${acc.name} (1~3인 피해 +${val}%)`,
+                kind: "buff",
+                stat: `aoe_dmg_up_${n}`,
+                value: val,
+                turns: 99,
+                baseChance: 100,
+                undispellable: true,
+              });
+            }
+          }
+        }
+        const annihRing = effTxt.match(/전투\s*시작\s*시\s*4~5인\s*공격기\s*피해량\s*(\d+(?:\.\d+)?)%\s*상승/);
+        if (annihRing) {
+          const val = Number(annihRing[1]);
+          if (val > 0) {
+            for (const n of [4, 5]) {
+              passiveInfo.permanentMods.push({
+                key: `ring_${tag}_aoe_dmg_up_${n}`,
+                label: `${acc.name} (4~5인 피해 +${val}%)`,
+                kind: "buff",
+                stat: `aoe_dmg_up_${n}`,
+                value: val,
+                turns: 99,
+                baseChance: 100,
+                undispellable: true,
+              });
+            }
+          }
+        }
+      }
+    }
 
     // 스탯 비례 [상시] (C 4단계, 사용자 2026-12-06 '실제 스탯으로 계산'): '자신의 X 수치 N마다 Y 가 M 만큼 증가, 최대 C'.
     // X 는 덱 편성 스탯(1단계: 장비·세트·반지 포함). 단위 N 은 효과 사전(영웅 상세 값 우선), M·C 는 op 값(강화·초월 반영) > 사전.

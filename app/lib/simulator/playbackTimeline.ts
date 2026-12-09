@@ -480,7 +480,9 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const cutInHostIdx = winStart;
     cutInDurations[cutInHostIdx] = cutInSec;
     cutInSkillMetas[cutInHostIdx] = log.skillMeta;
-    cutInPreLogs[cutInHostIdx] = preWindowLog;
+    for (let m = winStart; m <= winEnd; m++) {
+      cutInPreLogs[m] = preWindowLog;
+    }
     cutInPostLogs[cutInHostIdx] = logs[dmgIndices[dmgIndices.length - 1]];
     firstSkillDamageIndices.add(dmgIndices[0]);
 
@@ -729,6 +731,22 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     const log = seg.log;
+    if (log.kind === "init" && log.title.includes("라운드 전투 시작")) {
+      curBasicPips = 0;
+      if (log.detail.includes("선공: 아군")) {
+        curSkillTurnSide = "ally";
+      } else if (log.detail.includes("선공: 적군")) {
+        curSkillTurnSide = "enemy";
+      } else {
+        const allySpd = log.snapshot
+          .filter((u) => u.side === "ally" && u.alive)
+          .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0);
+        const enemySpd = log.snapshot
+          .filter((u) => u.side === "enemy" && u.alive)
+          .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0);
+        curSkillTurnSide = allySpd >= enemySpd ? "ally" : "enemy";
+      }
+    }
     seg.hudTurnBefore = curHudTurn;
     seg.basicPipsBefore = curBasicPips;
     seg.skillTurnSideBefore = curSkillTurnSide;
@@ -1188,11 +1206,10 @@ export function sampleTimelineAt(
       const cooldowns = frozenU.cooldowns.map((cd, idx) => {
         const postCd = postU?.cooldowns[idx];
         if (postCd && postCd.skillName === cd.skillName) {
-          // Newly triggered skill cooldown (0 -> >0.5s): start counting down immediately when cut-in begins
+          // Newly triggered skill cooldown (0 -> >0.5s): enters full cooldown immediately at cut-in start and does NOT tick down during its own cast
           if (cd.remainingSec <= 0.05 && postCd.remainingSec > 0.5) {
             return {
               ...postCd,
-              remainingSec: Math.max(0, Math.round((postCd.remainingSec - cutInElapsedSec) * 10) / 10),
             };
           }
           // Awakening used flag flipped immediately
@@ -1232,8 +1249,18 @@ export function sampleTimelineAt(
     const isDeferredDeath = Boolean(seg.deferredDeathUnitIds?.has(currU.unitId));
     const visualAlive = currU.alive ? true : isDeferredDeath ? true : false;
 
+    const preWinU = seg.cutInPreLog?.snapshot.find((u) => u.unitId === currU.unitId);
     const cooldowns = currU.cooldowns.map((cd, idx) => {
       if (seg.cooldownTickOffsetSec !== undefined) {
+        const preWinCd = preWinU?.cooldowns[idx];
+        const isJustCastSelf =
+          Boolean(preWinCd) &&
+          preWinCd!.skillName === cd.skillName &&
+          preWinCd!.remainingSec <= 0.05 &&
+          cd.remainingSec > 0.5;
+        if (isJustCastSelf) {
+          return { ...cd };
+        }
         const ticked = cd.remainingSec > 0.05
           ? Math.max(0, Math.round((cd.remainingSec - (seg.cooldownTickOffsetSec + progress * seg.durationSec)) * 10) / 10)
           : cd.remainingSec;

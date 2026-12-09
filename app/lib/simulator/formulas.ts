@@ -24,6 +24,7 @@ export interface UnitCombatSnapshot {
   dmgUpPct: number;
   physVulnPct: number;
   magicVulnPct: number;
+  bossVulnPct: number;
   healDownPct: number;
   incomingHealPct: number;
   healBlocked: boolean;
@@ -84,7 +85,12 @@ export function sumUnitStatModsPair(unit: UnitState, statAll: string, statSpec: 
 
   for (const pm of unit.permanentMods) {
     if (!isTarget(pm.stat)) continue;
-    if (pm.groupKey.startsWith("pet_") || pm.groupKey.startsWith("formation_")) {
+    if (
+      pm.groupKey.startsWith("pet_") ||
+      pm.groupKey.startsWith("formation_") ||
+      pm.groupKey.startsWith("ring_") ||
+      pm.groupKey.startsWith("gear_")
+    ) {
       if (pm.value >= 0) petPos += pm.value;
       else petNeg += pm.value;
     } else if (isStackGroup(pm.groupKey)) {
@@ -186,6 +192,7 @@ export function computeUnitCombatSnapshot(unit: UnitState): UnitCombatSnapshot {
     dmgUpPct,
     physVulnPct: sumUnitStatMods(unit, "phys_vuln_pct"),
     magicVulnPct: sumUnitStatMods(unit, "magic_vuln_pct"),
+    bossVulnPct: sp.pve?.isBoss ? sumUnitStatMods(unit, "boss_vulnerability_pct") : 0,
     healDownPct,
     incomingHealPct,
     healBlocked:
@@ -344,11 +351,13 @@ export function computeSingleHitDamage(params: {
     defender.fifoMods.some((m) => m.kind === "buff") ||
     defender.permanentMods.some((m) => m.kind === "buff");
   const basicBonusPct = isBasicOrCounter && defenderHasBuff ? atkSnap.basicDmgUpPct : 0;
-  const dmgUpMult = Math.max(0.1, 1 + (atkSnap.dmgUpPct + basicBonusPct) / 100);
+  const aoeDmgUpPct = aoeTargetCount >= 1 && aoeTargetCount <= 5 ? sumUnitStatMods(attacker, `aoe_dmg_up_${aoeTargetCount}`) : 0;
+  const dmgUpMult = Math.max(0.1, 1 + (atkSnap.dmgUpPct + basicBonusPct + aoeDmgUpPct) / 100);
   const basicVulnPct = isBasicOrCounter ? sumUnitStatMods(defender, "basic_vuln_pct") : 0;
   const aoeVulnPct = aoeTargetCount >= 1 && aoeTargetCount <= 5 ? sumUnitStatMods(defender, `aoe_vuln_${aoeTargetCount}`) : 0;
   const vulnPct =
     (attacker.spec.attackType === "physical" ? defSnap.physVulnPct : defSnap.magicVulnPct) +
+    defSnap.bossVulnPct +
     basicVulnPct +
     aoeVulnPct;
   const vulnMult = Math.max(0.1, 1 + vulnPct / 100);
@@ -491,6 +500,7 @@ export function computeDotTick(params: {
   casterMaxHp: number;
   casterDefIgnorePct: number;
   casterDmgUpPct: number;
+  casterDamageAmp?: number;
   target: UnitState;
   targetSnap: UnitCombatSnapshot;
   dotBasis: "atk_pct" | "caster_max_hp_pct" | "target_max_hp_pct" | "target_current_hp_pct";
@@ -531,11 +541,13 @@ export function computeDotTick(params: {
   const defMult = 467 / (params.targetSnap.def * (1 - ignTotal) + 467);
   const dmgUpMult = Math.max(0.1, 1 + params.casterDmgUpPct / 100);
   const vulnPct =
-    params.attackType === "physical" ? params.targetSnap.physVulnPct : params.targetSnap.magicVulnPct;
+    (params.attackType === "physical" ? params.targetSnap.physVulnPct : params.targetSnap.magicVulnPct) +
+    params.targetSnap.bossVulnPct;
   const vulnMult = Math.max(0.1, 1 + vulnPct / 100);
+  const ampMult = Math.max(0.1, 1 + (params.casterDamageAmp ?? 0) / 100);
   const drMult = Math.max(0.1, 1 - params.targetSnap.damageReduction / 100);
 
-  return Math.max(0, Math.floor(base * defMult * dmgUpMult * vulnMult * drMult));
+  return Math.max(0, Math.floor(base * defMult * dmgUpMult * vulnMult * ampMult * drMult));
 }
 
 export function computeHealValue(params: {

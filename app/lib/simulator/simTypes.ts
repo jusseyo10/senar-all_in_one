@@ -105,14 +105,14 @@ export interface SimTuningConfig {
 }
 
 export const DEFAULT_SIM_TUNING: SimTuningConfig = {
-  dtBasicSec: 2.0,
-  dtCounterSec: 2.0,
+  dtBasicSec: 1.6,
+  dtCounterSec: 1.6,
   dtSkipSec: 0.1,
   dtCcSkipSec: 1.0,
   dtSkill1Sec: 4.5,
   dtSkillSec: 5.0,
   dtAwakeningSec: 6.0,
-  dtDotHotSec: 0.05,
+  dtDotHotSec: 0.4,
   dtSurvivalSec: 1.5,
   skillGaugeGain: 45,
   basicGaugeGain: 15,
@@ -574,6 +574,8 @@ export interface CompiledTeamSpec {
   petCheerMods: CompiledModifierTemplate[];
   petEnemyMods: CompiledModifierTemplate[];
   reservedSkillIds: string[]; // ordered skillIds
+  /** PvE 공략 순서 모드: 'random_and_log' 이면 예약/공략 스킬이 쿨타임 등으로 불가할 때 로그에 [공략 스킬 불가]를 남기고 랜덤 스킬로 대체(순서 유지) */
+  reservationFallbackMode?: "wait" | "random_and_log";
   controlMode: "reservation_then_ai" | "full_ai";
   units: CompiledUnitSpec[];
   totalSpeed: number;

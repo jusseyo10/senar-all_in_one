@@ -111,7 +111,7 @@ export function opDamage(r: SkillOpRun): void {
                 isMiss: hitIsMiss,
                 precomputedMiss: hitIsMiss,
                 isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-                aoeTargetCount: r.orderedEnemyTargets.length,
+                aoeTargetCount: skill.targetKind === "all_enemies" || skill.targetCount >= 5 ? 5 : skill.targetCount,
               });
               rawHitDmg = single.damage;
               singleMiss = single.isMiss;

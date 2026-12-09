@@ -153,6 +153,7 @@ export function opBleedExplode(r: SkillOpRun): void {
               casterMaxHp: src.maxHp,
               casterDefIgnorePct: cSnap.defIgnorePct,
               casterDmgUpPct: cSnap.dmgUpPct,
+              casterDamageAmp: cSnap.damageAmp,
               target,
               targetSnap: aSnap,
               dotBasis: mod.dotBasis ?? "atk_pct",
