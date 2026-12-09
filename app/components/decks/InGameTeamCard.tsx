@@ -624,11 +624,10 @@ export default function InGameTeamCard({
                   .map((sl, i) => ({ sl, i, h: heroMap.get(sl.heroId), spd: calcSlotSpeed(sl) }))
                   .filter((x) => x.h)
                   .sort((a, b) => b.spd - a.spd || a.i - b.i);
-                const ties = order.some((x, k) => k > 0 && order[k - 1].spd === x.spd);
                 return (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className={`absolute top-full mt-2 z-30 w-[300px] rounded-md bg-white text-slate-800 shadow-[0_8px_24px_rgba(0,0,0,.55)] ${
+                    className={`absolute top-full mt-2 z-30 w-[320px] rounded-md bg-white text-slate-800 shadow-[0_8px_24px_rgba(0,0,0,.55)] ${
                       mirrored ? "left-0" : "right-0"
                     }`}
                   >
@@ -644,8 +643,8 @@ export default function InGameTeamCard({
                               {k > 0 && <span className="text-[16px] font-black text-slate-900">&gt;</span>}
                               <span className="flex flex-col items-center" title={`${x.h!.name} · 속공 ${x.spd}`}>
                                 <span
-                                  className="relative w-9 h-9 overflow-hidden bg-slate-700"
-                                  style={{ borderRadius: "7px 2px 7px 2px" }}
+                                  className="relative w-12 h-12 overflow-hidden bg-slate-700"
+                                  style={{ borderRadius: "9px 2px 9px 2px" }}
                                 >
                                   <img
                                     src={heroPortraitSrc(heroPortraits, x.h!.id, x.h!.image_path)}
@@ -660,7 +659,6 @@ export default function InGameTeamCard({
                           ))}
                         </div>
                       )}
-                      {ties && <p className="text-[10px] text-slate-400 text-center">속공이 같으면 전투마다 순서가 무작위예요</p>}
                     </div>
                   </div>
                 );
