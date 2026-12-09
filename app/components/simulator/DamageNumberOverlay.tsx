@@ -325,7 +325,7 @@ export default function DamageNumberOverlay({
   if (hits.length === 0 && popups.length === 0) return null;
 
   return (
-    <div className="absolute top-[48%] left-1/2 w-0 h-0 z-40 pointer-events-none select-none overflow-visible">
+    <div className="absolute top-[25%] left-1/2 w-0 h-0 z-40 pointer-events-none select-none overflow-visible">
       {/* Direct & Multi-Hit Damage Numbers (pure boxless floating text) */}
       {hits.map((hit) => renderFloatingHit(hit))}
 
