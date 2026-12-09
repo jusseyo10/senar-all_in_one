@@ -2965,7 +2965,7 @@ export default function SimulatorWorkspace({
               const activeTeam = activeSide === "ally" ? allyTeam : enemyTeam;
               const assignedSlot = activeTeam.slots.find((sl) => sl.heroId === h.id);
               const isAssigned = Boolean(assignedSlot);
-              // 편성돼 있으면 그 슬롯의 형태·초월, 아니면 넣을 때 기본값(각성 있으면 각성, 6초)
+              // 편성돼 있으면 그 슬롯의 형태, 아니면 넣을 때 기본값(각성 있으면 각성). 초월 pill 은 편성 슬롯에만 (사용자 2026-12-09)
               const defaultForm = h.forms?.some((f) => f.form === "각성") ? "각성" : h.forms?.[0]?.form || "";
               const iconForm = assignedSlot?.form || defaultForm;
               const iconFormId = h.forms?.find((f) => f.form === iconForm)?.id;
@@ -2992,7 +2992,6 @@ export default function SimulatorWorkspace({
                     role={h.role}
                     rarityLabel={h.rarity_label}
                     img={iconImg}
-                    transcendence={assignedSlot?.transcendence ?? 6}
                     awakened={iconForm === "각성"}
                     className="w-full"
                   />

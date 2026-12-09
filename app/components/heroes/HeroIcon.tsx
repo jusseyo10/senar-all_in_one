@@ -63,9 +63,24 @@ export interface HeroIconProps {
   /** 각성 형태면 보라 pill, 아니면 노랑 pill */
   awakened?: boolean;
   className?: string;
+  /** false 면 정사각형 고정 대신 className 의 높이를 따름 (사진은 가운데 기준으로 잘림) */
+  square?: boolean;
+  /** 초월 pill 크기 (sm = 편성 슬롯 같은 작은 카드용) */
+  pillSize?: "md" | "sm";
 }
 
-export default function HeroIcon({ name, role, rarityLabel, img, transcendence, awakened, className }: HeroIconProps) {
+export default function HeroIcon({
+  name,
+  role,
+  rarityLabel,
+  img,
+  transcendence,
+  awakened,
+  className,
+  square = true,
+  pillSize = "md",
+}: HeroIconProps) {
+  const sm = pillSize === "sm";
   const sp =
     rarityLabel === "구세나"
       ? { img: A + "sparkle-legend.png", g: "rgba(175,120,255,.62)" }
@@ -76,7 +91,7 @@ export default function HeroIcon({ name, role, rarityLabel, img, transcendence, 
   const spkMask = "radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)";
   return (
     <div
-      className={`relative aspect-square overflow-hidden ${className ?? ""}`}
+      className={`relative overflow-hidden ${square ? "aspect-square" : ""} ${className ?? ""}`}
       style={{ background: "linear-gradient(160deg,#eef2f7,#dfe6ee)" }}
     >
       {img ? (
@@ -112,21 +127,21 @@ export default function HeroIcon({ name, role, rarityLabel, img, transcendence, 
           title={role}
           draggable={false}
           className="absolute pointer-events-none"
-          style={{ left: "4%", bottom: "4%", width: "24%" }}
+          style={{ left: sm ? 2 : "4%", bottom: sm ? 2 : "4%", width: sm ? "26%" : "24%" }}
         />
       )}
       {transcendence !== undefined && (
         <div
           className="absolute font-black"
           style={{
-            right: "5%",
-            bottom: "5%",
-            height: 20,
-            padding: "0 7px",
-            borderRadius: 10,
-            fontSize: 12,
-            lineHeight: "20px",
-            letterSpacing: 0.3,
+            right: sm ? 2 : "5%",
+            bottom: sm ? 2 : "5%",
+            height: sm ? 13 : 20,
+            padding: sm ? "0 3px" : "0 7px",
+            borderRadius: sm ? 7 : 10,
+            fontSize: sm ? 9 : 12,
+            lineHeight: sm ? "13px" : "20px",
+            letterSpacing: sm ? 0 : 0.3,
             boxShadow: "0 0 0 1px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.45)",
             ...(awakened
               ? {

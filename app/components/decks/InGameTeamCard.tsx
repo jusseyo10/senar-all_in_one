@@ -3,8 +3,13 @@
 import React from "react";
 import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
+import HeroIcon, { useHeroPortraits } from "@/components/heroes/HeroIcon";
 import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
 import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
+
+function slotFormId(hero: HeroListItem, form: string): string | undefined {
+  return hero.forms?.find((f) => f.form === form)?.id;
+}
 
 function calcSlotSpeed(slot: GuideHeroSlot): number {
   if (!slot.heroId) return 0;
@@ -138,6 +143,7 @@ export default function InGameTeamCard({
 
   const heroMap = new Map<string, HeroListItem>();
   heroes.forEach((h) => heroMap.set(h.id, h));
+  const heroPortraits = useHeroPortraits();
 
   const totalSpeed = team.slots.reduce((sum, s) => sum + calcSlotSpeed(s), 0);
   const { front, back } = formationCounts(team.formation);
@@ -175,7 +181,6 @@ export default function InGameTeamCard({
     const isDup = Boolean(s.heroId && duplicateHeroIds?.has(s.heroId));
     const isSelected = isActive && selectedSlotIdx === idx && !isPetSelected;
     const rarityStyle = hero ? getHeroRarityBg(hero.rarity_label) : null;
-    const roleStyle = hero ? getHeroRoleStyle(hero.role) : null;
     const spd = calcSlotSpeed(s);
     const isDropTarget = dragOverIdx === idx;
     const isDraggingThis = dragFromIdx === idx;
@@ -262,35 +267,24 @@ export default function InGameTeamCard({
         >
           {hero ? (
             <>
-              {hero.image_path ? (
-                <img
-                  src={hero.image_path}
-                  alt={hero.name}
-                  className={`w-full ${imgHeight} object-cover object-top`}
-                />
-              ) : (
-                <div className={`w-full ${imgHeight} grid place-items-center text-[10px] font-bold text-white`}>
-                  {hero.name.slice(0, 2)}
-                </div>
-              )}
-
-              {roleStyle && (
-                <span
-                  className={`absolute bottom-[17px] left-0.5 w-3.5 h-3.5 rounded text-[8px] font-black grid place-items-center shadow ${roleStyle.bg}`}
-                >
-                  {roleStyle.icon}
-                </span>
-              )}
-
-              <span
-                className={`absolute bottom-[17px] right-0.5 px-0.5 rounded text-[8px] font-black shadow ${
-                  s.transcendence >= 6
-                    ? "bg-purple-600/95 text-fuchsia-100"
-                    : "bg-black/80 text-amber-300"
-                }`}
-              >
-                {s.transcendence}초
-              </span>
+              {/* 도감과 같은 영웅 아이콘: 크롭 사진 + 반짝이 + 역할형 + 초월 pill (사용자 2026-12-09) */}
+              <HeroIcon
+                name={hero.name}
+                role={hero.role}
+                rarityLabel={hero.rarity_label}
+                img={
+                  (slotFormId(hero, s.form) && heroPortraits?.form[slotFormId(hero, s.form)!]) ||
+                  heroPortraits?.hero[hero.id] ||
+                  hero.forms?.find((f) => f.form === s.form)?.image_path ||
+                  hero.image_path ||
+                  ""
+                }
+                transcendence={s.transcendence}
+                awakened={s.form === "각성"}
+                square={false}
+                pillSize="sm"
+                className={`w-full ${imgHeight}`}
+              />
 
               <span className="absolute top-0.5 right-0.5 px-0.5 rounded bg-black/75 text-[8px] font-bold text-amber-200">
                 {spd}
