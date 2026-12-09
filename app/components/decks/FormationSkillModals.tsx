@@ -164,7 +164,7 @@ export function GoldSpinBorder({
   radius?: number;
 }) {
   // 인게임 스킬 칸: 바깥 얇은 밝은 테두리 + 안쪽 어두운 선. 선택 = 차분한 연금색 (사용자 2026-12-09)
-  const pad = active ? 3 : awakening ? 4 : 2;
+  const pad = active ? 2 : awakening ? 2 : 1; // 사용자 07:52Z: 전부 얇게
   const frame = active
     ? "linear-gradient(160deg,#f6ecc8 0%,#dcc690 45%,#c9b07a 100%)"
     : awakening
@@ -178,8 +178,8 @@ export function GoldSpinBorder({
         padding: pad,
         background: frame,
         boxShadow: active
-          ? "0 0 0 1px rgba(120,100,60,.55), 0 0 9px rgba(235,215,160,.75)"
-          : "0 0 0 1px rgba(70,64,56,.45), 0 1px 2px rgba(0,0,0,.25)",
+          ? "0 0 0 0.5px rgba(120,100,60,.5), 0 0 6px rgba(235,215,160,.6)"
+          : "0 0 0 0.5px rgba(70,64,56,.35), 0 1px 2px rgba(0,0,0,.2)",
       }}
     >
       {active && (
@@ -196,13 +196,13 @@ export function GoldSpinBorder({
       )}
       <div
         className="relative w-full h-full overflow-hidden"
-        style={{ borderRadius: Math.max(0, radius - 2) }}
+        style={{ borderRadius: Math.max(0, radius - 1) }}
       >
         {children}
         <div
           aria-hidden="true"
           className="absolute inset-0 pointer-events-none"
-          style={{ borderRadius: Math.max(0, radius - 2), boxShadow: "inset 0 0 0 1px rgba(0,0,0,.55)" }}
+          style={{ borderRadius: Math.max(0, radius - 2), boxShadow: "inset 0 0 0 0.5px rgba(0,0,0,.5)" }}
         />
       </div>
       <style>{`@keyframes skill-gold-spin{to{transform:rotate(360deg)}}`}</style>

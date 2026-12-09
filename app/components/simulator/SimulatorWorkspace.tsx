@@ -3131,14 +3131,16 @@ export default function SimulatorWorkspace({
                         }`}
                       >
                         <div
-                          className="w-full aspect-square flex items-center justify-center p-1.5"
+                          className="relative w-full aspect-square overflow-hidden flex items-center justify-center"
                           style={{ background: 'url("/encyclopedia/assets/herobg-orange.webp") center/cover' }}
                         >
                           {p.image_path ? (
+                            // 인게임 펫 카드처럼 1.3배 확대, 위쪽 기준으로 잘라 머리가 보이게 (사용자 2026-12-09)
                             <img
                               src={p.image_path}
                               alt={p.name}
-                              className="w-full h-full object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,.5)]"
+                              className="absolute max-w-none drop-shadow-[0_2px_3px_rgba(0,0,0,.45)]"
+                              style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
                               draggable={false}
                             />
                           ) : (
