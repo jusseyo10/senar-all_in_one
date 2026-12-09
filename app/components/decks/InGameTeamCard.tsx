@@ -544,66 +544,8 @@ export default function InGameTeamCard({
       )}
       {/* Top Bar */}
       {ingameFrame ? (
-        <div className="relative h-3">
-          {/* 덱 이름 글씨는 뺌 (사용자 2026-12-09 08:29Z) — 되돌리기 버튼만 */}
-          {!readOnly && onResetTeam && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onResetTeam();
-              }}
-              title="팀 초기화"
-              className="absolute -right-4 -top-5 w-8 h-8 rounded-full grid place-items-center hover:brightness-125"
-              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_123.png") center / 100% 100% no-repeat' }}
-            >
-              {/* 되돌리기 = Atl_UI-Kit_01_Sprite_69, 원형 판 = Atl_UI-Kit_01_Sprite_123 */}
-              <img src="/sim-ui/Atl_UI-Kit_01_Sprite_69.png" alt="" className="w-5 h-5" />
-            </button>
-          )}
-        </div>
-      ) : (
-      <div className="flex items-center justify-between gap-1 border-b border-white/10 pb-1.5">
-        <div className="text-[11px] font-black tracking-wide text-slate-100 truncate">
-          {team.teamLabel}
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#151824] border border-[#efcf8d]/40 text-[10px] font-black text-[#efcf8d]">
-            <Footprints className="w-2.5 h-2.5" />
-            {totalSpeed}
-          </span>
-          {!readOnly && onResetTeam && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onResetTeam();
-              }}
-              title="팀 초기화"
-              className="w-4 h-4 rounded-full bg-white/10 hover:bg-white/20 grid place-items-center text-slate-300"
-            >
-              <RotateCcw className="w-2.5 h-2.5" />
-            </button>
-          )}
-        </div>
-      </div>
-      )}
-
-      {/* Main Body — Fixed Height so formation changes NEVER alter card size! */}
-      <div className={`flex items-center justify-between gap-1.5 ${bodyHeight}`}>
-        <div className={`flex items-center gap-1.5 h-full ${mirrored ? "flex-row-reverse" : ""}`}>
-          <div className="flex flex-col items-center justify-center gap-1.5 h-full">
-            {[...backSlots].reverse().map((entry) => renderSlotTile(entry))}
-          </div>
-          <div className="flex flex-col items-center justify-center gap-1.5 h-full">
-            {[...frontSlots].reverse().map((entry) => renderSlotTile(entry))}
-          </div>
-        </div>
-
-        {/* Right Column: Pet Portrait + ⚙ Detail | 2D Formation | 3-Star Skill Reserve */}
-        <div className="flex flex-col items-center justify-evenly h-full shrink-0">
-          {/* 인게임: 속공 합계 알약 (날개 장화 = Atl_HUD_05_Sprite_27) */}
-          {ingameFrame && (
+        <div className="relative flex justify-end pt-4 -mb-1">
+          {/* 인게임 속공 알약(사용자 2026-12-09 19:22Z 캡처): 영웅 칸들 위 오른쪽, 폭 ≈ 영웅 칸 1.3배·높이 ≈ 0.55배 */}
             <div ref={speedRef} className="relative">
               <button
                 type="button"
@@ -612,10 +554,10 @@ export default function InGameTeamCard({
                   setSpeedOpen((v) => !v);
                 }}
                 title="눌러서 평타 순서 보기"
-                className="inline-flex items-center gap-1 h-6 pl-1.5 pr-2.5 text-[12px] font-black text-white hover:brightness-125 transition"
+                className="inline-flex items-center justify-center gap-1 h-[34px] w-[80px] pl-1 pr-2 text-[16px] font-black text-white hover:brightness-125 transition"
                 style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
               >
-                <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-5 h-5 object-contain" />
+                <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-[24px] h-[24px] object-contain" />
                 {totalSpeed}
               </button>
               {speedOpen && (() => {
@@ -664,7 +606,63 @@ export default function InGameTeamCard({
                 );
               })()}
             </div>
+          {/* 덱 이름 글씨는 뺌 (사용자 2026-12-09 08:29Z) — 되돌리기 버튼만 */}
+          {!readOnly && onResetTeam && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onResetTeam();
+              }}
+              title="팀 초기화"
+              className="absolute -right-4 -top-2 w-8 h-8 rounded-full grid place-items-center hover:brightness-125"
+              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_123.png") center / 100% 100% no-repeat' }}
+            >
+              {/* 되돌리기 = Atl_UI-Kit_01_Sprite_69, 원형 판 = Atl_UI-Kit_01_Sprite_123 */}
+              <img src="/sim-ui/Atl_UI-Kit_01_Sprite_69.png" alt="" className="w-5 h-5" />
+            </button>
           )}
+        </div>
+      ) : (
+      <div className="flex items-center justify-between gap-1 border-b border-white/10 pb-1.5">
+        <div className="text-[11px] font-black tracking-wide text-slate-100 truncate">
+          {team.teamLabel}
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#151824] border border-[#efcf8d]/40 text-[10px] font-black text-[#efcf8d]">
+            <Footprints className="w-2.5 h-2.5" />
+            {totalSpeed}
+          </span>
+          {!readOnly && onResetTeam && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onResetTeam();
+              }}
+              title="팀 초기화"
+              className="w-4 h-4 rounded-full bg-white/10 hover:bg-white/20 grid place-items-center text-slate-300"
+            >
+              <RotateCcw className="w-2.5 h-2.5" />
+            </button>
+          )}
+        </div>
+      </div>
+      )}
+
+      {/* Main Body — Fixed Height so formation changes NEVER alter card size! */}
+      <div className={`flex items-center justify-between gap-1.5 ${bodyHeight}`}>
+        <div className={`flex items-center gap-1.5 h-full ${mirrored ? "flex-row-reverse" : ""}`}>
+          <div className="flex flex-col items-center justify-center gap-1.5 h-full">
+            {[...backSlots].reverse().map((entry) => renderSlotTile(entry))}
+          </div>
+          <div className="flex flex-col items-center justify-center gap-1.5 h-full">
+            {[...frontSlots].reverse().map((entry) => renderSlotTile(entry))}
+          </div>
+        </div>
+
+        {/* Right Column: Pet Portrait + ⚙ Detail | 2D Formation | 3-Star Skill Reserve */}
+        <div className="flex flex-col items-center justify-evenly h-full shrink-0">
           {/* Pet Tile with Portrait + ⚙ Settings Button (아래 펫 줄에서 끌어다 놓기 가능) */}
           <div
             className={`relative rounded-xl transition ${petDragOver ? "ring-2 ring-cyan-300 scale-[1.06]" : ""}`}
