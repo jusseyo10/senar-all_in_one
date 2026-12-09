@@ -300,18 +300,17 @@ export default function InGameTeamCard({
               onSelectSlot?.(idx);
             }
           }}
-          style={ingameFrame && !hero ? { borderRadius: "40% 8%" } : undefined}
           className={`relative ${tileSize} rounded-xl border-2 transition flex flex-col items-center justify-center overflow-hidden ${
             isDropTarget
               ? `border-cyan-300 ring-2 ring-cyan-300/90 shadow-[0_0_16px_rgba(34,211,238,0.75)] scale-[1.06] ${rarityStyle?.cardBg || "bg-slate-800"}`
-              : isSelected
+              : isSelected && !ingameFrame
               ? `border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] scale-[1.03] ${rarityStyle?.cardBg || "bg-slate-900"}`
               : hero
               ? isDup
                 ? `border-red-400 ${rarityStyle?.cardBg || "bg-slate-900"}`
                 : `${rarityStyle?.border || "border-amber-300"} ${rarityStyle?.cardBg || "bg-slate-900"} hover:border-amber-200 cursor-grab active:cursor-grabbing`
               : ingameFrame
-              ? "border-[1.5px] border-white/25 bg-[#9aa3c4]/15 hover:border-white/50 hover:bg-[#9aa3c4]/25"
+              ? "border-white/25 bg-[#9aa3c4]/15 hover:border-white/50 hover:bg-[#9aa3c4]/25"
               : "border-slate-500/40 border-dashed bg-slate-800/50 hover:border-amber-300/70 hover:bg-slate-700/60"
           }`}
           title={
@@ -379,11 +378,11 @@ export default function InGameTeamCard({
         {ingameFrame && isSelected && (
           <div
             aria-hidden="true"
-            className="absolute -inset-[4px] pointer-events-none z-[5]"
+            className="absolute -inset-[7px] pointer-events-none z-[5]"
             style={{
               borderStyle: "solid",
-              borderWidth: 12,
-              borderImage: 'url("/sim-ui/Atl_TeamDeck_01_Sprite_27.png") 40 / 12px / 0 stretch',
+              borderWidth: 9,
+              borderImage: 'url("/sim-ui/Atl_TeamDeck_01_Sprite_27.png") 40 / 9px / 0 stretch',
             }}
           />
         )}
@@ -543,9 +542,8 @@ export default function InGameTeamCard({
                 onSelectTeam?.();
                 if (!readOnly) onSelectPetSlot?.();
               }}
-              style={ingameFrame && !matchedPet ? { borderRadius: "40% 8%" } : undefined}
               className={`relative ${petBoxSize} rounded-xl border-2 overflow-hidden flex flex-col items-center justify-center text-center transition ${
-                isActive && isPetSelected
+                isActive && isPetSelected && !ingameFrame
                   ? "border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] bg-slate-900"
                   : matchedPet
                   ? matchedPet.rarity === "전설"
@@ -556,7 +554,7 @@ export default function InGameTeamCard({
                     ? "border-emerald-300 bg-gradient-to-b from-emerald-400 via-emerald-600 to-green-800 hover:border-emerald-100"
                     : "border-slate-300 bg-gradient-to-b from-slate-200 via-slate-300 to-slate-500 hover:border-white"
                   : ingameFrame
-                  ? "border-[1.5px] border-white/25 bg-[#9aa3c4]/15 hover:border-white/50"
+                  ? "border-white/25 bg-[#9aa3c4]/15 hover:border-white/50"
                   : "border-slate-500/50 border-dashed bg-[#151824] hover:border-amber-300"
               }`}
               title={
@@ -593,6 +591,18 @@ export default function InGameTeamCard({
               )}
             </button>
 
+            {/* 인게임: 선택된 펫 칸도 바깥 금빛 테두리 하나만 */}
+            {ingameFrame && isActive && isPetSelected && (
+              <div
+                aria-hidden="true"
+                className="absolute -inset-[7px] pointer-events-none z-[5]"
+                style={{
+                  borderStyle: "solid",
+                  borderWidth: 9,
+                  borderImage: 'url("/sim-ui/Atl_TeamDeck_01_Sprite_27.png") 40 / 9px / 0 stretch',
+                }}
+              />
+            )}
             {!readOnly && matchedPet && (
               <button
                 type="button"
