@@ -2880,7 +2880,7 @@ export default function SimulatorWorkspace({
                   side === "ally" ? "md:flex-row-reverse" : "md:flex-row"
                 }`}
               >
-                <div className="shrink-0" data-keep-selection>
+                <div className="shrink-0 relative z-20" data-keep-selection>
                   <InGameTeamCard
                     ingameHeroBg
                     ingameFrame

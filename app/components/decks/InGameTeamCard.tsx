@@ -5,7 +5,7 @@ import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor, useUrlFlag } f
 import TranscendStars from "@/components/heroes/TranscendStars";
 import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
-import HeroIcon, { useHeroPortraits } from "@/components/heroes/HeroIcon";
+import HeroIcon, { heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
 import FormationIcon from "@/components/decks/FormationIcon";
 import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
 import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
@@ -214,6 +214,17 @@ export default function InGameTeamCard({
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
   const [petDragOver, setPetDragOver] = React.useState(false);
   const isDraggingRef = React.useRef(false);
+  // 팀 속공 말풍선 (사용자 2026-12-09 19:07Z): 속공 알약을 누르면 평타 순서 표시
+  const [speedOpen, setSpeedOpen] = React.useState(false);
+  const speedRef = React.useRef<HTMLDivElement | null>(null);
+  React.useEffect(() => {
+    if (!speedOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (speedRef.current && !speedRef.current.contains(e.target as Node)) setSpeedOpen(false);
+    };
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
+  }, [speedOpen]);
 
   const heroMap = new Map<string, HeroListItem>();
   heroes.forEach((h) => heroMap.set(h.id, h));
@@ -416,14 +427,11 @@ export default function InGameTeamCard({
                 pillSize="sm"
                 ingameBg={ingameHeroBg}
                 rarityCode={hero.rarity_code}
-                roleLift={boardStars ? 14 : 0}
-                className={`w-full ${ingameFrame ? "h-full" : imgHeight}`}
+                className={`w-full ${ingameFrame ? (boardStars ? "h-[calc(100%-14px)] shrink-0" : "h-full") : imgHeight}`}
               />
+              {/* 별 줄 = 이름 띠처럼 그림 아래 따로 둔 검은 띠 (그라데이션 없음, 사용자 2026-12-09 19:09Z) */}
               {boardStars && (
-                <span
-                  className="absolute inset-x-0 bottom-0 h-[14px] flex items-center justify-center pointer-events-none"
-                  style={{ background: "linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.72) 45%,rgba(0,0,0,.85) 100%)" }}
-                >
+                <span className="w-full h-[14px] shrink-0 bg-black/95 flex items-center justify-center pointer-events-none">
                   <TranscendStars transcendence={s.transcendence} awakened={s.form === "각성"} size={13} className="" />
                 </span>
               )}
@@ -596,13 +604,68 @@ export default function InGameTeamCard({
         <div className="flex flex-col items-center justify-evenly h-full shrink-0">
           {/* 인게임: 속공 합계 알약 (날개 장화 = Atl_HUD_05_Sprite_27) */}
           {ingameFrame && (
-            <span
-              className="inline-flex items-center gap-1 h-6 pl-1.5 pr-2.5 text-[12px] font-black text-white"
-              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
-            >
-              <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-5 h-5 object-contain" />
-              {totalSpeed}
-            </span>
+            <div ref={speedRef} className="relative">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSpeedOpen((v) => !v);
+                }}
+                title="눌러서 평타 순서 보기"
+                className="inline-flex items-center gap-1 h-6 pl-1.5 pr-2.5 text-[12px] font-black text-white hover:brightness-125 transition"
+                style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
+              >
+                <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-5 h-5 object-contain" />
+                {totalSpeed}
+              </button>
+              {speedOpen && (() => {
+                // 엔진 규칙(battle/turn.ts refillBasicQueue): 평타 줄 = 속공 높은 순, 같으면 무작위 → 여기선 칸 순서로 표시
+                const order = team.slots
+                  .map((sl, i) => ({ sl, i, h: heroMap.get(sl.heroId), spd: calcSlotSpeed(sl) }))
+                  .filter((x) => x.h)
+                  .sort((a, b) => b.spd - a.spd || a.i - b.i);
+                const ties = order.some((x, k) => k > 0 && order[k - 1].spd === x.spd);
+                return (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className={`absolute top-full mt-2 z-30 w-[300px] rounded-md bg-white text-slate-800 shadow-[0_8px_24px_rgba(0,0,0,.55)] ${
+                      mirrored ? "left-0" : "right-0"
+                    }`}
+                  >
+                    <div className="px-3 pt-2 pb-1.5 text-[14px] font-black border-b border-slate-200">팀 속공</div>
+                    <div className="px-3 py-2 space-y-2">
+                      <p className="text-[12px] text-slate-600">팀 속공이 높은 팀이 첫 스킬 턴을 가져갑니다.</p>
+                      {order.length === 0 ? (
+                        <p className="text-[12px] text-slate-400">편성된 영웅이 없어요</p>
+                      ) : (
+                        <div className="flex items-center justify-center flex-wrap gap-1">
+                          {order.map((x, k) => (
+                            <React.Fragment key={x.sl.slot}>
+                              {k > 0 && <span className="text-[16px] font-black text-slate-900">&gt;</span>}
+                              <span className="flex flex-col items-center" title={`${x.h!.name} · 속공 ${x.spd}`}>
+                                <span
+                                  className="relative w-9 h-9 overflow-hidden bg-slate-700"
+                                  style={{ borderRadius: "7px 2px 7px 2px" }}
+                                >
+                                  <img
+                                    src={heroPortraitSrc(heroPortraits, x.h!.id, x.h!.image_path)}
+                                    alt={x.h!.name}
+                                    className="absolute inset-0 w-full h-full object-cover"
+                                    draggable={false}
+                                  />
+                                </span>
+                                <span className="text-[9px] font-bold text-slate-500 leading-tight">{x.spd}</span>
+                              </span>
+                            </React.Fragment>
+                          ))}
+                        </div>
+                      )}
+                      {ties && <p className="text-[10px] text-slate-400 text-center">속공이 같으면 전투마다 순서가 무작위예요</p>}
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
           )}
           {/* Pet Tile with Portrait + ⚙ Settings Button (아래 펫 줄에서 끌어다 놓기 가능) */}
           <div
