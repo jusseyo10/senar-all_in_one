@@ -313,11 +313,11 @@ function GearSlotDots() {
 function GearPlus15() {
   return (
     <span
-      className="absolute right-[4%] top-[47%] text-[15px] font-black leading-none tracking-[-0.5px] text-[#aef58c] pointer-events-none"
+      className="absolute right-[5%] top-[50%] text-[12px] font-bold leading-none text-[#aef58c] pointer-events-none"
       style={{
-        WebkitTextStroke: "3px #0c2a07",
+        WebkitTextStroke: "2px #0c2a07",
         paintOrder: "stroke fill",
-        textShadow: "0 1px 2px rgba(0,0,0,.9)",
+        textShadow: "0 0 1px rgba(0,0,0,.7)",
       }}
     >
       +15
