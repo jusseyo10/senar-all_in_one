@@ -2770,14 +2770,16 @@ export default function SimulatorWorkspace({
           {/* 1. Side-by-Side In-Game Formation Boards + Quick Reserve Swap */}
       {/* 2. Side-by-Side In-Game Formation Boards + Quick Reserve Swap */}
       {/* 인게임 연습 전투 편성 화면 재현: 남색 배경(Tex_BGA01)·흐린 원 무늬·가운데 VS + 파랑/빨강 빛 (사용자 2026-12-09) */}
+      {/* 편성 판 + 아래 영웅·펫 선택 줄 = 배경이 이어진 판 하나 (사용자 2026-12-09 19:15Z) */}
       <div
-        className="relative overflow-hidden rounded-2xl border border-[#3a4160] grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)] gap-3 xl:gap-0 items-stretch p-2"
+        className="relative overflow-hidden rounded-2xl border border-[#3a4160]"
         style={{
           background: drawnDecor
             ? DRAWN_STAGE_BG
             : 'radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.55) 0%, rgba(20,24,40,0) 60%), url("/sim-ui/Tex_BGA01.png") center / cover no-repeat, linear-gradient(180deg,#262c42 0%,#1a1e2e 100%)',
         }}
       >
+      <div className="relative grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)] gap-3 xl:gap-0 items-stretch p-2">
         {drawnDecor ? (
           <DrawnCompass className="pointer-events-none absolute left-[-6%] top-1/2 -translate-y-1/2 w-[46%] max-w-[620px] opacity-[0.06] mix-blend-screen" />
         ) : (
@@ -3457,10 +3459,10 @@ export default function SimulatorWorkspace({
       </div>
 
       {/* 2. Middle: 영웅·펫 선택 — 인게임 연습 전투 화면 하단 형태 (사용자 2026-12-09) */}
-      <div className="panel-card p-0 overflow-hidden" data-keep-selection>
+      <div className="relative z-[1] overflow-hidden" data-keep-selection>
         <div
-          className="relative text-white"
-          style={{ background: "linear-gradient(180deg,#3a4257 0%,#262c3d 38%,#1a1e2b 100%)" }}
+          className="relative text-white border-t border-white/10"
+          style={{ background: "linear-gradient(180deg,rgba(18,20,32,.35) 0%,rgba(14,16,26,.7) 100%)" }}
         >
           {/* 도구 줄(한 줄로 압축, 사용자 2026-12-09 08:25Z): 편성 대상 · 진영 전환 · 필터 · 검색 */}
           <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1.5 pb-1">
@@ -3698,6 +3700,8 @@ export default function SimulatorWorkspace({
             </div>
           </div>
         </div>
+      </div>
+
       </div>
 
       {/* 3. Bottom: Saved Content Deck Browser & 3v3 Debug Presets */}
