@@ -101,7 +101,8 @@ export function installMods(ctx: BattleContext): void {
       return false;
     }
 
-    if (tpl.kind === "cc" && target.fifoMods.some((m) => m.stat === "cc_immunity")) {
+    // PvE 공성전 3라운드 적군: 행동 제어 면역 (spec.pve.ccImmune)
+    if (tpl.kind === "cc" && (target.fifoMods.some((m) => m.stat === "cc_immunity") || target.spec.pve?.ccImmune)) {
       return false;
     }
     // 'X 면역' (화상 면역·기절 면역 등): 같은 이름의 상태이상을 막음

@@ -13,6 +13,7 @@
  * 엔진이 이미 다른 경로로 처리하는 op(권능 보호막, 부활 체력·무효화, 반격 스킬 등)는 컴파일 단계에서 빼서
  * 두 번 적용되지 않게 한다 (watchSkipReason).
  */
+import { pveFloorHp } from "./pve/pveRules";
 import type {
   CompiledModifierTemplate,
   CompiledSkillSpec,
@@ -1018,7 +1019,7 @@ export function createWatchTable(rt: WatchRuntime) {
         const enemyPct = enemy.hp / Math.max(1, enemy.maxHp);
         if (enemyPct > ownPct) {
           owner.hp = Math.max(1, Math.min(owner.maxHp, Math.floor(owner.maxHp * enemyPct)));
-          enemy.hp = Math.max(1, Math.min(enemy.maxHp, Math.floor(enemy.maxHp * ownPct)));
+          enemy.hp = Math.max(1, pveFloorHp(enemy), Math.min(enemy.maxHp, Math.floor(enemy.maxHp * ownPct))); // PvE HP 하한 밑으로는 X
           // 생명력 교환으로 HP 가 바뀜 → 'HP N% 이하' 감시 (교환받은 적이 N% 아래로 내려갈 수 있음)
           emit({ type: "hp_check", unit: enemy });
           emit({ type: "hp_check", unit: owner });
@@ -1064,7 +1065,25 @@ export function createWatchTable(rt: WatchRuntime) {
     }
   };
 
-  return { emit, resetCounters, size: states.length };
+  /** PvE 라운드 전이: 빠진 유닛의 감시 항목을 지우고 새 유닛 것을 더함 (남은 유닛의 횟수·전투당 사용 기록은 그대로) */
+  const replaceOwners = (removed: UnitState[], added: UnitState[]) => {
+    const gone = new Set(removed);
+    for (let i = states.length - 1; i >= 0; i--) if (gone.has(states[i].owner)) states.splice(i, 1);
+    for (const u of added) {
+      for (const g of u.spec.watchGroups ?? []) {
+        states.push({ owner: u, group: g, count: 0, firedBattle: 0, roundIdx: -1, firedRound: 0, phaseIdx: -1, firedPhase: 0 });
+      }
+    }
+  };
+
+  return {
+    emit,
+    resetCounters,
+    replaceOwners,
+    get size() {
+      return states.length;
+    },
+  };
 }
 
 /** 카운터(N회·N명·N중첩 셈)를 채워야 발동하는 묶음인지. 사건 하나로 바로 발동(부활 시·사망 시 등)하면 false */

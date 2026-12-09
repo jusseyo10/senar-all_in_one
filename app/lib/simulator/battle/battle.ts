@@ -6,7 +6,7 @@
 
 import { createWatchTable } from "../opWatch";
 import { SeededRng } from "../prng";
-import { BattleEventLog, BattleResult, CompiledTeamSpec, DEFAULT_SIM_TUNING, SimTuningConfig, UnitState } from "../simTypes";
+import { BattleEventLog, BattleResult, CompiledTeamSpec, DEFAULT_SIM_TUNING, PveBattleConfig, SimTuningConfig, UnitState } from "../simTypes";
 import { registerEffectDictionary } from "../effectSubOps";
 import { buildSnapshot, makeUnitState } from "./unitState";
 import type { BattleContext, BattleQueue } from "./context";
@@ -26,12 +26,16 @@ import { installSkillOps } from "./skillOps";
 import { installSkillExec } from "./skillExec";
 import { installPets } from "./pets";
 import { installTurn } from "./turn";
+import { installPve } from "./pve";
 import { buildInitQueueOps } from "./battleStart";
 import { runBasicTurn, runSkillTurn } from "./turnLoop";
 
 export type BattleParams = {
   allyTeam: CompiledTeamSpec;
+  /** PvE 면 1라운드 적군 */
   enemyTeam: CompiledTeamSpec;
+  /** PvE(공성전): 2라운드부터의 적군·턴 상한 (lib/simulator/pve/siege.ts buildSiegeBattle). 없으면 PVP */
+  pve?: PveBattleConfig;
   seed?: number;
   tuning?: Partial<SimTuningConfig>;
   captureSnapshots?: boolean;
@@ -78,6 +82,7 @@ export class Battle {
     installSkillExec(ctx);
     installPets(ctx);
     installTurn(ctx);
+    installPve(ctx);
     // 효과 사전: 팀 스펙에 실려 온 것으로 등록 (컴파일과 다른 번들·워커에서 돌 때도 같게)
     ctx.dictList = [...(ctx.params.allyTeam.effectDict ?? []), ...(ctx.params.enemyTeam.effectDict ?? [])];
     if (ctx.dictList.length) registerEffectDictionary(ctx.dictList);
@@ -87,6 +92,8 @@ export class Battle {
       ...DEFAULT_SIM_TUNING,
       timeoutSec: ctx.bigTeam ? 300 : 210,
       ...(ctx.params.tuning ?? {}),
+      // PvE(공성전): 시간 초과 없음, 전체 라운드 통산 턴 상한(70)만
+      ...(ctx.params.pve ? { timeoutSec: Number.POSITIVE_INFINITY, maxTurns: ctx.params.pve.maxTurns } : {}),
     };
     ctx.seed = ctx.params.seed ?? 12345;
     ctx.rng = new SeededRng(ctx.seed);
@@ -231,6 +238,7 @@ export class Battle {
     });
     ctx.applyTeamPetAndAuras(ctx.params.allyTeam);
     ctx.applyTeamPetAndAuras(ctx.params.enemyTeam);
+    ctx.pveApplyEnemyBadges();
   }
 
   get done(): boolean {
@@ -260,12 +268,19 @@ export class Battle {
         break;
       }
       if (ph === "loop") {
+        // PvE: 라운드 적군 전멸이면 다음 라운드로 (새 라운드는 스킬 차례부터)
+        if (ctx.pveTryNextWave()) continue;
         this.phase = ctx.isBattleOver() ? "end" : "skill";
         continue;
       }
       if (ph === "skill") {
         kind = "skill";
         runSkillTurn(ctx);
+        // PvE: 스킬 차례에 라운드 클리어 → 턴 그대로 새 라운드 스킬 차례부터
+        if (ctx.pveTryNextWave()) {
+          this.phase = "loop";
+          break;
+        }
         // 스킬 차례 뒤 끝났으면 턴 번호를 올리지 않고 바로 끝 (예전 while 몸통의 break)
         this.phase = ctx.isBattleOver() ? "end" : "basic0";
         break;
@@ -276,6 +291,7 @@ export class Battle {
         if (b === 1) {
           ctx.turn += 1;
           ctx.hookRt.turn = ctx.turn;
+          ctx.pveOnTurn();
         }
         if (ctx.isBattleOver()) {
           // 예전 for (b) 의 break → 턴 끝 처리 후 while 확인
@@ -283,8 +299,17 @@ export class Battle {
           continue;
         }
         runBasicTurn(ctx);
-        if (b === 0) this.phase = "basic1";
-        else this.endRound();
+        if (b === 0) {
+          // PvE: 첫 기본 공격 차례에 라운드 클리어 → 이 턴을 쓴 것으로 치고(턴 +1) 새 라운드 스킬 차례부터
+          if (ctx.pve && !ctx.units.some((u) => u.spec.side === "enemy" && u.alive) && !ctx.sideStanding("enemy") && ctx.pve.round <= ctx.pve.config.waves.length) {
+            ctx.turn += 1;
+            ctx.hookRt.turn = ctx.turn;
+            ctx.pveOnTurn();
+            this.phase = "loop";
+            break;
+          }
+          this.phase = "basic1";
+        } else this.endRound();
         break;
       }
       if (ph === "end") {
@@ -313,6 +338,7 @@ export class Battle {
     const ctx = this.ctx;
     ctx.turn += 1;
     ctx.hookRt.turn = ctx.turn;
+    ctx.pveOnTurn();
     this.phase = "loop";
   }
 
@@ -352,6 +378,17 @@ export class Battle {
 
   private finish(): void {
     const ctx = this.ctx;
+    const pveResult = ctx.pveBuildResult();
+    if (pveResult) {
+      // PvE(공성전): 승패 대신 점수(누적 피해). 모든 라운드 전멸 = 아군 승, 아군 전멸·턴 상한 = 적군 승(공략 실패)으로 둠
+      const allyAlive = ctx.units.some((u) => u.spec.side === "ally" && u.alive);
+      ctx.resultOutcome.winner = pveResult.allCleared && allyAlive ? "ally" : "enemy";
+      ctx.pushLog(
+        "end",
+        pveResult.allCleared ? "공성전 클리어" : allyAlive ? "공성전 종료 (턴 상한)" : "공성전 종료 (아군 전멸)",
+        `${pveResult.roundReached}라운드 · ${ctx.turn}턴 · 총 피해 ${Math.round(pveResult.totalDamage).toLocaleString()}`
+      );
+    } else
     ctx.pushLog(
       "end",
       ctx.resultOutcome.winner === "ally" ? "아군 승리" : ctx.resultOutcome.winner === "enemy" ? "적군 승리" : "무승부",
@@ -379,6 +416,7 @@ export class Battle {
         damageTaken: u.totalDamageTaken,
         kills: u.kills,
       })),
+      ...(pveResult ? { pveResult } : {}),
     };
     this.phase = "done";
   }

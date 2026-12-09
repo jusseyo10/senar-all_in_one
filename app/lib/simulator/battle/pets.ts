@@ -11,7 +11,8 @@ export function installPets(ctx: BattleContext): void {
     const foeUnits = ctx.units.filter((u) => u.spec.side !== team.side);
     const fLabel = team.formationLabel.split(" (")[0] || "진형";
     const fBonus = FORMATION_TABLE[team.formation];
-    for (const u of teamUnits) {
+    // PvE 적군은 진형 버프를 받지 않음 (배지도 안 붙임). 열·진형 번호는 그대로 씀
+    for (const u of team.ignoreFormationBonus ? [] : teamUnits) {
       ctx.addPermMod(u, {
         key: `formation_${team.formation}_${u.spec.row}`,
         groupKey: `formation_${u.spec.row}`,

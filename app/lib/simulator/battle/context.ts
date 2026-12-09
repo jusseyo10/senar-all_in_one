@@ -21,6 +21,8 @@ import {
   SimTuningConfig,
   TargetSelectorKind,
   UnitState,
+  PveBattleConfig,
+  PveResult,
 } from "../simTypes";
 
 // D 1단계: runNvsNBattle 안에 있던 타입 (BattleContext 에서 씀)
@@ -109,6 +111,8 @@ export interface BattleContext {
     seed?: number;
     tuning?: Partial<SimTuningConfig>;
     captureSnapshots?: boolean;
+    /** PvE(공성전) 설정. 없으면 PVP 그대로 */
+    pve?: PveBattleConfig;
   };
   dictList: { name: string; detail_template?: string | null; sub_ops_json?: string | null; }[];
   bigTeam: boolean;
@@ -230,4 +234,24 @@ export interface BattleContext {
   isBattleOver: () => boolean;
   /** 큐 객체 (D 2c): 끼어들기·적재·행동 정산 상태와 큐 함수 */
   queue: BattleQueue;
+  /** PvE(공성전) 진행 상태 (battle/pve.ts). PVP 는 null */
+  pve: PveState | null;
+  /** PvE: 적군 쪽 전투 시작 배지(공성전 감쇄·보스) 붙이기 */
+  pveApplyEnemyBadges: () => void;
+  /** PvE: 턴이 바뀔 때 (광폭화 갱신) */
+  pveOnTurn: () => void;
+  /** PvE: 지금 라운드 적군이 전멸했고 다음 라운드가 있으면 넘어가고 true */
+  pveTryNextWave: () => boolean;
+  /** PvE: 스킬 시전 순간 (혹한의 기운·숨결 부여) */
+  pveOnSkillCast: (caster: UnitState, skill: CompiledSkillSpec) => void;
+  /** PvE: 결과 요약 (라운드별·영웅별 누적 피해) */
+  pveBuildResult: () => PveResult | undefined;
+}
+
+export interface PveState {
+  config: PveBattleConfig;
+  /** 지금 라운드 (1부터) */
+  round: number;
+  /** 라운드마다: 시작 턴, 클리어 턴, 그 라운드 시작 때 영웅별 누적 가한 피해 */
+  rounds: Array<{ round: number; startTurn: number; clearedTurn?: number; startDealt: Record<string, number>; endDealt?: Record<string, number> }>;
 }

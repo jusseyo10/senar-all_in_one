@@ -1,6 +1,7 @@
 // 전투 엔진 (D 3단계): 스킬 op 처리기 — 아군 지원·자원·효과(mod) 쪽. 표는 skillOpTable.ts
 // 처리기마다 (r: 이번 스킬 실행 상태) 를 받아 r.microSpecs 에 실행 단계를 넣는다. 내용은 옮기기 전과 같음.
 import { computeHealValue, computeShieldValue, computeUnitCombatSnapshot } from "../formulas";
+import { pveFloorHp } from "../pve/pveRules";
 import type { SkillOpRun } from "./skillOpRun";
 
 /** revive: -부활 (죽은 아군 부활) */
@@ -380,7 +381,7 @@ export function opHpConversion(r: SkillOpRun): void {
                 ct.permanentMods.some((m) => m.stat === conv.requireTargetStat);
               if (!hasReq) continue;
             }
-            const convertedHp = Math.max(1, Math.floor(ct.maxHp * (conv.targetPct / 100)));
+            const convertedHp = Math.max(1, Math.floor(ct.maxHp * (conv.targetPct / 100)), pveFloorHp(ct)); // PvE HP 하한 밑으로는 전환 X
             if (ct.hp > convertedHp) {
               const prevHp = ct.hp;
               ct.hp = convertedHp;

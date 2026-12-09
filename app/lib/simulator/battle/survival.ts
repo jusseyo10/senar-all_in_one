@@ -240,6 +240,13 @@ export function installSurvival(ctx: BattleContext): void {
     immortalityEnd = false
   ) => {
     if (!target.alive) return;
+    // PvE 공성전 3라운드 적군: HP 하한이 있으면 즉사·불사 해제 등으로도 죽지 않고 하한에서 멈춤
+    const pveFloor = target.spec.pve?.hpFloorRatio;
+    if (pveFloor) {
+      target.hp = Math.min(target.hp, Math.max(1, Math.ceil(target.maxHp * pveFloor)));
+      ctx.pushLog("survival", `${target.spec.name} 생명력 하한`, `${reasonDetail} → 최대 생명력 ${Math.round(pveFloor * 100)}%에서 멈춤 (사망 없음)`, target);
+      return;
+    }
     // 불사가 버프 제거·만료로 풀려 사망 → 아직 불굴이 남아 있으면 사망 후 불굴로 부활 (사용자 2026-12-06)
     if (
       target.spec.survival.indomitable &&

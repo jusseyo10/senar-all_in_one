@@ -3,6 +3,7 @@
 import { computeSingleHitDamage, computeUnitCombatSnapshot } from "../formulas";
 import { getPreHitConditionalMult } from "../heroHooks";
 import { evalBonusDamage } from "../bonusDamage";
+import { pveCritBoost, pveHitMult } from "../pve/pveRules";
 import type { DamageBreakdown, FifoModifier, UnitState } from "../simTypes";
 import { applyModGroup, type SkillBodyRun } from "./skillBodyRun";
 
@@ -35,6 +36,9 @@ export function stepDamage(r: SkillBodyRun): void {
         const hitIsMiss = !isSingleTargetSkill && targetHadCamouflage;
         const defSnap = computeUnitCombatSnapshot(target);
         const hookCond = getPreHitConditionalMult(caster, target, skill, orderedEnemyTargets.length);
+        // PvE(공성전): 감쇄·광폭화·보스 대상 피해 / 혹한의 기운·숨결·제이브 반격 치명 (PVP 는 배수 1·변화 없음)
+        hookCond.condMult *= pveHitMult(caster, target, skill);
+        const pveCrit = pveCritBoost(caster, skill, reasonTag === "counter");
         const bonus = evalBonusDamage(caster, target, skill, h, ctx.units);
 
         let rawHitDmg = 0;
@@ -71,7 +75,7 @@ export function stepDamage(r: SkillBodyRun): void {
           const single = computeSingleHitDamage({
             attacker: caster,
             defender: target,
-            atkSnap: casterSnap,
+            atkSnap: pveCrit.critDmgAdd ? { ...casterSnap, critDamage: casterSnap.critDamage + pveCrit.critDmgAdd } : casterSnap,
             defSnap,
             rng: ctx.rng,
             atkCoeff: (skill.atkCoeffPerHit + hookCond.extraAtkCoeff + bonus.extraAtkCoeff) * powerScale,
@@ -84,7 +88,7 @@ export function stepDamage(r: SkillBodyRun): void {
             skillDefIgnorePct: skill.ignoreDefensePct + hookCond.extraIgnoreDefPct,
             condMult: hookCond.condMult,
             isPenetrate: hookCond.forcePenetrate,
-            isGuaranteedCrit: skill.isGuaranteedCrit,
+            isGuaranteedCrit: skill.isGuaranteedCrit || pveCrit.forceCrit,
             isGuaranteedWeak: skill.isGuaranteedWeak,
             weakRolled: actionIsWeak,
             isExecution: skill.isExecution,
@@ -264,7 +268,7 @@ export function stepDamage(r: SkillBodyRun): void {
           const prevEtDeath = prevDeathCountMap.get(et.spec.unitId) ?? et.deathCount;
           const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
           const atkLim = Math.floor(casterSnap.atk * (ex.atkCapPct / 100));
-          if (et.hp <= hpLim && et.hp <= atkLim) {
+          if (et.hp <= hpLim && et.hp <= atkLim && !et.spec.pve?.executeImmune) {
             const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true) // 처형: 남은 보호막+HP 만큼 (예전 +999999 는 받은 피해 숫자에 섞여 바꿈, 2026-12-09);
             effectNotes.push({
               kind: "survival",
