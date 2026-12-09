@@ -219,6 +219,8 @@ export interface WatchRuntime extends HookRuntime {
   getTurn: () => number;
   /** 지금 턴 번호: 스킬 턴·기본 공격 턴마다 +1 (getTurn 은 스킬 턴과 첫 기본 공격 턴이 같은 번호라 따로) */
   getPhase?: () => number;
+  /** '라운드당 N회' 의 라운드 번호 (PvE 공성전 1R·2R·3R, PVP 는 늘 1). 없으면 getTurn */
+  getRound?: () => number;
   dispelAllyDebuffs: (target: UnitState, count: number) => number;
 }
 
@@ -383,14 +385,16 @@ export function createWatchTable(rt: WatchRuntime) {
   const counterHeld = (g: CompiledWatchGroup) => isCounterGroup(g) && g.trigger !== "self_hp_below";
   const isQueued = (st: WatchState) => st.queuedLife !== undefined && st.queuedLife === st.owner.deathCount;
   /** 역할·각성 패시브·자기 상태·전투당/라운드당/턴당 횟수 확인 (라운드·턴 번호도 맞춤) */
+  /** '라운드당' 횟수의 라운드 번호 (PvE = 공성전 라운드, PVP = 1) */
+  const roundKey = () => (rt.getRound ? rt.getRound() : rt.getTurn());
   const canFire = (st: WatchState) => {
     const g = st.group;
     if (!roleOk(st)) return false;
     if (g.requireAwakeningPassive && !st.owner.awakeningPassiveActive) return false;
     if (g.selfStatus && !hasSelfStatus(st.owner, g.selfStatus)) return false;
     const turn = rt.getTurn();
-    if (st.roundIdx !== turn) {
-      st.roundIdx = turn;
+    if (st.roundIdx !== roundKey()) {
+      st.roundIdx = roundKey();
       st.firedRound = 0;
     }
     const phase = rt.getPhase ? rt.getPhase() : turn;
@@ -448,8 +452,8 @@ export function createWatchTable(rt: WatchRuntime) {
       if (g.requireAwakeningPassive && !st.owner.awakeningPassiveActive) continue;
       if (g.maxPerBattle && st.firedBattle >= g.maxPerBattle) continue;
       const turn = rt.getTurn();
-      if (st.roundIdx !== turn) {
-        st.roundIdx = turn;
+      if (st.roundIdx !== roundKey()) {
+        st.roundIdx = roundKey();
         st.firedRound = 0;
       }
       if (g.maxPerRound && st.firedRound >= g.maxPerRound) continue;
@@ -557,8 +561,8 @@ export function createWatchTable(rt: WatchRuntime) {
                 return;
               }
               const turn = rt.getTurn();
-              if (st.roundIdx !== turn) {
-                st.roundIdx = turn;
+              if (st.roundIdx !== roundKey()) {
+                st.roundIdx = roundKey();
                 st.firedRound = 0;
               }
               if ((g.maxPerBattle && st.firedBattle >= g.maxPerBattle) || (g.maxPerRound && st.firedRound >= g.maxPerRound)) return;

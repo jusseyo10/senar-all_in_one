@@ -209,6 +209,8 @@ export class Battle {
       ...ctx.hookRt,
       getTurn: () => ctx.turn,
       getPhase: () => ctx.phaseSeq,
+      // '라운드당 N회' = 라운드마다 (사용자 2026-12-09): PvE 는 공성전 라운드, PVP 는 한 라운드라 전투 전체 (예전 엔진 턴 기준 → 425판 결과 같음)
+      getRound: () => ctx.pve?.round ?? 1,
       dispelAllyDebuffs: ctx.dispelAllyDebuffs,
       runAtTiming: ctx.queue.runAtTiming,
     });
