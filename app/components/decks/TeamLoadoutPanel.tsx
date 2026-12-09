@@ -61,6 +61,7 @@ import {
   swapSlotHeroWithReserve,
   swapTeamPetWithReserve,
 } from "@/lib/guideCatalog";
+import { HeroPortraitImg } from "@/components/heroes/HeroIcon";
 
 interface CachedHeroForm {
   form: string;
@@ -748,11 +749,7 @@ export default function TeamLoadoutPanel({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
                         {hero.image_path && (
-                          <img
-                            src={hero.image_path}
-                            alt={hero.name}
-                            className="w-9 h-9 rounded-lg object-cover object-top border border-amber-300/60 shrink-0"
-                          />
+                          <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt={hero.name} className="w-9 h-9 rounded-lg object-cover border border-amber-300/60 shrink-0" />
                         )}
                         <div className="min-w-0">
                           <div className="text-sm font-bold truncate flex items-center gap-1.5">
@@ -933,11 +930,7 @@ export default function TeamLoadoutPanel({
                             >
                               <ArrowLeftRight className="w-3 h-3 text-amber-300" />
                               {rMeta.image_path && (
-                                <img
-                                  src={rMeta.image_path}
-                                  alt={rMeta.name}
-                                  className="w-4 h-4 rounded-full object-cover object-top"
-                                />
+                                <HeroPortraitImg heroId={rMeta.id} fallback={rMeta.image_path} alt={rMeta.name} className="w-4 h-4 rounded-full object-cover" />
                               )}
                               <span>{rMeta.name}</span>
                             </button>
@@ -1054,11 +1047,7 @@ export default function TeamLoadoutPanel({
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
                     <div className="flex items-center gap-2.5 min-w-0">
                       {hero.image_path && (
-                        <img
-                          src={hero.image_path}
-                          alt={hero.name}
-                          className="w-11 h-11 rounded-xl object-cover object-top border border-slate-300 shrink-0"
-                        />
+                        <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt={hero.name} className="w-11 h-11 rounded-xl object-cover border border-slate-300 shrink-0" />
                       )}
                       <div className="min-w-0">
                         <div className="text-sm font-black text-slate-900 truncate flex items-center gap-1.5">
@@ -1161,11 +1150,7 @@ export default function TeamLoadoutPanel({
                                   className="inline-flex items-center gap-1 pl-1 pr-1 py-0.5 rounded-lg bg-white border border-indigo-200/90 shadow-2xs text-[10px]"
                                 >
                                   {rMeta.image_path && (
-                                    <img
-                                      src={rMeta.image_path}
-                                      alt={rMeta.name}
-                                      className="w-5 h-5 rounded-md object-cover object-top shrink-0"
-                                    />
+                                    <HeroPortraitImg heroId={rMeta.id} fallback={rMeta.image_path} alt={rMeta.name} className="w-5 h-5 rounded-md object-cover shrink-0" />
                                   )}
                                   <div className="leading-tight pr-0.5">
                                     <div className="font-black text-slate-800 flex items-center gap-1">
@@ -1260,11 +1245,7 @@ export default function TeamLoadoutPanel({
                                     className="flex flex-col items-center p-1 rounded-lg bg-white/10 hover:bg-indigo-500/40 border border-white/10 text-center transition"
                                   >
                                     {cand.image_path ? (
-                                      <img
-                                        src={cand.image_path}
-                                        alt={cand.name}
-                                        className="w-9 h-9 rounded-md object-cover object-top"
-                                      />
+                                      <HeroPortraitImg heroId={cand.id} fallback={cand.image_path} alt={cand.name} className="w-9 h-9 rounded-md object-cover" />
                                     ) : (
                                       <div className="w-9 h-9 rounded-md bg-slate-700 grid place-items-center text-[10px]">
                                         {cand.name.slice(0, 2)}

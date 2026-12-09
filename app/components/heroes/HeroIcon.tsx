@@ -52,6 +52,45 @@ export function useHeroPortraits(): PortraitMap | null {
   return p;
 }
 
+/**
+ * 영웅 id(·형태 id)로 도감 크롭 초상화 경로를 고름. 크롭이 없으면 fallback(원본 그림).
+ * 원본 512px 그림은 전신이라 작은 칸에 그대로 넣으면 이브·바엘처럼 얼굴 위주 그림과 크기가 안 맞음 → 항상 이걸 거쳐서 씀.
+ */
+export function heroPortraitSrc(
+  portraits: PortraitMap | null,
+  heroId: string | null | undefined,
+  fallback?: string | null,
+  formId?: string | null
+): string {
+  if (portraits && formId && portraits.form[formId]) return portraits.form[formId];
+  if (portraits && heroId && portraits.hero[heroId]) return portraits.hero[heroId];
+  // 표를 아직 못 받았으면 원본 대신 잠깐 비워 둠(원본 → 크롭으로 튀는 것 방지)
+  if (!portraits) return "";
+  return fallback || "";
+}
+
+/** 도감과 같은 크롭 초상화 <img>. 덱 편성·효과 사전 등 작은 영웅 칸용 */
+export function HeroPortraitImg({
+  heroId,
+  formId,
+  fallback,
+  alt,
+  className,
+  draggable,
+}: {
+  heroId: string | null | undefined;
+  formId?: string | null;
+  fallback?: string | null;
+  alt?: string;
+  className?: string;
+  draggable?: boolean;
+}) {
+  const portraits = useHeroPortraits();
+  const src = heroPortraitSrc(portraits, heroId, fallback, formId);
+  if (!src) return <span className={className} />;
+  return <img src={src} alt={alt ?? ""} className={className} draggable={draggable} />;
+}
+
 export interface HeroIconProps {
   name: string;
   role: string;

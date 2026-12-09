@@ -42,6 +42,7 @@ import {
   sortHeroesOfficial,
 } from "@/lib/guideCatalog";
 import type { HeroGearPresetsByHero } from "@/app/api/heroes/gear-presets/route";
+import { HeroPortraitImg } from "@/components/heroes/HeroIcon";
 
 interface DeckRecord {
   id: string;
@@ -937,11 +938,7 @@ export default function DecksWorkspace({
                                   className={`relative w-8 h-8 rounded-lg border overflow-hidden shrink-0 ${rs.cardBg} ${rs.border}`}
                                 >
                                   {hm.image_path ? (
-                                    <img
-                                      src={hm.image_path}
-                                      alt={hm.name}
-                                      className="w-full h-full object-cover object-top"
-                                    />
+                                    <HeroPortraitImg heroId={hm.id} fallback={hm.image_path} alt={hm.name} className="w-full h-full object-cover" />
                                   ) : (
                                     <span className="w-full h-full grid place-items-center text-[9px] font-black text-white">
                                       {hm.name.slice(0, 2)}
@@ -1021,11 +1018,7 @@ export default function DecksWorkspace({
                                           className={`relative w-6 h-6 rounded-md border overflow-hidden shrink-0 ${rs.cardBg} ${rs.border}`}
                                         >
                                           {hm.image_path ? (
-                                            <img
-                                              src={hm.image_path}
-                                              alt={hm.name}
-                                              className="w-full h-full object-cover object-top"
-                                            />
+                                            <HeroPortraitImg heroId={hm.id} fallback={hm.image_path} alt={hm.name} className="w-full h-full object-cover" />
                                           ) : (
                                             <span className="w-full h-full grid place-items-center text-[8px] font-black text-white">
                                               {hm.name.slice(0, 2)}
@@ -1549,12 +1542,7 @@ export default function DecksWorkspace({
                             }`}
                           >
                             {h.image_path ? (
-                              <img
-                                src={h.image_path}
-                                alt={h.name}
-                                draggable={false}
-                                className="w-full h-[96px] object-cover object-top pointer-events-none"
-                              />
+                              <HeroPortraitImg heroId={h.id} fallback={h.image_path} alt={h.name} draggable={false} className="w-full h-[96px] object-cover pointer-events-none" />
                             ) : (
                               <div className="w-full h-[96px] grid place-items-center text-xs font-bold text-white">
                                 {h.name.slice(0, 3)}
@@ -1812,11 +1800,7 @@ export default function DecksWorkspace({
                             <div className="flex flex-col items-center gap-1">
                               <div className="w-16 h-16 rounded-full border-2 border-[#b9a06a] overflow-hidden bg-slate-800 shadow">
                                 {hero.image_path ? (
-                                  <img
-                                    src={hero.image_path}
-                                    alt={hero.name}
-                                    className="w-full h-full object-cover object-top"
-                                  />
+                                  <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt={hero.name} className="w-full h-full object-cover" />
                                 ) : (
                                   <div className="w-full h-full grid place-items-center text-xs font-bold text-white">
                                     {hero.name.slice(0, 2)}
