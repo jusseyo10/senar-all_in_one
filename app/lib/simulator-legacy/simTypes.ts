@@ -640,6 +640,7 @@ export interface DamageBreakdown {
   linkSharedDamage?: number;
   shieldAbsorbed: number;
   finalHpLoss: number;
+  receivedDamage: number;
   survivalTriggered?: string;
 }
 

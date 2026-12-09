@@ -352,7 +352,7 @@ export function applyModGroup(
 /** 행동 로그 한 줄 + 이번 행동 상자 닫기 (바깥 값 되돌림) */
 export function finishSkillBody(r: SkillBodyRun): void {
   const { ctx, caster, skill, reasonTag, overrideLabel, targets, breakdowns, effectNotes, prevEffectNotes, prevStackQueue, prevCounterExtras, prevHitTrack, endTransfer } = r;
-  const totalDmg = breakdowns.reduce((s, b) => s + b.finalHpLoss + b.shieldAbsorbed, 0);
+  const totalDmg = breakdowns.reduce((s, b) => s + b.receivedDamage, 0);
   const kindLog: BattleEventLog["kind"] =
     reasonTag === "chain"
       ? "chain"

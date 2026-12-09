@@ -542,7 +542,7 @@ function BattleStage25DInner({
       .filter((p) => p.unitId === u.unitId)
       .map((p) => {
         const b = p.breakdown;
-        const dmgVal = b.finalHpLoss + (b.shieldAbsorbed ?? 0) || b.rawDamage || 0;
+        const dmgVal = (b.receivedDamage ?? b.finalHpLoss + (b.shieldAbsorbed ?? 0)) || b.rawDamage || 0; // 받은 피해(초과분 포함)
         return {
           id: p.id,
           amount: dmgVal,

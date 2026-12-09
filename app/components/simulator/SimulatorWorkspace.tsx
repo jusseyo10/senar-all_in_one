@@ -2634,8 +2634,13 @@ export default function SimulatorWorkspace({
 
                           <div className="text-right font-mono">
                             <div className="font-bold text-rose-700">
-                              실피해 {bd.finalHpLoss.toLocaleString()}
+                              받은 피해 {(bd.receivedDamage ?? bd.finalHpLoss + bd.shieldAbsorbed).toLocaleString()}
                             </div>
+                            {(bd.receivedDamage ?? 0) > bd.finalHpLoss + bd.shieldAbsorbed && (
+                              <div className="text-[11px] text-slate-500">
+                                실제 HP 감소 {bd.finalHpLoss.toLocaleString()} (초과 {(bd.receivedDamage - bd.finalHpLoss - bd.shieldAbsorbed).toLocaleString()})
+                              </div>
+                            )}
                             {(bd.shieldAbsorbed > 0 || bd.linkSharedDamage) && (
                               <div className="text-[11px] text-slate-500">
                                 {bd.shieldAbsorbed > 0 ? `보호막 ${bd.shieldAbsorbed} ` : ""}

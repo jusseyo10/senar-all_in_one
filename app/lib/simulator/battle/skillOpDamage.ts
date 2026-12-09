@@ -50,7 +50,7 @@ export function opDamage(r: SkillOpRun): void {
 
             let rawHitDmg = 0;
             let singleMiss = hitIsMiss;
-            let baseBd: Omit<DamageBreakdown, "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered">;
+            let baseBd: Omit<DamageBreakdown, "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered">;
 
             if (isSkillFixed) {
               singleMiss = false; // 고정 피해 = 빗나감 불가 (인게임 도움말)
@@ -224,7 +224,7 @@ export function opDamage(r: SkillOpRun): void {
               const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
               const atkLim = Math.floor(r.casterSnap.atk * (ex.atkCapPct / 100));
               if (et.hp <= hpLim && et.hp <= atkLim) {
-                const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
+                const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true) // 처형: 남은 보호막+HP 만큼 (예전 +999999 는 받은 피해 숫자에 섞여 바꿈, 2026-12-09);
                 notes.push({
                   kind: "survival",
                   text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}`,
@@ -250,7 +250,7 @@ export function opDamage(r: SkillOpRun): void {
           for (const m of caster.fifoMods) if (m.stat === "confusion") m.value -= skill.hits;
           caster.fifoMods = caster.fifoMods.filter((m) => !(m.stat === "confusion" && m.value <= 0));
         }
-        const totalDmg = breakdowns.reduce((s, b) => s + b.finalHpLoss + b.shieldAbsorbed, 0);
+        const totalDmg = breakdowns.reduce((s, b) => s + b.receivedDamage, 0);
         ctx.pushLog(
           kindLog,
           `${baseTitle} -데미지`,
@@ -356,7 +356,7 @@ export function opRowSplashDamage(r: SkillOpRun): void {
             if (!et.alive) continue;
             const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
             if (et.hp <= hpLim && et.hp <= atkLim) {
-              const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
+              const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true) // 처형: 남은 보호막+HP 만큼 (예전 +999999 는 받은 피해 숫자에 섞여 바꿈, 2026-12-09);
               notes.push({ kind: "survival", text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}` });
             }
           }
@@ -367,7 +367,7 @@ export function opRowSplashDamage(r: SkillOpRun): void {
             splashKilled.add(t.spec.unitId);
           }
         }
-        const totalDmg = breakdowns.reduce((sum, b) => sum + b.finalHpLoss + b.shieldAbsorbed, 0);
+        const totalDmg = breakdowns.reduce((sum, b) => sum + b.receivedDamage, 0);
         ctx.pushLog(
           "skill",
           `${baseTitle} -데미지 (같은 열)`,

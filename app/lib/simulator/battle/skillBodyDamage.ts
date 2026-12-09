@@ -41,7 +41,7 @@ export function stepDamage(r: SkillBodyRun): void {
         let singleMiss = false;
         let baseBd: Omit<
           DamageBreakdown,
-          "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "survivalTriggered"
+          "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered"
         >;
 
         if (isSkillFixed) {
@@ -265,7 +265,7 @@ export function stepDamage(r: SkillBodyRun): void {
           const hpLim = Math.floor(et.maxHp * (ex.hpPct / 100));
           const atkLim = Math.floor(casterSnap.atk * (ex.atkCapPct / 100));
           if (et.hp <= hpLim && et.hp <= atkLim) {
-            const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + 999999, true, true);
+            const exRes = ctx.applyDirectSingleHpDamage(caster, et, et.hp + et.shield, true, true) // 처형: 남은 보호막+HP 만큼 (예전 +999999 는 받은 피해 숫자에 섞여 바꿈, 2026-12-09);
             effectNotes.push({
               kind: "survival",
               text: `[즉시 처형] ${et.spec.name}: 잔여 HP ≤ ${ex.hpPct}% & ≤ 시전자 공 ${ex.atkCapPct}% → ${exRes.survivalTriggered || "처형 사망"}`,

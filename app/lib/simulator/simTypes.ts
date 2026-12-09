@@ -639,7 +639,10 @@ export interface DamageBreakdown {
   rawDamage: number;
   linkSharedDamage?: number;
   shieldAbsorbed: number;
+  /** 실제로 깎인 HP (초과분 제외). 흡혈 등 회복 계산용 */
   finalHpLoss: number;
+  /** 받은 피해 = 보호막 흡수 + HP 피해, 남은 HP 를 넘는 초과분 포함 (사용자 2026-12-09). 표시·합계·통계·PVE 점수 기준 */
+  receivedDamage: number;
   survivalTriggered?: string;
 }
 
