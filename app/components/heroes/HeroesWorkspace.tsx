@@ -26,6 +26,7 @@ import SkillCardDisplay, { GlossaryDictItem } from "@/components/decks/SkillCard
 import HeroStatTable from "@/components/heroes/HeroStatTable";
 import SkillMicroOpsPanel from "@/components/heroes/SkillMicroOpsPanel";
 import type { HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
+import { HeroPortraitImg } from "@/components/heroes/HeroIcon";
 
 export interface HeroListItem {
   id: string;
@@ -531,11 +532,7 @@ export default function HeroesWorkspace({
               >
                 {h.image_path ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={h.image_path}
-                    alt={h.name}
-                    className="w-10 h-10 rounded-lg object-cover bg-slate-100 border border-slate-200 shrink-0"
-                  />
+                  <HeroPortraitImg heroId={h.id} fallback={h.image_path} alt={h.name} className="w-10 h-10 rounded-lg object-cover bg-slate-100 border border-slate-200 shrink-0" />
                 ) : (
                   <div className="w-10 h-10 rounded-lg bg-slate-200 grid place-items-center text-xs font-bold text-slate-600 shrink-0">
                     {h.name.slice(0, 2)}
@@ -575,11 +572,7 @@ export default function HeroesWorkspace({
                 <div className="flex items-center gap-4">
                   {detailHero.image_path ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={detailHero.image_path}
-                      alt={detailHero.name}
-                      className="w-16 h-16 rounded-xl object-cover border border-slate-200 bg-slate-100"
-                    />
+                    <HeroPortraitImg heroId={detailHero.id} fallback={detailHero.image_path} alt={detailHero.name} className="w-16 h-16 rounded-xl object-cover border border-slate-200 bg-slate-100" />
                   ) : (
                     <div className="w-16 h-16 rounded-xl bg-slate-200 grid place-items-center font-extrabold text-slate-600">
                       {detailHero.name}
