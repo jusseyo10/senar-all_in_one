@@ -304,6 +304,8 @@ export function installDamage(ctx: BattleContext): void {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -315,6 +317,8 @@ export function installDamage(ctx: BattleContext): void {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -409,6 +413,8 @@ export function installDamage(ctx: BattleContext): void {
     if (!baseBreakdown) return null;
     return {
       ...baseBreakdown,
+      attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+      defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
       linkSharedDamage: linkShared > 0 ? linkShared : undefined,
       shieldAbsorbed: res.shieldAbsorbed,
       finalHpLoss: res.hpLoss,

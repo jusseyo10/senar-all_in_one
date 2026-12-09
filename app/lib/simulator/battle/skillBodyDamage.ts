@@ -53,7 +53,9 @@ export function stepDamage(r: SkillBodyRun): void {
           // 고정 피해 = 빗나감 불가 (인게임 도움말)
           singleMiss = false;
           baseBd = {
+            attackerUnitId: caster.spec.unitId,
             attackerName: caster.spec.name,
+            defenderUnitId: target.spec.unitId,
             defenderName: target.spec.name,
             atk: casterSnap.atk,
             def: defSnap.def,

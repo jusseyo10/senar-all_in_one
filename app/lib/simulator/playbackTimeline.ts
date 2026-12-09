@@ -220,6 +220,7 @@ function extractSkillName(log: BattleEventLog): string | undefined {
 }
 
 function extractUnitIdFromLog(log: BattleEventLog): string | undefined {
+  if (log.actorUnitId) return log.actorUnitId;
   if (!log.actorName) return undefined;
   const matched = log.snapshot.find(
     (u) => u.name === log.actorName && (!log.actorSide || u.side === log.actorSide),
@@ -229,11 +230,13 @@ function extractUnitIdFromLog(log: BattleEventLog): string | undefined {
 
 function parseDotHotPopup(log: BattleEventLog, ageSec: number): DotHotPopup | null {
   if (log.kind !== "dot" && log.kind !== "hot") return null;
-  const target = log.snapshot.find(
-    (u) =>
-      (!log.actorSide || u.side === log.actorSide) &&
-      (log.actorName ? u.name === log.actorName : log.title.includes(u.name)),
-  );
+  const target =
+    (log.actorUnitId ? log.snapshot.find((u) => u.unitId === log.actorUnitId) : undefined) ??
+    log.snapshot.find(
+      (u) =>
+        (!log.actorSide || u.side === log.actorSide) &&
+        (log.actorName ? u.name === log.actorName : log.title.includes(u.name)),
+    );
   if (!target) return null;
   const numMatch = log.detail.match(/(\d[\d,]*)/);
   const amountNum = numMatch ? Number(numMatch[1].replace(/,/g, "")) : undefined;
@@ -282,6 +285,7 @@ function computeImpactStartSec(seg: TimelineSegment): number {
 
 function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
   if (log.kind !== "death") return false;
+  if (log.actorUnitId) return log.actorUnitId === u.unitId;
   if (log.actorSide && log.actorSide !== u.side) return false;
   if (log.actorName) return log.actorName === u.name;
   return log.title.includes(u.name);
@@ -1070,7 +1074,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     if (s.log.breakdowns && s.log.breakdowns.length > 0) {
       const byUnit = new Map<string, DamageBreakdown[]>();
       for (const bd of s.log.breakdowns) {
-        const uid = resolveDefenderUnitId(s.log, bd.defenderName);
+        const uid = bd.defenderUnitId ?? resolveDefenderUnitId(s.log, bd.defenderName);
         if (!uid) continue;
         const list = byUnit.get(uid);
         if (list) list.push(bd);

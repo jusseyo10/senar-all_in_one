@@ -60,7 +60,9 @@ export function opDamage(r: SkillOpRun): void {
               singleMiss = false; // 고정 피해 = 빗나감 불가 (인게임 도움말)
               rawHitDmg = Math.max(0, Math.floor((skill.fixedDamagePerHit ?? 0) * powerScale));
               baseBd = {
+                attackerUnitId: caster.spec.unitId,
                 attackerName: caster.spec.name,
+                defenderUnitId: target.spec.unitId,
                 defenderName: target.spec.name,
                 atk: r.casterSnap.atk,
                 def: defSnap.def,

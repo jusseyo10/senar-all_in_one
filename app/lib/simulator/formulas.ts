@@ -467,7 +467,9 @@ export function computeSingleHitDamage(params: {
     isBlock,
     isMiss: forcedMiss,
     breakdown: {
+      attackerUnitId: attacker.spec.unitId,
       attackerName: attacker.spec.name,
+      defenderUnitId: defender.spec.unitId,
       defenderName: defender.spec.name,
       atk: atkSnap.atk,
       def: defSnap.def,

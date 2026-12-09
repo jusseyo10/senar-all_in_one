@@ -680,7 +680,9 @@ export interface UnitState {
 }
 
 export interface DamageBreakdown {
+  attackerUnitId?: string;
   attackerName: string;
+  defenderUnitId?: string;
   defenderName: string;
   atk: number;
   def: number;
@@ -843,6 +845,7 @@ export interface BattleEventLog {
     | "passive_proc"
     | "reserve_cancel"
     | "end";
+  actorUnitId?: string;
   actorSide?: SimSide;
   actorName?: string;
   title: string;

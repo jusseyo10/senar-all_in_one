@@ -84,6 +84,7 @@ export function installLog(ctx: BattleContext): void {
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : ctx.queue.activeQueuePhase,
       queueSource: kind === "init" || kind === "end" || kind === "turn_start" ? "stage0" : ctx.queue.activeQueueSource,
       kind,
+      actorUnitId: actor?.spec.unitId,
       actorSide: actor?.spec.side,
       actorName: actor?.spec.name,
       title,
