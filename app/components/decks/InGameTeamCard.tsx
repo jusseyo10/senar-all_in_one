@@ -303,8 +303,11 @@ export default function InGameTeamCard({
           className={`relative ${tileSize} rounded-xl border-2 transition flex flex-col items-center justify-center overflow-hidden ${
             isDropTarget
               ? `border-cyan-300 ring-2 ring-cyan-300/90 shadow-[0_0_16px_rgba(34,211,238,0.75)] scale-[1.06] ${rarityStyle?.cardBg || "bg-slate-800"}`
-              : isSelected && !ingameFrame
-              ? `border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] scale-[1.03] ${rarityStyle?.cardBg || "bg-slate-900"}`
+              : isSelected
+              ? ingameFrame
+                ? // 인게임: 칸 자체 테두리만 금빛 강조 (사용자 2026-12-09 09:22Z)
+                  `border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] ${hero ? rarityStyle?.cardBg || "bg-slate-900" : "bg-[#9aa3c4]/15"}`
+                : `border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] scale-[1.03] ${rarityStyle?.cardBg || "bg-slate-900"}`
               : hero
               ? isDup
                 ? `border-red-400 ${rarityStyle?.cardBg || "bg-slate-900"}`
@@ -374,18 +377,6 @@ export default function InGameTeamCard({
           )}
         </button>
 
-        {/* 인게임: 선택 칸 금빛 테두리 = Atl_TeamDeck_01_Sprite_27 (9분할) */}
-        {ingameFrame && isSelected && (
-          <div
-            aria-hidden="true"
-            className="absolute -inset-[7px] pointer-events-none z-[5]"
-            style={{
-              borderStyle: "solid",
-              borderWidth: 9,
-              borderImage: 'url("/sim-ui/Atl_TeamDeck_01_Sprite_27.png") 40 / 9px / 0 stretch',
-            }}
-          />
-        )}
 
         {hero && onOpenHeroInfo && (
           <button
@@ -543,7 +534,9 @@ export default function InGameTeamCard({
                 if (!readOnly) onSelectPetSlot?.();
               }}
               className={`relative ${petBoxSize} rounded-xl border-2 overflow-hidden flex flex-col items-center justify-center text-center transition ${
-                isActive && isPetSelected && !ingameFrame
+                isActive && isPetSelected && ingameFrame
+                  ? `border-[#f3d27a] shadow-[0_0_10px_rgba(243,210,122,0.8)] ${matchedPet ? "bg-gradient-to-b from-amber-300 via-amber-500 to-orange-700" : "bg-[#9aa3c4]/15"}`
+                  : isActive && isPetSelected
                   ? "border-amber-300 ring-2 ring-amber-300/80 shadow-[0_0_14px_rgba(251,191,36,0.7)] bg-slate-900"
                   : matchedPet
                   ? matchedPet.rarity === "전설"
@@ -591,18 +584,6 @@ export default function InGameTeamCard({
               )}
             </button>
 
-            {/* 인게임: 선택된 펫 칸도 바깥 금빛 테두리 하나만 */}
-            {ingameFrame && isActive && isPetSelected && (
-              <div
-                aria-hidden="true"
-                className="absolute -inset-[7px] pointer-events-none z-[5]"
-                style={{
-                  borderStyle: "solid",
-                  borderWidth: 9,
-                  borderImage: 'url("/sim-ui/Atl_TeamDeck_01_Sprite_27.png") 40 / 9px / 0 stretch',
-                }}
-              />
-            )}
             {!readOnly && matchedPet && (
               <button
                 type="button"
