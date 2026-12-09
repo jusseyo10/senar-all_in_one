@@ -1,0 +1,149 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+
+/**
+ * 도감(백과사전)과 같은 영웅 아이콘: 크롭 초상화 + 등급 반짝이 + 역할형 아이콘 + 초월 pill.
+ * 모양은 components/encyclopedia/encyclopediaEngine.ts 의 cardHTML · encyclopedia.css(.ph/.spk/.glow/.role/.tr) 와 같게 맞춤.
+ */
+
+const A = "/encyclopedia/assets/";
+export const HERO_ROLE_ICONS: Record<string, string> = {
+  공격형: A + "role-attack.webp",
+  만능형: A + "role-universal.webp",
+  마법형: A + "role-magic.webp",
+  지원형: A + "role-support.webp",
+  방어형: A + "role-defense.webp",
+};
+
+interface PortraitMap {
+  hero: Record<string, string>;
+  form: Record<string, string>;
+}
+
+let portraitCache: PortraitMap | null = null;
+let portraitPromise: Promise<PortraitMap> | null = null;
+
+function loadPortraits(): Promise<PortraitMap> {
+  if (portraitCache) return Promise.resolve(portraitCache);
+  if (!portraitPromise) {
+    portraitPromise = fetch("/encyclopedia/portraits.json")
+      .then((r): Promise<Partial<PortraitMap>> | Partial<PortraitMap> => (r.ok ? r.json() : { hero: {}, form: {} }))
+      .catch((): Partial<PortraitMap> => ({ hero: {}, form: {} }))
+      .then((d: Partial<PortraitMap>) => {
+        portraitCache = { hero: d.hero || {}, form: d.form || {} };
+        return portraitCache;
+      });
+  }
+  return portraitPromise;
+}
+
+/** 도감용 크롭 초상화 표 (/encyclopedia/portraits.json). 처음엔 null. */
+export function useHeroPortraits(): PortraitMap | null {
+  const [p, setP] = useState<PortraitMap | null>(portraitCache);
+  useEffect(() => {
+    if (portraitCache) return;
+    let alive = true;
+    loadPortraits().then((d) => alive && setP(d));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return p;
+}
+
+export interface HeroIconProps {
+  name: string;
+  role: string;
+  rarityLabel: string;
+  /** 크롭 초상화(없으면 원본 그림) */
+  img: string;
+  /** 초월 수 (undefined 면 pill 숨김) */
+  transcendence?: number;
+  /** 각성 형태면 보라 pill, 아니면 노랑 pill */
+  awakened?: boolean;
+  className?: string;
+}
+
+export default function HeroIcon({ name, role, rarityLabel, img, transcendence, awakened, className }: HeroIconProps) {
+  const sp =
+    rarityLabel === "구세나"
+      ? { img: A + "sparkle-legend.png", g: "rgba(175,120,255,.62)" }
+      : rarityLabel === "전설 스페셜"
+        ? { img: A + "sparkle-special.webp", g: "rgba(255,160,90,.55)" }
+        : null;
+  const roleIcon = HERO_ROLE_ICONS[role];
+  const spkMask = "radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)";
+  return (
+    <div
+      className={`relative aspect-square overflow-hidden ${className ?? ""}`}
+      style={{ background: "linear-gradient(160deg,#eef2f7,#dfe6ee)" }}
+    >
+      {img ? (
+        <img src={img} alt={name} draggable={false} className="absolute inset-0 w-full h-full object-cover" />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-slate-500">
+          {name.slice(0, 3)}
+        </div>
+      )}
+      {sp && (
+        <>
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{
+              background: `radial-gradient(circle at 92% 7%,${sp.g} 0%,transparent 24%)`,
+              mixBlendMode: "screen",
+              opacity: 0.7,
+            }}
+          />
+          <img
+            src={sp.img}
+            alt=""
+            draggable={false}
+            className="absolute pointer-events-none"
+            style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: spkMask, maskImage: spkMask }}
+          />
+        </>
+      )}
+      {roleIcon && (
+        <img
+          src={roleIcon}
+          alt={role}
+          title={role}
+          draggable={false}
+          className="absolute pointer-events-none"
+          style={{ left: "4%", bottom: "4%", width: "24%" }}
+        />
+      )}
+      {transcendence !== undefined && (
+        <div
+          className="absolute font-black"
+          style={{
+            right: "5%",
+            bottom: "5%",
+            height: 20,
+            padding: "0 7px",
+            borderRadius: 10,
+            fontSize: 12,
+            lineHeight: "20px",
+            letterSpacing: 0.3,
+            boxShadow: "0 0 0 1px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.45)",
+            ...(awakened
+              ? {
+                  background: "linear-gradient(#d4b0ff,#a674f6 55%,#8550e0)",
+                  color: "#fff",
+                  textShadow: "0 1px 2px rgba(60,10,120,.8)",
+                }
+              : {
+                  background: "linear-gradient(#ffe27a,#fbcd20 55%,#e9a800)",
+                  color: "#4a2c00",
+                  textShadow: "0 1px 0 rgba(255,255,255,.45)",
+                }),
+          }}
+        >
+          {transcendence}초
+        </div>
+      )}
+    </div>
+  );
+}

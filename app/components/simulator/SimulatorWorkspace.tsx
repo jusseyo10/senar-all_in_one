@@ -30,9 +30,10 @@ import {
 } from "lucide-react";
 import HeroInfoModal from "@/components/heroes/HeroInfoModal";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
-import InGameTeamCard, { getHeroRarityBg } from "@/components/decks/InGameTeamCard";
+import InGameTeamCard from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
+import HeroIcon, { useHeroPortraits } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber from "@/components/simulator/BattleTimelineScrubber";
 import SkillDetailPopover from "@/components/simulator/SkillDetailPopover";
@@ -171,6 +172,8 @@ export default function SimulatorWorkspace({
   pets: PetItem[];
 }) {
   const [simCatalog, setSimCatalog] = useState<SimCatalog | null>(null);
+  // 덱 편성 영웅 선택 카드용 도감 크롭 초상화
+  const heroPortraits = useHeroPortraits();
   const [savedDecks, setSavedDecks] = useState<RawDeckRow[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState<boolean>(true);
   const [catalogError, setCatalogError] = useState<string>("");
@@ -1031,7 +1034,14 @@ export default function SimulatorWorkspace({
 
   const quickAssignPets = useMemo(() => {
     const q = petAssignQuery.trim().toLowerCase();
-    return pets.filter((p) => !q || p.name.toLowerCase().includes(q));
+    // 선택 가능한 펫 = 전설 펫만, 믹·에리·더지 제외 (사용자 2026-12-09)
+    const EXCLUDED_PETS = new Set(["믹", "에리", "더지"]);
+    return pets.filter(
+      (p) =>
+        p.rarity === "전설" &&
+        !EXCLUDED_PETS.has(p.name) &&
+        (!q || p.name.toLowerCase().includes(q)),
+    );
   }, [pets, petAssignQuery]);
 
   const turnHierarchy = useMemo(() => {
@@ -2952,9 +2962,19 @@ export default function SimulatorWorkspace({
             className="flex gap-2 overflow-x-auto pb-2"
           >
             {quickAssignHeroes.map((h) => {
-              const rs = getHeroRarityBg(h.rarity_label);
               const activeTeam = activeSide === "ally" ? allyTeam : enemyTeam;
-              const isAssigned = activeTeam.slots.some((sl) => sl.heroId === h.id);
+              const assignedSlot = activeTeam.slots.find((sl) => sl.heroId === h.id);
+              const isAssigned = Boolean(assignedSlot);
+              // 편성돼 있으면 그 슬롯의 형태·초월, 아니면 넣을 때 기본값(각성 있으면 각성, 6초)
+              const defaultForm = h.forms?.some((f) => f.form === "각성") ? "각성" : h.forms?.[0]?.form || "";
+              const iconForm = assignedSlot?.form || defaultForm;
+              const iconFormId = h.forms?.find((f) => f.form === iconForm)?.id;
+              const iconImg =
+                (iconFormId && heroPortraits?.form[iconFormId]) ||
+                heroPortraits?.hero[h.id] ||
+                h.forms?.find((f) => f.form === iconForm)?.image_path ||
+                h.image_path ||
+                "";
               return (
                 <button
                   key={h.id}
@@ -2967,21 +2987,15 @@ export default function SimulatorWorkspace({
                       : "border-slate-200/80 hover:border-indigo-400"
                   }`}
                 >
-                  <div className="relative w-full h-[104px] overflow-hidden">
-                    <div className={`absolute inset-0 ${rs.cardBg} opacity-25 pointer-events-none`} aria-hidden="true" />
-                    {h.image_path ? (
-                      <img
-                        src={h.image_path}
-                        alt={h.name}
-                        className="relative w-full h-full object-cover object-top"
-                        draggable={false}
-                      />
-                    ) : (
-                      <div className="relative w-full h-full flex items-center justify-center text-xs font-bold text-slate-500">
-                        {h.name.slice(0, 3)}
-                      </div>
-                    )}
-                  </div>
+                  <HeroIcon
+                    name={h.name}
+                    role={h.role}
+                    rarityLabel={h.rarity_label}
+                    img={iconImg}
+                    transcendence={assignedSlot?.transcendence ?? 6}
+                    awakened={iconForm === "각성"}
+                    className="w-full"
+                  />
                   <div className="w-full px-1.5 py-1.5 bg-white/70 backdrop-blur-sm text-center text-[14.5px] font-bold text-slate-900 truncate border-t border-slate-200/60">
                     {h.name}
                   </div>
