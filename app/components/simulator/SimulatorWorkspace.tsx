@@ -25,7 +25,6 @@ import {
   Sparkles,
   Square,
   Swords,
-  Users,
   X,
   Zap,
 } from "lucide-react";
@@ -1109,6 +1108,7 @@ export default function SimulatorWorkspace({
   // 아래 선택 줄 탭(영웅/펫)·역할형 필터 — 인게임 하단 형태
   const [pickerTab, setPickerTab] = useState<"hero" | "pet">("hero");
   const [pickerRole, setPickerRole] = useState<string>("");
+  const [pickerFilterOpen, setPickerFilterOpen] = useState<boolean>(false);
   useEffect(() => {
     setPickerTab(isPetSelected ? "pet" : "hero");
   }, [isPetSelected]);
@@ -2978,9 +2978,24 @@ export default function SimulatorWorkspace({
         >
           {/* 도구 줄: 검색 · 필터(역할형) — 인게임 원형 버튼 */}
           <div className="flex flex-wrap items-center gap-2 px-3 pt-3 pb-2">
-            <div className="flex items-center gap-1.5 h-9 pl-1.5 pr-3 rounded-full bg-[#141824]/90 border border-[#c9b27e]/70 shadow-inner">
-              <span className="w-6 h-6 rounded-full bg-[#2b3142] border border-[#c9b27e]/80 grid place-items-center">
-                <Search className="w-3.5 h-3.5 text-[#e8d7a8]" />
+            {/* 인게임 원형 버튼: A 검색(HeroInfoMain_01_Sprite_23) · 필터(UI-Kit_01_Sprite_65) */}
+            {pickerTab === "hero" && (
+              <button
+                type="button"
+                onClick={() => setPickerFilterOpen((v) => !v)}
+                title="역할형 필터"
+                className={`w-10 h-10 rounded-full grid place-items-center border-2 transition ${
+                  pickerFilterOpen || pickerRole
+                    ? "bg-[#3a3f52] border-[#f1e2b4]"
+                    : "bg-[#1b1f2b] border-[#8c7d5c] hover:border-[#f1e2b4]"
+                }`}
+              >
+                <img src="/sim-ui/Atl_UI-Kit_01_Sprite_65.png" alt="필터" className="w-5 h-6 object-contain" />
+              </button>
+            )}
+            <div className="flex items-center gap-1.5 h-10 pl-0.5 pr-3 rounded-full bg-[#141824]/90 border-2 border-[#8c7d5c] shadow-inner">
+              <span className="w-8 h-8 rounded-full bg-[#1b1f2b] grid place-items-center">
+                <img src="/sim-ui/Atl_HeroInfoMain_01_Sprite_23.png" alt="검색" className="w-7 h-7 object-contain" />
               </span>
               {pickerTab === "hero" ? (
                 <input
@@ -3000,7 +3015,7 @@ export default function SimulatorWorkspace({
                 />
               )}
             </div>
-            {pickerTab === "hero" && (
+            {pickerTab === "hero" && (pickerFilterOpen || pickerRole) && (
               <div className="flex items-center gap-1">
                 {(["", "공격형", "마법형", "방어형", "지원형", "만능형"] as const).map((r) => {
                   const on = pickerRole === r;
@@ -3051,7 +3066,11 @@ export default function SimulatorWorkspace({
                       opacity: on ? 1 : 0.75,
                     }}
                   >
-                    {key === "hero" ? <Users className="w-5 h-5" /> : <PawPrint className="w-5 h-5" />}
+                    <img
+                      src={key === "hero" ? "/sim-ui/Atl_TeamDeck_03_Sprite_26.png" : "/sim-ui/Atl_TeamDeck_03_Sprite_25.png"}
+                      alt=""
+                      className="w-7 h-7 object-contain"
+                    />
                     <span className="text-[11px] font-black">{label}</span>
                     <span className="text-[11px] font-bold opacity-90">{count}</span>
                   </button>
