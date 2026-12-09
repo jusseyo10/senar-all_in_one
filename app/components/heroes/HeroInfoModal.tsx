@@ -266,16 +266,17 @@ function ringGradeBg(cat: string): string {
  * 초월 1~6 = 앞에서부터 파란 테두리 별(M02) 개수, 7~12 = 붉은 테두리 별(M03) 개수 + 6, 나머지는 테두리 없는 별(M01).
  * 각성 형태는 보라 별 — 드라이브엔 노란 별만 있어서 노란 칠만 보라로 바꾼 사본(Atl_Symbol_Star_awk_M01~03) 사용.
  */
+// 인게임 캡처 실측: 별 높이 ≈ LV 알약 높이의 0.65, 별 간격 = 별 폭의 0.72 (서로 약간 겹침) — 사용자 2026-12-09 18:05Z
 function TranscendStars({ transcendence, awakened }: { transcendence: number; awakened: boolean }) {
   const t = Math.max(0, Math.min(12, transcendence || 0));
   const red = Math.max(0, t - 6);
   const blue = t > 6 ? 6 - red : t;
   const pre = awakened ? "Atl_Symbol_Star_awk_M0" : "Atl_Symbol_Star_M0";
   return (
-    <span className="flex items-center -space-x-[3px]" title={`${t}초월${awakened ? " · 각성" : ""}`}>
+    <span className="flex items-center ml-0.5" title={`${t}초월${awakened ? " · 각성" : ""}`}>
       {Array.from({ length: 6 }, (_, i) => {
         const kind = i < red ? 3 : i < red + blue ? 2 : 1;
-        return <img key={i} src={`${HI}${pre}${kind}.png`} alt="" className="w-[25px] h-[25px] shrink-0" />;
+        return <img key={i} src={`${HI}${pre}${kind}.png`} alt="" className={`w-[22px] h-[22px] shrink-0 ${i > 0 ? "-ml-[7px]" : ""}`} />;
       })}
     </span>
   );
