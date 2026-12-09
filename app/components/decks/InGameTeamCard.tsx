@@ -421,8 +421,8 @@ export default function InGameTeamCard({
               />
               {boardStars && (
                 <span
-                  className="absolute inset-x-0 bottom-0 h-[14px] flex items-center justify-center pointer-events-none"
-                  style={{ background: "linear-gradient(180deg,rgba(0,0,0,0) 0%,rgba(0,0,0,.72) 45%,rgba(0,0,0,.85) 100%)" }}
+                  // 이름 띠처럼 위쪽 번짐 없이 단색 검은 띠 (사용자 2026-12-09 19:09Z)
+                  className="absolute inset-x-0 bottom-0 h-[14px] bg-black/85 flex items-center justify-center pointer-events-none"
                 >
                   <TranscendStars transcendence={s.transcendence} awakened={s.form === "각성"} size={13} className="" />
                 </span>
