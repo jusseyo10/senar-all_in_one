@@ -38,7 +38,7 @@ function loadPortraits(): Promise<PortraitMap> {
   return portraitPromise;
 }
 
-/** 도감용 크롭 초상화 표 (/encyclopedia/portraits.json). 처음엔 null. */
+/** 크롭 초상화 표 (/encyclopedia/portraits.json → 그림은 /image/hero_crop/). 처음엔 null. */
 export function useHeroPortraits(): PortraitMap | null {
   const [p, setP] = useState<PortraitMap | null>(portraitCache);
   useEffect(() => {
