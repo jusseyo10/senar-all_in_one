@@ -1144,10 +1144,9 @@ export default function HeroInfoModal({
                 <div className="p-3 bg-[#1e1b18] border-b border-white/10 flex items-start gap-3">
                   <div className="relative w-16 h-16 rounded-md border-[1.5px] border-[#f2c45a] bg-gradient-to-b from-[#d89832]/45 via-[#8e5b18]/55 to-[#3d2509] shrink-0">
                     <img src={g.iconPath} alt={g.itemName} className="w-full h-full object-contain p-1" />
+                    {/* 세트 표시 = 장비 칸과 같은 GearSetBadge, 같은 위치·비율 (사용자 2026-12-10) */}
                     {g.setObj && (
-                      <span className="absolute bottom-1 left-0.5 w-4 h-4 rounded-[3px] bg-[#3a1632]/95 border border-fuchsia-300/80 grid place-items-center">
-                        <img src={getGearSetIconPath(g.setObj.name)} alt="" className="w-3 h-3 object-contain" />
-                      </span>
+                      <GearSetBadge setName={g.setObj.name} className="absolute left-0 top-[55%] w-[25%] aspect-square" />
                     )}
                     <span className="absolute bottom-0.5 right-0.5 text-[11px] font-bold text-[#a3e635]">
                       +15
@@ -1180,10 +1179,12 @@ export default function HeroInfoModal({
                     )}
                     <div className="flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-full bg-[#5b538a]/90 text-[12.5px] font-bold text-white">
                       <span className="flex items-center gap-1.5 truncate">
+                        {/* 부옵션과 같은 선 아이콘(검은 선+흰 바탕)을 뒤집어 screen 으로 겹침 → 흰 바탕은 사라지고 선만 밝게 (사용자 2026-12-10) */}
                         <img
                           src={g.mainSpec.iconPath}
                           alt=""
-                          className="w-4 h-4 object-contain brightness-0 invert"
+                          className="w-4 h-4 object-contain"
+                          style={{ filter: "invert(1)", mixBlendMode: "screen" }}
                         />
                         <span className="truncate">{g.mainSpec.label}</span>
                       </span>
@@ -1224,9 +1225,7 @@ export default function HeroInfoModal({
                   {g.setObj && (
                     <div className="pt-2 mt-2 border-t border-[#d6cfc4] space-y-1">
                       <div className="flex items-center gap-1.5 font-bold text-[#8f2e62] text-[12.5px]">
-                        <span className="w-4 h-4 rounded-[3px] bg-[#3a1632] border border-fuchsia-300/80 grid place-items-center shrink-0">
-                          <img src={getGearSetIconPath(g.setObj.name)} alt="" className="w-3 h-3 object-contain" />
-                        </span>
+                        <GearSetBadge setName={g.setObj.name} className="w-4 h-4 shrink-0" />
                         <span>{g.setObj.name}</span>
                       </div>
                       <div className="text-[11.5px] text-slate-600 pl-1">

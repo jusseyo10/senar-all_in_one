@@ -26,6 +26,8 @@ export default defineConfig(async () => {
       host: "127.0.0.1",
       port: 5180,
       allowedHosts: [".trycloudflare.com"],
+      // 서버가 뜨자마자 첫 화면 코드를 미리 변환해 둔다 (첫 접속 대기 줄이기, 2026-12-10).
+      warmup: { clientFiles: ["./app/page.tsx"] },
     },
     plugins: [
       vinext(),

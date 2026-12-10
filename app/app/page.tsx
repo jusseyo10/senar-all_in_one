@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {
   BookOpen,
   Compass,
@@ -17,17 +17,38 @@ import {
   Swords,
   Users,
 } from "lucide-react";
-import EffectsWorkspace from "@/components/effects/EffectsWorkspace";
-import EncyclopediaWorkspace from "@/components/encyclopedia/EncyclopediaWorkspace";
-import SkillOpsStudio from "@/components/dev-skill-ops/SkillOpsStudio";
-import EngineArchitectureWorkspace from "@/components/dev-engine-architecture/EngineArchitectureWorkspace";
-import HeroesWorkspace, { HeroListItem } from "@/components/heroes/HeroesWorkspace";
-import DecksWorkspace from "@/components/decks/DecksWorkspace";
-import GearPetsWorkspace from "@/components/gear-pets/GearPetsWorkspace";
-import GuildManagerWorkspace from "@/components/guild-manager/GuildManagerWorkspace";
-import PresetsWorkspace from "@/components/presets/PresetsWorkspace";
-import SimulatorWorkspace from "@/components/simulator/SimulatorWorkspace";
-import { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/growth";
+import type { HeroListItem } from "@/components/heroes/HeroesWorkspace";
+
+// 탭 화면은 그 탭을 처음 열 때 불러온다 (첫 화면에서 모든 탭 코드를 한꺼번에 받으면
+// 개발 서버가 수백 개 모듈을 변환하느라 첫 로딩·클릭이 늦어짐, 2026-12-10 측정).
+// 첫 화면이 뜬 뒤 잠시 쉬었다가 나머지 탭도 뒤에서 미리 받아 두어 탭 전환은 그대로 빠르게 유지한다.
+const tabLoaders = {
+  effects: () => import("@/components/effects/EffectsWorkspace"),
+  encyclopedia: () => import("@/components/encyclopedia/EncyclopediaWorkspace"),
+  devops: () => import("@/components/dev-skill-ops/SkillOpsStudio"),
+  devarch: () => import("@/components/dev-engine-architecture/EngineArchitectureWorkspace"),
+  heroes: () => import("@/components/heroes/HeroesWorkspace"),
+  gearpets: () => import("@/components/gear-pets/GearPetsWorkspace"),
+  decks: () => import("@/components/decks/DecksWorkspace"),
+  simulator: () => import("@/components/simulator/SimulatorWorkspace"),
+  guild: () => import("@/components/guild-manager/GuildManagerWorkspace"),
+  presets: () => import("@/components/presets/PresetsWorkspace"),
+} as const;
+const EffectsWorkspace = lazy(tabLoaders.effects);
+const EncyclopediaWorkspace = lazy(tabLoaders.encyclopedia);
+const SkillOpsStudio = lazy(tabLoaders.devops);
+const EngineArchitectureWorkspace = lazy(tabLoaders.devarch);
+const HeroesWorkspace = lazy(tabLoaders.heroes);
+const GearPetsWorkspace = lazy(tabLoaders.gearpets);
+const DecksWorkspace = lazy(tabLoaders.decks);
+const SimulatorWorkspace = lazy(tabLoaders.simulator);
+const GuildManagerWorkspace = lazy(tabLoaders.guild);
+const PresetsWorkspace = lazy(tabLoaders.presets);
+
+function TabLoading() {
+  return <div className="p-8 text-sm font-bold text-slate-500">화면을 불러오는 중…</div>;
+}
+import type { AccessoryItem, GearSetItem, PetItem, PetPotentialItem } from "@/lib/growth";
 
 // 예전 영웅 DB 탭(다른 개발자 작업)을 메뉴에 다시 보이게 하려면 true
 const SHOW_LEGACY_HERO_TAB = false;
@@ -150,6 +171,25 @@ export default function ChueokGuildPortalPage() {
     loadHeroes();
     loadGearPets();
   }, [loadOverview, loadHeroes, loadGearPets]);
+
+  // 첫 화면이 자리 잡은 뒤 나머지 탭 코드를 하나씩 미리 받아 둔다 (지금 탭은 먼저).
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      for (const load of Object.values(tabLoaders)) {
+        if (cancelled) return;
+        try {
+          await load();
+        } catch {
+          // 미리 받기 실패는 무시 (탭을 열 때 다시 시도됨)
+        }
+      }
+    }, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   async function downloadBackupJson() {
     const res = await fetch("/api/backup");
@@ -471,6 +511,7 @@ export default function ChueokGuildPortalPage() {
           </div>
         )}
 
+        <Suspense fallback={<TabLoading />}>
         {tab === "effects" && (
           <EffectsWorkspace onChanged={loadOverview} onNavigateToHero={navigateToHero} />
         )}
@@ -534,6 +575,7 @@ export default function ChueokGuildPortalPage() {
         {tab === "guild" && <GuildManagerWorkspace />}
 
         {tab === "presets" && <PresetsWorkspace />}
+        </Suspense>
       </main>
     </div>
   );
