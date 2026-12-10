@@ -483,6 +483,10 @@ export function installDamage(ctx: BattleContext): void {
         defender.shieldMax = 0;
         defender.fifoMods = defender.fifoMods.filter((m) => m.stat !== "shield");
       }
+      if (defender.spec.pve?.hpFloorRatio && shieldAbsorbed > 0) {
+        if (attacker) attacker.totalDamageDealt += shieldAbsorbed;
+        defender.totalDamageTaken += shieldAbsorbed;
+      }
     }
 
     if (remaining <= 0) {

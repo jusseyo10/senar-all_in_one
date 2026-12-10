@@ -917,6 +917,17 @@ export interface MonteCarloSummary {
     survivalRate: number;
     avgKills: number;
   }>;
+  /** PvE(공성전 등) 다회 측정 요약: 최고/최저/평균 점수, 평균 처치, 평균 도달 라운드 */
+  pveSummary?: {
+    avgScore: number;
+    maxScore: number;
+    minScore: number;
+    maxScoreSeed: number | null;
+    minScoreSeed: number | null;
+    avgKills: number;
+    avgRoundReached: number;
+    allClearRate: number;
+  };
 }
 
 export type MicroOpKind =
