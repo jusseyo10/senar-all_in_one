@@ -12,6 +12,7 @@ import type { AllyManualSkillOption } from "@/lib/simulator/battleEngine";
 
 export interface ManualTurnState {
   waitingForAllySkill: boolean;
+  pendingSide?: "ally" | "enemy";
   turn: number;
   elapsedSec: number;
   round: number;
@@ -37,6 +38,7 @@ interface BattleTimelineScrubberProps {
   ) => void;
   manualTurn?: ManualTurnState | null;
   hideSkillBar?: boolean;
+  isPvp?: boolean;
 }
 
 /** Always map to fixed 3-slot vertical stack: [0: awakening | null, 1: skill2, 2: skill1] so 2-skill heroes align on the exact same baseline */
@@ -61,6 +63,7 @@ export default function BattleTimelineScrubber({
   onSelectSkill,
   manualTurn,
   hideSkillBar = false,
+  isPvp = false,
 }: BattleTimelineScrubberProps) {
   const [showEnemySkills, setShowEnemySkills] = useState(false);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -425,7 +428,7 @@ export default function BattleTimelineScrubber({
             <span className="text-slate-500">/</span>
             <span className="text-slate-300">{totalDurationSec.toFixed(2)}s</span>
             <span className="text-xs font-bold text-slate-300">(Step #{activeStepIdx})</span>
-            {hideSkillBar && (
+            {hideSkillBar && !isPvp && (
               <button
                 type="button"
                 onClick={() => setShowEnemySkills((v) => !v)}
@@ -695,12 +698,15 @@ export default function BattleTimelineScrubber({
   );
 }
 
-/** Transparent, borderless bottom-of-canvas 5-column Hero Skill Bar Overlay (matching in-game Siege/PvP HUD) */
+/** Transparent, borderless bottom-of-canvas Hero Skill Bar Overlay (Siege 5-col Ally / PvP Dual Ally ⚔ Enemy) */
 export function HeroSkillBarOverlay({
   frame,
   onSelectUnit,
   onSelectSkill,
   manualTurn,
+  isPvp = false,
+  allyReserved = [],
+  enemyReserved = [],
 }: {
   frame: PlaybackFrame;
   onSelectUnit?: (unit: InterpolatedUnitState) => void;
@@ -709,6 +715,9 @@ export function HeroSkillBarOverlay({
     cd: InterpolatedUnitState["cooldowns"][number],
   ) => void;
   manualTurn?: ManualTurnState | null;
+  isPvp?: boolean;
+  allyReserved?: ReadonlyArray<{ skillName: string; heroId?: string }>;
+  enemyReserved?: ReadonlyArray<{ skillName: string; heroId?: string }>;
 }) {
   const [holdState, setHoldState] = useState<{ x: number; y: number; progress: number } | null>(null);
   const holdRafRef = useRef<number | null>(null);
@@ -753,15 +762,187 @@ export function HeroSkillBarOverlay({
   const allies = [...frame.units]
     .filter((u) => u.side === "ally")
     .sort((a, b) => a.slot - b.slot);
+  const enemies = [...frame.units]
+    .filter((u) => u.side === "enemy")
+    .sort((a, b) => a.slot - b.slot);
+
+  const pendingSide = manualTurn?.waitingForAllySkill
+    ? (manualTurn.pendingSide ?? "ally")
+    : null;
+  const isCompactPvp = isPvp && Math.max(allies.length, enemies.length) <= 3;
+  const isDensePvp = isPvp && Math.max(allies.length, enemies.length) > 3;
+
+  const renderHeroCard = (u: InterpolatedUnitState, side: "ally" | "enemy") => {
+    const awPct = Math.round(u.awakeningRatio * 100);
+    const verticalSlots = mapVerticalSkillSlots(u.cooldowns);
+    const reservedList = side === "ally" ? allyReserved : enemyReserved;
+    const isManualSide = pendingSide === side;
+    const portraitCls = isDensePvp
+      ? "w-[50px] h-[50px] lg:w-[58px] lg:h-[58px]"
+      : isCompactPvp
+        ? "w-[58px] h-[58px] lg:w-[68px] lg:h-[68px]"
+        : "w-16 h-16 lg:w-[72px] lg:h-[72px]";
+    const skillCls = isDensePvp
+      ? "w-8 h-8 lg:w-9 lg:h-9"
+      : isCompactPvp
+        ? "w-9 h-9 lg:w-[42px] lg:h-[42px]"
+        : "w-11 h-11 lg:w-12 lg:h-12";
+    const cdTextCls = isDensePvp ? "text-sm" : isCompactPvp ? "text-base" : "text-base lg:text-lg";
+
+    return (
+      <div
+        key={`ov-hud-${u.unitId}`}
+        onClick={() => onSelectUnit?.(u)}
+        className={`min-w-0 flex justify-center items-end gap-1 cursor-pointer transition-opacity ${
+          !u.alive ? "opacity-45 grayscale" : "hover:brightness-110"
+        }`}
+      >
+        <div className="flex flex-col items-center shrink-0">
+          <div
+            className={`relative ${portraitCls} rounded-full p-[2.5px] shadow-lg ${
+              side === "ally"
+                ? "bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500"
+                : "bg-gradient-to-b from-amber-200 via-yellow-400 to-rose-600"
+            }`}
+          >
+            <div className="relative w-full h-full rounded-full overflow-hidden bg-slate-950 border border-slate-900">
+              {u.imagePath ? (
+                <UnitPortraitImg imagePath={u.imagePath} alt={u.name} className="w-full h-full object-cover" draggable={false} />
+              ) : (
+                <div className="w-full h-full bg-slate-800 flex items-center justify-center text-xs font-black text-white">
+                  {u.name.slice(0, 2)}
+                </div>
+              )}
+              {!u.alive && (
+                <div className="absolute inset-0 bg-black/65 flex items-center justify-center text-lg font-black text-rose-400">
+                  ✕
+                </div>
+              )}
+            </div>
+          </div>
+          <span className="mt-0.5 max-w-[68px] truncate text-[11px] font-black text-slate-900 drop-shadow-[0_1px_1px_rgba(255,255,255,0.95)]">
+            {u.name}
+          </span>
+        </div>
+
+        <div className="flex flex-col gap-0.5 shrink-0">
+          {verticalSlots.map((cd, i) => {
+            if (!cd) {
+              return <div key={`${u.unitId}-ov-empty-${i}`} className={skillCls} aria-hidden="true" />;
+            }
+            const ready = cd.remainingSec <= 0.05;
+            const isAw = Boolean(cd.isAwakening || cd.slot === "awakening");
+            const awReady = isAw && (cd.awakeningReady || u.awakeningRatio >= 0.99);
+            const isCoolingDown = !isAw && !ready;
+            const isAwDimmed = isAw && (!awReady || Boolean(cd.awakeningUsed));
+            const cdDisplay = `${Math.ceil(cd.remainingSec)}`;
+            const reserveIdx = reservedList.findIndex((r) => r.skillName === cd.skillName);
+            const manualOpt = isManualSide && manualTurn
+              ? manualTurn.options.find(
+                  (opt) =>
+                    opt.unitId === u.unitId &&
+                    (opt.skillName === cd.skillName || (cd.slot && opt.slot === cd.slot)),
+                ) ?? null
+              : null;
+            const isManualCastable = Boolean(manualOpt?.canCast);
+            return (
+              <button
+                key={`${u.unitId}-ov-cd-${i}`}
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  startHold(e, u, cd);
+                }}
+                onPointerUp={cancelHold}
+                onPointerCancel={cancelHold}
+                onPointerLeave={cancelHold}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (suppressClickRef.current) {
+                    suppressClickRef.current = false;
+                    return;
+                  }
+                  if (isManualCastable && manualOpt && manualTurn) {
+                    manualTurn.onCastSkill(manualOpt.skillId);
+                  }
+                }}
+                title={`${cd.skillName}${isAw ? " (각성기)" : ""} · 2초 길게 누르면 상세 보기`}
+                className={`relative ${skillCls} rounded-md border-2 overflow-hidden flex items-center justify-center tabular-nums shadow-md cursor-pointer hover:ring-2 hover:ring-cyan-300 transition ${
+                  isManualCastable
+                    ? side === "ally"
+                      ? "border-emerald-300 ring-2 ring-emerald-400/90 shadow-[0_0_12px_rgba(52,211,153,0.9)] scale-105 bg-emerald-950/60"
+                      : "border-rose-300 ring-2 ring-rose-400/90 shadow-[0_0_12px_rgba(251,113,133,0.9)] scale-105 bg-rose-950/60"
+                    : isAw
+                      ? awReady && !cd.awakeningUsed
+                        ? "border-purple-300 shadow-[0_0_10px_rgba(192,132,252,0.9)] bg-purple-950/80"
+                        : "border-purple-500/70 bg-slate-950"
+                      : ready
+                        ? "border-amber-300 bg-slate-900"
+                        : "border-slate-600 bg-slate-950"
+                }`}
+              >
+                {cd.iconPath ? (
+                  <img
+                    src={cd.iconPath}
+                    alt={cd.skillName}
+                    className={`w-full h-full object-cover ${isCoolingDown || isAwDimmed ? "grayscale brightness-50" : ""}`}
+                    draggable={false}
+                  />
+                ) : (
+                  <div className="w-full h-full bg-slate-900" />
+                )}
+                {isAw && !cd.awakeningUsed && !awReady && (
+                  <div
+                    className="absolute bottom-0 inset-x-0 bg-purple-500/50 pointer-events-none"
+                    style={{ height: `${awPct}%` }}
+                  />
+                )}
+                {isCoolingDown && (
+                  <span className={`absolute inset-0 flex items-center justify-center bg-black/45 text-white ${cdTextCls} font-black drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]`}>
+                    {cdDisplay}
+                  </span>
+                )}
+                {isAw && cd.awakeningUsed && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-slate-300 text-[10px] font-black">
+                    완료
+                  </span>
+                )}
+                {isAw && !cd.awakeningUsed && !awReady && (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-purple-100 text-[10px] font-black drop-shadow">
+                    {awPct}%
+                  </span>
+                )}
+                {reserveIdx >= 0 && !isCoolingDown && (
+                  <span className="absolute bottom-0 inset-x-0 bg-black/75 text-amber-300 text-[9px] font-black leading-tight text-center">
+                    예약{reserveIdx + 1}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-1.5">
       {manualTurn?.waitingForAllySkill && (
-        <div className="mx-auto max-w-2xl rounded-full border border-emerald-400/90 bg-emerald-950/90 px-4 py-1 flex flex-wrap items-center justify-between gap-2 shadow-lg">
-          <div className="flex items-center gap-2 text-xs font-black text-emerald-100">
-            <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+        <div
+          className={`mx-auto max-w-2xl rounded-full border px-4 py-1 flex flex-wrap items-center justify-between gap-2 shadow-lg ${
+            pendingSide === "enemy"
+              ? "border-rose-400/90 bg-rose-950/90 text-rose-100"
+              : "border-emerald-400/90 bg-emerald-950/90 text-emerald-100"
+          }`}
+        >
+          <div className="flex items-center gap-2 text-xs font-black">
+            <span
+              className={`inline-block w-2 h-2 rounded-full animate-ping ${
+                pendingSide === "enemy" ? "bg-rose-400" : "bg-emerald-400"
+              }`}
+            />
             <span>
-              수동 조작 · {manualTurn.round}R · {manualTurn.turn}턴 ({manualTurn.elapsedSec.toFixed(1)}s) — 스킬 클릭
+              수동 조작 ({pendingSide === "enemy" ? "적군 차례" : "아군 차례"}) · {manualTurn.round}R · {manualTurn.turn}턴 — 빛나는 스킬을 클릭하세요
             </span>
           </div>
           <div className="flex items-center gap-1.5">
@@ -783,133 +964,30 @@ export function HeroSkillBarOverlay({
         </div>
       )}
 
-      {/* Borderless 5-equal-column proportional bottom skill bar (left-packed slot 1..5, centered in each 1/5 zone, in-game scale 64-72px portraits & 44-48px skills) */}
-      <div className="grid grid-cols-5 gap-2.5 items-end max-w-[920px] ml-auto">
-        {allies.map((u) => {
-          const awPct = Math.round(u.awakeningRatio * 100);
-          const verticalSlots = mapVerticalSkillSlots(u.cooldowns);
-          return (
-            <div
-              key={`ov-hud-${u.unitId}`}
-              onClick={() => onSelectUnit?.(u)}
-              className={`min-w-0 flex justify-center items-end gap-1.5 cursor-pointer transition-opacity ${
-                !u.alive ? "opacity-40 grayscale" : "hover:brightness-110"
-              }`}
-            >
-              <div className="flex flex-col items-center shrink-0">
-                <div className="relative w-16 h-16 lg:w-[72px] lg:h-[72px] rounded-full p-[3px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg">
-                  <div className="relative w-full h-full rounded-full overflow-hidden bg-slate-950 border border-slate-900">
-                    {u.imagePath ? (
-                      <UnitPortraitImg imagePath={u.imagePath} alt={u.name} className="w-full h-full object-cover" draggable={false} />
-                    ) : (
-                      <div className="w-full h-full bg-slate-800 flex items-center justify-center text-sm font-black text-white">
-                        {u.name.slice(0, 2)}
-                      </div>
-                    )}
-                    {!u.alive && (
-                      <div className="absolute inset-0 bg-black/65 flex items-center justify-center text-lg">
-                        💀
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <span className="mt-0.5 max-w-[74px] truncate text-xs font-black text-slate-900 drop-shadow-[0_1px_1px_rgba(255,255,255,0.95)]">
-                  {u.name}
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-1 shrink-0">
-                {verticalSlots.map((cd, i) => {
-                  if (!cd) {
-                    return <div key={`${u.unitId}-ov-empty-${i}`} className="w-11 h-11 lg:w-12 lg:h-12" aria-hidden="true" />;
-                  }
-                  const ready = cd.remainingSec <= 0.05;
-                  const isAw = Boolean(cd.isAwakening || cd.slot === "awakening");
-                  const awReady = isAw && (cd.awakeningReady || u.awakeningRatio >= 0.99);
-                  const isCoolingDown = !isAw && !ready;
-                  const isAwDimmed = isAw && (!awReady || Boolean(cd.awakeningUsed));
-                  const cdDisplay = `${Math.ceil(cd.remainingSec)}`;
-                  const manualOpt = manualTurn?.waitingForAllySkill
-                    ? manualTurn.options.find(
-                        (opt) =>
-                          opt.unitId === u.unitId &&
-                          (opt.skillName === cd.skillName || (cd.slot && opt.slot === cd.slot)),
-                      ) ?? null
-                    : null;
-                  const isManualCastable = Boolean(manualOpt?.canCast);
-                  return (
-                    <button
-                      key={`${u.unitId}-ov-cd-${i}`}
-                      type="button"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        startHold(e, u, cd);
-                      }}
-                      onPointerUp={cancelHold}
-                      onPointerCancel={cancelHold}
-                      onPointerLeave={cancelHold}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (suppressClickRef.current) {
-                          suppressClickRef.current = false;
-                          return;
-                        }
-                        if (isManualCastable && manualOpt && manualTurn) {
-                          manualTurn.onCastSkill(manualOpt.skillId);
-                        }
-                      }}
-                      title={`${cd.skillName}${isAw ? " (각성기)" : ""} · 2초 길게 누르면 상세 보기`}
-                      className={`relative w-11 h-11 lg:w-12 lg:h-12 rounded-lg border-2 overflow-hidden flex items-center justify-center tabular-nums shadow-md cursor-pointer hover:ring-2 hover:ring-cyan-300 transition ${
-                        isManualCastable
-                          ? "border-emerald-300 ring-2 ring-emerald-400/90 shadow-[0_0_12px_rgba(52,211,153,0.9)] scale-105 bg-emerald-950/60"
-                          : isAw
-                            ? awReady && !cd.awakeningUsed
-                              ? "border-purple-300 shadow-[0_0_10px_rgba(192,132,252,0.9)] bg-purple-950/80"
-                              : "border-purple-500/70 bg-slate-950"
-                            : ready
-                              ? "border-amber-300 bg-slate-900"
-                              : "border-slate-600 bg-slate-950"
-                      }`}
-                    >
-                      {cd.iconPath ? (
-                        <img
-                          src={cd.iconPath}
-                          alt={cd.skillName}
-                          className={`w-full h-full object-cover ${isCoolingDown || isAwDimmed ? "grayscale brightness-50" : ""}`}
-                          draggable={false}
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-slate-900" />
-                      )}
-                      {isAw && !cd.awakeningUsed && !awReady && (
-                        <div
-                          className="absolute bottom-0 inset-x-0 bg-purple-500/50 pointer-events-none"
-                          style={{ height: `${awPct}%` }}
-                        />
-                      )}
-                      {isCoolingDown && (
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-white text-base lg:text-lg font-black drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)]">
-                          {cdDisplay}
-                        </span>
-                      )}
-                      {isAw && cd.awakeningUsed && (
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-slate-300 text-[11px] font-black">
-                          완료
-                        </span>
-                      )}
-                      {isAw && !cd.awakeningUsed && !awReady && (
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-purple-100 text-[11px] font-black drop-shadow">
-                          {awPct}%
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+      {isPvp ? (
+        <div
+          className={`grid grid-cols-[1fr_auto_1fr] items-end gap-2.5 ${
+            isCompactPvp ? "max-w-[960px] mx-auto" : "w-full max-w-[96%] mx-auto"
+          }`}
+        >
+          <div className="flex items-end justify-end gap-1.5 sm:gap-2">
+            {allies.map((u) => renderHeroCard(u, "ally"))}
+          </div>
+          <div className="flex flex-col items-center justify-center px-1.5 pb-4 shrink-0 select-none">
+            <span className="w-8 h-8 rounded-full bg-gradient-to-b from-amber-300 via-amber-500 to-rose-600 text-white text-sm font-black shadow-lg flex items-center justify-center border border-white/80">
+              ⚔
+            </span>
+          </div>
+          <div className="flex items-end justify-start gap-1.5 sm:gap-2">
+            {enemies.map((u) => renderHeroCard(u, "enemy"))}
+          </div>
+        </div>
+      ) : (
+        /* Siege PvE: 5-equal-column proportional bottom skill bar (left-packed slot 1..5, centered in each 1/5 zone) */
+        <div className="grid grid-cols-5 gap-2.5 items-end max-w-[920px] ml-auto">
+          {allies.map((u) => renderHeroCard(u, "ally"))}
+        </div>
+      )}
 
       {holdState &&
         typeof document !== "undefined" &&

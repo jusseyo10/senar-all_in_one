@@ -6,7 +6,7 @@
 
 import { createWatchTable } from "../opWatch";
 import { SeededRng } from "../prng";
-import { BattleEventLog, BattleResult, CompiledTeamSpec, DEFAULT_SIM_TUNING, PveBattleConfig, SimTuningConfig, UnitState } from "../simTypes";
+import { BattleEventLog, BattleResult, CompiledTeamSpec, DEFAULT_SIM_TUNING, PveBattleConfig, SimSide, SimTuningConfig, UnitState } from "../simTypes";
 import { registerEffectDictionary } from "../effectSubOps";
 import { buildSnapshot, canCastSkill, makeUnitState } from "./unitState";
 import { isUnitCrowdControlled } from "../formulas";
@@ -40,6 +40,8 @@ export type BattleParams = {
   seed?: number;
   tuning?: Partial<SimTuningConfig>;
   captureSnapshots?: boolean;
+  /** true 면 수동모드: 예약 스킬을 무시 (PvP는 아군·적군 모두 수동, PvE는 아군만 수동) */
+  manualMode?: boolean;
 };
 
 /** step() 한 번이 한 일 */
@@ -56,7 +58,8 @@ export interface BattleStepResult {
 
 type Phase = "start" | "loop" | "skill" | "basic0" | "basic1" | "end" | "done";
 
-export interface AllyManualSkillOption {
+export interface ManualSkillOption {
+  side: SimSide;
   unitId: string;
   unitName: string;
   skillId: string;
@@ -65,6 +68,21 @@ export interface AllyManualSkillOption {
   cooldownSec: number;
   canCast: boolean;
   failReason?: string;
+}
+
+export type AllyManualSkillOption = ManualSkillOption;
+
+export interface ManualStepStatus {
+  /** true 면 현재 pendingSide의 수동 스킬 선택 대기 중 */
+  waitingForSkill: boolean;
+  /** 하위 호환: waitingForSkill && pendingSide === "ally" */
+  waitingForAllySkill: boolean;
+  /** 현재 수동 선택 대기 중인 진영 ("ally" | "enemy" | null) */
+  pendingSide: SimSide | null;
+  done: boolean;
+  turn: number;
+  elapsedSec: number;
+  round: number;
 }
 
 export class Battle {
@@ -118,13 +136,15 @@ export class Battle {
     ];
 
     // Remaining pending reservations per side (mutated as cast or cancelled)
+    // 수동모드(manualMode): PvP는 양 진영 예약 무시, PvE는 아군 예약 무시(적군은 PvE 우선순위 유지)
+    const manualMode = Boolean(ctx.params.manualMode);
     ctx.pendingReserved = {
       ally:
-        ctx.params.allyTeam.controlMode === "full_ai"
+        manualMode || ctx.params.allyTeam.controlMode === "full_ai"
           ? []
           : [...ctx.params.allyTeam.reservedSkillIds],
       enemy:
-        ctx.params.enemyTeam.controlMode === "full_ai"
+        (manualMode && !ctx.params.pve) || ctx.params.enemyTeam.controlMode === "full_ai"
           ? []
           : [...ctx.params.enemyTeam.reservedSkillIds],
     };
@@ -347,17 +367,69 @@ export class Battle {
     return this.result();
   }
 
-  /** 실시간 수동 조작: 선택된 아군 스킬(또는 skip)을 실행한 뒤, 다음 아군 스킬 차례 또는 전투 종료까지 자동 진행 */
-  stepUntilAllySkill(manualChoice?: { skillId: string } | "skip"): {
-    waitingForAllySkill: boolean;
-    done: boolean;
-    turn: number;
-    elapsedSec: number;
-    round: number;
-  } {
+  /** 수동모드에서 해당 진영의 스킬 차례에 멈춰 입력을 기다려야 하는지 (PvP: 양 진영, PvE: 아군만) */
+  private pausesForManualSide(side: SimSide): boolean {
+    if (this.ctx.pve) return side === "ally";
+    return side === "ally" || side === "enemy";
+  }
+
+  private buildManualStatus(pendingSide: SimSide | null): ManualStepStatus {
+    const ctx = this.ctx;
+    const waitingForSkill = pendingSide !== null;
+    return {
+      waitingForSkill,
+      waitingForAllySkill: pendingSide === "ally",
+      pendingSide,
+      done: this.phase === "done",
+      turn: ctx.turn,
+      elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
+      round: ctx.pve?.round ?? 1,
+    };
+  }
+
+  /**
+   * 실시간 수동 조작 (PvP: 아군+적군 모두, PvE: 아군만):
+   * 선택된 스킬(또는 skip)을 실행한 뒤, 다음 수동 스킬 차례 또는 전투 종료까지 진행
+   */
+  stepUntilManualSkill(manualChoice?: { skillId: string } | "skip"): ManualStepStatus {
+    const ctx = this.ctx;
+    if (manualChoice && this.phase === "skill" && this.pausesForManualSide(ctx.nextSkillSide)) {
+      ctx.manualSkillChoice = { side: ctx.nextSkillSide, choice: manualChoice };
+      this.step();
+    }
+    let guard = 0;
+    while (this.phase !== "done" && guard++ < 2000) {
+      if (this.phase === "loop") {
+        if (ctx.pveTryNextWave()) continue;
+        this.phase = ctx.isBattleOver() ? "end" : "skill";
+        continue;
+      }
+      if (this.phase === "skill" && this.pausesForManualSide(ctx.nextSkillSide)) {
+        return this.buildManualStatus(ctx.nextSkillSide);
+      }
+      this.step();
+    }
+    return this.buildManualStatus(null);
+  }
+
+  /**
+   * 수동모드 내 '자동 스킬' ON 토글용:
+   * 현재 멈춰 있는 스킬 차례 1회를 AI로 자동 시전한 뒤, 다음 수동 스킬 차례(또는 전투 종료)까지 진행
+   */
+  stepAutoSkillTurn(): ManualStepStatus {
+    const ctx = this.ctx;
+    if (this.phase === "skill") {
+      ctx.manualSkillChoice = null;
+      this.step();
+    }
+    return this.stepUntilManualSkill(undefined);
+  }
+
+  /** 하위 호환: 아군 스킬 차례까지 진행 (PvE와 동일) */
+  stepUntilAllySkill(manualChoice?: { skillId: string } | "skip"): ManualStepStatus {
     const ctx = this.ctx;
     if (manualChoice && this.phase === "skill" && ctx.nextSkillSide === "ally") {
-      ctx.manualSkillChoice = manualChoice;
+      ctx.manualSkillChoice = { side: "ally", choice: manualChoice };
       this.step();
     }
     let guard = 0;
@@ -368,32 +440,21 @@ export class Battle {
         continue;
       }
       if (this.phase === "skill" && ctx.nextSkillSide === "ally") {
-        return {
-          waitingForAllySkill: true,
-          done: false,
-          turn: ctx.turn,
-          elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
-          round: ctx.pve?.round ?? 1,
-        };
+        return this.buildManualStatus("ally");
       }
       this.step();
     }
-    return {
-      waitingForAllySkill: false,
-      done: this.phase === "done",
-      turn: ctx.turn,
-      elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
-      round: ctx.pve?.round ?? 1,
-    };
+    return this.buildManualStatus(null);
   }
 
-  /** 현재 시점 아군 스킬 사용 가능 여부 목록 (실시간 수동 조작 버튼용) */
-  getAllyManualOptions(): AllyManualSkillOption[] {
+  /** 현재 시점 지정 진영(기본: 현재 대기 진영 또는 ally)의 스킬 사용 가능 여부 목록 */
+  getManualOptions(side?: SimSide): ManualSkillOption[] {
     const ctx = this.ctx;
+    const targetSide: SimSide = side ?? (this.phase === "skill" ? ctx.nextSkillSide : "ally");
     ctx.syncTransforms();
-    const out: AllyManualSkillOption[] = [];
+    const out: ManualSkillOption[] = [];
     for (const u of ctx.units) {
-      if (u.spec.side !== "ally") continue;
+      if (u.spec.side !== targetSide) continue;
       const skills = [
         ...u.spec.activeSkills,
         ...(u.spec.awakeningSkill && !u.spec.awakeningSkill.isAwakeningPassive ? [u.spec.awakeningSkill] : []),
@@ -407,7 +468,7 @@ export class Battle {
           failReason = "사망";
         } else if (isUnitCrowdControlled(u)) {
           failReason = "행동불가";
-        } else if (sk.slot === "awakening" && ctx.teamAwakeningLockSkillTurns.ally > 0) {
+        } else if (sk.slot === "awakening" && ctx.teamAwakeningLockSkillTurns[targetSide] > 0) {
           failReason = "팀 각성기 잠금";
         } else {
           const check = canCastSkill(u, sk, ctx.units, ctx.tuning, true);
@@ -415,6 +476,7 @@ export class Battle {
           failReason = check.failReason;
         }
         out.push({
+          side: targetSide,
           unitId: u.spec.unitId,
           unitName: u.spec.name,
           skillId: sk.skillId,
@@ -427,6 +489,11 @@ export class Battle {
       }
     }
     return out;
+  }
+
+  /** 하위 호환: 아군 스킬 사용 가능 여부 목록 */
+  getAllyManualOptions(): AllyManualSkillOption[] {
+    return this.getManualOptions("ally");
   }
 
   /** 전투 진행 중에도 현재까지의 로그·스냅샷으로 BattleResult 스냅샷을 만들어 2.5D 무대에 표시 */
