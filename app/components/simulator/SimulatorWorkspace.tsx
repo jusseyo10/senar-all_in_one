@@ -3795,7 +3795,8 @@ export default function SimulatorWorkspace({
                     // 공성전 프리셋 줄 (사용자 2026-12-10 07:09Z): 글씨 없이 배치 그대로 — 왼쪽 후열(위)·전열(아래), 가운데 +, 오른쪽 펫
                     const siegePresetInner = (d: RawDeckRow) => {
                       const team0 = hydrateDeckFirstTeam(d);
-                      const SZ = 46;
+                      // 아이콘 조금 줄이고 아래에 속공 순서·스킬 순서 (사용자 2026-12-10)
+                      const SZ = 38;
                       const face = (sl: (typeof team0.slots)[number]) => {
                         const hm = heroMap.get(sl.heroId);
                         if (!hm) return null;
@@ -3825,11 +3826,39 @@ export default function SimulatorWorkspace({
                       const front = filled.filter((sl) => sl.position !== "후열");
                       const petName = team0.petName || d.pet_name || "";
                       const pet = petName ? petMap.get(petName) : undefined;
+                      // 속공 순서: 빠른 순 > , 같은 속공은 한 테두리 (PR 51 양식)
+                      const spdEntries = filled
+                        .map((sl) => ({ sl, hm: heroMap.get(sl.heroId)!, speed: calcSlotSpeed(sl) }))
+                        .filter((e) => Boolean(e.hm))
+                        .sort((a, b) => b.speed - a.speed || a.sl.slot - b.sl.slot);
+                      const spdGroups: (typeof spdEntries)[] = [];
+                      spdEntries.forEach((e) => {
+                        const last = spdGroups[spdGroups.length - 1];
+                        if (last && last[0].speed === e.speed) last.push(e);
+                        else spdGroups.push([e]);
+                      });
+                      const TIE_COLORS = ["border-cyan-400/80 bg-cyan-400/10", "border-amber-400/80 bg-amber-400/10", "border-emerald-400/80 bg-emerald-400/10", "border-pink-400/80 bg-pink-400/10", "border-violet-400/80 bg-violet-400/10"];
+                      let tieIdx = 0;
+                      const gt = <span className="shrink-0 px-0.5 text-[11px] font-black text-slate-400">&gt;</span>;
+                      const miniFace = (e: (typeof spdEntries)[number]) => (
+                        <span key={`spd-${d.id}-${e.sl.slot}`} className="flex flex-col items-center leading-none">
+                          <span
+                            className="relative shrink-0 overflow-hidden"
+                            style={{ width: 22, height: 22, borderRadius: "6px 2px 6px 2px", background: `url("${heroIngameBgSrc(e.hm.rarity_code ?? 4)}") center/cover` }}
+                            title={`${e.hm.name} · 속공 ${e.speed}`}
+                          >
+                            <img src={heroPortraitSrc(heroPortraits, e.hm.id, e.hm.image_path)} alt={e.hm.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+                          </span>
+                          <span className="mt-0.5 text-[9px] font-bold tabular-nums text-slate-200">{e.speed}</span>
+                        </span>
+                      );
+                      const reserved = team0.reservedSkills ?? [];
                       return (
-                        <span className="flex w-full items-center justify-center gap-3 py-1">
-                          <span className="flex flex-col items-center gap-1.5">
-                            {back.length > 0 && <span className="flex gap-1.5">{back.map(face)}</span>}
-                            {front.length > 0 && <span className="flex gap-1.5">{front.map(face)}</span>}
+                        <span className="flex w-full flex-col items-center gap-1.5 py-1">
+                        <span className="flex w-full items-center justify-center gap-3">
+                          <span className="flex flex-col items-center gap-1">
+                            {back.length > 0 && <span className="flex gap-1">{back.map(face)}</span>}
+                            {front.length > 0 && <span className="flex gap-1">{front.map(face)}</span>}
                           </span>
                           <Plus className="w-5 h-5 shrink-0 text-[#efcf8d]" strokeWidth={3} />
                           <span
@@ -3852,6 +3881,49 @@ export default function SimulatorWorkspace({
                               />
                             )}
                           </span>
+                        </span>
+                        {spdGroups.length > 0 && (
+                          <span className="flex w-full flex-wrap items-center justify-center gap-0.5 border-t border-white/10 pt-1" title="속공 순서">
+                            {spdGroups.map((g, gi) => (
+                              <React.Fragment key={`sg-${gi}`}>
+                                {gi > 0 && gt}
+                                {g.length > 1 ? (
+                                  <span className={`flex items-center gap-0.5 rounded-md border px-0.5 py-0.5 ${TIE_COLORS[tieIdx++ % TIE_COLORS.length]}`}>
+                                    {g.map(miniFace)}
+                                  </span>
+                                ) : (
+                                  miniFace(g[0])
+                                )}
+                              </React.Fragment>
+                            ))}
+                          </span>
+                        )}
+                        <span className="flex w-full flex-wrap items-center justify-center gap-0.5 border-t border-white/10 pt-1" title="스킬 순서">
+                          {reserved.length === 0 ? (
+                            <span className="text-[10px] font-bold text-slate-400">스킬 예약 없음</span>
+                          ) : (
+                            reserved.map((rs, idx) => {
+                              const rHero = rs.heroId ? heroMap.get(rs.heroId) : undefined;
+                              const rSkill = rHero?.skills?.find((sk) => sk.id === rs.skillId);
+                              const icon = rs.iconPath || rSkill?.icon_path || null;
+                              return (
+                                <React.Fragment key={`rs-${d.id}-${idx}`}>
+                                  {idx > 0 && <ChevronRight className="w-3 h-3 text-amber-500 shrink-0" strokeWidth={3} />}
+                                  <span
+                                    className="relative shrink-0 w-6 h-6 rounded overflow-hidden border border-amber-400/80 bg-slate-800"
+                                    title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName}`}
+                                  >
+                                    {icon ? (
+                                      <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" draggable={false} />
+                                    ) : (
+                                      <span className="w-full h-full grid place-items-center text-[7px] font-bold text-white">{rs.skillName.slice(0, 2)}</span>
+                                    )}
+                                  </span>
+                                </React.Fragment>
+                              );
+                            })
+                          )}
+                        </span>
                         </span>
                       );
                     };

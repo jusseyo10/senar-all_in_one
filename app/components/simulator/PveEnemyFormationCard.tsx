@@ -147,9 +147,17 @@ export default function PveEnemyFormationCard({
     const speed = r.units.reduce((sum, u) => sum + u.stats.speed, 0);
     return (
       <div key={rn} className="h-full min-w-0 flex flex-col gap-2 rounded-xl bg-black/20 border border-white/10 px-2 pt-2 pb-2.5">
-        <div className="relative flex items-center justify-center">
+        {/* 위 가운데: N라운드 pill, 약간 아래 편성 판과 같은 속공 pill (사용자 2026-12-10) */}
+        <div className="flex flex-col items-center gap-1.5">
           <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black">{rn}라운드</span>
-          <span className="absolute right-0 text-[9px] font-bold text-amber-200/90 tabular-nums">속공 {speed}</span>
+          <span
+            title="팀 속공 합계"
+            className="inline-flex items-center justify-center gap-0.5 h-[26px] w-[64px] pl-0.5 pr-1.5 text-[13px] font-black text-white tabular-nums"
+            style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
+          >
+            <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-[19px] h-[19px] object-contain" />
+            {speed}
+          </span>
         </div>
         <div className="flex items-center justify-center gap-2.5">
           <div className="flex flex-col items-center gap-1">
@@ -238,15 +246,10 @@ export default function PveEnemyFormationCard({
           ))}
         </div>
 
-        <div className="rounded-lg bg-black/25 border border-white/10 px-3 py-1.5 space-y-0.5 text-[11px] text-slate-200">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-amber-200">{SIEGE_DAY_LABEL[day]}</span>
-            <span className="text-[10px] text-slate-400">돋보기 → 스탯·스킬 · 스킬 아이콘 → 스킬 설명</span>
-          </div>
-          <div className="flex items-center gap-1.5 text-[10px] text-amber-300/90">
-            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-            <span>3R 전원 보스 · CC/처형 면역 · 전열 HP 하한 20% / 후열 25% · 30턴 광폭화</span>
-          </div>
+        {/* 남길 것만: CC/처형 면역 · HP 하한 (사용자 2026-12-10) */}
+        <div className="rounded-lg bg-black/25 border border-white/10 px-3 py-1.5 flex items-center gap-1.5 text-[11px] text-amber-300/90">
+          <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+          <span>3R 전원 CC, 처형 면역 · HP 하한 전열 20% / 후열 25%</span>
         </div>
       </div>
 
