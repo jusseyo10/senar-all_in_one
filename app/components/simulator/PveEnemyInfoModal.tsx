@@ -1,5 +1,6 @@
 "use client";
 
+import TranscendStars from "@/components/heroes/TranscendStars";
 import React, { useState } from "react";
 import { X } from "lucide-react";
 import HeroIcon, { HERO_ROLE_ICONS, heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
@@ -8,7 +9,6 @@ import {
   DRAWN_PANEL_STYLE,
   DRAWN_PILL_STYLE,
   DrawnCloseRing,
-  DrawnStar,
   drawnBandStyle,
 } from "@/components/heroes/HeroInfoDrawn";
 import { useUrlFlag } from "@/components/decks/DrawnDecor";
@@ -185,15 +185,8 @@ export default function PveEnemyInfoModal({
                 >
                   LV.{enemy.level}
                 </span>
-                <span className="flex items-center ml-0.5">
-                  {Array.from({ length: 6 }, (_, i) =>
-                    drawnInfo ? (
-                      <DrawnStar key={i} kind={1} awakened={false} size={22} style={{ marginLeft: i > 0 ? -7 : 0, flexShrink: 0 }} />
-                    ) : (
-                      <img key={i} src={`${HI}Atl_Symbol_Star_M01.png`} alt="" className={`w-[22px] h-[22px] shrink-0 ${i > 0 ? "-ml-[7px]" : ""}`} />
-                    ),
-                  )}
-                </span>
+                {/* 별 = 영웅 상세와 같은 공용 별(클라이언트 별 그림, 서로 겹침) — 사용자 2026-12-10 */}
+                <TranscendStars transcendence={0} awakened={false} />
                 {isR3 && (
                   <span className="px-2 py-0.5 rounded bg-rose-950/90 border border-rose-500/40 text-[11px] font-bold text-rose-200">
                     HP 하한 {enemy.mainBoss ? "20%" : "25%"} · CC/처형 면역

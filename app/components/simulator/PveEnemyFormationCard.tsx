@@ -186,10 +186,10 @@ export default function PveEnemyFormationCard({
                       type="button"
                       onClick={() => owner && setInspectSkill({ owner, name })}
                       title={`${idx + 1}순: ${owner?.name ?? ""} · ${name} — 눌러서 스킬 설명`}
-                      className="relative w-7 h-7 rounded-md overflow-hidden border-[1.5px] border-amber-400 shadow-[0_0_6px_rgba(251,191,36,.45)] bg-slate-800 hover:scale-110 transition shrink-0"
+                      className="relative w-7 h-7 rounded-md overflow-hidden border-[1.5px] border-amber-400 shadow-[0_0_6px_rgba(251,191,36,.45)] bg-slate-800 hover:scale-110 transition shrink-0 transform-gpu [backface-visibility:hidden]"
                     >
                       {icon ? (
-                        <img src={icon} alt={name} className="w-full h-full object-cover" draggable={false} />
+                        <img src={icon} alt={name} decoding="sync" className="w-full h-full object-cover" draggable={false} />
                       ) : (
                         <span className="w-full h-full grid place-items-center text-[7px] font-bold text-white leading-tight">{name.slice(0, 2)}</span>
                       )}

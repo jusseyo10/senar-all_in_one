@@ -3604,7 +3604,7 @@ export default function SimulatorWorkspace({
                                 title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName} — 눌러서 스킬 설명`}
                                 className="relative flex items-center group"
                               >
-                                <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition">
+                                <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition transform-gpu [backface-visibility:hidden]">
                                   {icon ? (
                                     <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" />
                                   ) : (
@@ -3839,7 +3839,7 @@ export default function SimulatorWorkspace({
                       });
                       const TIE_COLORS = ["border-cyan-400/80 bg-cyan-400/10", "border-amber-400/80 bg-amber-400/10", "border-emerald-400/80 bg-emerald-400/10", "border-pink-400/80 bg-pink-400/10", "border-violet-400/80 bg-violet-400/10"];
                       let tieIdx = 0;
-                      const gt = <span className="shrink-0 px-0.5 text-[11px] font-black text-slate-400">&gt;</span>;
+                      const gt = <span className="shrink-0 text-[11px] font-black text-slate-400">&gt;</span>;
                       const miniFace = (e: (typeof spdEntries)[number]) => (
                         <span key={`spd-${d.id}-${e.sl.slot}`} className="flex flex-col items-center leading-none">
                           <span
@@ -3882,15 +3882,15 @@ export default function SimulatorWorkspace({
                             )}
                           </span>
                         </span>
-                        {/* 속공 순서 | 스킬 순서 가로로 나란히 (사용자 2026-12-10) */}
-                        <span className="flex w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-white/10 pt-1">
-                        {spdGroups.length > 0 && (
-                          <span className="flex flex-wrap items-center justify-center gap-0.5" title="속공 순서">
+                        {/* 속공 순서 | 스킬 순서 가로로 나란히, 각자 칸에서 상하·좌우 가운데 (사용자 2026-12-10) */}
+                        <span className="grid w-full grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)] items-stretch gap-x-2 border-t border-white/10 pt-1.5">
+                          <span className="flex min-w-0 flex-nowrap items-center justify-center gap-1.5" title="속공 순서">
                             {spdGroups.map((g, gi) => (
                               <React.Fragment key={`sg-${gi}`}>
                                 {gi > 0 && gt}
                                 {g.length > 1 ? (
-                                  <span className={`flex items-center gap-0.5 rounded-md border px-0.5 py-0.5 ${TIE_COLORS[tieIdx++ % TIE_COLORS.length]}`}>
+                                  // 같은 속공은 한 테두리, 그래도 영웅 사이 간격은 다른 영웅 사이와 같게 (사용자 2026-12-10)
+                                  <span className={`flex shrink-0 items-center gap-1.5 rounded-md border px-1 py-0.5 ${TIE_COLORS[tieIdx++ % TIE_COLORS.length]}`}>
                                     {g.map(miniFace)}
                                   </span>
                                 ) : (
@@ -3899,9 +3899,8 @@ export default function SimulatorWorkspace({
                               </React.Fragment>
                             ))}
                           </span>
-                        )}
-                        {spdGroups.length > 0 && <span className="self-stretch w-px bg-white/15" />}
-                        <span className="flex flex-wrap items-center justify-center gap-0.5" title="스킬 순서">
+                        <span className="self-stretch w-px bg-white/15" />
+                        <span className="flex min-w-0 flex-wrap items-center justify-center gap-1" title="스킬 순서">
                           {reserved.length === 0 ? (
                             <span className="text-[10px] font-bold text-slate-400">스킬 예약 없음</span>
                           ) : (
@@ -3913,13 +3912,13 @@ export default function SimulatorWorkspace({
                                 <React.Fragment key={`rs-${d.id}-${idx}`}>
                                   {idx > 0 && <ChevronRight className="w-3 h-3 text-amber-500 shrink-0" strokeWidth={3} />}
                                   <span
-                                    className="relative shrink-0 w-6 h-6 rounded overflow-hidden border border-amber-400/80 bg-slate-800"
+                                    className="relative shrink-0 w-8 h-8 rounded-md overflow-hidden border-[1.5px] border-amber-400 bg-slate-800 transform-gpu [backface-visibility:hidden]"
                                     title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName}`}
                                   >
                                     {icon ? (
                                       <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" draggable={false} />
                                     ) : (
-                                      <span className="w-full h-full grid place-items-center text-[7px] font-bold text-white">{rs.skillName.slice(0, 2)}</span>
+                                      <span className="w-full h-full grid place-items-center text-[8px] font-bold text-white">{rs.skillName.slice(0, 2)}</span>
                                     )}
                                   </span>
                                 </React.Fragment>
@@ -3954,20 +3953,37 @@ export default function SimulatorWorkspace({
                       });
                       return (
                         <div className={boxCls}>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-bold text-slate-100">
-                              덱 프리셋
+                          {/* 머리줄 한 줄: 덱 프리셋 · 검색창 · (공성전 아니면 적용 배지) · 추가 (사용자 2026-12-10) */}
+                          <div className="flex items-center gap-2">
+                            <span className="shrink-0 text-sm font-bold text-slate-100">덱 프리셋</span>
+                            {searchBox(quickAllyQuery, setQuickAllyQuery, "영웅·펫·이름")}
+                            {modePreset !== "pve_siege" && (
                               <span
-                                className={`ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-bold ${
                                   activeSide === "ally" ? "bg-sky-500/30 text-sky-100" : "bg-rose-500/30 text-rose-100"
                                 }`}
                                 title="위 편성 판을 눌러 아군/적군을 고르면 그쪽에 적용돼요"
                               >
                                 → {activeSide === "ally" ? "아군" : "적군"}에 적용
                               </span>
-                            </span>
-                            {searchBox(quickAllyQuery, setQuickAllyQuery, "영웅·펫·이름")}
+                            )}
+                            {/* 지금 편성(선택한 편성 판)을 프리셋으로 추가 (사용자 2026-12-10) */}
+                            <button
+                              type="button"
+                              onClick={() => (presetAddOpen ? setPresetAddOpen(false) : openPresetAdd())}
+                              disabled={presetAddHeroCount === 0}
+                              title={
+                                presetAddHeroCount === 0
+                                  ? "편성 판에 영웅을 먼저 넣어 주세요"
+                                  : `지금 ${activeSide === "ally" ? "아군" : "적군"} 편성을 프리셋으로 추가`
+                              }
+                              className="ml-auto shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold border border-[#efcf8d]/60 text-[#efcf8d] bg-black/25 hover:bg-[#efcf8d]/15 transition disabled:opacity-40 disabled:cursor-not-allowed"
+                            >
+                              <Plus className="w-3 h-3" strokeWidth={3} />
+                              추가
+                            </button>
                           </div>
+                          {(presetModeContents ? presetModeContents.length > 1 : true) && (
                           <div className="flex flex-wrap items-center gap-1">
                             {(presetModeContents
                               ? presetModeContents.length > 1
@@ -3988,22 +4004,8 @@ export default function SimulatorWorkspace({
                                 {t === "all" ? "전체" : presetContentLabel(t)}
                               </button>
                             ))}
-                            {/* 지금 편성(선택한 편성 판)을 프리셋으로 추가 (사용자 2026-12-10) */}
-                            <button
-                              type="button"
-                              onClick={() => (presetAddOpen ? setPresetAddOpen(false) : openPresetAdd())}
-                              disabled={presetAddHeroCount === 0}
-                              title={
-                                presetAddHeroCount === 0
-                                  ? "편성 판에 영웅을 먼저 넣어 주세요"
-                                  : `지금 ${activeSide === "ally" ? "아군" : "적군"} 편성을 프리셋으로 추가`
-                              }
-                              className="ml-auto inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold border border-[#efcf8d]/60 text-[#efcf8d] bg-black/25 hover:bg-[#efcf8d]/15 transition disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              <Plus className="w-3 h-3" strokeWidth={3} />
-                              추가
-                            </button>
                           </div>
+                          )}
                           {presetAddOpen && (
                             <div className="rounded-lg border border-[#efcf8d]/50 bg-black/35 p-2 space-y-1.5">
                               <div className="text-[11px] font-bold text-slate-200">
