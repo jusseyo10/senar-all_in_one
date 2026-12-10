@@ -14,6 +14,7 @@ export default function TranscendStars({
   awakened,
   size = 22,
   pitch,
+  unit = "px",
   className,
 }: {
   transcendence: number;
@@ -22,6 +23,8 @@ export default function TranscendStars({
   size?: number;
   /** 별 간격(px). 없으면 별 크기의 0.72 (영웅 상세 실측) */
   pitch?: number;
+  /** size·pitch 단위. cqw = 아이콘(컨테이너) 폭의 % — 아이콘 크기를 바꿔도 비율 유지 */
+  unit?: "px" | "cqw";
   className?: string;
 }) {
   const overlap = pitch !== undefined ? size - pitch : starOverlap(size);
@@ -34,7 +37,7 @@ export default function TranscendStars({
           alt=""
           draggable={false}
           className="shrink-0"
-          style={{ width: size, height: size, marginLeft: i > 0 ? -overlap : 0 }}
+          style={{ width: `${size}${unit}`, height: `${size}${unit}`, marginLeft: i > 0 ? `${-overlap}${unit}` : 0 }}
         />
       ))}
     </span>

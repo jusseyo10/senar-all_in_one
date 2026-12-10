@@ -2,9 +2,9 @@
 
 import React from "react";
 import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor } from "@/components/decks/DrawnDecor";
-import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
+import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Save, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
-import HeroIcon, { StarBand, PET_STAR_TRANSCENDENCE, heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
+import HeroIcon, { StarBand, PET_STAR_TRANSCENDENCE, heroPortraitSrc, useHeroPortraits, cq, ICON_ATTACH, cornerButtonStyle, cornerBadgeStyle } from "@/components/heroes/HeroIcon";
 import FormationIcon from "@/components/decks/FormationIcon";
 import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
 import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
@@ -170,6 +170,10 @@ export default function InGameTeamCard({
   onOpenPetModal,
   onOpenFormationModal,
   onOpenSkillReserveModal,
+  onOpenGearEdit,
+  onAddPreset,
+  addPresetDisabled,
+  onSavePreset,
   onResetTeam,
 }: {
   team: GuideTeamConfig;
@@ -197,6 +201,13 @@ export default function InGameTeamCard({
   onOpenPetModal?: () => void;
   onOpenFormationModal?: () => void;
   onOpenSkillReserveModal?: () => void;
+  /** 편성 판 안쪽 아래 '장비·세부 편집' 아이콘 (ingameFrame 일 때만) */
+  onOpenGearEdit?: () => void;
+  /** 시뮬레이터 편성 판 아래 '프리셋 추가' 버튼 (장비 편집 왼쪽) */
+  onAddPreset?: () => void;
+  addPresetDisabled?: boolean;
+  /** 불러온 개인 프리셋에 저장 (있으면 '저장' + '다른 프리셋에 저장', 사용자 2026-12-10) */
+  onSavePreset?: () => void;
   onResetTeam?: () => void;
   /** 영웅 아이콘 뒤에 인게임 등급 배경(주황/파랑) 깔기 — 시뮬레이터 편성에서만 */
   ingameHeroBg?: boolean;
@@ -212,17 +223,6 @@ export default function InGameTeamCard({
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
   const [petDragOver, setPetDragOver] = React.useState(false);
   const isDraggingRef = React.useRef(false);
-  // 팀 속공 말풍선 (사용자 2026-12-09 19:07Z): 속공 알약을 누르면 평타 순서 표시
-  const [speedOpen, setSpeedOpen] = React.useState(false);
-  const speedRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (!speedOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (speedRef.current && !speedRef.current.contains(e.target as Node)) setSpeedOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
-  }, [speedOpen]);
 
   const heroMap = new Map<string, HeroListItem>();
   heroes.forEach((h) => heroMap.set(h.id, h));
@@ -253,7 +253,8 @@ export default function InGameTeamCard({
 
   // Fixed dimensions so formation changes NEVER resize the card, and 5 teams fit cleanly in 1 row!
   const cardWidth = compact ? "w-[186px]" : "w-[228px]";
-  const bodyHeight = compact ? "h-[246px]" : "h-[304px]";
+  // 시뮬레이터 편성 판(ingameFrame)은 위아래 남는 공간 줄임: 영웅 4칸(66px×4 + 간격) 높이에 맞춤 (사용자 2026-12-10)
+  const bodyHeight = compact ? "h-[246px]" : ingameFrame ? "h-[284px]" : "h-[304px]";
   // 시뮬레이터 편성 판(ingameFrame)은 인게임처럼 정사각 (66x70 은 세로로 길어 보임, 사용자 2026-12-09 18:07Z)
   const tileSize = compact ? "w-[54px] h-[56px]" : ingameFrame ? "w-[66px] h-[66px]" : "w-[66px] h-[70px]";
   const petBoxSize = compact ? "w-[50px] h-[54px]" : ingameFrame ? "w-[62px] h-[62px]" : "w-[60px] h-[64px]";
@@ -273,7 +274,9 @@ export default function InGameTeamCard({
     return (
       <div
         key={s.slot}
-        className={`relative group ${isDraggingThis ? "opacity-50" : ""}`}
+        // 바깥 칸 = 아이콘과 같은 폭의 컨테이너 → 돋보기·배지도 아이콘 크기 비율 (사용자 2026-12-10 09:06Z)
+        className={`relative group ${tileSize.split(" ")[0]} ${isDraggingThis ? "opacity-50" : ""}`}
+        style={{ containerType: "inline-size" }}
         onDragOver={(e) => {
           if (readOnly) return;
           if (isBlocked && e.dataTransfer.types.includes("application/x-sim-hero")) return;
@@ -422,7 +425,6 @@ export default function InGameTeamCard({
                 stars={s.transcendence}
                 awakened={s.form === "각성"}
                 starSize={compact ? 9 : ingameFrame ? 13 : 11}
-                cardWidth={compact ? 50 : 62}
                 nameBand={!ingameFrame}
                 roleIcon
                 square={false}
@@ -434,20 +436,20 @@ export default function InGameTeamCard({
 
               {/* 시뮬레이터 편성 판(ingameFrame)은 '각' 표시·속공 숫자 없이 (사용자 2026-12-09 19:00Z). 덱 편성 탭은 그대로 */}
               {!ingameFrame && (
-                <span className="absolute top-0.5 right-0.5 px-0.5 rounded bg-black/75 text-[8px] font-bold text-amber-200">
+                <span className="absolute px-0.5 rounded bg-black/75 font-bold text-amber-200" style={cornerBadgeStyle("right")}>
                   {spd}
                 </span>
               )}
 
               {s.form === "각성" && !isDup && !ingameFrame && (
-                <span className="absolute top-0.5 left-0.5 px-0.5 rounded bg-purple-600/95 text-[7px] font-black text-white">
+                <span className="absolute px-0.5 rounded bg-purple-600/95 font-black text-white" style={cornerBadgeStyle()}>
                   각
                 </span>
               )}
 
               {isDup && (
-                <span className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-red-600 text-white grid place-items-center">
-                  <AlertTriangle className="w-2.5 h-2.5" />
+                <span className="absolute rounded-full bg-red-600 text-white grid place-items-center" style={{ top: cq(ICON_ATTACH.badgeInset), left: cq(ICON_ATTACH.badgeInset), width: cq(0.21), height: cq(0.21) }}>
+                  <AlertTriangle style={{ width: cq(0.15), height: cq(0.15) }} />
                 </span>
               )}
 
@@ -474,9 +476,10 @@ export default function InGameTeamCard({
               onOpenHeroInfo(idx);
             }}
             title="영웅 상세 정보 보기"
-            className={`absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10`}
+            className={`absolute rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10`}
+            style={cornerButtonStyle()}
           >
-            <Search className="w-[15px] h-[15px]" />
+            <Search style={{ width: cq(ICON_ATTACH.btnGlyph), height: cq(ICON_ATTACH.btnGlyph) }} />
           </button>
         )}
       </div>
@@ -534,68 +537,8 @@ export default function InGameTeamCard({
       )}
       {/* Top Bar */}
       {ingameFrame ? (
-        <div className="relative flex justify-end pt-4 -mb-1">
-          {/* 인게임 속공 알약(사용자 2026-12-09 19:22Z 캡처): 영웅 칸들 위 오른쪽, 폭 ≈ 영웅 칸 1.3배·높이 ≈ 0.55배 */}
-            <div ref={speedRef} className="relative">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSpeedOpen((v) => !v);
-                }}
-                title="눌러서 평타 순서 보기"
-                className="inline-flex items-center justify-center gap-1 h-[34px] w-[80px] pl-1 pr-2 text-[16px] font-black text-white hover:brightness-125 transition"
-                style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
-              >
-                <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-[24px] h-[24px] object-contain" />
-                {totalSpeed}
-              </button>
-              {speedOpen && (() => {
-                // 평타 줄 = 속공 높은 순, 같으면 진형 번호 순 (사용자 2026-12-09 19:13Z)
-                const order = team.slots
-                  .map((sl, i) => ({ sl, i, h: heroMap.get(sl.heroId), spd: calcSlotSpeed(sl) }))
-                  .filter((x) => x.h)
-                  .sort((a, b) => b.spd - a.spd || a.sl.slot - b.sl.slot);
-                return (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className={`absolute top-full mt-2 z-30 w-[320px] rounded-md bg-white text-slate-800 shadow-[0_8px_24px_rgba(0,0,0,.55)] ${
-                      mirrored ? "left-0" : "right-0"
-                    }`}
-                  >
-                    <div className="px-3 pt-2 pb-1.5 text-[14px] font-black border-b border-slate-200">팀 속공</div>
-                    <div className="px-3 py-2 space-y-2">
-                      <p className="text-[12px] text-slate-600">팀 속공이 높은 팀이 첫 스킬 턴을 가져갑니다.</p>
-                      {order.length === 0 ? (
-                        <p className="text-[12px] text-slate-400">편성된 영웅이 없어요</p>
-                      ) : (
-                        <div className="flex items-center justify-center flex-wrap gap-1">
-                          {order.map((x, k) => (
-                            <React.Fragment key={x.sl.slot}>
-                              {k > 0 && <span className="text-[16px] font-black text-slate-900">&gt;</span>}
-                              <span className="flex flex-col items-center" title={`${x.h!.name} · 속공 ${x.spd}`}>
-                                <span
-                                  className="relative w-12 h-12 overflow-hidden bg-slate-700"
-                                  style={{ borderRadius: "9px 2px 9px 2px" }}
-                                >
-                                  <img
-                                    src={heroPortraitSrc(heroPortraits, x.h!.id, x.h!.image_path)}
-                                    alt={x.h!.name}
-                                    className="absolute inset-0 w-full h-full object-cover"
-                                    draggable={false}
-                                  />
-                                </span>
-                                <span className="text-[9px] font-bold text-slate-500 leading-tight">{x.spd}</span>
-                              </span>
-                            </React.Fragment>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
+        // 편성 판 위 속공 알약은 뺌 — 팀 속공은 옆 '팀 속공 순서' 칸에 있음 (사용자 2026-12-10). 되돌리기 버튼만 남기고 위 여백 줄임
+        <div className="relative h-0">
           {/* 덱 이름 글씨는 뺌 (사용자 2026-12-09 08:29Z) — 되돌리기 버튼만 */}
           {!readOnly && onResetTeam && (
             <button
@@ -605,7 +548,7 @@ export default function InGameTeamCard({
                 onResetTeam();
               }}
               title="팀 초기화"
-              className="absolute -right-4 -top-2 w-8 h-8 rounded-full grid place-items-center hover:brightness-125"
+              className="absolute -right-4 -top-4 w-8 h-8 rounded-full grid place-items-center hover:brightness-125 z-10"
               style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_123.png") center / 100% 100% no-repeat' }}
             >
               {/* 되돌리기 = Atl_UI-Kit_01_Sprite_69, 원형 판 = Atl_UI-Kit_01_Sprite_123 */}
@@ -658,7 +601,8 @@ export default function InGameTeamCard({
         <div className="flex flex-col items-center justify-evenly h-full shrink-0">
           {/* Pet Tile with Portrait + ⚙ Settings Button (아래 펫 줄에서 끌어다 놓기 가능) */}
           <div
-            className={`relative rounded-xl transition ${petDragOver ? "ring-2 ring-cyan-300 scale-[1.06]" : ""}`}
+            className={`relative rounded-xl transition ${petBoxSize.split(" ")[0]} ${petDragOver ? "ring-2 ring-cyan-300 scale-[1.06]" : ""}`}
+            style={{ containerType: "inline-size" }}
             onDragOver={(e) => {
               if (readOnly || !onDropPet || !e.dataTransfer.types.includes("application/x-sim-pet")) return;
               e.preventDefault();
@@ -683,7 +627,7 @@ export default function InGameTeamCard({
                 onSelectTeam?.();
                 if (!readOnly) onSelectPetSlot?.();
               }}
-              style={ingameFrame ? { borderRadius: INGAME_TILE_RADIUS } : undefined}
+              style={{ containerType: "inline-size", ...(ingameFrame ? { borderRadius: INGAME_TILE_RADIUS } : {}) }}
               className={`relative ${petBoxSize} ${ingameFrame ? "" : "rounded-xl"} ${ingameFrame && matchedPet ? "border-0" : "border-2"} overflow-hidden flex flex-col items-center justify-center text-center transition ${
                 isActive && isPetSelected && ingameFrame
                   ? matchedPet
@@ -714,7 +658,7 @@ export default function InGameTeamCard({
               {matchedPet?.image_path ? (
                 <>
                   {/* 아래 선택 줄 펫 카드와 같은 크롭: 정사각 칸에서 1.3배 확대, 위쪽 기준 (사용자 2026-12-09 09:32Z) */}
-                  <div className={`relative w-full overflow-hidden ${ingameFrame ? "h-[calc(100%-14px)]" : "h-[calc(100%-27px)]"}`}>
+                  <div className="relative w-full overflow-hidden flex-1 min-h-0">
                     <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 h-full aspect-square">
                       <img
                         src={petCropSrc(matchedPet.image_path)}
@@ -730,8 +674,8 @@ export default function InGameTeamCard({
                     </div>
                   </div>
                   {/* 펫도 영웅과 같은 자리에 별 줄 (사용자 2026-12-10). 펫은 초월이 없어 테두리 없는 별 6개 */}
-                  <StarBand transcendence={PET_STAR_TRANSCENDENCE} size={ingameFrame ? 13 : 11} />
-                  <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
+                  <StarBand transcendence={PET_STAR_TRANSCENDENCE} />
+                  <span className="absolute px-1 rounded bg-black/80 font-black text-emerald-300" style={cornerBadgeStyle()}>
                     {team.petSkillLevel}강
                   </span>
                   {/* 시뮬레이터 편성 판은 펫 이름 띠도 뺌 (사용자 2026-12-09 17:57Z) */}
@@ -764,9 +708,10 @@ export default function InGameTeamCard({
                   onOpenPetModal?.();
                 }}
                 title="펫 스킬강화(0~3강) · 잠재능력 4슬롯 세부 설정"
-                className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
+                className="absolute rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
+                style={cornerButtonStyle()}
               >
-                <Settings2 className="w-[15px] h-[15px]" />
+                <Settings2 style={{ width: cq(ICON_ATTACH.btnGlyph), height: cq(ICON_ATTACH.btnGlyph) }} />
               </button>
             )}
           </div>
@@ -852,7 +797,61 @@ export default function InGameTeamCard({
       {/* Bottom Bar */}
       {ingameFrame ? (
         // 진형 이름 알약은 뺌 (사용자 2026-12-09 08:29Z) — 진형은 오른쪽 원형 버튼으로 바꿈
-        <div className="h-1" />
+        // 판 안쪽 아래 = '장비·세부 편집' 아이콘 버튼 (예전 판 위 글자 버튼을 옮김, 사용자 2026-12-10)
+        onOpenGearEdit || onAddPreset ? (
+          // 아래 가운데: '프리셋 추가' · '장비 편집' 글자 버튼 (사용자 2026-12-10)
+          <div className="flex flex-wrap justify-center gap-x-2 gap-y-1.5">
+            {onSavePreset && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSavePreset();
+                }}
+                disabled={addPresetDisabled}
+                className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full whitespace-nowrap text-[12px] font-bold text-white hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ borderStyle: "solid", borderWidth: 0, borderImage: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch' }}
+              >
+                <Save className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />
+                저장
+              </button>
+            )}
+            {onAddPreset && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAddPreset();
+                }}
+                disabled={addPresetDisabled}
+                title={addPresetDisabled ? "편성 판에 영웅을 먼저 넣어 주세요" : "지금 편성을 덱 프리셋으로 추가"}
+                className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full whitespace-nowrap text-[12px] font-bold text-white hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ borderStyle: "solid", borderWidth: 0, borderImage: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch' }}
+              >
+                <Plus className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />
+                {onSavePreset ? "다른 프리셋에 저장" : "프리셋 추가"}
+              </button>
+            )}
+            {onOpenGearEdit && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenGearEdit();
+              }}
+              title="장비·세부 편집"
+              aria-label="장비·세부 편집"
+              className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full whitespace-nowrap text-[12px] font-bold text-white hover:brightness-125"
+              style={{ borderStyle: "solid", borderWidth: 0, borderImage: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch' }}
+            >
+              <Settings2 className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />
+              장비 편집
+            </button>
+            )}
+          </div>
+        ) : (
+          <div className="h-1" />
+        )
       ) : (
       <div className="pt-1 border-t border-white/10 flex items-center justify-between text-[9px]">
         <span className="text-slate-400 truncate max-w-[110px]">

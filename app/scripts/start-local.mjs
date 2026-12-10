@@ -333,6 +333,7 @@ const extraMigrations = [
   { marker: ".seeded-v96", file: "0072_fix_avenger_set_stats.sql", msg: "복수자 장비 세트 피해 증폭 오류를 바로잡습니다 (v96)..." },
   { marker: ".seeded-v97", file: "0073_fix_karl_heron_fixed_bonus.sql", msg: "칼 헤론 전뢰의 표식 추가 고정 피해(400·1,700) op 를 바로잡습니다 (v97)..." },
   { marker: ".seeded-v98", file: "0074_rudy_awakened_skill_icons.sql", msg: "각성 루디·녹스·벨리카 스킬 아이콘을 6성 재사용에서 각성 전용 아이콘으로 바꿉니다 (v98)..." },
+  { marker: ".seeded-v99", file: "0075_deck_preset_kind.sql", allowFail: true, msg: "덱 프리셋 구분(기본/개인/커뮤니티)·원본 연결·복사 횟수·별점/코멘트 칸을 추가합니다 (v99)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);

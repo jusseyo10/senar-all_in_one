@@ -110,6 +110,20 @@ export const decks = sqliteTable("decks", {
   notes: text("notes").notNull().default(""),
   author: text("author").notNull().default("추억 길드"),
   updatedAt: text("updated_at").notNull(),
+  // 0075: 기본(base, 잠금)/개인(personal)/커뮤니티(community), 받아 온 원본 id, 복사 횟수
+  presetKind: text("preset_kind").notNull().default("base"),
+  sourceDeckId: text("source_deck_id").notNull().default(""),
+  copyCount: integer("copy_count").notNull().default(0),
+});
+
+// 0075: 커뮤니티 프리셋 별점·코멘트 (나중에 사용)
+export const deckRatings = sqliteTable("deck_ratings", {
+  id: text("id").primaryKey(),
+  deckId: text("deck_id").notNull(),
+  author: text("author").notNull().default(""),
+  stars: integer("stars").notNull().default(0),
+  comment: text("comment").notNull().default(""),
+  createdAt: text("created_at").notNull(),
 });
 
 export const gearSets = sqliteTable("gear_sets", {
