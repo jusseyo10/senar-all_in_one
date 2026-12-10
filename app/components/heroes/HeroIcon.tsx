@@ -207,7 +207,7 @@ export default function HeroIcon({
       )}
       {level !== undefined && (
         <span
-          className="absolute pointer-events-none font-black italic leading-none text-white"
+          className="absolute pointer-events-none font-black leading-none text-white"
           style={{
             right: small ? 3 : "5%",
             bottom: small ? 2 : "4%",
