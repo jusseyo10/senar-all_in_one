@@ -26,7 +26,6 @@ import {
   Shield,
   Sparkles,
   Square,
-  Swords,
   X,
   Zap,
 } from "lucide-react";
@@ -1491,14 +1490,10 @@ export default function SimulatorWorkspace({
     <div className="space-y-5">
       {/* 1. Top Control Header + 3 Sub-Tabs (덱 편성 / 시뮬레이션 / 통계) */}
       <div className="panel-card p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200">
-              <Swords className="w-3.5 h-3.5" /> N vs N 자동전투 물리엔진
-            </span>
-            <h2 className="text-lg font-bold text-slate-900">
-              길드전(3v3) · 결투장(5v5) · 자유 N vs M 시뮬레이터
-            </h2>
+        {/* 3-column grid: title (left) · step tabs (always centered) · mode switcher (right) */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+          <div className="flex items-center gap-2 justify-self-start">
+            <h2 className="text-lg font-bold text-slate-900 whitespace-nowrap">전투 시뮬레이터</h2>
           </div>
 
           {/* 4 Clean Top-Level Sub-Tabs ([1]..[4]) */}
@@ -1542,7 +1537,7 @@ export default function SimulatorWorkspace({
           </div>
 
           {/* 2-Tier Content Switcher: Content Sub-Tabs, then PvP | PvE pinned at far right (position fixed across PvP/PvE) */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 justify-self-end">
             {modePreset !== "pve_siege" ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
