@@ -86,6 +86,10 @@ export interface SimTuningConfig {
   dtSkillSec: number;
   /** Real-time cooldown seconds elapsed per awakening skill cast */
   dtAwakeningSec: number;
+  /** Newly-cast skill's own post-hit animation tail cooldown tick (default 0) */
+  dtSkillSelfTailSec?: number;
+  /** Real-time cooldown seconds elapsed on PvE wave clear transition (default 0) */
+  dtWaveClearSec?: number;
   /** Real-time cooldown seconds elapsed per DoT damage or HoT heal tick */
   dtDotHotSec: number;
   /** Real-time cooldown seconds elapsed per survival trigger (revive/indomitable/immortality) */
@@ -105,14 +109,16 @@ export interface SimTuningConfig {
 }
 
 export const DEFAULT_SIM_TUNING: SimTuningConfig = {
-  dtBasicSec: 2.0,
-  dtCounterSec: 2.0,
-  dtSkipSec: 0.1,
+  dtBasicSec: 1.55,
+  dtCounterSec: 1.55,
+  dtSkipSec: 0.6,
   dtCcSkipSec: 1.0,
-  dtSkill1Sec: 4.5,
-  dtSkillSec: 5.0,
+  dtSkill1Sec: 4.1,
+  dtSkillSec: 4.93,
   dtAwakeningSec: 6.0,
-  dtDotHotSec: 0.05,
+  dtSkillSelfTailSec: 0.9,
+  dtWaveClearSec: 0.0,
+  dtDotHotSec: 0.4,
   dtSurvivalSec: 1.5,
   skillGaugeGain: 45,
   basicGaugeGain: 15,
@@ -271,6 +277,8 @@ export interface CompiledSkillSpec {
   };
   fixedDamagePerHit?: number;
   hpRatioDmgUpMaxPct?: number;
+  /** 대상이 잃은 생명력에 비례해 최대 N%만큼 피해량 증가 (곱연산, 잃은 HP%와 maxPct 중 작은 값 적용) */
+  missingHpDmgUpMaxPct?: number;
   /** '대상이 보유하고 있는 디버프(버프) 1개당 N%만큼 피해량 증가 [최대 K개]' — 피해 배율 (세인). 패시브에 있으면 모든 공격 */
   dmgUpPerTargetStatus?: { kind: "debuff" | "buff"; pct: number; cap: number };
   /** '피해 대상이 1명 줄어들 때마다 N%만큼 피해량 증가' (소이·차해인·오공) */
@@ -521,6 +529,8 @@ export interface CompiledTeamSpec {
   petCheerMods: CompiledModifierTemplate[];
   petEnemyMods: CompiledModifierTemplate[];
   reservedSkillIds: string[]; // ordered skillIds
+  /** PvE 공략 순서 모드: 'random_and_log' 이면 예약/공략 스킬이 쿨타임 등으로 불가할 때 로그에 [공략 스킬 불가]를 남기고 랜덤 스킬로 대체(순서 유지) */
+  reservationFallbackMode?: "wait" | "random_and_log";
   controlMode: "reservation_then_ai" | "full_ai";
   units: CompiledUnitSpec[];
   totalSpeed: number;
@@ -613,7 +623,9 @@ export interface UnitState {
 }
 
 export interface DamageBreakdown {
+  attackerUnitId?: string;
   attackerName: string;
+  defenderUnitId?: string;
   defenderName: string;
   atk: number;
   def: number;
@@ -637,6 +649,8 @@ export interface DamageBreakdown {
   hitTag: "CRIT" | "WEAK" | "CRIT+WEAK" | "WEAK+BLOCK" | "BLOCK" | "MISS" | "MISS+BLOCK" | "NORMAL";
   isPenetrate: boolean;
   rawDamage: number;
+  /** 같은 타격에 합친 추가 고정 피해 (rawDamage 밖, 방어·치명·감소·축복 없음) */
+  fixedBonusDamage?: number;
   linkSharedDamage?: number;
   shieldAbsorbed: number;
   finalHpLoss: number;
@@ -774,6 +788,7 @@ export interface BattleEventLog {
     | "passive_proc"
     | "reserve_cancel"
     | "end";
+  actorUnitId?: string;
   actorSide?: SimSide;
   actorName?: string;
   title: string;
@@ -789,6 +804,8 @@ export interface BattleEventLog {
   };
   /** 현재 생존 유닛들의 기본 공격(평타) 턴 대기열 순서 (index 0 = 다음 평타 head, 끝 = tail) */
   basicTurnQueue?: string[];
+  /** PvE(공성전) 실시간 누적 점수 (1R/2R은 처치 HP 상한, 3R은 하한 무시 전체 피해 누적) */
+  pveScore?: number;
   snapshot: UnitMiniSnapshot[];
 }
 
@@ -839,6 +856,17 @@ export interface MonteCarloSummary {
     survivalRate: number;
     avgKills: number;
   }>;
+  /** PvE(공성전 등) 다회 측정 요약: 최고/최저/평균 점수, 평균 처치, 평균 도달 라운드 */
+  pveSummary?: {
+    avgScore: number;
+    maxScore: number;
+    minScore: number;
+    maxScoreSeed: number | null;
+    minScoreSeed: number | null;
+    avgKills: number;
+    avgRoundReached: number;
+    allClearRate: number;
+  };
 }
 
 export type MicroOpKind =
@@ -938,6 +966,8 @@ export interface MicroOpPayload {
   critDmgBonusPct?: number;
   /** '대상의 현재 생명력에 비례해 최대 N%만큼 피해량 증가' (피해 op): 타격마다 피해 × (1 + N% × 대상 현재 HP 비율) */
   hpRatioUpMaxPct?: number;
+  /** 대상이 잃은 생명력에 비례해 최대 N%만큼 피해량 증가 */
+  missingHpUpMaxPct?: number;
   /** 피해 대상이 1명 줄어들 때마다 N% 피해량 증가 (여포, C 4단계) */
   perFewerTargetPct?: number;
   /** 위 증가의 대상 상태 조건 ('대상이 [물리 취약] 보유 시', 이브 각성기) */

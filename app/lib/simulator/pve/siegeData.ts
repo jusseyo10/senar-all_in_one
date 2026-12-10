@@ -109,17 +109,46 @@ const STATUS_DETAIL: Record<string, string> = {
   즉사: "- 즉사\n매 턴마다 대상 현재 생명력에 20%의 피해를 입으며, 마지막 턴에는 즉시 사망합니다. 즉사 2회 중첩 시 즉시 사망합니다.",
 };
 
-/** 요일 공성전 감쇄 (명세서 4절) */
-export const DAY_REDUCTION: Record<SiegeDay, { boss: SiegeReduction; minion: SiegeReduction }> = {
-  mon: { boss: { physicalPct: 90, singlePct: 70, fivePct: 90 }, minion: { physicalPct: 90, singlePct: 70, fivePct: 90 } },
-  tue: { boss: { physicalPct: 90, singlePct: 70, fivePct: 90 }, minion: { physicalPct: 90, singlePct: 70, fivePct: 90 } },
-  wed: { boss: { physicalPct: 90, singlePct: 70, fivePct: 90 }, minion: { physicalPct: 90, singlePct: 70, fivePct: 90 } },
-  thu: { boss: { magicPct: 90, singlePct: 70, fivePct: 90 }, minion: { magicPct: 90, singlePct: 70, fivePct: 90 } },
-  fri: { boss: { magicPct: 90, singlePct: 70, fivePct: 90 }, minion: { magicPct: 90, singlePct: 70, fivePct: 90 } },
-  sat: { boss: { magicPct: 90, singlePct: 70, fivePct: 90 }, minion: { magicPct: 90, singlePct: 70, fivePct: 90 } },
-  // 일요일: 크리스 = 5인기 90%만, 쫄 = 5인기 90% + 받는 모든 피해 99%
-  sun: { boss: { fivePct: 90 }, minion: { fivePct: 90, allPct: 99 } },
+/**
+ * 공성전 감쇄 = 공성전 적군 전용 부가효과 (사용자 2026-12-10). 이름은 같지만 수치가 요일 묶음마다 다름:
+ * 월화수 / 목금토 / 일. 요일 → 묶음은 SIEGE_REDUCTION_GROUP, 수치는 SIEGE_REDUCTION_VERSIONS 에서 받아 옴 (명세서 4절)
+ */
+export type SiegeReductionGroup = "월화수" | "목금토" | "일";
+export const SIEGE_REDUCTION_EFFECT_NAME = "공성전 감쇄";
+export const SIEGE_REDUCTION_GROUP: Record<SiegeDay, SiegeReductionGroup> = {
+  mon: "월화수",
+  tue: "월화수",
+  wed: "월화수",
+  thu: "목금토",
+  fri: "목금토",
+  sat: "목금토",
+  sun: "일",
 };
+export const SIEGE_REDUCTION_VERSIONS: Record<SiegeReductionGroup, { boss: SiegeReduction; minion: SiegeReduction }> = {
+  월화수: { boss: { physicalPct: 90, singlePct: 70, fivePct: 90 }, minion: { physicalPct: 90, singlePct: 70, fivePct: 90 } },
+  목금토: { boss: { magicPct: 90, singlePct: 70, fivePct: 90 }, minion: { magicPct: 90, singlePct: 70, fivePct: 90 } },
+  // 일요일: 크리스 = 5인기 90%만, 쫄 = 5인기 90% + 받는 모든 피해 99%
+  일: { boss: { fivePct: 90 }, minion: { fivePct: 90, allPct: 99 } },
+};
+
+/** 요일 공성전 감쇄 (엔진이 읽는 값 = 요일 묶음 버전) */
+export const DAY_REDUCTION: Record<SiegeDay, { boss: SiegeReduction; minion: SiegeReduction }> = Object.fromEntries(
+  (Object.keys(SIEGE_REDUCTION_GROUP) as SiegeDay[]).map((d) => [d, SIEGE_REDUCTION_VERSIONS[SIEGE_REDUCTION_GROUP[d]]]),
+) as Record<SiegeDay, { boss: SiegeReduction; minion: SiegeReduction }>;
+
+/** '공성전 감쇄' 부가효과 상세 줄 (부가효과 상세내용에 그대로 들어감, 사용자 원문 양식 2026-12-10) */
+export function siegeReductionDetailLines(r: SiegeReduction): string[] {
+  return [
+    r.physicalPct ? `받는 물리 피해량이 ${r.physicalPct}% 감소합니다.` : "",
+    r.magicPct ? `받는 마법 피해량이 ${r.magicPct}% 감소합니다.` : "",
+    r.singlePct ? `1인 공격기에 받는 피해량이 ${r.singlePct}% 감소합니다.` : "",
+    r.fivePct ? `5인 공격기에 받는 피해량이 ${r.fivePct}% 감소합니다.` : "",
+    r.allPct ? `받는 모든 피해량이 ${r.allPct}% 감소합니다.` : "",
+  ].filter(Boolean);
+}
+
+/** '광폭화' 부가효과 상세 (모든 요일 같음, 엔진 pveRules.berserkPct 와 같은 수치) */
+export const SIEGE_BERSERK_DETAIL = "주는 피해량이 50% 증가합니다.\n이 후 40턴에 100%, 50턴에 150%, 55턴에 200%, 60턴에 500% 증가합니다.";
 
 const statusLine = (name: string, turns: number) => `- ${name} [100% 확률] [${turns}턴 지속]`;
 const detail = (...names: string[]) => {
@@ -506,6 +535,48 @@ const SUN_SHIELD: SiegeSkillDef = {
   text: "공성 방패\n공격력이 가장 높은 아군\n- 자신이 적의 공격에 적중당할 시 스킬 쿨타임 감소 15초",
   ops: [onHitReceived(cdDownHighestAtkAlly(15))],
 };
+
+/**
+ * 공성전 보스 패시브 (사용자 2026-12-10): 모든 보스 = <자신> 공성전 감쇄 [상시] · 30턴 후 광폭화 [상시].
+ * 레이첼·델론즈·제이브는 자기 패시브가 더 있음. 이름·아이콘 = 그 영웅 6성 패시브.
+ * 감쇄·광폭화는 엔진 칸(PveUnitFlags reduction·berserk)이 이미 처리 → 여기 줄은 화면 표시용(withSiegeBossPassive)
+ */
+/** 보스 패시브 줄 + 부가효과 상세('공성전 감쇄' 요일 묶음 수치 · '광폭화') */
+function bossSiegePassiveLines(day: SiegeDay): { lines: string; detail: string } {
+  const g = SIEGE_REDUCTION_GROUP[day];
+  return {
+    lines: `- ${SIEGE_REDUCTION_EFFECT_NAME} [상시]\n- 30턴 후 광폭화 [상시]`,
+    detail:
+      `- ${SIEGE_REDUCTION_EFFECT_NAME}\n${siegeReductionDetailLines(SIEGE_REDUCTION_VERSIONS[g].boss).join("\n")}\n` +
+      `- 광폭화\n${SIEGE_BERSERK_DETAIL}`,
+  };
+}
+const BOSS_PASSIVE_NAME: Partial<Record<SiegeDay, string>> = {
+  mon: "견고한 방패",
+  tue: "포디나의 분노",
+  sat: "혹한의 심장",
+  sun: "영혼 흡수",
+};
+/** 화면 표시용 보스(패시브 줄 더함). 엔진 자료(getSiegeDay)는 그대로 — 빈 패시브를 넣으면 원문 해석으로 전투 결과가 바뀜 */
+export function withSiegeBossPassive(day: SiegeDay, unit: SiegeEnemyDef): SiegeEnemyDef {
+  const { lines, detail } = bossSiegePassiveLines(day);
+  const own = unit.skills.find((sk) => sk.slot === "passive");
+  if (own) {
+    // 이름 줄 → 자신: 공성전 감쇄·광폭화 → 원래 패시브 줄 → 부가효과 상세(공성전 감쇄·광폭화 → 원래 상세)
+    const [nameLine, ...rest] = own.text.split("\n");
+    const body = rest.join("\n");
+    const cut = body.indexOf("부가효과 상세내용");
+    const main = (cut >= 0 ? body.slice(0, cut) : body).trimEnd();
+    const ownDetail = cut >= 0 ? body.slice(cut + "부가효과 상세내용".length).trim() : "";
+    const text = `${nameLine}\n자신\n${lines}\n${main}\n부가효과 상세내용\n${detail}${ownDetail ? `\n${ownDetail}` : ""}`;
+    return { ...unit, skills: unit.skills.map((sk) => (sk === own ? { ...sk, text } : sk)) };
+  }
+  const name = BOSS_PASSIVE_NAME[day] ?? "공성전 보스";
+  return {
+    ...unit,
+    skills: [...unit.skills, { slot: "passive", name, text: `${name}\n자신\n${lines}\n부가효과 상세내용\n${detail}`, ops: [] }],
+  };
+}
 
 export function getSiegeDay(day: SiegeDay): SiegeDayDef {
   const b = BOSS[day];

@@ -696,6 +696,17 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
           is_additional: /추가\s*(?:관통\s*|방어\s*무시\s*|고정\s*)?피해/.test(effText),
         };
     }
+    // 'N만큼 추가 (관통) 고정 피해' (칼 헤론 전뢰의 표식 400·1,700): 수치형 추가 고정 피해 → 고정 수치 계수 (예전엔 '고정 피해'·'관통' 효과 op 로 잘못 나뉨)
+    if ((!ds || !ds.terms?.length) && /추가\s*(?:관통\s*)?고정\s*피해/.test(effText)) {
+      const flatM = effText.match(/(\d[\d,]*)\s*만큼\s*추가\s*(관통\s*)?고정\s*피해/);
+      if (flatM)
+        ds = {
+          terms: [{ stat: "fixed", flat: Number(flatM[1].replace(/,/g, "")) }],
+          hits: 1,
+          traits: flatM[2] ? ["관통", "고정 피해"] : ["고정 피해"],
+          is_additional: true,
+        };
+    }
     if (ds && ds.terms && ds.terms.length) {
       const scalings = ds.terms.map((tm) =>
         tm.stat === "fixed" ? { basis: "fixed" as MicroOpScalingBasis, coeffPct: Number(tm.flat || 0) } : {

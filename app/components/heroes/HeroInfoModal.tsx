@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Gem, Shield, Sparkles, Star, X } from "lucide-react";
+import { Gem, Shield, X } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
-import { getHeroRarityBg, getHeroRoleStyle } from "@/components/decks/InGameTeamCard";
+import { getHeroRoleStyle } from "@/components/decks/InGameTeamCard";
 import { formatCappedStatValue, HeroStatRowKey } from "@/components/heroes/HeroStatTable";
 import SkillCardDisplay, { GlossaryDictItem, SkillCompItem } from "@/components/decks/SkillCardDisplay";
 import {
@@ -31,7 +31,22 @@ import {
   GuideTeamConfig,
   sortRingFamiliesOfficial,
 } from "@/lib/guideCatalog";
-import { HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import {
+  DRAWN_GRADE_BG,
+  DRAWN_GUILDWAR_STYLE,
+  DRAWN_PANEL_STYLE,
+  DRAWN_PILL_STYLE,
+  DRAWN_ROUND_SLOT_STYLE,
+  DrawnCastle,
+  DrawnCloseRing,
+  DrawnEnhance,
+  DrawnGearCog,
+  DrawnHeroSilhouette,
+  DrawnStar,
+  drawnBandStyle,
+} from "@/components/heroes/HeroInfoDrawn";
+import { useUrlFlag } from "@/components/decks/DrawnDecor";
+import HeroIcon, { HERO_ROLE_ICONS, HeroPortraitImg, heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
 
 interface CachedHeroForm {
   form: string;
@@ -251,6 +266,137 @@ function ringRarityFrame(cat: string): { tile: string; dot: string } {
   };
 }
 
+/** 인게임 UI 조각 폴더 (드라이브 04_UI 에서 받은 원본 PNG) */
+const HI = "/sim-ui/hero-info/";
+
+/** 장신구 칸 배경: 전설 생존 = 주황(Item_GradeBG04), 특수 패시브 = 보라(03), 기본 공격 = 초록(02) */
+function ringGradeBg(cat: string): string {
+  if (cat.includes("특수 패시브")) return "Item_GradeBG03.png";
+  if (cat.includes("기본 공격")) return "Item_GradeBG02.png";
+  return "Item_GradeBG04.png";
+}
+
+/**
+ * 인게임 별 6개 (드라이브 Icon/Textures/Stars/Atl_Symbol_Star_M00~M05).
+ * 초월 1~6 = 앞에서부터 파란 테두리 별(M02) 개수, 7~12 = 붉은 테두리 별(M03) 개수 + 6, 나머지는 테두리 없는 별(M01).
+ * 각성 형태는 보라 별 — 드라이브엔 노란 별만 있어서 노란 칠만 보라로 바꾼 사본(Atl_Symbol_Star_awk_M01~03) 사용.
+ */
+// 인게임 캡처 실측: 별 높이 ≈ LV 알약 높이의 0.65, 별 간격 = 별 폭의 0.72 (서로 약간 겹침) — 사용자 2026-12-09 18:05Z
+function TranscendStars({ transcendence, awakened, drawn = false }: { transcendence: number; awakened: boolean; drawn?: boolean }) {
+  const t = Math.max(0, Math.min(12, transcendence || 0));
+  const red = Math.max(0, t - 6);
+  const blue = t > 6 ? 6 - red : t;
+  const pre = awakened ? "Atl_Symbol_Star_awk_M0" : "Atl_Symbol_Star_M0";
+  return (
+    <span className="flex items-center ml-0.5" title={`${t}초월${awakened ? " · 각성" : ""}`}>
+      {Array.from({ length: 6 }, (_, i) => {
+        const kind = i < red ? 3 : i < red + blue ? 2 : 1;
+        if (drawn) return <DrawnStar key={i} kind={kind as 1 | 2 | 3} awakened={awakened} size={22} style={{ marginLeft: i > 0 ? -7 : 0, flexShrink: 0 }} />;
+        return <img key={i} src={`${HI}${pre}${kind}.png`} alt="" className={`w-[22px] h-[22px] shrink-0 ${i > 0 ? "-ml-[7px]" : ""}`} />;
+      })}
+    </span>
+  );
+}
+
+/** 장비 칸 왼쪽 위 흰 점 4개(⁘) */
+function GearSlotDots() {
+  return (
+    <span className="absolute left-[8%] top-[7%] grid grid-cols-2 gap-[2px] pointer-events-none drop-shadow-[0_1px_1px_rgba(0,0,0,.8)]">
+      {[0, 1, 2, 3].map((i) => (
+        <span key={i} className="w-[3px] h-[3px] rounded-full bg-white/95" />
+      ))}
+    </span>
+  );
+}
+
+/** 장비 칸 오른쪽 +15 — 인게임 캡처 기준: 밝은 연두 + 진녹색 테두리(테두리는 글자 바깥에만 그림), 별 줄 바로 위 (사용자 2026-12-10) */
+function GearPlus15({ className = "bottom-[22%]" }: { className?: string }) {
+  return (
+    <span
+      className={`absolute right-[6%] text-[10px] font-bold leading-none text-[#aef58c] pointer-events-none ${className}`}
+      style={{
+        WebkitTextStroke: "1.75px #0c2a07",
+        paintOrder: "stroke fill",
+        textShadow: "0 0 1px rgba(0,0,0,.7)",
+      }}
+    >
+      +15
+    </span>
+  );
+}
+
+/**
+ * 장비 세트 표시 (사용자 2026-12-10): 인게임처럼 진보라 네모 + 분홍 무늬가 네모를 거의 채움.
+ * 무늬 = public/icons/set-glyph-N.png (set-N.png 에서 바깥 테두리를 뺀 흰 무늬) 를 mask 로 쓰고 분홍 그라데이션으로 칠함.
+ * 색은 인게임 캡처 기준(무늬 #f0a0d0 계열), 그림자 없이 조금 밝게 (사용자 2026-12-10 06:09Z)
+ */
+export function GearSetBadge({ setName, className = "", title }: { setName: string; className?: string; title?: string }) {
+  const glyph = getGearSetIconPath(setName).replace("/set-", "/set-glyph-");
+  return (
+    <span
+      title={title ?? setName}
+      className={`grid place-items-center rounded-[3px] ${className}`}
+      style={{ background: "linear-gradient(180deg,#702a5e 0%,#561c48 100%)", boxShadow: "inset 0 0 0 1px rgba(190,90,160,.45)" }}
+    >
+      <span
+        className="w-[86%] h-[86%]"
+        style={{
+          background: "linear-gradient(160deg,#ffd0ec 0%,#f6a8d6 45%,#d585b8 100%)",
+          WebkitMask: `url("${glyph}") center / contain no-repeat`,
+          mask: `url("${glyph}") center / contain no-repeat`,
+        }}
+      />
+    </span>
+  );
+}
+
+/** 장신구 세공 표시 (인게임: 칸 왼쪽 아래 동그라미 + 마름모). 세공한 반지 등급별 흰/녹/파/금 = 일반/고급/희귀/전설 (사용자 2026-12-10) */
+const REFINE_MARK_COLORS: Record<string, { rim: string; fill: string; dia: string; diaStroke: string }> = {
+  일반: { rim: "#ffffff", fill: "#b9c1c9", dia: "#ffffff", diaStroke: "#6f7a85" },
+  고급: { rim: "#e3fbdc", fill: "#86dc8f", dia: "#0f6e26", diaStroke: "#0a4a18" },
+  희귀: { rim: "#d6e6ee", fill: "#8cc4f4", dia: "#0a1d84", diaStroke: "#06125a" },
+  전설: { rim: "#fff1c2", fill: "#ffc95a", dia: "#b0560a", diaStroke: "#7a3a04" },
+};
+
+export function ringRarityName(cat: string): "일반" | "고급" | "희귀" | "전설" {
+  if (cat.includes("전설")) return "전설";
+  if (cat.includes("특수 패시브")) return "희귀";
+  if (cat.includes("기본 공격")) return "고급";
+  return "일반";
+}
+
+export function RingRefineMark({ category, className = "", title }: { category: string; className?: string; title?: string }) {
+  const c = REFINE_MARK_COLORS[ringRarityName(category)];
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-label={title} role="img">
+      {title && <title>{title}</title>}
+      <circle cx="16" cy="16" r="14.6" fill={c.fill} stroke={c.rim} strokeWidth="2.4" />
+      <circle cx="16" cy="16" r="15.6" fill="none" stroke="rgba(0,0,0,.45)" strokeWidth="0.8" />
+      <path d="M16 7.2 L24.8 16 L16 24.8 L7.2 16 Z" fill={c.dia} stroke={c.diaStroke} strokeWidth="1" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** 장비 칸 아래 별 6개 줄 — 영웅 별(TranscendStars)처럼 서로 약간 겹친 노란 별, 아래 어두운 갈색 띠 위 */
+function GearStarStrip() {
+  return (
+    <span
+      className="absolute inset-x-0 bottom-0 h-[24%] flex items-center justify-center rounded-b-[inherit] pointer-events-none"
+      style={{ background: "linear-gradient(to bottom, rgba(110,72,24,0) 0%, rgba(110,72,24,.82) 22%, rgba(100,66,22,.88) 100%)" }}
+    >
+      {Array.from({ length: 6 }, (_, i) => (
+        <img
+          key={i}
+          src={`${HI}Atl_Symbol_Star_M01.png`}
+          alt=""
+          className="w-[19%] shrink-0 drop-shadow-[0_0_1px_rgba(0,0,0,.9)]"
+          style={{ marginLeft: i > 0 ? "-6%" : 0 }}
+        />
+      ))}
+    </span>
+  );
+}
+
 function skillSlotOrder(slot: string, kind: string): number {
   if (slot === "basic" || kind.includes("기본")) return 0;
   if (slot === "skill1" || slot.endsWith("1")) return 1;
@@ -285,10 +431,15 @@ export default function HeroInfoModal({
   pets: PetItem[];
   onClose: () => void;
 }) {
+  // 미리보기(사용자 2026-12-09 19:18Z): ?info=drawn 이면 클라이언트 그림 장식 대신 직접 그린 장식
+  // 직접 그린 장식이 기본, ?info=client 이면 예전 클라이언트 그림 (별은 클라이언트 별 유지 — 사용자 2026-12-09 19:27Z)
+  const drawnInfo = !useUrlFlag("info", "client");
+  const gradeBg = (file: string) => (drawnInfo ? DRAWN_GRADE_BG[file] ?? `${HI}${file}` : `${HI}${file}`);
   const [formsList, setFormsList] = useState<CachedHeroForm[] | null>(null);
   const [fullSkills, setFullSkills] = useState<CachedHeroSkill[]>([]);
   const [effectGlossary, setEffectGlossary] = useState<GlossaryDictItem[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<SelectedDetail>(null);
+  const heroPortraits = useHeroPortraits();
 
   useEffect(() => {
     let alive = true;
@@ -468,7 +619,6 @@ export default function HeroInfoModal({
 
   const isMagic = (computed?.atkKey || (hero.weapon_type === 102 ? "magic_attack" : "physical_attack")) === "magic_attack";
   const isSupportOrTank = hero.role === "방어형" || hero.role === "지원형";
-  const rarityStyle = getHeroRarityBg(hero.rarity_label);
   const roleStyle = getHeroRoleStyle(hero.role);
 
   const leftStats: Array<{ key: HeroStatRowKey; icon: string; label: string; val: number | null; suffix: string }> = [
@@ -563,33 +713,23 @@ export default function HeroInfoModal({
           e.stopPropagation();
           toggleEquipDetail(slotKey);
         }}
-        className={`relative w-[58px] h-[58px] rounded-md border-[1.5px] bg-gradient-to-b from-[#d89832]/45 via-[#8e5b18]/55 to-[#3d2509] shadow-sm cursor-pointer overflow-visible select-none hover:brightness-110 transition ${
-          isSel ? "border-amber-200 ring-2 ring-amber-300 scale-105" : "border-[#f2c45a]"
+        className={`relative w-[58px] h-[58px] rounded-[6px] border shadow-[0_2px_4px_rgba(0,0,0,.5)] cursor-pointer overflow-visible select-none hover:brightness-110 transition ${
+          isSel ? "border-amber-200 ring-2 ring-amber-300 scale-105" : "border-[#ffd27a]/80"
         }`}
+        style={{ background: `url("${gradeBg("Item_GradeBG04.png")}") center / cover` }}
       >
-        <img
-          src={info.iconPath}
-          alt={info.itemName}
-          className="w-full h-full object-contain p-1 drop-shadow-[0_2px_3px_rgba(0,0,0,0.65)]"
-        />
-        <span className="absolute top-0.5 left-0.5 grid grid-cols-2 gap-[1.5px] p-0.5 rounded bg-black/55">
-          <span className="w-[2.5px] h-[2.5px] rounded-full bg-amber-100" />
-          <span className="w-[2.5px] h-[2.5px] rounded-full bg-amber-100" />
-          <span className="w-[2.5px] h-[2.5px] rounded-full bg-amber-100" />
-          <span className="w-[2.5px] h-[2.5px] rounded-full bg-amber-100" />
+        {/* 인게임 장비 칸 비율(사용자 2026-12-09 18:00Z 캡처): 그림은 칸을 꽉 채우고 살짝 위로, 왼쪽 위 ⁘ · 왼쪽 세트 칸 · 오른쪽 +15 · 아래 별 6개 */}
+        <span className="absolute inset-0 rounded-[6px] overflow-hidden">
+          <img
+            src={info.iconPath}
+            alt={info.itemName}
+            className="absolute left-[2%] top-[-4%] w-[100%] h-[100%] object-contain"
+          />
         </span>
-        {info.setObj && (
-          <span className="absolute bottom-[6px] left-0.5 w-[16px] h-[16px] rounded-[3px] bg-[#3a1632]/95 border border-fuchsia-300/80 grid place-items-center shadow">
-            <img
-              src={getGearSetIconPath(info.setObj.name)}
-              alt={info.setObj.name}
-              className="w-3.5 h-3.5 object-contain"
-            />
-          </span>
-        )}
-        <span className="absolute bottom-[5px] right-0.5 text-[11px] font-bold text-[#a3e635] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] leading-none">
-          +15
-        </span>
+        <GearSlotDots />
+        {info.setObj && <GearSetBadge setName={info.setObj.name} className="absolute left-0 top-[55%] w-[25%] aspect-square" />}
+        <GearPlus15 />
+        <GearStarStrip />
       </button>
     );
   };
@@ -598,7 +738,6 @@ export default function HeroInfoModal({
   const displayRingGrade = mainRingFam ? mainGrade : refGrade;
   const displayRingAcc = mainRingAcc || refRingAcc;
   const ringStyle = displayRingFam ? ringRarityFrame(displayRingFam.category) : null;
-  const refRingStyle = refRingFam ? ringRarityFrame(refRingFam.category) : null;
 
   return (
     <div
@@ -608,70 +747,80 @@ export default function HeroInfoModal({
       }}
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3"
     >
+      {/* 인게임 영웅 상세 팝업 재구성 (사용자 2026-12-09): 판·별·LV 알약·스킬 띠·장비 칸은 드라이브 04_UI 조각(/sim-ui/hero-info/) */}
       <div
         onClick={(e) => {
           e.stopPropagation();
           if (selectedDetail) setSelectedDetail(null);
         }}
-        className="w-full max-w-[680px] rounded-xl bg-[#272320] border border-[#4f463e] shadow-[0_24px_64px_rgba(0,0,0,0.9)] text-white relative"
+        className="w-full max-w-[700px] text-white relative shadow-[0_24px_64px_rgba(0,0,0,0.9)]"
+        style={
+          drawnInfo
+            ? DRAWN_PANEL_STYLE
+            : {
+                // 판 = UI-PopUP_06_Sprite_86 (왼쪽 위·오른쪽 아래가 크게 둥근 잎 모양, 연갈색 테두리) 9분할
+                borderStyle: "solid",
+                borderWidth: 0,
+                borderImage: `url("${HI}Atl_UI-PopUP_06_Sprite_86.png") 58 fill / 46px stretch`,
+                borderRadius: 46,
+              }
+        }
       >
-        {/* Top Banner — Crisp Readable In-Game Proportions */}
-        <div className="px-4 pt-3.5 pb-3 flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
+        {/* 머리: 초상화 · 소속 · 이름 · 역할 · LV · 별 */}
+        <div className="pl-6 pr-5 pt-5 pb-3 flex items-start justify-between gap-3">
+          <div className="flex items-center gap-4 min-w-0">
             <div
-              className={`relative w-[68px] h-[68px] rounded-lg border-[1.5px] overflow-hidden shrink-0 shadow-md ${rarityStyle.cardBg} ${rarityStyle.border}`}
+              className="relative w-[96px] h-[96px] overflow-hidden shrink-0 shadow-[0_2px_8px_rgba(0,0,0,.6)]"
+              style={{ borderRadius: "19px 4px 19px 4px" }}
             >
-              {hero.image_path ? (
-                <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt={hero.name} className="w-full h-full object-cover" />
-              ) : (
-                <div className="w-full h-full grid place-items-center text-sm font-bold">
-                  {hero.name}
-                </div>
-              )}
+              <HeroIcon
+                name={hero.name}
+                role=""
+                rarityLabel={hero.rarity_label}
+                img={heroPortraitSrc(heroPortraits, hero.id, hero.image_path, heroFormObj?.id)}
+                ingameBg
+                rarityCode={hero.rarity_code}
+                className="w-full h-full"
+              />
             </div>
 
             <div className="min-w-0 space-y-1">
-              <div className="text-[13px] font-medium text-[#d6cec4] leading-tight truncate">
+              <div className="text-[15px] font-semibold text-[#d9d2c8] leading-tight truncate">
                 {hero.faction || hero.rarity_label}
               </div>
-              <div className="text-[21px] font-bold tracking-tight text-white leading-tight truncate">
+              <div className="text-[25px] font-extrabold tracking-tight text-white leading-tight truncate">
                 {hero.name}
               </div>
-              <div className="flex items-center gap-2 pt-0.5">
-                <span className={`w-[18px] h-[18px] rounded text-[10px] font-bold grid place-items-center ${roleStyle.bg}`}>
-                  {roleStyle.icon}
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#13110f] text-[13px] font-bold leading-none">
+              <div className="flex items-center gap-2 pt-1">
+                {HERO_ROLE_ICONS[hero.role] ? (
+                  <img src={HERO_ROLE_ICONS[hero.role]} alt={hero.role} title={hero.role} className="w-[24px] h-[24px] shrink-0" />
+                ) : (
+                  <span className={`w-[22px] h-[22px] rounded text-[10px] font-bold grid place-items-center ${roleStyle.bg}`}>
+                    {roleStyle.icon}
+                  </span>
+                )}
+                {/* LV 알약 = UI-Kit_01_Sprite_164 (검정 + 얇은 갈색 테두리) */}
+                <span
+                  className="inline-flex items-center px-3.5 h-[27px] text-[15px] font-extrabold leading-none tabular-nums"
+                  style={
+                    drawnInfo
+                      ? DRAWN_PILL_STYLE
+                      : {
+                          borderStyle: "solid",
+                          borderWidth: 0,
+                          borderImage: `url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch`,
+                        }
+                  }
+                >
                   <span className="text-white">LV.30</span>
                   <span className="text-[#a3e635]">+5</span>
                 </span>
-                <div className="flex items-center gap-0.5" title={`${slot.transcendence}초월`}>
-                  {Array.from({ length: 6 }, (_, i) => {
-                    const isGold = slot.transcendence >= i + 7;
-                    const isPurple = slot.transcendence >= i + 1;
-                    return (
-                      <Star
-                        key={i}
-                        className={`w-4 h-4 ${
-                          isGold
-                            ? "text-amber-300 fill-amber-400 drop-shadow-[0_0_4px_rgba(251,191,36,0.9)]"
-                            : isPurple
-                            ? "text-fuchsia-300 fill-fuchsia-400 drop-shadow-[0_0_3px_rgba(217,70,239,0.75)]"
-                            : "text-slate-600 fill-slate-700/60"
-                        }`}
-                      />
-                    );
-                  })}
-                  {slot.transcendence > 0 && (
-                    <span className="ml-1 text-[11px] font-bold text-amber-200">
-                      {slot.transcendence}초
-                    </span>
-                  )}
-                </div>
+                <TranscendStars transcendence={slot.transcendence} awakened={slot.form === "각성"} />
               </div>
             </div>
           </div>
 
+          {/* 닫기 = 오른쪽 위 원형 버튼 판 HeroInfoMain_01_Sprite_27 */}
           <button
             type="button"
             onClick={(e) => {
@@ -679,83 +828,66 @@ export default function HeroInfoModal({
               onClose();
             }}
             title="닫기"
-            className="w-8 h-8 rounded-full bg-[#36312c] hover:bg-[#49423c] border border-[#5c5249] grid place-items-center text-slate-200 transition shrink-0"
+            className="relative w-[46px] h-[46px] grid place-items-center shrink-0 hover:brightness-125 transition"
           >
-            <X className="w-4 h-4" />
+            {drawnInfo ? (
+              <DrawnCloseRing className="absolute inset-0 w-full h-full" />
+            ) : (
+              <img src={`${HI}Atl_HeroInfoMain_01_Sprite_27.png`} alt="" className="absolute inset-0 w-full h-full" />
+            )}
+            <X className="relative w-5 h-5 text-[#efe1aa]" strokeWidth={3} />
           </button>
         </div>
 
-        {/* 15 Stats Grid — Clean Legible Font Sizes & Weights Matching In-Game */}
-        <div className="px-4 pb-2.5 grid grid-cols-1 sm:grid-cols-2 gap-x-3">
-          <div className="space-y-[3px]">
-            {leftStats.map((st, idx) => {
-              const { display, excess } = formatCappedStatValue(st.key, st.val, st.suffix);
-              return (
-                <div
-                  key={st.key}
-                  title={excess > 0 ? `실제 합산 +${excess}% (상한 100% 초과분)` : undefined}
-                  className={`flex items-center justify-between gap-2 px-3 py-[5.5px] rounded-[5px] ${
-                    idx % 2 === 0 ? "bg-[#1a1715]" : "bg-[#221f1c]"
-                  }`}
-                >
-                  <span className="flex items-center gap-2 text-[13.5px] font-semibold text-[#ede6de] truncate">
-                    <img
-                      src={st.icon}
-                      alt=""
-                      className="w-[17px] h-[17px] object-contain brightness-0 invert opacity-85 shrink-0"
-                    />
-                    <span className="truncate">{st.label}</span>
-                  </span>
-                  <span className="text-[14px] font-bold text-white tabular-nums shrink-0">
-                    {computed ? display : "..."}
-                    {excess > 0 && (
-                      <span className="ml-1 text-[10px] font-semibold text-amber-300">▲{excess}%</span>
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="space-y-[3px]">
-            {rightStats.map((st, idx) => {
-              const { display, excess } = formatCappedStatValue(st.key, st.val, st.suffix);
-              return (
-                <div
-                  key={st.key}
-                  title={excess > 0 ? `실제 합산 +${excess}% (상한 100% 초과분)` : undefined}
-                  className={`flex items-center justify-between gap-2 px-3 py-[5.5px] rounded-[5px] ${
-                    idx % 2 === 0 ? "bg-[#1a1715]" : "bg-[#221f1c]"
-                  }`}
-                >
-                  <span className="flex items-center gap-2 text-[13.5px] font-semibold text-[#ede6de] truncate">
-                    <img
-                      src={st.icon}
-                      alt=""
-                      className="w-[17px] h-[17px] object-contain brightness-0 invert opacity-85 shrink-0"
-                    />
-                    <span className="truncate">{st.label}</span>
-                  </span>
-                  <span className="text-[14px] font-bold text-white tabular-nums shrink-0">
-                    {computed ? display : "..."}
-                    {excess > 0 && (
-                      <span className="ml-1 text-[10px] font-semibold text-amber-300">▲{excess}%</span>
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+        {/* 스탯 15줄: 인게임처럼 끝이 둥근 검정 줄 + 흰 아이콘(검정 테두리 그대로, 색 반전 안 함) */}
+        <div className="px-5 pb-3 grid grid-cols-1 sm:grid-cols-2 gap-x-3">
+          {[leftStats, rightStats].map((col, ci) => (
+            <div key={ci} className="space-y-[4px]">
+              {col.map((st) => {
+                const { display, excess } = formatCappedStatValue(st.key, st.val, st.suffix);
+                return (
+                  <div
+                    key={st.key}
+                    title={excess > 0 ? `실제 합산 +${excess}% (상한 100% 초과분)` : undefined}
+                    className="flex items-center justify-between gap-2 pl-2.5 pr-3.5 h-[31px] rounded-full bg-[#1a1918]"
+                  >
+                    <span className="flex items-center gap-2 text-[15px] font-bold text-[#efe9e1] truncate">
+                      <img src={st.icon} alt="" className="w-[22px] h-[22px] object-contain shrink-0" />
+                      <span className="truncate">{st.label}</span>
+                    </span>
+                    <span className="text-[16px] font-bold text-white tabular-nums shrink-0">
+                      {computed ? display : "..."}
+                      {excess > 0 && (
+                        <span className="ml-1 text-[10px] font-semibold text-amber-300">▲{excess}%</span>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
         </div>
 
-        {/* Bottom 2-Panel Row: Click Skills or Gear Tiles to Open Interactive Detail Card */}
-        <div className="px-4 pb-4 pt-1.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-stretch">
-          {/* Bottom-Left: Skills Card */}
-          <div className="md:col-span-6 rounded-lg bg-[#1d1a17] border border-white/10 relative flex flex-col">
-            <div className="bg-[#49433e] py-1.5 text-center text-[13px] font-bold text-[#f3ede5] rounded-t-[7px]">
+        {/* 아래 2칸: 스킬 / 장비 */}
+        <div className="px-5 pb-6 pt-1 grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
+          {/* 스킬 — 머리 띠 = UI-Kit_01_Sprite_236 (별 무늬 회색 띠) */}
+          <div className="rounded-[10px] bg-black/25 relative flex flex-col overflow-hidden">
+            <div
+              className="h-[34px] grid place-items-center text-[16px] font-bold text-[#f3ede5]"
+              style={
+                drawnInfo
+                  ? drawnBandStyle()
+                  : {
+                      borderStyle: "solid",
+                      borderWidth: 0,
+                      borderImage: `url("${HI}Atl_UI-Kit_01_Sprite_236.png") 30 62 fill / 17px 34px stretch`,
+                      backgroundColor: "rgba(140,134,128,.55)",
+                    }
+              }
+            >
               스킬
             </div>
-            <div className="flex-1 px-2.5 py-4 flex items-center justify-center gap-2">
+            <div className="flex-1 px-2 py-5 flex items-center justify-center gap-[7px]">
               {heroSkills.map((sk) => {
                 const isAwk = sk.kind.includes("각성") || sk.slot === "awakening";
                 const isSel = selectedDetail?.kind === "skill" && selectedDetail.skillId === sk.id;
@@ -772,61 +904,104 @@ export default function HeroInfoModal({
                       );
                     }}
                     title={`${sk.name} — 클릭하여 상세 정보 보기`}
-                    className={`relative w-[54px] h-[54px] rounded-md border-[1.5px] overflow-hidden cursor-pointer transition hover:scale-105 shrink-0 ${
-                      isSel
-                        ? "border-amber-300 ring-2 ring-amber-300 scale-105 shadow-lg"
-                        : isAwk
-                        ? "border-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.4)]"
-                        : "border-[#5d5349] hover:border-amber-300"
+                    className={`relative w-[56px] h-[56px] rounded-[7px] cursor-pointer transition hover:scale-105 shrink-0 ${
+                      isSel ? "ring-2 ring-amber-300 scale-105 shadow-lg" : ""
                     }`}
                   >
-                    {sk.icon_path ? (
-                      <img src={sk.icon_path} alt={sk.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full bg-[#2a2520] grid place-items-center text-[10px] font-bold text-slate-200 p-0.5 text-center">
-                        {sk.name.slice(0, 4)}
-                      </div>
+                    <span className="absolute inset-0 rounded-[7px] overflow-hidden border border-[#5a534c] bg-[#2a2520]">
+                      {sk.icon_path ? (
+                        <img src={sk.icon_path} alt={sk.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <span className="w-full h-full grid place-items-center text-[10px] font-bold text-slate-200 p-0.5 text-center">
+                          {sk.name.slice(0, 4)}
+                        </span>
+                      )}
+                    </span>
+                    {/* 각성기 보라 테두리 = Item/BG/UI-Item_SelectChange02 */}
+                    {isAwk && (
+                      <span
+                        className="absolute -inset-[3px] pointer-events-none"
+                        style={
+                          drawnInfo
+                            ? { border: "2.5px solid #c9a6ff", borderRadius: 9, boxShadow: "0 0 6px rgba(190,140,255,.8), inset 0 0 3px rgba(190,140,255,.6)" }
+                            : {
+                                borderStyle: "solid",
+                                borderWidth: 0,
+                                borderImage: `url("${HI}Atl_UI-Item_SelectChange02.png") 12 / 7px stretch`,
+                                filter: "hue-rotate(28deg) saturate(1.6)",
+                              }
+                        }
+                      />
                     )}
-                    <span
-                      className={`absolute top-0.5 left-0.5 w-2.5 h-2.5 rounded-full border border-black/70 ${
-                        isAwk ? "bg-purple-400" : "bg-emerald-400"
-                      }`}
-                    />
+                    {/* 스킬 강화 표시 = UI-Kit/Tex_Icon_Enchance_On */}
+                    {drawnInfo ? (
+                      <DrawnEnhance className="absolute -top-[5px] -left-[5px] w-[22px] h-[22px] pointer-events-none drop-shadow" />
+                    ) : (
+                      <img
+                        src={`${HI}Tex_Icon_Enchance_On.png`}
+                        alt=""
+                        className="absolute -top-[5px] -left-[5px] w-[22px] h-[22px] pointer-events-none drop-shadow"
+                      />
+                    )}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Bottom-Right: Equipped Gear 2x3 Grid */}
-          <div className="md:col-span-6 rounded-lg bg-[#1d1a17] border border-white/10 relative flex flex-col">
-            <div className="bg-[#49433e] px-3 py-1.5 flex items-center justify-between gap-2 rounded-t-[7px]">
-              <span className="flex items-center gap-1.5 min-w-0">
-                <span className="w-4 h-4 rounded bg-fuchsia-600/80 border border-fuchsia-300/70 grid place-items-center shrink-0">
-                  <Sparkles className="w-2.5 h-2.5 text-white" />
+          {/* 장비 — 머리 = 길드전(공격) 띠 모양: 붉은 성 칸(GuildWar_Sprite_19 + Guild_03_Sprite_11) · 팀 이름 · 세트 칸 */}
+          <div className="rounded-[10px] bg-black/25 relative flex flex-col overflow-hidden">
+            <div className="h-[34px] flex items-center justify-between gap-2 pr-2 bg-black/35">
+              <span className="flex items-center gap-2 min-w-0 h-full">
+                <span
+                  className="relative h-full w-[38px] grid place-items-center shrink-0"
+                  style={drawnInfo ? DRAWN_GUILDWAR_STYLE : { background: `url("${HI}Atl_GuildWar_Sprite_19.png") left center / cover` }}
+                >
+                  {drawnInfo ? (
+                    <DrawnCastle className="w-[22px] h-[22px]" />
+                  ) : (
+                    <img src={`${HI}Atl_Guild_03_Sprite_11.png`} alt="" className="w-[22px] h-[22px] object-contain" />
+                  )}
                 </span>
-                <span className="text-[13px] font-bold text-white truncate">{team.teamLabel}</span>
+                <span className="text-[15px] font-bold text-[#f0708c] truncate">{team.teamLabel}</span>
               </span>
               {setObj1 && (
-                <span
-                  title={
-                    isFourSet
-                      ? `${setObj1.name} 4세트`
-                      : `${setObj1.name} 2 + ${setObj2?.name || ""} 2`
-                  }
-                  className="w-6 h-6 rounded bg-[#2a1426] border border-fuchsia-300/75 grid place-items-center shrink-0"
-                >
-                  <img
-                    src={getGearSetIconPath(setObj1.name)}
-                    alt={setObj1.name}
-                    className="w-4 h-4 object-contain"
-                  />
-                </span>
+                <GearSetBadge
+                  setName={setObj1.name}
+                  title={isFourSet ? `${setObj1.name} 4세트` : `${setObj1.name} 2 + ${setObj2?.name || ""} 2`}
+                  className="w-[26px] h-[26px] shrink-0"
+                />
               )}
             </div>
 
-            <div className="flex-1 px-3 py-3.5 flex items-center justify-center">
-              <div className="grid grid-cols-3 gap-x-3 gap-y-3">
+            <div className="flex-1 px-3 py-3.5 flex items-center justify-center gap-3">
+              {/* 왼쪽 원형 칸 = HeroInfoMain_01_Sprite_15 + 영웅 실루엣(TeamDeck_03_Sprite_26) / 장비 톱니(HeroInfoMain_01_Icon4) — 인게임 모양만 */}
+              <div className="flex flex-col gap-3 shrink-0">
+                {[`/sim-ui/Atl_TeamDeck_03_Sprite_26.png`, `${HI}Atl_HeroInfoMain_01_Icon4.png`].map((ic, i) => (
+                  <span
+                    key={ic}
+                    title={i === 0 ? "장비" : "장비 설정"}
+                    className="relative w-[50px] h-[50px] grid place-items-center"
+                  >
+                    {drawnInfo ? (
+                      <span className="absolute inset-0 opacity-90" style={DRAWN_ROUND_SLOT_STYLE} />
+                    ) : (
+                      <img src={`${HI}Atl_HeroInfoMain_01_Sprite_15.png`} alt="" className="absolute inset-0 w-full h-full opacity-80" />
+                    )}
+                    <span className="absolute inset-0 rounded-full border border-white/25" />
+                    {drawnInfo ? (
+                      i === 0 ? (
+                        <DrawnHeroSilhouette className="relative w-[28px] h-[28px] opacity-90" />
+                      ) : (
+                        <DrawnGearCog className="relative w-[28px] h-[28px] opacity-90" />
+                      )
+                    ) : (
+                      <img src={ic} alt="" className="relative w-[30px] h-[30px] object-contain opacity-90" />
+                    )}
+                  </span>
+                ))}
+              </div>
+              <div className="grid grid-cols-3 gap-x-2.5 gap-y-2.5">
                 {renderGearTile("weapon1")}
                 {renderGearTile("armor1")}
 
@@ -837,20 +1012,23 @@ export default function HeroInfoModal({
                     e.stopPropagation();
                     if (displayRingFam) toggleEquipDetail("ring");
                   }}
-                  className={`relative w-[58px] h-[58px] rounded-md border-[1.5px] cursor-pointer overflow-visible select-none hover:brightness-110 transition ${
+                  className={`relative w-[58px] h-[58px] rounded-[6px] border cursor-pointer overflow-visible select-none hover:brightness-110 transition ${
                     selectedDetail?.kind === "equip" && selectedDetail.slotKey === "ring"
                       ? "border-amber-200 ring-2 ring-amber-300 scale-105"
                       : displayRingFam && ringStyle
-                      ? ringStyle.tile
+                      ? "border-[#ffd27a]/80 shadow-[0_2px_4px_rgba(0,0,0,.5)]"
                       : "border-white/15 bg-[#161412] opacity-55 cursor-default"
                   }`}
+                  style={displayRingFam ? { background: `url("${gradeBg(ringGradeBg(displayRingFam.category))}") center / cover` } : undefined}
                 >
                   {displayRingFam?.byGrade[displayRingGrade]?.image_path || displayRingFam?.image_path ? (
-                    <img
-                      src={displayRingFam.byGrade[displayRingGrade]?.image_path || displayRingFam.image_path}
-                      alt={displayRingFam.base_name}
-                      className="w-full h-full object-contain p-1 drop-shadow"
-                    />
+                    <span className="absolute inset-0 rounded-[6px] overflow-hidden">
+                      <img
+                        src={displayRingFam.byGrade[displayRingGrade]?.image_path || displayRingFam.image_path}
+                        alt={displayRingFam.base_name}
+                        className="absolute left-[2%] top-[-4%] w-full h-full object-contain"
+                      />
+                    </span>
                   ) : (
                     <div className="w-full h-full grid place-items-center">
                       <Gem className="w-5 h-5 text-slate-600" />
@@ -858,18 +1036,16 @@ export default function HeroInfoModal({
                   )}
                   {displayRingFam && ringStyle && (
                     <>
-                      <span
-                        className={`absolute bottom-[7px] left-1 w-2.5 h-2.5 rounded-full border ${ringStyle.dot} shadow`}
-                      />
-                      {refRingFam && refRingStyle && (
-                        <span
-                          className={`absolute top-1 left-1 w-2.5 h-2.5 rounded-full border ${refRingStyle.dot} shadow`}
-                          title={`세공: ${refGrade}성 ${refRingFam.base_name}`}
+                      {/* 세공 표시: 인게임처럼 왼쪽 아래 동그라미+마름모, 세공한 반지 등급 색 (사용자 2026-12-10) */}
+                      {refRingFam && (
+                        <RingRefineMark
+                          category={refRingFam.category}
+                          title={`세공: ${ringRarityName(refRingFam.category)} ${refRingFam.base_name}`}
+                          className="absolute left-[1%] top-[55%] w-[19%] h-[19%] drop-shadow-[0_1px_1px_rgba(0,0,0,.6)]"
                         />
                       )}
-                      <span className="absolute bottom-[5px] right-0.5 text-[11px] font-bold text-[#a3e635] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] leading-none">
-                        +15
-                      </span>
+                      <GearPlus15 />
+                      <GearStarStrip />
                     </>
                   )}
                 </button>
@@ -884,13 +1060,15 @@ export default function HeroInfoModal({
                     e.stopPropagation();
                     toggleEquipDetail("exclusive");
                   }}
-                  className={`relative w-[58px] h-[58px] rounded-md border-[1.5px] overflow-hidden cursor-pointer select-none hover:brightness-110 transition ${
+                  className={`relative w-[58px] h-[58px] rounded-[6px] border overflow-hidden cursor-pointer select-none hover:brightness-110 transition shadow-[0_2px_4px_rgba(0,0,0,.5)] ${
                     selectedDetail?.kind === "equip" && selectedDetail.slotKey === "exclusive"
                       ? "border-amber-200 ring-2 ring-amber-300 scale-105"
                       : exEquipped
-                      ? "border-rose-300 bg-gradient-to-b from-rose-500/65 via-pink-700/75 to-rose-950"
-                      : "border-white/15 bg-[#161412] opacity-45"
+                      ? "border-[#ffd27a]/80"
+                      : "border-white/15 opacity-45"
                   }`}
+                  // 영웅 사진 뒤 = 장비 칸과 같은 주황 무늬 배경 (사용자 2026-12-10)
+                  style={{ background: `url("${gradeBg("Item_GradeBG04.png")}") center / cover` }}
                 >
                   {hero.image_path ? (
                     <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt={`${hero.name} 전용장비`} className="w-full h-full object-cover" />
@@ -899,14 +1077,11 @@ export default function HeroInfoModal({
                       {hero.name}
                     </div>
                   )}
-                  <div className="absolute inset-x-0 bottom-0 bg-black/85 py-[1px] text-center text-[8.5px] font-bold text-rose-100 truncate px-0.5">
+                  {/* 이름 띠: 인게임처럼 얇고 반투명 (사용자 2026-12-10: 높이 처음의 75%) */}
+                  <div className="absolute inset-x-0 bottom-0 bg-black/40 h-[16.5%] flex items-center justify-center text-[8px] leading-none font-bold text-white truncate px-0.5 [text-shadow:0_0_2px_rgba(0,0,0,.9)]">
                     {hero.name}
                   </div>
-                  {exEquipped && (
-                    <span className="absolute bottom-[14px] right-0.5 text-[11px] font-bold text-[#a3e635] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] leading-none">
-                      +15
-                    </span>
-                  )}
+                  {exEquipped && <GearPlus15 className="bottom-[19%]" />}
                 </button>
               </div>
             </div>
@@ -921,18 +1096,15 @@ export default function HeroInfoModal({
             onClick={(e) => e.stopPropagation()}
             className="absolute left-1/2 -translate-x-1/2 bottom-[198px] z-50 w-[720px] max-w-[94vw] max-h-[415px] overflow-y-auto rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] border-2 border-[#c7bdb1] bg-[#f8f9fb] text-slate-900"
           >
-            <div className="sticky top-0 z-10 flex items-center justify-between px-3.5 py-2 bg-[#efeae1] border-b border-[#d9d1c5]">
-              <span className="text-xs font-extrabold text-slate-700">
-                스킬 상세 정보 · 다른 곳이나 다른 아이콘을 클릭하면 닫히거나 전환됩니다
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedDetail(null)}
-                className="w-6 h-6 rounded-full bg-slate-800 hover:bg-slate-700 text-white grid place-items-center"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            {/* 위 안내 글 띠는 뺌 (사용자 2026-12-09 17:57Z), 닫기 버튼만 오른쪽 위에 */}
+            <button
+              type="button"
+              onClick={() => setSelectedDetail(null)}
+              title="닫기"
+              className="sticky top-2 float-right mr-2 z-10 w-6 h-6 rounded-full bg-slate-800 hover:bg-slate-700 text-white grid place-items-center"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
             <div className="p-2">
               <SkillCardDisplay
                 skill={{
@@ -1093,8 +1265,8 @@ export default function HeroInfoModal({
                         className="w-full h-full object-contain p-1"
                       />
                     )}
-                    {ringStyle && (
-                      <span className={`absolute bottom-1 left-1 w-2.5 h-2.5 rounded-full border ${ringStyle.dot}`} />
+                    {refRingFam && (
+                      <RingRefineMark category={refRingFam.category} className="absolute bottom-1 left-1 w-3.5 h-3.5" />
                     )}
                     <span className="absolute bottom-0.5 right-0.5 text-[11px] font-bold text-[#a3e635]">
                       +15
@@ -1114,7 +1286,7 @@ export default function HeroInfoModal({
 
                 {refRingFam && refRingAcc && (
                   <div className="p-2.5 rounded-lg bg-[#2b251f] border border-amber-400/40 flex items-start gap-2 text-[12px]">
-                    <span className={`mt-1 w-2.5 h-2.5 rounded-full border shrink-0 ${refRingStyle?.dot || "bg-amber-400"}`} />
+                    <RingRefineMark category={refRingFam.category} className="mt-0.5 w-3.5 h-3.5 shrink-0" />
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="text-[11.5px] font-bold text-amber-300">
                         세공 옵션 · {refRingAcc.name}

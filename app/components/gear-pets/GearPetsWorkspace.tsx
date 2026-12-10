@@ -12,6 +12,7 @@ import {
   WEAPON_MAIN_OPTIONS,
 } from "@/lib/growth";
 import { sortRingFamiliesOfficial } from "@/lib/guideCatalog";
+import { petCropSrc } from "@/components/pets/petCrop";
 
 type SubTab = "sets" | "accessories" | "pets";
 
@@ -413,7 +414,7 @@ export default function GearPetsWorkspace({
                     <div className="flex items-center gap-2 min-w-0">
                       {p.image_path && (
                         <img
-                          src={p.image_path}
+                          src={petCropSrc(p.image_path)}
                           alt={p.name}
                           className="w-10 h-10 rounded-xl object-cover border border-amber-300/80 shrink-0"
                         />

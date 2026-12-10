@@ -10,6 +10,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
+import HeroIcon from "@/components/heroes/HeroIcon";
 import SkillMicroOpsPanel from "@/components/heroes/SkillMicroOpsPanel";
 import type { EditableMicroOp, HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
 import { V3SkillDetail, decodeV3, unresolvedLineCount } from "@/components/dev-engine-architecture/V3SkillView";
@@ -47,26 +48,6 @@ const SUB_TABS: Array<[SubTab, string]> = [
 const norm = (t: string) => t.replace(/\s+/g, "");
 
 /** 검색어가 걸린 스킬 (영웅 이름·진영이 걸리면 빈 배열 = 영웅 자체가 걸림) */
-/** 도감·스탯 DB 와 같은 반짝이 (구세나 = 보라, 전설 스페셜 = 주황) */
-function Sparkle({ rar }: { rar: string }) {
-  const sp = rar === "구세나" ? { img: "sparkle-legend.png", g: "rgba(175,120,255,.62)" } : rar === "전설 스페셜" ? { img: "sparkle-special.webp", g: "rgba(255,160,90,.55)" } : null;
-  if (!sp) return null;
-  const mask = "radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)";
-  return (
-    <>
-      <div className="absolute inset-0 pointer-events-none" style={{ background: `radial-gradient(circle at 92% 7%,${sp.g} 0%,transparent 24%)`, mixBlendMode: "screen", opacity: 0.7 }} />
-      <img src={`/encyclopedia/assets/${sp.img}`} alt="" className="absolute pointer-events-none" style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: mask, maskImage: mask }} />
-    </>
-  );
-}
-/** 도감과 같은 유형 아이콘 */
-const ROLE_ICON: Record<string, string> = {
-  공격형: "/encyclopedia/assets/role-attack.webp",
-  만능형: "/encyclopedia/assets/role-universal.webp",
-  마법형: "/encyclopedia/assets/role-magic.webp",
-  지원형: "/encyclopedia/assets/role-support.webp",
-  방어형: "/encyclopedia/assets/role-defense.webp",
-};
 
 function matchSkills(h: HeroView, q: string): Array<{ formIdx: number; s: SkillView; where: string }> | null {
   const k = norm(q);
@@ -362,10 +343,8 @@ export default function SkillOpsStudio() {
           {results.map(({ h, skills }) => (
             <div key={h.id} className={`border-b border-[#eef1f5] ${h.id === sel ? "bg-[#e8f0fe]" : ""}`}>
               <div onClick={() => pick(h)} className={`flex items-center gap-3 px-3 py-2 cursor-pointer ${h.id === sel ? "" : "hover:bg-[#f6f8fa]"}`}>
-                <div className="relative w-14 h-14 rounded-lg overflow-hidden flex-none bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee]">
-                  {h.img && <img src={h.img} alt="" className="w-full h-full object-cover" loading="lazy" />}
-                  <Sparkle rar={h.rar} />
-                </div>
+                {/* 목록 = 크롭 사진 + 직접 그린 반짝이, 별 없음 (사용자 2026-12-10) */}
+                <HeroIcon name={h.name} role="" rarityLabel={h.rar} img={h.img || ""} className="w-14 h-14 rounded-lg flex-none" />
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-bold truncate">
                     {h.name}
@@ -422,11 +401,19 @@ export default function SkillOpsStudio() {
             {/* 영웅 머리 */}
             <section className="bg-white border border-[#cfd8e3] rounded-xl shadow-[0_1px_4px_rgba(23,38,61,.10)] px-4 py-3 flex flex-wrap items-center gap-4">
               {/* 사진 = 도감처럼 반짝이 + 왼쪽 아래 유형 아이콘 (사용자 2026-12-06) */}
-              <div className="relative w-[84px] h-[84px] rounded-xl overflow-hidden bg-gradient-to-br from-[#eef2f7] to-[#dfe6ee] flex-none">
-                {(form.img || hero.img) && <img src={form.img || hero.img} alt="" className="w-full h-full object-cover" />}
-                <Sparkle rar={hero.rar} />
-                {ROLE_ICON[hero.role] && <img src={ROLE_ICON[hero.role]} alt={hero.role} title={hero.role} className="absolute left-[3px] bottom-[3px] w-[26%] pointer-events-none" />}
-              </div>
+              {/* 상세 = 크롭 사진 + 직접 그린 반짝이 + 별 줄(초월 슬라이더 따라감), 배경 없음 (사용자 2026-12-10) */}
+              <HeroIcon
+                name={hero.name}
+                role={hero.role}
+                rarityLabel={hero.rar}
+                img={form.img || hero.img || ""}
+                stars={tr}
+                awakened={form.form === "각성"}
+                starSize={14}
+                roleIcon
+                small
+                className="w-[84px] rounded-xl flex-none"
+              />
               <div className="min-w-0">
                 <div className="text-[19px] font-extrabold leading-tight">{hero.name}</div>
                 <div className="text-[12.5px]">

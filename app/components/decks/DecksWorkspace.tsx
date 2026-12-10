@@ -43,6 +43,7 @@ import {
 } from "@/lib/guideCatalog";
 import type { HeroGearPresetsByHero } from "@/app/api/heroes/gear-presets/route";
 import { HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import { petCropSrc } from "@/components/pets/petCrop";
 
 interface DeckRecord {
   id: string;
@@ -960,7 +961,7 @@ export default function DecksWorkspace({
                                 className="w-7 h-7 rounded-lg border border-amber-300/80 bg-slate-900/90 overflow-hidden shrink-0 ml-0.5"
                               >
                                 <img
-                                  src={defPetObj.image_path}
+                                  src={petCropSrc(defPetObj.image_path)}
                                   alt={defPetObj.name}
                                   className="w-full h-full object-contain p-0.5"
                                 />
@@ -1036,7 +1037,7 @@ export default function DecksWorkspace({
                                     })}
                                     {cPetObj?.image_path && (
                                       <img
-                                        src={cPetObj.image_path}
+                                        src={petCropSrc(cPetObj.image_path)}
                                         alt={cPetObj.name}
                                         className="w-5 h-5 rounded border border-amber-300/70 bg-slate-900 object-contain p-0.5 ml-0.5"
                                       />
@@ -1609,7 +1610,7 @@ export default function DecksWorkspace({
                           >
                             {p.image_path ? (
                               <img
-                                src={p.image_path}
+                                src={petCropSrc(p.image_path)}
                                 alt={p.name}
                                 draggable={false}
                                 className="w-full h-[96px] object-contain p-1 pointer-events-none"
