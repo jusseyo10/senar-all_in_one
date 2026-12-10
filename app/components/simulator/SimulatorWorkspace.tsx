@@ -3628,7 +3628,6 @@ export default function SimulatorWorkspace({
                           return {
                             sIdx,
                             slotNum: sIdx + 1,
-                            slotLabel: `${sl.position === "전열" ? "전" : "후"}${sIdx + 1}`,
                             hero: hm,
                             speed: spd,
                           };
@@ -3636,8 +3635,23 @@ export default function SimulatorWorkspace({
                         .filter((x): x is NonNullable<typeof x> => Boolean(x))
                         .sort((a, b) => b.speed - a.speed || a.slotNum - b.slotNum);
                       if (spdEntries.length === 0) return null;
-                      const spdCounts = new Map<number, number>();
-                      spdEntries.forEach((e) => spdCounts.set(e.speed, (spdCounts.get(e.speed) ?? 0) + 1));
+                      // 같은 속공끼리 묶음(이미 속공 내림차순 → 진형 순서로 정렬됨). 묶음마다 속공 숫자 색 하나 (사용자 2026-12-10)
+                      const spdGroups: (typeof spdEntries)[] = [];
+                      spdEntries.forEach((en) => {
+                        const last = spdGroups[spdGroups.length - 1];
+                        if (last && last[0].speed === en.speed) last.push(en);
+                        else spdGroups.push([en]);
+                      });
+                      const SPD_GROUP_COLORS = [
+                        { text: "text-cyan-300", border: "border-cyan-400/70", bg: "bg-cyan-500/10" },
+                        { text: "text-amber-300", border: "border-amber-400/70", bg: "bg-amber-500/10" },
+                        { text: "text-emerald-300", border: "border-emerald-400/70", bg: "bg-emerald-500/10" },
+                        { text: "text-pink-300", border: "border-pink-400/70", bg: "bg-pink-500/10" },
+                        { text: "text-violet-300", border: "border-violet-400/70", bg: "bg-violet-500/10" },
+                      ];
+                      const gt = (k: string) => (
+                        <span key={k} className="shrink-0 px-0.5 text-[11px] font-black text-slate-400 select-none">&gt;</span>
+                      );
                       const teamSpdSum = spdEntries.reduce((s, e) => s + e.speed, 0);
                       return (
                         <div className="pt-2.5 mt-2.5 border-t border-white/10 space-y-1.5">
@@ -3647,44 +3661,47 @@ export default function SimulatorWorkspace({
                               총 속공 {teamSpdSum}
                             </span>
                           </div>
-                          <div className="grid grid-cols-5 gap-1.5">
-                            {spdEntries.map((entry, oIdx) => {
-                              const isTied = (spdCounts.get(entry.speed) ?? 0) > 1;
+                          {/* 빠름 > 중간 > 낮음. 같은 속공은 테두리 하나로 묶고(진형 순서라 묶음 안에도 >), 숫자 색 같게 */}
+                          <div className="flex items-stretch">
+                            {spdGroups.map((group, gIdx) => {
+                              const col = SPD_GROUP_COLORS[gIdx % SPD_GROUP_COLORS.length];
+                              const tied = group.length > 1;
                               return (
-                                <div
-                                  key={`inline-spd-${side}-${entry.sIdx}`}
-                                  className={`flex flex-col items-center rounded-lg p-1 border ${
-                                    isTied
-                                      ? "bg-amber-500/15 border-amber-400/70"
-                                      : "bg-slate-900/80 border-white/10"
-                                  }`}
-                                >
-                                  <div className="relative w-10 h-10 rounded-md overflow-hidden border border-white/25 bg-slate-800 shrink-0">
-                                    <img
-                                      src={heroPortraitSrc(heroPortraits, entry.hero.id, entry.hero.image_path)}
-                                      alt={entry.hero.name}
-                                      className="w-full h-full object-cover object-top"
-                                      draggable={false}
-                                    />
-                                    <span className="absolute top-0 left-0 px-1 bg-slate-950/85 text-[9px] font-black text-amber-300 leading-tight rounded-br">
-                                      {oIdx + 1}
-                                    </span>
-                                    <span className="absolute bottom-0 right-0 px-1 bg-indigo-700/90 text-[9px] font-extrabold text-white leading-tight rounded-tl">
-                                      {entry.slotLabel}
-                                    </span>
-                                  </div>
-                                  <span className="mt-0.5 w-full text-center text-[10px] font-bold text-slate-200 truncate">
-                                    {entry.hero.name}
-                                  </span>
-                                  <span
-                                    className={`text-[10px] font-black tabular-nums leading-tight ${
-                                      isTied ? "text-amber-300" : "text-cyan-300"
+                                <React.Fragment key={`spd-group-${side}-${gIdx}`}>
+                                  {gIdx > 0 && <span className="flex items-center">{gt(`gt-${gIdx}`)}</span>}
+                                  <div
+                                    className={`flex items-center rounded-lg ${
+                                      tied ? `border ${col.border} ${col.bg} px-0.5` : ""
                                     }`}
+                                    style={{ flex: group.length }}
                                   >
-                                    {entry.speed}
-                                    {isTied ? "·동속" : ""}
-                                  </span>
-                                </div>
+                                    {group.map((entry, i) => (
+                                      <React.Fragment key={`inline-spd-${side}-${entry.sIdx}`}>
+                                        {i > 0 && gt(`gt-in-${entry.sIdx}`)}
+                                        <div
+                                          className={`flex-1 min-w-0 flex flex-col items-center rounded-lg p-1 ${
+                                            tied ? "" : "bg-slate-900/80 border border-white/10"
+                                          }`}
+                                        >
+                                          <div className="w-10 h-10 rounded-md overflow-hidden border border-white/25 bg-slate-800 shrink-0">
+                                            <img
+                                              src={heroPortraitSrc(heroPortraits, entry.hero.id, entry.hero.image_path)}
+                                              alt={entry.hero.name}
+                                              className="w-full h-full object-cover object-top"
+                                              draggable={false}
+                                            />
+                                          </div>
+                                          <span className="mt-0.5 w-full text-center text-[10px] font-bold text-slate-200 truncate">
+                                            {entry.hero.name}
+                                          </span>
+                                          <span className={`text-[10px] font-black tabular-nums leading-tight ${col.text}`}>
+                                            {entry.speed}
+                                          </span>
+                                        </div>
+                                      </React.Fragment>
+                                    ))}
+                                  </div>
+                                </React.Fragment>
                               );
                             })}
                           </div>
