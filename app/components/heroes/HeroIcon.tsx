@@ -2,10 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import { DrawnHeroSparkle, useSparkMode } from "@/components/decks/DrawnDecor";
+import TranscendStars from "@/components/heroes/TranscendStars";
+import { heroIngameBgSrc, SPARK_GLOW, SPARK_MASK, sparkToneOf, starBandHeight } from "@/components/heroes/heroIconParts";
 
 /**
- * 도감(백과사전)과 같은 영웅 아이콘: 크롭 초상화 + 등급 반짝이 + 역할형 아이콘 + 초월 pill.
- * 모양은 components/encyclopedia/encyclopediaEngine.ts 의 cardHTML · encyclopedia.css(.ph/.spk/.glow/.role/.tr) 와 같게 맞춤.
+ * 영웅·펫 아이콘 공용 부품 모음 (사용자 2026-12-10).
+ * 기본 = 크롭 초상화 + 직접 그린 반짝이. 옵션 = 속성 아이콘 · 직접 그린 등급 배경 · 별 줄 · 레벨 · 이름 띠.
+ * 그림 규칙(반짝이 SVG·별 종류·배경)은 heroIconParts.ts 한 곳 — 도감 문자열 화면(encyclopediaEngine cardHTML)도 같은 것을 씀.
  */
 
 const A = "/encyclopedia/assets/";
@@ -128,96 +131,70 @@ export interface HeroIconProps {
   rarityLabel: string;
   /** 크롭 초상화(없으면 원본 그림) */
   img: string;
-  /** 초월 수 (undefined 면 pill 숨김) */
-  transcendence?: number;
-  /** 각성 형태면 보라 pill, 아니면 노랑 pill */
-  awakened?: boolean;
   className?: string;
-  /** false 면 정사각형 고정 대신 className 의 높이를 따름 (사진은 가운데 기준으로 잘림) */
+  /** false 면 사진 칸이 정사각형 고정 대신 남은 높이를 채움 (사진은 가운데 기준으로 잘림) */
   square?: boolean;
-  /** 초월 pill 크기 (sm = 편성 슬롯 같은 작은 카드용) */
-  pillSize?: "md" | "sm";
-  /** 인게임 등급 배경(드라이브 Hero_L2_Grade04 주황 / 희귀 Grade03 파랑)을 뒤에 깔기. 시뮬레이터 편성용 (사용자 2026-12-09) */
+  /** 작은 칸(편성 슬롯 등)용 역할형 아이콘 크기 */
+  small?: boolean;
+  /** 옵션: 직접 그린 등급 배경(주황 / 희귀 파랑). 없으면 밝은 회색 (도감·Dev 화면) */
+  bg?: boolean;
+  /** @deprecated bg 와 같음 */
   ingameBg?: boolean;
   /** 등급 코드 (4 미만 = 희귀 → 파랑 배경) */
   rarityCode?: number;
-  /** 아래에 별 줄 등을 겹칠 때 역할형 아이콘을 이만큼(px) 위로 올림 */
-  roleLift?: number;
+  /** 옵션: 사진 아래 별 6개 줄 (초월 수). undefined 면 별 줄 없음 */
+  stars?: number;
+  /** 각성 형태면 보라 별 */
+  awakened?: boolean;
+  /** 별 한 개 크기(px), 기본 13 */
+  starSize?: number;
+  /** 옵션: 맨 아래 이름 띠 (true = name, 문자열 = 그 글자) */
+  nameBand?: boolean | string;
+  /** 옵션: 속성(역할형) 아이콘 — 사진 왼쪽 아래 */
+  roleIcon?: boolean;
+  /** 옵션: 레벨 (인게임 목록처럼 사진 오른쪽 아래, 별 줄 바로 위) */
+  level?: number;
+  /** 사진 칸 위에 덧붙일 것 (편성 표시 등) */
+  children?: React.ReactNode;
 }
 
-/** 영웅 아이콘 뒤 인게임형 등급 배경 — 직접 그린 무늬(장비 칸 주황 무늬와 같은 것). 희귀(rc<4) = 파랑 (사용자 2026-12-10) */
-export function heroIngameBgSrc(rarityCode?: number): string {
-  return rarityCode !== undefined && rarityCode < 4 ? "/sim-ui/drawn/herobg-blue.png" : "/sim-ui/drawn/herobg-orange.png";
-}
+export { heroIngameBgSrc };
 
+/**
+ * 영웅·펫 아이콘 공용 부품 (사용자 2026-12-10).
+ * 기본 = 크롭 사진 + 직접 그린 반짝이. 옵션 = 속성 아이콘(roleIcon) · 등급 배경(bg) · 별 줄(stars) · 레벨(level) · 이름 띠(nameBand).
+ * 초월 pill(6초) 은 없앰 → 초월은 별 줄로만 보여 줌.
+ */
 export default function HeroIcon({
   name,
   role,
   rarityLabel,
   img,
-  transcendence,
-  awakened,
   className,
   square = true,
-  pillSize = "md",
-  ingameBg = false,
+  small = false,
+  bg,
+  ingameBg,
   rarityCode,
-  roleLift = 0,
+  stars,
+  awakened = false,
+  starSize = 13,
+  nameBand,
+  roleIcon: showRole = false,
+  level,
+  children,
 }: HeroIconProps) {
-  const bgImg = ingameBg
-    ? heroIngameBgSrc(rarityCode)
-    : null;
-  const sm = pillSize === "sm";
-  const sparkMode = useSparkMode();
-  const sp =
-    sparkMode !== "none" && rarityLabel === "구세나"
-      ? { img: A + "sparkle-legend.png", g: "rgba(175,120,255,.62)" }
-      : rarityLabel === "전설 스페셜"
-        ? { img: A + "sparkle-special.webp", g: "rgba(255,160,90,.55)" }
-        : null;
-  const roleIcon = HERO_ROLE_ICONS[role];
-  const spkMask = "radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)";
-  return (
-    <div
-      className={`relative overflow-hidden ${square ? "aspect-square" : ""} ${className ?? ""}`}
-      style={{
-        background: bgImg ? `url("${bgImg}") center/cover` : "linear-gradient(160deg,#eef2f7,#dfe6ee)",
-      }}
+  const useBg = bg ?? ingameBg ?? false;
+  const roleIcon = showRole ? HERO_ROLE_ICONS[role] : undefined;
+  const photo = (
+    <HeroPhoto
+      name={name}
+      rarityLabel={rarityLabel}
+      img={img}
+      bg={useBg}
+      rarityCode={rarityCode}
+      className={stars === undefined && !nameBand ? `${square ? "aspect-square" : ""} ${className ?? ""}` : square ? "w-full aspect-square shrink-0" : "w-full flex-1 min-h-0"}
     >
-      {img ? (
-        <img src={img} alt={name} draggable={false} className="absolute inset-0 w-full h-full object-cover" />
-      ) : (
-        <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-slate-500">
-          {name.slice(0, 3)}
-        </div>
-      )}
-      {sp && (
-        <>
-          <div
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              background: `radial-gradient(circle at 92% 7%,${sp.g} 0%,transparent 24%)`,
-              mixBlendMode: "screen",
-              opacity: 0.7,
-            }}
-          />
-          {sparkMode === "drawn" ? (
-            <DrawnHeroSparkle
-              tone={rarityLabel === "구세나" ? "purple" : "orange"}
-              className="absolute pointer-events-none"
-              style={{ right: -1, top: -1, width: "58%", height: "58%", WebkitMaskImage: spkMask, maskImage: spkMask }}
-            />
-          ) : (
-            <img
-              src={sp.img}
-              alt=""
-              draggable={false}
-              className="absolute pointer-events-none"
-              style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: spkMask, maskImage: spkMask }}
-            />
-          )}
-        </>
-      )}
       {roleIcon && (
         <img
           src={roleIcon}
@@ -225,38 +202,118 @@ export default function HeroIcon({
           title={role}
           draggable={false}
           className="absolute pointer-events-none"
-          style={{ left: sm ? 2 : "4%", bottom: roleLift ? roleLift : sm ? 2 : "4%", width: sm ? "26%" : "24%" }}
+          style={{ left: small ? 2 : "4%", bottom: small ? 2 : "4%", width: small ? "26%" : "24%" }}
         />
       )}
-      {transcendence !== undefined && (
-        <div
-          className="absolute font-black"
+      {level !== undefined && (
+        <span
+          className="absolute pointer-events-none font-black italic leading-none text-white"
           style={{
-            right: sm ? 2 : "5%",
-            bottom: sm ? 2 : "5%",
-            height: sm ? 13 : 20,
-            padding: sm ? "0 3px" : "0 7px",
-            borderRadius: sm ? 7 : 10,
-            fontSize: sm ? 9 : 12,
-            lineHeight: sm ? "13px" : "20px",
-            letterSpacing: sm ? 0 : 0.3,
-            boxShadow: "0 0 0 1px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.45)",
-            ...(awakened
-              ? {
-                  background: "linear-gradient(#d4b0ff,#a674f6 55%,#8550e0)",
-                  color: "#fff",
-                  textShadow: "0 1px 2px rgba(60,10,120,.8)",
-                }
-              : {
-                  background: "linear-gradient(#ffe27a,#fbcd20 55%,#e9a800)",
-                  color: "#4a2c00",
-                  textShadow: "0 1px 0 rgba(255,255,255,.45)",
-                }),
+            right: small ? 3 : "5%",
+            bottom: small ? 2 : "4%",
+            fontSize: small ? 10 : 12,
+            textShadow: "0 0 2px #000,0 0 2px #000,0 1px 2px #000",
           }}
         >
-          {transcendence}초
-        </div>
+          <span style={{ fontSize: "0.75em", marginRight: 1 }}>Lv.</span>
+          {level}
+        </span>
       )}
+      {children}
+    </HeroPhoto>
+  );
+  if (stars === undefined && !nameBand) return photo;
+  return (
+    <div className={`flex flex-col overflow-hidden ${className ?? ""}`}>
+      {photo}
+      {stars !== undefined && <StarBand transcendence={stars} awakened={awakened} size={starSize} />}
+      {nameBand && <NameBand text={typeof nameBand === "string" ? nameBand : name} />}
     </div>
   );
 }
+
+/** 사진 칸: 크롭 사진 + 직접 그린 반짝이 (+ 옵션 배경). 펫 칸도 이걸 씀 */
+export function HeroPhoto({
+  name,
+  rarityLabel,
+  img,
+  bg = false,
+  rarityCode,
+  className,
+  imgStyle,
+  children,
+}: {
+  name: string;
+  rarityLabel?: string | null;
+  img: string;
+  bg?: boolean;
+  rarityCode?: number;
+  className?: string;
+  /** 사진 위치를 바꿀 때 (펫 크롭 등) */
+  imgStyle?: React.CSSProperties;
+  children?: React.ReactNode;
+}) {
+  const sparkMode = useSparkMode();
+  const tone = sparkMode === "none" ? null : sparkToneOf(rarityLabel);
+  const clientSpark = tone === "purple" ? A + "sparkle-legend.png" : A + "sparkle-special.webp";
+  return (
+    <div
+      className={`relative overflow-hidden ${className ?? ""}`}
+      style={{ background: bg ? `url("${heroIngameBgSrc(rarityCode)}") center/cover` : "linear-gradient(160deg,#eef2f7,#dfe6ee)" }}
+    >
+      {img ? (
+        <img src={img} alt={name} draggable={false} className="absolute inset-0 w-full h-full object-cover" style={imgStyle} />
+      ) : (
+        <div className="absolute inset-0 flex items-center justify-center text-xs font-bold text-slate-500">{name.slice(0, 3)}</div>
+      )}
+      {tone && (
+        <>
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ background: `radial-gradient(circle at 92% 7%,${SPARK_GLOW[tone]} 0%,transparent 24%)`, mixBlendMode: "screen", opacity: 0.7 }}
+          />
+          {sparkMode === "drawn" ? (
+            <DrawnHeroSparkle
+              tone={tone}
+              className="absolute pointer-events-none"
+              style={{ right: -1, top: -1, width: "58%", height: "58%", WebkitMaskImage: SPARK_MASK, maskImage: SPARK_MASK }}
+            />
+          ) : (
+            <img
+              src={clientSpark}
+              alt=""
+              draggable={false}
+              className="absolute pointer-events-none"
+              style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: SPARK_MASK, maskImage: SPARK_MASK }}
+            />
+          )}
+        </>
+      )}
+      {children}
+    </div>
+  );
+}
+
+/** 옵션: 별 6개 줄 검은 띠 (펫은 transcendence 0 = 테두리 없는 별 6개) */
+export function StarBand({ transcendence, awakened = false, size = 13, className }: { transcendence: number; awakened?: boolean; size?: number; className?: string }) {
+  return (
+    <span
+      className={`w-full shrink-0 bg-black/95 flex items-center justify-center pointer-events-none ${className ?? ""}`}
+      style={{ height: starBandHeight(size) }}
+    >
+      <TranscendStars transcendence={transcendence} awakened={awakened} size={size} className="" />
+    </span>
+  );
+}
+
+/** 옵션: 이름 띠 */
+export function NameBand({ text, className }: { text: string; className?: string }) {
+  return (
+    <div className={`w-full shrink-0 bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 leading-[15px] ${className ?? ""}`}>
+      {text}
+    </div>
+  );
+}
+
+/** 펫 별 줄 = 초월 정보가 없어 테두리 없는 별 6개 (사용자 2026-12-10). 펫 초월 데이터가 생기면 여기서 바꿈 */
+export const PET_STAR_TRANSCENDENCE = 0;
