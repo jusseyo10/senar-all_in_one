@@ -6425,11 +6425,14 @@ export function runNvsNBattle(params: {
 
   const refillBasicQueue = () => {
     const alive = units.filter((u) => u.alive);
+    // 속공 높은 순 → 같으면 진형 번호 순 → 그것도 같으면(아군·적군 같은 번호) 무작위 (사용자 2026-12-09 19:14Z)
+    const tieKey = new Map(alive.map((u) => [u, rng.next()] as const));
     alive.sort((a, b) => {
       const sa = computeUnitCombatSnapshot(a).speed;
       const sb = computeUnitCombatSnapshot(b).speed;
       if (sb !== sa) return sb - sa;
-      return rng.next() - 0.5;
+      if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
+      return tieKey.get(a)! - tieKey.get(b)!;
     });
     basicQueue = alive.map((u) => u.spec.unitId);
   };
