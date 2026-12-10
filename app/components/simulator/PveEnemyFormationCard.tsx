@@ -233,8 +233,8 @@ export default function PveEnemyFormationCard({
       {/* Main Formation Card (Read-Only, No Pet, No Gear) */}
       {/* 판 배경·테두리 = 아군·적군 편성 판(InGameTeamCard ingameFrame, 선택 안 된 상태)과 같게 (사용자 2026-12-10) */}
       <div
-        className="rounded-[16px] border-[1.5px] border-[#a5a3c9]/80 shadow-[0_8px_24px_rgba(0,0,0,.6),inset_0_1px_0_rgba(255,255,255,.09)] p-3.5 space-y-3"
-        style={{ background: "linear-gradient(180deg,rgba(58,66,100,.96) 0%,rgba(44,51,80,.96) 100%)" }}
+        className="rounded-[16px] border-[1.5px] border-[#a5a3c9]/80 shadow-[0_6px_20px_rgba(0,0,0,.35)] p-3.5 space-y-3"
+        style={{ background: "linear-gradient(180deg,rgba(74,78,108,.55) 0%,rgba(40,43,64,.68) 100%)", backdropFilter: "blur(2px)" }}
       >
         {/* 세 라운드 한 화면: 1라운드 > 2라운드 > 3라운드, 칸 크기 같음 (사용자 2026-12-10) */}
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-1">
