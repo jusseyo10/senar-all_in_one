@@ -101,6 +101,10 @@ interface RawDeckRow {
   source_deck_id?: string;
   copy_count?: number;
 }
+// 프리셋 묶음 (사용자 2026-12-10 16:26Z): 콘텐츠 안에서도 세부 구분별로 — 공성전은 요일(sub_target siege_<요일>)
+function presetGroupKey(d: RawDeckRow): string {
+  return d.content_type === "공성전" ? `공성전|${d.sub_target || ""}` : `${d.content_type}|`;
+}
 // 기본 프리셋(개발자가 넣은 것)은 시뮬레이터에서 수정·덮어쓰기·삭제 잠금 (사용자 2026-12-10 10:10Z)
 function isBasePreset(d: RawDeckRow): boolean {
   return (d.preset_kind || "base") === "base";
@@ -997,19 +1001,24 @@ export default function SimulatorWorkspace({
     if (modePreset === "pve_siege") return ["공성전"];
     return presetAddHeroCount <= 3 ? ["길드전"] : ["결투장"];
   };
-  // 프리셋 번호 (사용자 2026-12-10): 콘텐츠마다 오래된 것부터 1번 — 새로 추가해도 기존 번호는 그대로
+  // 프리셋 번호 (사용자 2026-12-10 16:26Z): 기본 프리셋은 번호 없음, 개인 프리셋만 묶음(콘텐츠, 공성전은 요일)마다
+  // 오래된 것부터 1번 — 새로 추가해도 기존 번호는 그대로
   const presetNumberById = new Map<string, number>();
   {
     const counts = new Map<string, number>();
     for (const d of sortDecksByCreated(savedDecks)) {
       if (d.content_type === "길드전" && d.role_kind === "defense") continue;
-      const n = (counts.get(d.content_type) ?? 0) + 1;
-      counts.set(d.content_type, n);
+      if (isBasePreset(d)) continue;
+      const g = presetGroupKey(d);
+      const n = (counts.get(g) ?? 0) + 1;
+      counts.set(g, n);
       presetNumberById.set(d.id, n);
     }
   }
+  const addGroupKey = (c: PresetContent) => (c === "공성전" ? `공성전|siege_${siegeDay}` : `${c}|`);
   const nextPresetNumber = (c: PresetContent) =>
-    savedDecks.filter((d) => d.content_type === c && !(c === "길드전" && d.role_kind === "defense")).length + 1;
+    savedDecks.filter((d) => !isBasePreset(d) && presetGroupKey(d) === addGroupKey(c) && !(c === "길드전" && d.role_kind === "defense"))
+      .length + 1;
   // 추가 창이 열려 있을 때만: 콘텐츠마다 완전히 같은 프리셋이 이미 있는지 (사용자 2026-12-10)
   const presetAddDupes = new Map<PresetContent, { deck: RawDeckRow; no: number }>();
   if (presetAddOpen) {
@@ -1017,6 +1026,8 @@ export default function SimulatorWorkspace({
     for (const c of PRESET_CONTENTS) {
       const hit = savedDecks.find((d) => {
         if (d.content_type !== c.id || (c.id === "길드전" && d.role_kind === "defense")) return false;
+        // 공성전은 지금 고른 요일 묶음 안에서만
+        if (presetGroupKey(d) !== addGroupKey(c.id)) return false;
         const teams = hydrateDeckTeams(d);
         return teams.length === 1 && presetSignature(teams[0]) === sig;
       });
@@ -4118,7 +4129,7 @@ export default function SimulatorWorkspace({
                       const reserved = team0.reservedSkills ?? [];
                       // 속공 순서 | 스킬 순서 가로로 나란히, 각자 칸에서 상하·좌우 가운데 (사용자 2026-12-10)
                       return (
-                        <span className="grid w-full grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_auto_max-content] items-stretch gap-x-2 border-t border-white/10 pt-1.5">
+                        <span className="grid w-full grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_auto_max-content] items-stretch gap-x-2 border-t border-white/10 pt-1">
                           <span className="flex min-w-0 flex-nowrap items-center justify-center gap-1.5" title="속공 순서">
                             {spdGroups.map((g, gi) => (
                               <React.Fragment key={`sg-${gi}`}>
@@ -4168,7 +4179,8 @@ export default function SimulatorWorkspace({
                     const siegePresetInner = (d: RawDeckRow) => {
                       const team0 = hydrateDeckFirstTeam(d);
                       // 아이콘 조금 줄이고 아래에 속공 순서·스킬 순서 (사용자 2026-12-10)
-                      const SZ = 38;
+                      // 촘촘하게 (사용자 2026-12-10 16:32Z): 38 → 34, 위아래 여백 줄임
+                      const SZ = 34;
                       const face = (sl: (typeof team0.slots)[number]) => {
                         const hm = heroMap.get(sl.heroId);
                         if (!hm) return null;
@@ -4199,8 +4211,8 @@ export default function SimulatorWorkspace({
                       const petName = team0.petName || d.pet_name || "";
                       const pet = petName ? petMap.get(petName) : undefined;
                       return (
-                        <span className="flex w-full flex-col items-center gap-1.5 py-1">
-                        <span className="flex w-full items-center justify-center gap-3">
+                        <span className="flex w-full flex-col items-center gap-1">
+                        <span className="flex w-full items-center justify-center gap-2.5">
                           <span className="flex flex-col items-center gap-1">
                             {back.length > 0 && <span className="flex gap-1">{back.map(face)}</span>}
                             {front.length > 0 && <span className="flex gap-1">{front.map(face)}</span>}
@@ -4266,9 +4278,11 @@ export default function SimulatorWorkspace({
                               : "border-white/15 bg-white/[.04]"
                         }`}
                       >
-                        <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
-                          {presetNumberById.get(d.id) ?? "?"}번
-                        </span>
+                        {presetNumberById.has(d.id) && (
+                          <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
+                            {presetNumberById.get(d.id)}번
+                          </span>
+                        )}
                         {d.content_type === "공성전" ? siegePresetInner(d) : presetRowInner(presetRow(d))}
                       </div>
                     );
@@ -4318,7 +4332,8 @@ export default function SimulatorWorkspace({
                       if (c >= 0xac00 && c <= 0xd7a3) return (c - 0xac00) % 28 ? "을" : "를";
                       return "을";
                     };
-                    const presetLabel = (d: RawDeckRow) => `프리셋 ${presetNumberById.get(d.id) ?? "?"} - ${d.title}`;
+                    const presetLabel = (d: RawDeckRow) =>
+                      presetNumberById.has(d.id) ? `프리셋 ${presetNumberById.get(d.id)} - ${d.title}` : `기본 프리셋 - ${d.title}`;
                     const confirmPopup = () => {
                       if (!presetConfirm) return null;
                       const d = savedDecks.find((x) => x.id === presetConfirm.deck.id) ?? presetConfirm.deck;
@@ -4647,9 +4662,11 @@ export default function SimulatorWorkspace({
                                   }`}
                                 >
                                   {/* 프리셋 번호 (같은 프리셋 알림에 쓰는 번호, 콘텐츠마다 오래된 것부터 1번) */}
-                                  <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
-                                    {presetNumberById.get(d.id) ?? "?"}번
-                                  </span>
+                                  {presetNumberById.has(d.id) && (
+                                    <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
+                                      {presetNumberById.get(d.id)}번
+                                    </span>
+                                  )}
                                   {d.content_type === "공성전" ? siegePresetInner(d) : presetRowInner(
                                     row,
                                     presetTab === "all" ? (
@@ -4661,6 +4678,58 @@ export default function SimulatorWorkspace({
                                 </button>
                                 </div>
                               );
+                      };
+                      // 묶어서 보여 주기 (사용자 2026-12-10 16:26Z): 콘텐츠 → 세부 구분(공성전 요일) → 기본 / 내 프리셋
+                      const DAY_ORDER: SiegeDay[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+                      const renderPresetSections = (
+                        items: RawDeckRow[],
+                        itemFn: (d: RawDeckRow) => React.ReactNode,
+                        bodyCls: string
+                      ) => {
+                        const groups = new Map<string, RawDeckRow[]>();
+                        items.forEach((d) => {
+                          const g = presetGroupKey(d);
+                          if (!groups.has(g)) groups.set(g, []);
+                          groups.get(g)!.push(d);
+                        });
+                        const contentIdx = (k: string) => {
+                          const i = PRESET_CONTENTS.findIndex((c) => k.startsWith(`${c.id}|`));
+                          return i < 0 ? 99 : i;
+                        };
+                        const dayIdx = (k: string) => {
+                          const day = k.split("|")[1]?.replace("siege_", "") as SiegeDay;
+                          if (day === siegeDay) return -1; // 지금 고른 요일 먼저
+                          const i = DAY_ORDER.indexOf(day);
+                          return i < 0 ? 99 : i;
+                        };
+                        const keys = [...groups.keys()].sort((a, b) => contentIdx(a) - contentIdx(b) || dayIdx(a) - dayIdx(b));
+                        const multiContent = new Set(keys.map((k) => k.split("|")[0])).size > 1;
+                        return keys.map((k) => {
+                          const [ct, sub] = k.split("|");
+                          const day = sub?.startsWith("siege_") ? (sub.slice(6) as SiegeDay) : null;
+                          const title = [multiContent ? presetContentLabel(ct) : "", day ? SIEGE_DAY_LABEL[day] ?? sub : ""]
+                            .filter(Boolean)
+                            .join(" · ");
+                          const ds = groups.get(k)!;
+                          const base = ds.filter(isBasePreset);
+                          const mine = ds.filter((d) => !isBasePreset(d));
+                          return (
+                            <div key={k} className="space-y-2">
+                              {title && <div className="text-[12px] font-extrabold text-[#efcf8d]">{title}</div>}
+                              {[
+                                ["기본", base],
+                                ["내 프리셋", mine],
+                              ].map(([label, arr]) =>
+                                (arr as RawDeckRow[]).length > 0 ? (
+                                  <div key={label as string} className="space-y-1">
+                                    <div className="text-[11px] font-bold text-slate-400">{label as string}</div>
+                                    <div className={bodyCls}>{(arr as RawDeckRow[]).map(itemFn)}</div>
+                                  </div>
+                                ) : null
+                              )}
+                            </div>
+                          );
+                        });
                       };
                       // 전체 목록 창 (사용자 2026-12-10 09:59Z): 지금 콘텐츠의 모든 프리셋을 여러 열로
                       const listPopup = () => {
@@ -4688,8 +4757,12 @@ export default function SimulatorWorkspace({
                                 <X className="w-4 h-4" />
                               </button>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-3 gap-y-4 pt-2">
-                              {all.map((d) => presetListItem(d, close))}
+                            <div className="space-y-4">
+                              {renderPresetSections(
+                                all,
+                                (d) => presetListItem(d, close),
+                                "grid grid-cols-[repeat(auto-fill,minmax(325px,1fr))] gap-x-2.5 gap-y-4 pt-2"
+                              )}
                             </div>
                           </>,
                           close,
@@ -4833,7 +4906,7 @@ export default function SimulatorWorkspace({
                                             }`}
                                           >
                                             <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
-                                              {dup ? `${dup.no}번` : `${c ? nextPresetNumber(c) : "새"}번`}
+                                              {dup ? (dup.no ? `${dup.no}번` : "기본") : `${c ? nextPresetNumber(c) : "새"}번`}
                                             </span>
                                             {contentType === "공성전" ? siegePresetInner(preview) : presetRowInner(presetRow(preview))}
                                           </div>
@@ -4849,7 +4922,7 @@ export default function SimulatorWorkspace({
                                         const dup = presetAddDupes.get(c);
                                         return dup ? (
                                           <span key={c} className="block text-[13px] font-bold text-rose-200">
-                                            이미 존재하는 프리셋입니다. ({presetContentLabel(c)} {dup.no}번
+                                            이미 존재하는 프리셋입니다. ({presetContentLabel(c)} {dup.no ? `${dup.no}번` : "기본"}
                                             {dup.deck.title ? ` · ${dup.deck.title}` : ""})
                                           </span>
                                         ) : null;
@@ -4888,7 +4961,7 @@ export default function SimulatorWorkspace({
                             )}
                           <div className="space-y-3 h-[260px] overflow-y-auto [scrollbar-gutter:stable] pr-1 pt-2.5">
                             {list.length === 0 && <p className="text-[11px] text-slate-400">저장된 덱이 없어요</p>}
-                            {list.map((d) => presetListItem(d))}
+                            {renderPresetSections(list, (d) => presetListItem(d), "space-y-3 pt-2")}
                           </div>
                         </div>
                       );
