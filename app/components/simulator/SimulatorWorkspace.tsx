@@ -3437,7 +3437,7 @@ export default function SimulatorWorkspace({
           const side = sideOrVs;
           if (modePreset === "pve_siege" && side === "enemy") {
             return (
-              <div key="enemy-pve-siege" className="relative z-[1] p-3 space-y-3 rounded-xl">
+              <div key="enemy-pve-siege" className="relative z-[1] p-3 gap-3 flex flex-col rounded-xl">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-500/25 text-rose-100 border border-rose-300/40">
                     공성전 적군 (고정 · 편집 불가)
@@ -3446,14 +3446,17 @@ export default function SimulatorWorkspace({
                     {SIEGE_DAY_LABEL[siegeDay]}
                   </span>
                 </div>
-                <PveEnemyFormationCard
-                  day={siegeDay}
-                  onChangeDay={setSiegeDay}
-                  selectedRound={siegePreviewRound}
-                  onSelectRound={setSiegePreviewRound}
-                  heroes={heroes}
-                  effectGlossary={simCatalog?.effects ?? []}
-                />
+                {/* 편성 화면 안에서 위·아래 가운데 (사용자 2026-12-10) */}
+                <div className="flex-1 flex flex-col justify-center">
+                  <PveEnemyFormationCard
+                    day={siegeDay}
+                    onChangeDay={setSiegeDay}
+                    selectedRound={siegePreviewRound}
+                    onSelectRound={setSiegePreviewRound}
+                    heroes={heroes}
+                    effectGlossary={simCatalog?.effects ?? []}
+                  />
+                </div>
               </div>
             );
           }
@@ -3470,7 +3473,7 @@ export default function SimulatorWorkspace({
           return (
             <div
               key={side}
-              className="relative z-[1] p-3 space-y-3 rounded-xl transition"
+              className="relative z-[1] p-3 gap-3 flex flex-col rounded-xl transition"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -3501,10 +3504,12 @@ export default function SimulatorWorkspace({
 
               {/* 아군 카드는 오른쪽(가운데 쪽), 적군 카드는 왼쪽(가운데 쪽)에 두고 적군은 좌우 대칭 → 마주보기 (사용자 2026-12-09) */}
               <div
-                className={`flex flex-col gap-4 items-center md:items-start ${
+                className={`flex-1 flex flex-col gap-4 items-center ${
                   side === "ally" ? "md:flex-row-reverse" : "md:flex-row"
                 }`}
               >
+                {/* 편성 판 + 바로 아래 예약 스킬 순서 (사용자 2026-12-10) */}
+                <div className="shrink-0 flex flex-col items-center gap-3">
                 <div className="shrink-0 relative z-20" data-keep-selection>
                   <InGameTeamCard
                     ingameHeroBg
@@ -3566,59 +3571,61 @@ export default function SimulatorWorkspace({
                     }
                   />
                 </div>
+                  <div className="w-full rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-100">예약 스킬 순서 (최대 3개)</span>
+                        <button
+                          type="button"
+                          onClick={() => setSkillModalSide(side)}
+                          className="text-xs font-semibold text-[#efcf8d] hover:underline"
+                        >
+                          순서 변경
+                        </button>
+                      </div>
+                      {team.reservedSkills.length > 0 ? (
+                        // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명. 번호·영웅 이름은 표시 안 함 (사용자 2026-12-09 17:54Z)
+                        <div className="flex flex-wrap items-center gap-1.5 min-h-12">
+                          {team.reservedSkills.map((rs, idx) => {
+                            const rHero = rs.heroId ? heroMap.get(rs.heroId) : undefined;
+                            const rSkill = rHero?.skills?.find((sk) => sk.id === rs.skillId);
+                            const icon = rs.iconPath || rSkill?.icon_path || null;
+                            return (
+                              <React.Fragment key={`${rs.skillId}_${idx}`}>
+                                {idx > 0 && (
+                                  <ChevronRight className="w-5 h-5 text-amber-500 shrink-0" strokeWidth={3} />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setReserveSkillInfo({ side, idx })}
+                                  title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName} — 눌러서 스킬 설명`}
+                                  className="relative flex items-center group"
+                                >
+                                  <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition">
+                                    {icon ? (
+                                      <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <span className="w-full h-full grid place-items-center text-[9px] font-bold text-white p-0.5 text-center">
+                                        {rs.skillName.slice(0, 4)}
+                                      </span>
+                                    )}
+                                  </span>
+                                </button>
+                              </React.Fragment>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        // 예약이 없어도 아이콘 한 줄(48px) 높이 유지 → 화면 흔들림 방지 (사용자 2026-12-09)
+                        <p className="min-h-12 flex items-center text-xs text-slate-400">예약 없음 (AI 우선순위로 자동 발동)</p>
+                      )}
+                  </div>
+                </div>
 
                 {/* Reserve Swapper + Active Team Summary */}
                 <div className="flex-1 w-full min-w-0 space-y-3">
-                  {/* Skill reservation summary */}
+                  {/* 팀 속공 순서 (예약 스킬 순서는 편성 판 아래로 옮김, 사용자 2026-12-10) */}
                   <div className="rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-100">예약 스킬 순서 (최대 3개)</span>
-                      <button
-                        type="button"
-                        onClick={() => setSkillModalSide(side)}
-                        className="text-xs font-semibold text-[#efcf8d] hover:underline"
-                      >
-                        순서 변경
-                      </button>
-                    </div>
-                    {team.reservedSkills.length > 0 ? (
-                      // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명. 번호·영웅 이름은 표시 안 함 (사용자 2026-12-09 17:54Z)
-                      <div className="flex flex-wrap items-center gap-1.5 min-h-12">
-                        {team.reservedSkills.map((rs, idx) => {
-                          const rHero = rs.heroId ? heroMap.get(rs.heroId) : undefined;
-                          const rSkill = rHero?.skills?.find((sk) => sk.id === rs.skillId);
-                          const icon = rs.iconPath || rSkill?.icon_path || null;
-                          return (
-                            <React.Fragment key={`${rs.skillId}_${idx}`}>
-                              {idx > 0 && (
-                                <ChevronRight className="w-5 h-5 text-amber-500 shrink-0" strokeWidth={3} />
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setReserveSkillInfo({ side, idx })}
-                                title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName} — 눌러서 스킬 설명`}
-                                className="relative flex items-center group"
-                              >
-                                <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition">
-                                  {icon ? (
-                                    <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" />
-                                  ) : (
-                                    <span className="w-full h-full grid place-items-center text-[9px] font-bold text-white p-0.5 text-center">
-                                      {rs.skillName.slice(0, 4)}
-                                    </span>
-                                  )}
-                                </span>
-                              </button>
-                            </React.Fragment>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      // 예약이 없어도 아이콘 한 줄(48px) 높이 유지 → 화면 흔들림 방지 (사용자 2026-12-09)
-                      <p className="min-h-12 flex items-center text-xs text-slate-400">예약 없음 (AI 우선순위로 자동 발동)</p>
-                    )}
-
-                    {/* 팀 속공 순서 (예약 스킬 패널 내부에 깔끔하게 배치 — 잘림 없음) */}
+                    {/* 팀 속공 순서 */}
                     {(() => {
                       const spdEntries = team.slots
                         .map((sl, sIdx) => {
@@ -3654,9 +3661,9 @@ export default function SimulatorWorkspace({
                       );
                       const teamSpdSum = spdEntries.reduce((s, e) => s + e.speed, 0);
                       return (
-                        <div className="pt-2.5 mt-2.5 border-t border-white/10 space-y-1.5">
+                        <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-slate-200">팀 속공 순서</span>
+                            <span className="font-bold text-slate-100">팀 속공 순서</span>
                             {/* 편성 판 위 속공 알약과 같은 그림(속공 아이콘 + 수치), 조금 작게 (사용자 2026-12-10) */}
                             <span
                               title="팀 속공 합계"
