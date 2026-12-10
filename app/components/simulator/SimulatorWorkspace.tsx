@@ -6,6 +6,7 @@ import { BuffBadge, BuffBadgeLegend, PetBadge } from "./BuffBadge";
 import { buffBadgeText, splitByDispel, unitBuffBadges } from "@/lib/simulator/buffClass";
 import type { BuffBadgeView } from "@/lib/simulator/buffClass";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DrawnCompass, DrawnVS, DrawnVsBeam, DRAWN_STAGE_BG, useDrawnDecor } from "@/components/decks/DrawnDecor";
 import {
   ArrowLeftRight,
@@ -157,6 +158,48 @@ function limitTeamToMaxHeroes(team: GuideTeamConfig, maxHeroes: number): GuideTe
     return { ...s, heroId: "" };
   });
   return { ...team, slots: nextSlots };
+}
+
+// ── 같은 프리셋 판정 (사용자 2026-12-10) ──
+// 이름·메모만 빼고 전부 같아야 같은 프리셋: 영웅·자리(전열/후열·칸 번호)·진형·펫(스킬 레벨·잠재)·스킬 순서,
+// 영웅마다 장비(세트·주옵·부옵)·전용 장비(옵션)·장신구(등급)·초월·형태·잠재·스킬 강화, 대체 영웅/펫까지.
+const PRESET_SIG_IGNORE = new Set(["note", "teamNote", "teamLabel", "teamIndex", "step", "iconPath"]);
+function presetSigValue(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(presetSigValue);
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v as Record<string, unknown>).sort()) {
+      if (PRESET_SIG_IGNORE.has(k)) continue;
+      const x = (v as Record<string, unknown>)[k];
+      // 없음·빈 목록은 같은 뜻으로 봄
+      if (x === undefined || x === null || (Array.isArray(x) && x.length === 0)) continue;
+      out[k] = presetSigValue(x);
+    }
+    return out;
+  }
+  return v;
+}
+function presetSkillSig(steps: GuideSkillStep[] | undefined) {
+  return (steps ?? []).map((s) => ({
+    heroId: s.heroId,
+    skill: s.skillId || s.skillName,
+    turn: s.turn ?? null,
+  }));
+}
+function presetSignature(team: GuideTeamConfig): string {
+  return JSON.stringify(
+    presetSigValue({
+      formation: team.formation || "",
+      petName: team.petName || "",
+      petSkillLevel: team.petName ? team.petSkillLevel : null,
+      petPotentials: team.petName ? team.petPotentials : null,
+      reservePets: team.reservePets ?? [],
+      // 빈 칸은 남은 장비 값이 있어도 비교하지 않음
+      slots: team.slots.filter((s) => Boolean(s.heroId)).sort((a, b) => a.slot - b.slot),
+      reservedSkills: presetSkillSig(team.reservedSkills),
+      timelineSkills: presetSkillSig(team.timelineSkills),
+    })
+  );
 }
 
 function getHeroCount(team: GuideTeamConfig): number {
@@ -865,6 +908,34 @@ export default function SimulatorWorkspace({
     if (modePreset === "pve_siege") return ["공성전"];
     return presetAddHeroCount <= 3 ? ["길드전"] : ["결투장"];
   };
+  // 프리셋 번호 (사용자 2026-12-10): 콘텐츠마다 오래된 것부터 1번 — 새로 추가해도 기존 번호는 그대로
+  const presetNumberById = new Map<string, number>();
+  {
+    const counts = new Map<string, number>();
+    for (let i = savedDecks.length - 1; i >= 0; i--) {
+      const d = savedDecks[i];
+      if (d.content_type === "길드전" && d.role_kind === "defense") continue;
+      const n = (counts.get(d.content_type) ?? 0) + 1;
+      counts.set(d.content_type, n);
+      presetNumberById.set(d.id, n);
+    }
+  }
+  const nextPresetNumber = (c: PresetContent) =>
+    savedDecks.filter((d) => d.content_type === c && !(c === "길드전" && d.role_kind === "defense")).length + 1;
+  // 추가 창이 열려 있을 때만: 콘텐츠마다 완전히 같은 프리셋이 이미 있는지 (사용자 2026-12-10)
+  const presetAddDupes = new Map<PresetContent, { deck: RawDeckRow; no: number }>();
+  if (presetAddOpen) {
+    const sig = presetSignature(presetAddTeam);
+    for (const c of PRESET_CONTENTS) {
+      const hit = savedDecks.find((d) => {
+        if (d.content_type !== c.id || (c.id === "길드전" && d.role_kind === "defense")) return false;
+        const teams = hydrateDeckTeams(d);
+        return teams.length === 1 && presetSignature(teams[0]) === sig;
+      });
+      if (hit) presetAddDupes.set(c.id, { deck: hit, no: presetNumberById.get(hit.id) ?? 0 });
+    }
+  }
+  const presetAddSaveTargets = presetAddTargets.filter((c) => !presetAddDupes.has(c));
   // forSide: 편성 판 아래 '프리셋 추가' 버튼은 그 판의 편성을 씀 (activeSide 바꾸기 전에 불러도 맞게)
   const openPresetAdd = (forSide: "ally" | "enemy" = activeSide) => {
     const addTeam = forSide === "ally" ? allyTeam : enemyTeam;
@@ -890,15 +961,17 @@ export default function SimulatorWorkspace({
   };
   const handleSavePreset = async () => {
     const title = presetAddTitle.trim();
-    if (!title || presetAddTargets.length === 0 || presetAddHeroCount === 0) return;
+    // 이미 같은 프리셋이 있는 콘텐츠는 건너뜀
+    const targets = presetAddSaveTargets;
+    if (!title || targets.length === 0 || presetAddHeroCount === 0) return;
     setPresetAddBusy(true);
     setPresetAddMsg("");
     try {
       const team = { ...presetAddTeam, teamLabel: title };
       const stamp = Date.now();
       // 콘텐츠마다 따로 한 줄씩 저장 (같은 덱이라도 콘텐츠별로 독립)
-      for (let i = 0; i < presetAddTargets.length; i++) {
-        const c = presetAddTargets[i];
+      for (let i = 0; i < targets.length; i++) {
+        const c = targets[i];
         const body =
           c === "길드전"
             ? {
@@ -932,7 +1005,7 @@ export default function SimulatorWorkspace({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
       }
       await reloadSavedDecks();
-      if (presetTab !== "all" && !presetAddTargets.includes(presetTab)) setQuickAllyType(presetAddTargets[0]);
+      if (presetTab !== "all" && !targets.includes(presetTab)) setQuickAllyType(targets[0]);
       setPresetAddOpen(false);
     } catch (e) {
       console.error("Preset save error:", e);
@@ -4004,75 +4077,159 @@ export default function SimulatorWorkspace({
                             ))}
                           </div>
                           )}
-                          {presetAddOpen && (
-                            <div className="rounded-lg border border-[#efcf8d]/50 bg-black/35 p-2 space-y-1.5">
-                              <div className="text-[11px] font-bold text-slate-200">
-                                지금 {activeSide === "ally" ? "아군" : "적군"} 편성({presetAddHeroCount}명)을 프리셋으로 추가
-                              </div>
-                              <input
-                                type="text"
-                                value={presetAddTitle}
-                                onChange={(e) => setPresetAddTitle(e.target.value)}
-                                placeholder="프리셋 이름"
-                                className="w-full px-2 py-1 rounded-md bg-black/30 border border-white/15 text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#efcf8d]/70"
-                              />
-                              <div className="flex flex-wrap items-center gap-1">
-                                <span className="text-[11px] text-slate-400 mr-0.5">넣을 콘텐츠</span>
-                                {PRESET_CONTENTS.map((c) => {
-                                  const on = presetAddTargets.includes(c.id);
-                                  const tooMany = presetAddHeroCount > c.maxHeroes;
-                                  return (
-                                    <button
-                                      key={c.id}
-                                      type="button"
-                                      disabled={tooMany}
-                                      onClick={() =>
-                                        setPresetAddTargets((prev) =>
-                                          prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]
-                                        )
-                                      }
-                                      title={tooMany ? `${c.label}은 ${c.maxHeroes}명까지예요` : undefined}
-                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border transition disabled:opacity-35 disabled:cursor-not-allowed ${
-                                        on
-                                          ? "bg-[#efcf8d] text-[#1b1e2b] border-[#efcf8d]"
-                                          : "bg-black/25 text-slate-300 border-white/15 hover:border-white/40"
+                          {/* 프리셋 추가 확인 창 (사용자 2026-12-10): 저장되면 아래 목록에 보일 모습 그대로 미리 보여 주고,
+                              콘텐츠마다 완전히 같은 프리셋이 이미 있으면 번호와 함께 알려 줌 */}
+                          {presetAddOpen &&
+                            typeof document !== "undefined" &&
+                            createPortal(
+                              <div
+                                className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4"
+                                onMouseDown={(e) => {
+                                  if (e.target === e.currentTarget && !presetAddBusy) setPresetAddOpen(false);
+                                }}
+                              >
+                                <div className="w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-2xl border border-[#efcf8d]/50 bg-[#141827] p-4 space-y-3 shadow-[0_10px_40px_rgba(0,0,0,.6)]">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-sm font-extrabold text-slate-100">프리셋 추가</span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                        activeSide === "ally" ? "bg-sky-500/30 text-sky-100" : "bg-rose-500/30 text-rose-100"
                                       }`}
                                     >
-                                      <span>{on ? "✓" : "+"}</span>
-                                      {c.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                              <p className="text-[10px] text-slate-400 leading-snug">
-                                여러 개 고르면 콘텐츠마다 따로 저장돼요(한쪽을 고쳐도 다른 쪽은 그대로).
-                                {presetAddTargets.includes("길드전") &&
-                                  activeSide === "ally" &&
-                                  selectedDefenseDeckId &&
-                                  " 길드전 공격은 지금 고른 방어덱의 카운터로 연결돼요."}
-                                {presetAddTargets.includes("공성전") && ` 공성전은 ${SIEGE_DAY_LABEL[siegeDay]} 덱으로 저장돼요.`}
-                              </p>
-                              {presetAddMsg && <p className="text-[11px] text-rose-300">{presetAddMsg}</p>}
-                              <div className="flex justify-end gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => setPresetAddOpen(false)}
-                                  className="px-2.5 py-0.5 rounded-md text-[11px] font-bold border border-white/15 text-slate-300 hover:bg-white/10"
-                                >
-                                  취소
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={handleSavePreset}
-                                  disabled={presetAddBusy || !presetAddTitle.trim() || presetAddTargets.length === 0}
-                                  className="px-2.5 py-0.5 rounded-md text-[11px] font-extrabold bg-[#efcf8d] text-[#1b1e2b] disabled:opacity-40"
-                                >
-                                  {presetAddBusy ? "저장 중…" : `저장 (${presetAddTargets.length}곳)`}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                          <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
+                                      지금 {activeSide === "ally" ? "아군" : "적군"} 편성 · {presetAddHeroCount}명
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <span className="text-[11px] text-slate-400 mr-0.5">넣을 콘텐츠</span>
+                                    {PRESET_CONTENTS.map((c) => {
+                                      const on = presetAddTargets.includes(c.id);
+                                      const tooMany = presetAddHeroCount > c.maxHeroes;
+                                      const dup = presetAddDupes.get(c.id);
+                                      return (
+                                        <button
+                                          key={c.id}
+                                          type="button"
+                                          disabled={tooMany}
+                                          onClick={() =>
+                                            setPresetAddTargets((prev) =>
+                                              prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]
+                                            )
+                                          }
+                                          title={
+                                            tooMany
+                                              ? `${c.label}은 ${c.maxHeroes}명까지예요`
+                                              : dup
+                                                ? `${c.label}에 이미 같은 프리셋이 있어요 (${dup.no}번)`
+                                                : undefined
+                                          }
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border transition disabled:opacity-35 disabled:cursor-not-allowed ${
+                                            on
+                                              ? dup
+                                                ? "bg-rose-400/25 text-rose-100 border-rose-300/70"
+                                                : "bg-[#efcf8d] text-[#1b1e2b] border-[#efcf8d]"
+                                              : "bg-black/25 text-slate-300 border-white/15 hover:border-white/40"
+                                          }`}
+                                        >
+                                          <span>{on ? "✓" : "+"}</span>
+                                          {c.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={presetAddTitle}
+                                    onChange={(e) => setPresetAddTitle(e.target.value)}
+                                    placeholder="프리셋 이름"
+                                    className="w-full px-2 py-1 rounded-md bg-black/30 border border-white/15 text-[12px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#efcf8d]/70"
+                                  />
+                                  {/* 미리보기: 고른 콘텐츠마다 목록에 들어갈 한 줄 (같은 줄 부품 사용) */}
+                                  <div className="space-y-2.5 pt-1.5">
+                                    {(presetAddTargets.length > 0 ? presetAddTargets : [null]).map((c) => {
+                                      const contentType = c ?? defaultPresetTargets()[0] ?? "결투장";
+                                      const team = { ...presetAddTeam, teamLabel: presetAddTitle.trim() || "새 프리셋" };
+                                      const preview: RawDeckRow = {
+                                        id: `preview_${contentType}`,
+                                        content_type: contentType,
+                                        sub_target: "",
+                                        title: presetAddTitle.trim(),
+                                        formation: team.formation || "",
+                                        pet_name: team.petName || "",
+                                        slots_json: JSON.stringify(team.slots),
+                                        skill_order_json: JSON.stringify(team.reservedSkills || []),
+                                        teams_json: JSON.stringify([team]),
+                                      };
+                                      const dup = c ? presetAddDupes.get(c) : undefined;
+                                      return (
+                                        <div key={contentType} className="space-y-1">
+                                          {c && (
+                                            <div className="text-[11px] font-bold text-slate-300">{presetContentLabel(c)}</div>
+                                          )}
+                                          <div
+                                            className={`relative w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-lg border ${
+                                              dup ? "border-rose-300/70 bg-rose-400/10" : "border-[#efcf8d] bg-[#efcf8d]/10"
+                                            }`}
+                                          >
+                                            <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
+                                              {dup ? `${dup.no}번` : `${c ? nextPresetNumber(c) : "새"}번`}
+                                            </span>
+                                            {contentType === "공성전" ? siegePresetInner(preview) : presetRowInner(presetRow(preview))}
+                                          </div>
+                                          {dup && (
+                                            <p className="text-[12px] font-bold text-rose-200">
+                                              이미 존재하는 프리셋입니다. ({presetContentLabel(c!)} {dup.no}번
+                                              {dup.deck.title ? ` · ${dup.deck.title}` : ""})
+                                            </p>
+                                          )}
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                  <p className="text-[10px] text-slate-400 leading-snug">
+                                    이름·메모만 빼고 영웅·자리·진형·펫·스킬 순서·장비·전용 장비·장신구 옵션까지 전부 같으면 같은 프리셋으로 봐요.
+                                    {presetAddTargets.length > 1 && " 여러 개 고르면 콘텐츠마다 따로 저장돼요(한쪽을 고쳐도 다른 쪽은 그대로)."}
+                                    {presetAddTargets.includes("길드전") &&
+                                      activeSide === "ally" &&
+                                      selectedDefenseDeckId &&
+                                      " 길드전 공격은 지금 고른 방어덱의 카운터로 연결돼요."}
+                                    {presetAddTargets.includes("공성전") && ` 공성전은 ${SIEGE_DAY_LABEL[siegeDay]} 덱으로 저장돼요.`}
+                                  </p>
+                                  {presetAddMsg && <p className="text-[11px] text-rose-300">{presetAddMsg}</p>}
+                                  <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3">
+                                    <span className="text-[13px] font-bold text-slate-100">
+                                      {presetAddTargets.length > 0 && presetAddSaveTargets.length === 0
+                                        ? "이미 존재하는 프리셋입니다."
+                                        : "프리셋으로 추가하시겠습니까?"}
+                                    </span>
+                                    <span className="flex shrink-0 gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => setPresetAddOpen(false)}
+                                        className="px-3 py-1 rounded-md text-[12px] font-bold border border-white/15 text-slate-300 hover:bg-white/10"
+                                      >
+                                        취소
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={handleSavePreset}
+                                        disabled={presetAddBusy || !presetAddTitle.trim() || presetAddSaveTargets.length === 0}
+                                        className="px-3 py-1 rounded-md text-[12px] font-extrabold bg-[#efcf8d] text-[#1b1e2b] disabled:opacity-40"
+                                      >
+                                        {presetAddBusy
+                                          ? "저장 중…"
+                                          : presetAddSaveTargets.length < presetAddTargets.length && presetAddSaveTargets.length > 0
+                                            ? `추가 (나머지 ${presetAddSaveTargets.length}곳)`
+                                            : presetAddSaveTargets.length > 1
+                                              ? `추가 (${presetAddSaveTargets.length}곳)`
+                                              : "추가"}
+                                      </button>
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body
+                            )}
+                          <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1 pt-2">
                             {list.length === 0 && <p className="text-[11px] text-slate-400">저장된 덱이 없어요</p>}
                             {list.map((d) => {
                               const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
@@ -4087,12 +4244,16 @@ export default function SimulatorWorkspace({
                                   type="button"
                                   onClick={() => handleLoadDeck(activeSide, d.id, 0)}
                                   title={`${d.title} — 눌러서 ${tgtPrefix}(선택한 편성 판)에 넣기`}
-                                  className={`w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-lg border transition ${
+                                  className={`relative w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-lg border transition ${
                                     isOn
                                       ? "border-[#efcf8d] bg-[#efcf8d]/15"
                                       : "border-white/10 bg-white/[.04] hover:border-[#efcf8d]/60 hover:bg-white/10"
                                   }`}
                                 >
+                                  {/* 프리셋 번호 (같은 프리셋 알림에 쓰는 번호, 콘텐츠마다 오래된 것부터 1번) */}
+                                  <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
+                                    {presetNumberById.get(d.id) ?? "?"}번
+                                  </span>
                                   {d.content_type === "공성전" ? siegePresetInner(d) : presetRowInner(
                                     row,
                                     presetTab === "all" ? (
