@@ -196,6 +196,10 @@ type PresetContent = "길드전" | "결투장" | "총력전" | "공성전";
 // 공성전 편성 화면: 아군 편성 판(예약 스킬 포함)과 적군 3라운드 판의 전체 높이를 비슷하게 (사용자 2026-12-10)
 const SIEGE_ALLY_ZOOM = 1;
 const SIEGE_ENEMY_ZOOM = 1.03;
+// 편성 화면 패널 공통 겉모양 (사용자 2026-12-10): 어두운 배경과 또렷이 구분되도록
+// 배경보다 밝고 불투명한 판 + 밝은 테두리 + 위쪽 빛줄 + 아래 그림자
+const SIM_PANEL_CLS =
+  "rounded-xl bg-[#313a59]/95 border border-[#7d8abb]/60 shadow-[0_8px_22px_rgba(0,0,0,.6),inset_0_1px_0_rgba(255,255,255,.09)]";
 
 const PRESET_CONTENTS: { id: PresetContent; label: string; maxHeroes: number }[] = [
   { id: "길드전", label: "길드전 공격", maxHeroes: 3 },
@@ -3665,7 +3669,7 @@ export default function SimulatorWorkspace({
         style={{
           background: drawnDecor
             ? DRAWN_STAGE_BG
-            : 'radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.55) 0%, rgba(20,24,40,0) 60%), url("/sim-ui/Tex_BGA01.png") center / cover no-repeat, linear-gradient(180deg,#262c42 0%,#1a1e2e 100%)',
+            : 'radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.3) 0%, rgba(20,24,40,0) 60%), linear-gradient(180deg,rgba(8,10,18,.6) 0%,rgba(8,10,18,.68) 100%), url("/sim-ui/Tex_BGA01.png") center / cover no-repeat, linear-gradient(180deg,#1f2438 0%,#141826 100%)',
         }}
       >
       <div className="relative grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)] gap-3 xl:gap-0 items-stretch p-2">
@@ -3857,7 +3861,7 @@ export default function SimulatorWorkspace({
                     }}
                   />
                 </div>
-                  <div className="w-full flex justify-center rounded-xl bg-[#141827]/70 border border-white/12 px-3 py-2 backdrop-blur-[2px]">
+                  <div className={`w-full flex justify-center ${SIM_PANEL_CLS} px-3 py-2`}>
                       {/* 제목·'순서 변경' 글자는 뺌, 아이콘과 > 만 (사용자 2026-12-10). 순서 변경 = 편성 판의 반짝이(예약) 버튼 */}
                       {team.reservedSkills.length > 0 ? (
                         // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명. 번호·영웅 이름은 표시 안 함 (사용자 2026-12-09 17:54Z)
@@ -3901,7 +3905,7 @@ export default function SimulatorWorkspace({
                 {/* Reserve Swapper + Active Team Summary */}
                 <div className="flex-1 w-full min-w-0 space-y-3">
                   {/* 팀 속공 순서 (예약 스킬 순서는 편성 판 아래로 옮김, 사용자 2026-12-10) */}
-                  <div className="rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
+                  <div className={`${SIM_PANEL_CLS} p-3 space-y-1.5`}>
                     {/* 팀 속공 순서 */}
                     {(() => {
                       const spdEntries = team.slots
@@ -4240,7 +4244,7 @@ export default function SimulatorWorkspace({
                       );
                     };
                     const boxCls =
-                      "rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-2 backdrop-blur-[2px]";
+                      `${SIM_PANEL_CLS} p-3 space-y-2`;
                     const searchBox = (val: string, set: (v: string) => void, ph: string) => (
                       <div className="relative w-36">
                         <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1.5" />
@@ -5121,7 +5125,7 @@ export default function SimulatorWorkspace({
                           })()
                         : null;
                     return (
-                      <div className="w-full rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
+                      <div className={`w-full ${SIM_PANEL_CLS} p-3 space-y-1.5`}>
                         <div className="text-xs font-bold text-slate-100">대체 영웅 / 펫</div>
                         {filled.length === 0 && <p className="text-[11px] text-slate-400">먼저 영웅을 편성해 주세요</p>}
                         <div className="grid grid-flow-col grid-rows-3 auto-cols-fr gap-x-3 gap-y-1.5">
