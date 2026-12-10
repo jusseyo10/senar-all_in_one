@@ -133,6 +133,14 @@ const PERCENT_STATS = new Set([
   "dmg_up_pct",
   "phys_dmg_up_pct",
   "magic_dmg_up_pct",
+  "boss_dmg_up_pct",
+  "nonboss_dmg_up_pct",
+  "boss_vulnerability_pct",
+  "aoe_dmg_up_1",
+  "aoe_dmg_up_2",
+  "aoe_dmg_up_3",
+  "aoe_dmg_up_4",
+  "aoe_dmg_up_5",
   "phys_vuln_pct",
   "magic_vuln_pct",
   "heal_down_pct",
@@ -1056,6 +1064,7 @@ export function runNvsNBattle(params: {
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
       queueSource: kind === "init" || kind === "end" || kind === "turn_start" ? "stage0" : activeQueueSource,
       kind,
+      actorUnitId: actor?.spec.unitId,
       actorSide: actor?.spec.side,
       actorName: actor?.spec.name,
       title,
@@ -1363,6 +1372,7 @@ export function runNvsNBattle(params: {
           defaultMaxStacks === 1 &&
           (m.maxStacks ?? 1) === 1 &&
           tpl.stat !== "shield" &&
+          tpl.stat !== "status_immunity" &&
           tpl.stat !== "mana_backflow" &&
           tpl.stat !== "collect_stack" &&
           tpl.kind !== "dot" &&
@@ -2487,6 +2497,8 @@ export function runNvsNBattle(params: {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -2498,6 +2510,8 @@ export function runNvsNBattle(params: {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -2600,6 +2614,8 @@ export function runNvsNBattle(params: {
     if (!baseBreakdown) return null;
     return {
       ...baseBreakdown,
+      attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+      defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
       linkSharedDamage: linkShared > 0 ? linkShared : undefined,
       shieldAbsorbed: res.shieldAbsorbed,
       finalHpLoss: res.hpLoss,
@@ -4029,7 +4045,9 @@ export function runNvsNBattle(params: {
                 singleMiss = false; // 고정 피해 = 빗나감 불가 (인게임 도움말)
                 rawHitDmg = Math.max(0, Math.floor((skill.fixedDamagePerHit ?? 0) * powerScale));
                 baseBd = {
+                  attackerUnitId: caster.spec.unitId,
                   attackerName: caster.spec.name,
+                  defenderUnitId: target.spec.unitId,
                   defenderName: target.spec.name,
                   atk: casterSnap.atk,
                   def: defSnap.def,
@@ -4080,7 +4098,7 @@ export function runNvsNBattle(params: {
                   isMiss: hitIsMiss,
                   precomputedMiss: hitIsMiss,
                   isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-                  aoeTargetCount: orderedEnemyTargets.length,
+                  aoeTargetCount: skill.targetKind === "all_enemies" || skill.targetCount >= 5 ? 5 : skill.targetCount,
                 });
                 rawHitDmg = single.damage;
                 singleMiss = single.isMiss;
@@ -4355,8 +4373,6 @@ export function runNvsNBattle(params: {
             breakdowns,
             notes
           );
-          // 분할 추가 피해 블록(+1.0s)
-          elapseHook?.(1.0);
           activeEffectNotes = prevNotes;
           activeStackQueue = prevStack;
           endTransfer();
@@ -4472,6 +4488,7 @@ export function runNvsNBattle(params: {
                 casterMaxHp: src.maxHp,
                 casterDefIgnorePct: cSnap.defIgnorePct,
                 casterDmgUpPct: cSnap.dmgUpPct,
+                casterDamageAmp: cSnap.damageAmp,
                 target,
                 targetSnap: aSnap,
                 dotBasis: mod.dotBasis ?? "atk_pct",
@@ -4839,10 +4856,10 @@ export function runNvsNBattle(params: {
         (skill.slot === "awakening" && !skill.isAwakeningPassive);
       if (reasonTag === "reaction") {
         // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
-        elapseHook?.(tuning.dtCounterSec ?? 2.0);
+        elapseHook?.(tuning.dtCounterSec ?? 1.6);
         declareAttack(caster, false, false);
       } else if (reasonTag === "counter") {
-        elapseHook?.(tuning.dtCounterSec ?? 2.0);
+        elapseHook?.(tuning.dtCounterSec ?? 1.6);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
@@ -4869,7 +4886,7 @@ export function runNvsNBattle(params: {
           skill.targetMaxHpCoeffPerHit > 0 ||
           (skill.fixedDamagePerHit ?? 0) > 0)
       ) {
-        elapseHook?.(tuning.dtCounterSec ?? 2.0);
+        elapseHook?.(tuning.dtCounterSec ?? 1.6);
       }
     }
 
@@ -5301,7 +5318,9 @@ export function runNvsNBattle(params: {
             // 고정 피해 = 빗나감 불가 (인게임 도움말)
             singleMiss = false;
             baseBd = {
+              attackerUnitId: caster.spec.unitId,
               attackerName: caster.spec.name,
+              defenderUnitId: target.spec.unitId,
               defenderName: target.spec.name,
               atk: casterSnap.atk,
               def: defSnap.def,
@@ -5342,7 +5361,7 @@ export function runNvsNBattle(params: {
               isExecution: skill.isExecution,
               isMiss: hitIsMiss,
               isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-              aoeTargetCount: orderedEnemyTargets.length,
+              aoeTargetCount: skill.targetKind === "all_enemies" || skill.targetCount >= 5 ? 5 : skill.targetCount,
             });
             rawHitDmg = single.damage;
             singleMiss = single.isMiss;
@@ -6176,12 +6195,17 @@ export function runNvsNBattle(params: {
     return { caster: picked.caster, skill: picked.skill };
   };
 
-  const elapseCooldowns = (dtSec: number) => {
+  const elapseCooldowns = (dtSec: number, exclude?: { unitId: string; skillId: string; selfDt?: number }) => {
     elapsedSec += dtSec;
     hookRt.elapsedSec = elapsedSec;
     for (const u of units) {
-      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다
+      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다 (방금 시전한 스킬 자체는 자기 후딜 selfDt만 경과)
       for (const id of Object.keys(u.cooldowns)) {
+        if (exclude && u.spec.unitId === exclude.unitId && id === exclude.skillId) {
+          const selfDt = exclude.selfDt ?? 0;
+          if (selfDt > 0 && u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - selfDt);
+          continue;
+        }
         if (u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - dtSec);
       }
     }
@@ -6260,6 +6284,7 @@ export function runNvsNBattle(params: {
               casterMaxHp: caster.maxHp,
               casterDefIgnorePct: cSnap.defIgnorePct,
               casterDmgUpPct: cSnap.dmgUpPct,
+              casterDamageAmp: cSnap.damageAmp,
               target: actor,
               targetSnap: aSnap,
               dotBasis: mod.dotBasis ?? "atk_pct",
@@ -6605,7 +6630,8 @@ export function runNvsNBattle(params: {
           ? tuning.dtAwakeningSec
           : skillChoice.skill.slot === "skill1"
             ? (tuning.dtSkill1Sec ?? 4.5)
-            : tuning.dtSkillSec
+            : tuning.dtSkillSec,
+        { unitId: skillChoice.caster.spec.unitId, skillId: skillChoice.skill.skillId, selfDt: tuning.dtSkillSelfTailSec ?? 0 }
       );
       nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
     } else {
