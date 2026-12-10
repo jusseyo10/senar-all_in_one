@@ -253,11 +253,11 @@ export default function InGameTeamCard({
 
   // Fixed dimensions so formation changes NEVER resize the card, and 5 teams fit cleanly in 1 row!
   const cardWidth = compact ? "w-[186px]" : "w-[228px]";
-  // 시뮬레이터 편성 판(ingameFrame)은 위아래 남는 공간 줄임: 영웅 4칸(66px×4 + 간격) 높이에 맞춤 (사용자 2026-12-10)
-  const bodyHeight = compact ? "h-[246px]" : ingameFrame ? "h-[284px]" : "h-[304px]";
+  // 시뮬레이터 편성 판(ingameFrame)은 위아래 남는 공간 줄임: 영웅 4칸(56px×4 + 간격) 높이에 맞춤 (사용자 2026-12-10, 아이콘 66→56)
+  const bodyHeight = compact ? "h-[246px]" : ingameFrame ? "h-[244px]" : "h-[304px]";
   // 시뮬레이터 편성 판(ingameFrame)은 인게임처럼 정사각 (66x70 은 세로로 길어 보임, 사용자 2026-12-09 18:07Z)
-  const tileSize = compact ? "w-[54px] h-[56px]" : ingameFrame ? "w-[66px] h-[66px]" : "w-[66px] h-[70px]";
-  const petBoxSize = compact ? "w-[50px] h-[54px]" : ingameFrame ? "w-[62px] h-[62px]" : "w-[60px] h-[64px]";
+  const tileSize = compact ? "w-[54px] h-[56px]" : ingameFrame ? "w-[56px] h-[56px]" : "w-[66px] h-[70px]";
+  const petBoxSize = compact ? "w-[50px] h-[54px]" : ingameFrame ? "w-[52px] h-[52px]" : "w-[60px] h-[64px]";
   const circleSize = compact ? "w-[44px] h-[44px]" : "w-[54px] h-[54px]";
 
   const renderSlotTile = (entry: { s: GuideHeroSlot; idx: number }) => {
@@ -424,7 +424,7 @@ export default function InGameTeamCard({
                 }
                 stars={s.transcendence}
                 awakened={s.form === "각성"}
-                starSize={compact ? 9 : ingameFrame ? 13 : 11}
+                starSize={compact ? 9 : ingameFrame ? 11 : 11}
                 nameBand={!ingameFrame}
                 roleIcon
                 square={false}

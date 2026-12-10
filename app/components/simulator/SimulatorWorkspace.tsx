@@ -196,10 +196,10 @@ type PresetContent = "길드전" | "결투장" | "총력전" | "공성전";
 // 공성전 편성 화면: 아군 편성 판(예약 스킬 포함)과 적군 3라운드 판의 전체 높이를 비슷하게 (사용자 2026-12-10)
 const SIEGE_ALLY_ZOOM = 1;
 const SIEGE_ENEMY_ZOOM = 1.03;
-// 편성 화면 패널 공통 겉모양 (사용자 2026-12-10): 어두운 배경과 또렷이 구분되도록
-// 배경보다 밝고 불투명한 판 + 밝은 테두리 + 위쪽 빛줄 + 아래 그림자
+// 편성 화면 패널 공통 겉모양 (사용자 2026-12-10): 판 색은 예전 그대로(남색 밝은 판은 되돌림),
+// 구분은 배경을 옅게 해서 + 아래 그림자
 const SIM_PANEL_CLS =
-  "rounded-xl bg-[#313a59]/95 border border-[#7d8abb]/60 shadow-[0_8px_22px_rgba(0,0,0,.6),inset_0_1px_0_rgba(255,255,255,.09)]";
+  "rounded-xl bg-[#141827]/70 border border-white/12 backdrop-blur-[2px] shadow-[0_6px_18px_rgba(0,0,0,.45)]";
 
 const PRESET_CONTENTS: { id: PresetContent; label: string; maxHeroes: number }[] = [
   { id: "길드전", label: "길드전 공격", maxHeroes: 3 },
@@ -3669,7 +3669,7 @@ export default function SimulatorWorkspace({
         style={{
           background: drawnDecor
             ? DRAWN_STAGE_BG
-            : 'radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.3) 0%, rgba(20,24,40,0) 60%), linear-gradient(180deg,rgba(8,10,18,.6) 0%,rgba(8,10,18,.68) 100%), url("/sim-ui/Tex_BGA01.png") center / cover no-repeat, linear-gradient(180deg,#1f2438 0%,#141826 100%)',
+            : 'radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.55) 0%, rgba(20,24,40,0) 60%), linear-gradient(180deg,rgba(150,158,190,.16) 0%,rgba(150,158,190,.2) 100%), url("/sim-ui/Tex_BGA01.png") center / cover no-repeat, linear-gradient(180deg,#262c42 0%,#1a1e2e 100%)',
         }}
       >
       <div className="relative grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_120px_minmax(0,1fr)] gap-3 xl:gap-0 items-stretch p-2">

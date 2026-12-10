@@ -132,12 +132,12 @@ export function DrawnCompass({ className = "" }: { className?: string }) {
 
 /** 편성 화면 배경 판 (Tex_BGA01 대체): 위는 어둡고 아래로 갈수록 연보라 안개 */
 export const DRAWN_STAGE_BG = [
-  // 패널(SIM_PANEL_CLS)이 또렷이 떠 보이도록 배경은 한 단계 어둡게 (사용자 2026-12-10)
-  "radial-gradient(ellipse at 50% 45%, rgba(70,82,120,.4) 0%, rgba(20,24,40,0) 60%)",
-  "radial-gradient(ellipse 60% 40% at 15% 90%, rgba(120,112,140,.18) 0%, rgba(0,0,0,0) 70%)",
-  "radial-gradient(ellipse 55% 35% at 85% 95%, rgba(120,112,140,.15) 0%, rgba(0,0,0,0) 70%)",
-  "radial-gradient(ellipse 70% 30% at 50% 10%, rgba(6,6,12,.55) 0%, rgba(0,0,0,0) 70%)",
-  "linear-gradient(180deg,#17161f 0%,#1c1b26 45%,#2a2936 100%)",
+  // 패널(어두운 반투명 판)이 또렷이 보이도록 배경은 예전보다 옅게 (사용자 2026-12-10)
+  "radial-gradient(ellipse at 50% 45%, rgba(90,102,140,.5) 0%, rgba(20,24,40,0) 60%)",
+  "radial-gradient(ellipse 60% 40% at 15% 90%, rgba(140,132,160,.35) 0%, rgba(0,0,0,0) 70%)",
+  "radial-gradient(ellipse 55% 35% at 85% 95%, rgba(140,132,160,.3) 0%, rgba(0,0,0,0) 70%)",
+  "radial-gradient(ellipse 70% 30% at 50% 10%, rgba(20,20,30,.35) 0%, rgba(0,0,0,0) 70%)",
+  "linear-gradient(180deg,#3d3b4c 0%,#454354 45%,#5d5b6c 100%)",
 ].join(", ");
 
 /** 직접 그린 장식 사용 여부: 기본 = 직접 그림 (사용자 2026-12-09 19:04Z). 주소에 ?decor=client 면 예전 클라이언트 그림 */
