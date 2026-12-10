@@ -2109,7 +2109,7 @@ export function runNvsNBattle(params: {
       const srcUnit = units.find((u) => u.spec.unitId === cm.sourceUnitId) ?? null;
       const fixedDmg = cm.crystalFixedDmg ?? 2435;
       // 수정 결정 폭발은 도트/상태이상 고정 피해로 방호·링크·고통감내를 거치지 않음
-      const res = applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false);
+      const res = applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false, true); // 고정 피해 (축복 무시)
       activeEffectNotes?.push({
         kind: "debuff",
         text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (받은 피해 ${res.received.toLocaleString()})`,
@@ -2206,7 +2206,7 @@ export function runNvsNBattle(params: {
       const cSnap = computeUnitCombatSnapshot(auraCaster);
       const auraDmg = Math.max(0, Math.floor(cSnap.atk * ((am.auraFixedAtkPct ?? mp("오라", "percentage_1", 15)) / 100)));
       if (auraDmg > 0) {
-        const res = applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false);
+        const res = applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false, true); // 오라 = 고정 피해 (축복 무시)
         activeEffectNotes?.push({
           kind: "debuff",
           text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
@@ -2325,7 +2325,8 @@ export function runNvsNBattle(params: {
     isPenetrate: boolean,
     isExecution: boolean,
     isFixedDamage: boolean,
-    painBatch?: Map<string, number>
+    painBatch?: Map<string, number>,
+    fixedPart = 0
   ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
     if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
@@ -2347,7 +2348,7 @@ export function runNvsNBattle(params: {
       painBatch.set(target.spec.unitId, (painBatch.get(target.spec.unitId) || 0) + Math.max(0, Math.floor(dmg)));
       return { blocked: false, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     }
-    const res = applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution);
+    const res = applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution, isFixedDamage, fixedPart);
     return { blocked: false, ...res };
   };
 
@@ -2470,7 +2471,9 @@ export function runNvsNBattle(params: {
       "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered"
     >,
     isFixedDamage = false,
-    painBatch?: Map<string, number>
+    painBatch?: Map<string, number>,
+    /** 같은 타격에 합친 추가 고정 피해 몫 (rawDmg 에 포함, 방호 50% 감쇄·축복 상한 제외) */
+    fixedPart = 0
   ): DamageBreakdown | null => {
     if (!defender.alive) return null;
 
@@ -2514,12 +2517,18 @@ export function runNvsNBattle(params: {
     let guardDmg = 0;
     let guardTakeRaw = 0;
     let linkShared = 0;
+    fixedPart = Math.max(0, Math.min(Math.floor(fixedPart), Math.floor(rawDmg)));
+    let primaryFixed = fixedPart;
+    let guardFixed = 0;
+    let linkFixed = 0;
 
     if (guardian && rawDmg > 0) {
       guardTakeRaw = Math.floor(rawDmg * 0.35);
       primaryDmg = rawDmg - guardTakeRaw;
-      // 고정데미지는 방호의 50% 추가 감쇄 미적용
-      guardDmg = isFixedDamage ? guardTakeRaw : Math.floor(guardTakeRaw * 0.5);
+      guardFixed = Math.min(guardTakeRaw, Math.floor(fixedPart * 0.35));
+      primaryFixed = fixedPart - guardFixed;
+      // 고정데미지는 방호의 50% 추가 감쇄 미적용 (합친 추가 고정 피해 몫도)
+      guardDmg = isFixedDamage ? guardTakeRaw : Math.floor((guardTakeRaw - guardFixed) * 0.5) + guardFixed;
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
       // 링크 감소율 = 링크 효과 수치 (루디 6성 강화 20%·각성 20%, 상세 % 기준). 옛 값 1 은 20% 로
       const linkMod = defender.fifoMods.find((m) => m.stat === "link");
@@ -2528,6 +2537,8 @@ export function runNvsNBattle(params: {
       const perAlly = Math.floor(shareTotal / alliesWithLink.length);
       primaryDmg = perAlly;
       linkShared = perAlly;
+      linkFixed = Math.min(perAlly, Math.floor((fixedPart * (1 - linkPct / 100)) / alliesWithLink.length));
+      primaryFixed = linkFixed;
     }
 
     // 2. Primary target (자신) damage FIRST -> then immediate direct-hit reactions (오라/감전/빙극/빙결/수정결정)
@@ -2544,7 +2555,7 @@ export function runNvsNBattle(params: {
             );
             return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: undefined };
           })()
-        : applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
+        : applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution, isFixedDamage, primaryFixed);
 
     if (res.hpLoss + res.shieldAbsorbed > 0) activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
@@ -2559,7 +2570,7 @@ export function runNvsNBattle(params: {
       activeHitTrack?.guards.add(guardian);
       const guardedName = defender.spec.name;
       runTransfer((pb, tally) => {
-        const gRes = applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb);
+        const gRes = applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb, guardFixed);
         tally(guardian, "방호", guardedName, gRes);
         if (gRes.survivalTriggered && guardian.alive) {
           activeEffectNotes?.push({
@@ -2576,7 +2587,7 @@ export function runNvsNBattle(params: {
       for (const ally of alliesWithLink) {
         if (ally.spec.unitId !== defender.spec.unitId) {
           runTransfer((pb, tally) => {
-            const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
+            const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb, linkFixed);
             tally(ally, "링크", fromName, lRes);
             if (!lRes.blocked && ally.alive) {
               triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss, false);
@@ -2602,7 +2613,10 @@ export function runNvsNBattle(params: {
     defender: UnitState,
     dmg: number,
     isPenetrate: boolean,
-    isExecution: boolean
+    isExecution: boolean,
+    isFixedDamage = false,
+    /** 같은 타격에 합친 추가 고정 피해 몫: 축복 상한은 나머지(일반 피해)에만 */
+    fixedPart = 0
   ): { shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
     if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0, received: 0 };
 
@@ -2634,13 +2648,15 @@ export function runNvsNBattle(params: {
     }
 
     // Blessing cap (from buff window blessing_cap_pct or ring/passive survival.blessingRatio), floored
+    // 고정 피해는 축복으로 감소되지 않음 (인게임 도움말, 사용자 2026-12-09). 지속 피해·빙결/석화/폭탄 피해는 고정 피해 아님 → 상한 적용
     let remaining = Math.max(0, Math.floor(dmg));
     const blessingPerm = defender.permanentMods.find((m) => m.stat === "blessing_cap_pct");
     const blessing = blessingPerm
       ? Math.min(defender.spec.survival.blessingRatio ?? 1, blessingPerm.value / 100)
       : defender.spec.survival.blessingRatio;
-    if (blessing && !isExecution && defender.maxHp > 0) {
-      remaining = Math.min(remaining, Math.floor(defender.maxHp * blessing));
+    if (blessing && !isExecution && !isFixedDamage && defender.maxHp > 0) {
+      const fp = Math.max(0, Math.min(Math.floor(fixedPart), remaining));
+      remaining = Math.min(remaining - fp, Math.floor(defender.maxHp * blessing)) + fp;
     }
 
     // 받은 피해(초과분 포함, 사용자 2026-12-09) — lib/simulator 와 같은 변경
@@ -4093,15 +4109,23 @@ export function runNvsNBattle(params: {
                 hitTable.anyDamageHit = true;
               }
 
+              // 추가 고정 피해: 같은 타격에 더함 (방어·치명·막기·감소·축복 없음, 사용자 2026-12-09)
+
+              const fixedAdd = Math.max(0, Math.floor(bonus.fixedFlat * powerScale));
+
+              if (fixedAdd > 0) baseBd = { ...baseBd, fixedBonusDamage: fixedAdd };
+
               const fullBreakdown = applyDamageToTargetWithSurvival(
                 caster,
                 target,
-                rawHitDmg,
+                rawHitDmg + fixedAdd,
                 hookCond.forcePenetrate,
                 skill.executionSpec ? false : skill.isExecution,
                 baseBd,
                 isSkillFixed,
-                painBatch
+                painBatch,
+
+                fixedAdd
               );
               if (fullBreakdown) {
                 breakdowns.push(fullBreakdown);
@@ -4294,7 +4318,8 @@ export function runNvsNBattle(params: {
               });
               if (!single.isMiss) judgeCounterOnStrike(caster, target, reasonTag);
               if (single.isBlock) emitBlock(target, caster, reasonTag, splash.piercing);
-              const bd = applyDamageToTargetWithSurvival(caster, target, single.damage, splash.piercing, false, single.breakdown, false);
+              const splashFixed = Math.max(0, Math.floor(bonus.fixedFlat * powerScale)); // 추가 고정 피해 (같은 타격)
+            const bd = applyDamageToTargetWithSurvival(caster, target, single.damage + splashFixed, splash.piercing, false, splashFixed > 0 ? { ...single.breakdown, fixedBonusDamage: splashFixed } : single.breakdown, false, undefined, splashFixed);
               if (bd) {
                 breakdowns.push(bd);
                 if (!hitTargets.includes(target)) hitTargets.push(target);
@@ -5352,15 +5377,23 @@ export function runNvsNBattle(params: {
             nonMissedTargetIds.add(target.spec.unitId);
           }
 
+          // 추가 고정 피해: 같은 타격에 더함 (방어·치명·막기·감소·축복 없음, 사용자 2026-12-09)
+
+          const fixedAdd = Math.max(0, Math.floor(bonus.fixedFlat * powerScale));
+
+          if (fixedAdd > 0) baseBd = { ...baseBd, fixedBonusDamage: fixedAdd };
+
           const fullBreakdown = applyDamageToTargetWithSurvival(
             caster,
             target,
-            rawHitDmg,
+            rawHitDmg + fixedAdd,
             hookCond.forcePenetrate,
             skill.executionSpec ? false : skill.isExecution,
             baseBd,
             isSkillFixed,
-            painBatch
+            painBatch,
+
+            fixedAdd
           );
           if (fullBreakdown) {
             breakdowns.push(fullBreakdown);

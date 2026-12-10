@@ -6,6 +6,8 @@
  *  - "각 공격마다" 가 없으면 마지막 타에만 붙인다 (스킬당 한 번)
  *  - 탑 한정·자원 소모(인고·마력 정화) 줄은 실행하지 않는다
  * 추가 피해 부분의 관통·방어 무시는 주 피해 판정을 같이 쓴다(따로 계산하지 않음).
+ * '추가 고정 피해'(원문에 고정 피해, damageKind fixed): 계수에 합치지 않고 fixedFlat(절대 수치)로 따로 돌려준다.
+ *  → 같은 타격에 더하되 방어·치명·막기·약점·피해 증감·감쇄·축복을 받지 않음 (사용자 2026-12-09)
  */
 import type { CompiledSkillSpec, EditableMicroOp, UnitState } from "./simTypes";
 import { computeUnitCombatSnapshot } from "./formulas";
@@ -17,9 +19,18 @@ export interface BonusDamageResult {
   extraTargetMaxHpCoeff: number;
   onCritAtkCoeff: number;
   onWeakAtkCoeff: number;
+  /** 추가 고정 피해 (이번 타에 더할 수치, 연속 발동 위력 곱하기 전) */
+  fixedFlat: number;
+  /** 추가 고정 피해 중 '관통' 이 있음 */
+  fixedPenetrate: boolean;
 }
 
-const ZERO: BonusDamageResult = { extraAtkCoeff: 0, extraDefCoeff: 0, extraTargetMaxHpCoeff: 0, onCritAtkCoeff: 0, onWeakAtkCoeff: 0 };
+const ZERO: BonusDamageResult = { extraAtkCoeff: 0, extraDefCoeff: 0, extraTargetMaxHpCoeff: 0, onCritAtkCoeff: 0, onWeakAtkCoeff: 0, fixedFlat: 0, fixedPenetrate: false };
+
+/** 원문·payload 가 고정 피해인 추가 피해 op */
+export function isFixedBonusOp(op: EditableMicroOp): boolean {
+  return op.payload?.damageKind === "fixed" || /고정\s*피해/.test(op.coeffOrValue || "") || (op.payload?.scalings ?? []).some((s) => s.basis === "fixed");
+}
 
 function hasStatus(u: UnitState, name: string): boolean {
   if (name === "화상") return hasBurnStatus(u);
@@ -133,6 +144,19 @@ function evalBonusOps(
     const c = evalCondition(op, caster, target, units);
     if (!c) continue;
     out = out ?? { ...ZERO };
+    if (isFixedBonusOp(op)) {
+      // 고정 피해: 시전자 공격력 % 는 시전자 공격력 × %, 수치는 그대로 (방어·치명 등은 타격 처리에서 안 받음)
+      if (c.when !== "always") continue;
+      const atk = computeUnitCombatSnapshot(caster).atk;
+      let amt = 0;
+      for (const sc of op.payload?.scalings ?? []) {
+        if (sc.basis === "fixed") amt += sc.coeffPct;
+        else if (sc.basis === "atk" || sc.basis === "phys_atk" || sc.basis === "magic_atk") amt += atk * (sc.coeffPct / 100);
+      }
+      out.fixedFlat += amt * c.mult;
+      if (op.payload?.piercing || /관통/.test(op.coeffOrValue || "")) out.fixedPenetrate = true;
+      continue;
+    }
     for (const sc of op.payload?.scalings ?? []) {
       const v = (sc.coeffPct / 100) * c.mult;
       if (sc.basis === "def") out.extraDefCoeff += v;

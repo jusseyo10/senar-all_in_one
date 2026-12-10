@@ -637,6 +637,8 @@ export interface DamageBreakdown {
   hitTag: "CRIT" | "WEAK" | "CRIT+WEAK" | "WEAK+BLOCK" | "BLOCK" | "MISS" | "MISS+BLOCK" | "NORMAL";
   isPenetrate: boolean;
   rawDamage: number;
+  /** 같은 타격에 합친 추가 고정 피해 (rawDamage 밖, 방어·치명·감소·축복 없음) */
+  fixedBonusDamage?: number;
   linkSharedDamage?: number;
   shieldAbsorbed: number;
   finalHpLoss: number;
