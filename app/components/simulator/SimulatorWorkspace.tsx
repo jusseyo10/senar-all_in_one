@@ -3882,8 +3882,10 @@ export default function SimulatorWorkspace({
                             )}
                           </span>
                         </span>
+                        {/* 속공 순서 | 스킬 순서 가로로 나란히 (사용자 2026-12-10) */}
+                        <span className="flex w-full flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-white/10 pt-1">
                         {spdGroups.length > 0 && (
-                          <span className="flex w-full flex-wrap items-center justify-center gap-0.5 border-t border-white/10 pt-1" title="속공 순서">
+                          <span className="flex flex-wrap items-center justify-center gap-0.5" title="속공 순서">
                             {spdGroups.map((g, gi) => (
                               <React.Fragment key={`sg-${gi}`}>
                                 {gi > 0 && gt}
@@ -3898,7 +3900,8 @@ export default function SimulatorWorkspace({
                             ))}
                           </span>
                         )}
-                        <span className="flex w-full flex-wrap items-center justify-center gap-0.5 border-t border-white/10 pt-1" title="스킬 순서">
+                        {spdGroups.length > 0 && <span className="self-stretch w-px bg-white/15" />}
+                        <span className="flex flex-wrap items-center justify-center gap-0.5" title="스킬 순서">
                           {reserved.length === 0 ? (
                             <span className="text-[10px] font-bold text-slate-400">스킬 예약 없음</span>
                           ) : (
@@ -3923,6 +3926,7 @@ export default function SimulatorWorkspace({
                               );
                             })
                           )}
+                        </span>
                         </span>
                         </span>
                       );
