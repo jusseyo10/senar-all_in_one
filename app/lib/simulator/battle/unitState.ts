@@ -89,6 +89,7 @@ export const PERCENT_STATS = new Set([
   "phys_dmg_up_pct",
   "magic_dmg_up_pct",
   "boss_dmg_up_pct",
+  "nonboss_dmg_up_pct",
   "boss_vulnerability_pct",
   "aoe_dmg_up_1",
   "aoe_dmg_up_2",

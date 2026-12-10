@@ -352,7 +352,8 @@ export function computeSingleHitDamage(params: {
     defender.permanentMods.some((m) => m.kind === "buff");
   const basicBonusPct = isBasicOrCounter && defenderHasBuff ? atkSnap.basicDmgUpPct : 0;
   const aoeDmgUpPct = aoeTargetCount >= 1 && aoeTargetCount <= 5 ? sumUnitStatMods(attacker, `aoe_dmg_up_${aoeTargetCount}`) : 0;
-  const dmgUpMult = Math.max(0.1, 1 + (atkSnap.dmgUpPct + basicBonusPct + aoeDmgUpPct) / 100);
+  const nonBossDmgUpPct = !defender.spec.pve?.isBoss ? sumUnitStatMods(attacker, "nonboss_dmg_up_pct") : 0;
+  const dmgUpMult = Math.max(0.1, 1 + (atkSnap.dmgUpPct + basicBonusPct + aoeDmgUpPct + nonBossDmgUpPct) / 100);
   const basicVulnPct = isBasicOrCounter ? sumUnitStatMods(defender, "basic_vuln_pct") : 0;
   const aoeVulnPct = aoeTargetCount >= 1 && aoeTargetCount <= 5 ? sumUnitStatMods(defender, `aoe_vuln_${aoeTargetCount}`) : 0;
   const vulnPct =

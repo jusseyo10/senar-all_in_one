@@ -277,6 +277,8 @@ export interface CompiledSkillSpec {
   };
   fixedDamagePerHit?: number;
   hpRatioDmgUpMaxPct?: number;
+  /** 대상이 잃은 생명력에 비례해 최대 N%만큼 피해량 증가 (곱연산, 잃은 HP%와 maxPct 중 작은 값 적용) */
+  missingHpDmgUpMaxPct?: number;
   /** '대상이 보유하고 있는 디버프(버프) 1개당 N%만큼 피해량 증가 [최대 K개]' — 피해 배율 (세인). 패시브에 있으면 모든 공격 */
   dmgUpPerTargetStatus?: { kind: "debuff" | "buff"; pct: number; cap: number };
   /** '피해 대상이 1명 줄어들 때마다 N%만큼 피해량 증가' (소이·차해인·오공) */
@@ -1014,6 +1016,8 @@ export interface MicroOpPayload {
   critDmgBonusPct?: number;
   /** '대상의 현재 생명력에 비례해 최대 N%만큼 피해량 증가' (피해 op): 타격마다 피해 × (1 + N% × 대상 현재 HP 비율) */
   hpRatioUpMaxPct?: number;
+  /** 대상이 잃은 생명력에 비례해 최대 N%만큼 피해량 증가 */
+  missingHpUpMaxPct?: number;
   /** 피해 대상이 1명 줄어들 때마다 N% 피해량 증가 (여포, C 4단계) */
   perFewerTargetPct?: number;
   /** 위 증가의 대상 상태 조건 ('대상이 [물리 취약] 보유 시', 이브 각성기) */

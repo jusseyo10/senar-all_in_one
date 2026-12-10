@@ -132,6 +132,8 @@ function parseDetailMap(raw: string): Map<string, { text: string; pct?: number }
 
 /** 대상 현재 생명력 비례 피해량 증가 (자신 생명력·잃은 생명력 비례는 제외) */
 const HP_RATIO_UP_RE = /대상의\s*현재\s*생명력에\s*비례해\s*최대\s*(\d+(?:\.\d+)?)%만큼\s*피해량\s*증가/;
+/** 대상이 잃은 생명력 비례 피해량 증가 */
+const MISSING_HP_UP_RE = /대상이\s*잃은\s*생명력에\s*비례해\s*최대\s*(\d+(?:\.\d+)?)%만큼\s*피해량\s*증가/;
 
 /* ---------------- 효과 이름 → op 종류 ---------------- */
 const CC_NAMES = ["기절", "마비", "감전", "빙결", "빙극", "침묵", "수면", "깊은 수면", "석화", "실명", "진탕", "공포", "혼란", "도발"];
@@ -1595,13 +1597,22 @@ export function decodeComponentsToMicroOps(input: DecodeInput): DecodeResult {
       const rq = op.coeffOrValue.match(/대상이\s*\[([^\]]+)\]\s*(?:보유|상태)/);
       if (rq) op.payload.hpRatioUpReq = rq[1].trim();
     }
+    const mm = `${op.condition || ""} ${op.triggerParam || ""} ${op.coeffOrValue || ""}`.match(MISSING_HP_UP_RE);
+    if (mm && op.payload.missingHpUpMaxPct === undefined) {
+      op.payload.missingHpUpMaxPct = Number(mm[1]);
+    }
     for (const v of op.variants ?? []) {
       const vm = (v.coeffOrValue || "").match(HP_RATIO_UP_RE);
       if (vm && v.payload?.scalings) v.payload.hpRatioUpMaxPct ??= Number(vm[1]);
+      const vmm = `${v.condition || ""} ${v.triggerParam || ""} ${v.coeffOrValue || ""}`.match(MISSING_HP_UP_RE);
+      if (vmm && v.payload?.scalings) v.payload.missingHpUpMaxPct ??= Number(vmm[1]);
       // 초월 변형(대상 수 변경 등)은 기본 op 의 HP 비례 칸을 이어받음
       if (v.payload && op.payload.hpRatioUpMaxPct !== undefined && v.payload.hpRatioUpMaxPct === undefined) {
         v.payload.hpRatioUpMaxPct = op.payload.hpRatioUpMaxPct;
         if (op.payload.hpRatioUpReq) v.payload.hpRatioUpReq = op.payload.hpRatioUpReq;
+      }
+      if (v.payload && op.payload.missingHpUpMaxPct !== undefined && v.payload.missingHpUpMaxPct === undefined) {
+        v.payload.missingHpUpMaxPct = op.payload.missingHpUpMaxPct;
       }
     }
   }
