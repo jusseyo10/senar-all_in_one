@@ -34,7 +34,7 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard, { calcSlotSpeed } from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
-import HeroIcon, { CARD, cq, NameBand, OverlapStars, PET_STAR_TRANSCENDENCE, HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import HeroIcon, { CARD, cq, cornerBadgeStyle, NameBand, OverlapStars, PET_STAR_TRANSCENDENCE, HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber, { HeroSkillBarOverlay, type ManualTurnState } from "@/components/simulator/BattleTimelineScrubber";
 import PveEnemyFormationCard from "@/components/simulator/PveEnemyFormationCard";
@@ -4555,6 +4555,7 @@ export default function SimulatorWorkspace({
                             e.dataTransfer.setData("application/x-sim-hero", h.id);
                           }}
                           title={`${h.name} · ${h.role}${isAssigned ? " (편성됨)" : ""}`}
+                          style={{ containerType: "inline-size" }}
                           className={`relative w-[68px] shrink-0 rounded-[7px] overflow-hidden border-[1.5px] transition ${
                             isAssigned
                               ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
@@ -4576,7 +4577,7 @@ export default function SimulatorWorkspace({
                             className="w-full"
                           />
                           {isAssigned && (
-                            <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
+                            <span className="absolute px-0.5 rounded-sm bg-black/75 font-black text-[#ffd76a]" style={cornerBadgeStyle()}>
                               편성
                             </span>
                           )}
@@ -4632,7 +4633,7 @@ export default function SimulatorWorkspace({
                         <NameBand text={p.name} />
                         <OverlapStars transcendence={PET_STAR_TRANSCENDENCE} />
                         {isSelPet && (
-                          <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
+                          <span className="absolute px-0.5 rounded-sm bg-black/75 font-black text-[#ffd76a]" style={cornerBadgeStyle()}>
                             장착
                           </span>
                         )}

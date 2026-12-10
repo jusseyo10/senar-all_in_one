@@ -257,6 +257,41 @@ export function cq(fractionOfWidth: number): string {
 }
 
 /**
+ * 아이콘 바깥에 붙는 버튼·배지(돋보기·펫 설정·보스/쫄·3강·속공 등)도 아이콘 폭 비율로 (사용자 2026-12-10 09:06Z).
+ * 바깥 칸(아이콘과 같은 폭)을 컨테이너로 두고 cq() 로 그림. 기준 = 편성 판 66px 칸의 24px 돋보기.
+ */
+export const ICON_ATTACH = {
+  /** 모서리 원형 버튼(돋보기·설정) 지름 */
+  btn: 24 / 66,
+  /** 버튼 안 그림 */
+  btnGlyph: 15 / 66,
+  /** 버튼이 모서리 밖으로 나가는 정도 (음수 = 바깥) */
+  btnOffset: -4 / 66,
+  /** 사진 위 작은 배지 글씨(3강·보스·쫄·속공·각) */
+  badgeFont: 0.125,
+  /** 배지 모서리 여백 */
+  badgeInset: 0.03,
+} as const;
+
+/** 아이콘 바깥 칸: 폭 고정 + 컨테이너 (안의 cq() 가 이 폭 기준) */
+export const iconContainerStyle = { containerType: "inline-size" } as const;
+
+/** 오른쪽 위 모서리 원형 버튼 위치·크기 */
+export function cornerButtonStyle(): React.CSSProperties {
+  return {
+    top: cq(ICON_ATTACH.btnOffset),
+    right: cq(ICON_ATTACH.btnOffset),
+    width: cq(ICON_ATTACH.btn),
+    height: cq(ICON_ATTACH.btn),
+  };
+}
+
+/** 왼쪽/오른쪽 위 작은 배지 위치·글씨 */
+export function cornerBadgeStyle(side: "left" | "right" = "left"): React.CSSProperties {
+  return { top: cq(ICON_ATTACH.badgeInset), [side]: cq(ICON_ATTACH.badgeInset), fontSize: cq(ICON_ATTACH.badgeFont) };
+}
+
+/**
  * 인게임 영웅·펫 목록 카드 비율 (2026-12-10 인게임 129% 확대 캡처 재실측, 쥬리 카드 폭 W = 132px 기준).
  * - 별 간격은 예전 목업 그대로 = 별 크기의 0.72 (서로 살짝 겹침, 사용자 08:32Z). 간격을 벌려 폭을 채우지 않음
  * - 별 줄 폭 = 0.92W (인게임 별 줄 = 카드 폭의 약 0.89~0.93) → 별 크기 = 0.92W / (1 + 5×0.72)

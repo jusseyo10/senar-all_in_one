@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { ChevronRight, Search, ShieldAlert } from "lucide-react";
-import HeroIcon, { heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
+import HeroIcon, { heroPortraitSrc, useHeroPortraits, cq, ICON_ATTACH, cornerButtonStyle, cornerBadgeStyle } from "@/components/heroes/HeroIcon";
 import {
   DAY_REDUCTION,
   getSiegeDay,
@@ -84,10 +84,11 @@ export default function PveEnemyFormationCard({
     // 편성 판 영웅 칸과 같은 공용 아이콘: 크롭 사진 + 직접 그린 반짝이·배경 + 별 줄 + 레벨(인게임 목록 위치 = 사진 오른쪽 아래) (사용자 2026-12-10)
     // 공성전 적은 초월 정보가 없어 테두리 없는 별 6개
     return (
-      <div key={key} className="relative group">
+      // 바깥 칸 = 아이콘 폭 컨테이너 → 보스·쫄 배지·돋보기도 아이콘 크기 비율 (사용자 2026-12-10 09:06Z)
+      <div key={key} className="relative group w-[52px]" style={{ containerType: "inline-size" }}>
         <div
           onClick={() => setInspectEnemy(u)}
-          className={`relative w-[52px] h-[52px] overflow-hidden cursor-pointer transition shadow-md ${
+          className={`relative w-full aspect-square overflow-hidden cursor-pointer transition shadow-md ${
             u.mainBoss ? "ring-2 ring-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.45)]" : "hover:brightness-110"
           }`}
           style={{ borderRadius: "10px 3px 10px 3px" }}
@@ -110,7 +111,8 @@ export default function PveEnemyFormationCard({
           {/* 보스 표시 = 왼쪽 위 */}
           {isR3 && (
             <span
-              className={`absolute top-0.5 left-0.5 px-0.5 py-px rounded text-[7px] font-black leading-none text-white ${
+              style={cornerBadgeStyle()}
+              className={`absolute px-0.5 py-px rounded font-black leading-none text-white ${
                 u.mainBoss ? "bg-rose-600/95" : "bg-amber-600/90"
               }`}
             >
@@ -126,9 +128,10 @@ export default function PveEnemyFormationCard({
             setInspectEnemy(u);
           }}
           aria-label={`${u.name} 상세 보기`}
-          className="absolute -top-1 -right-1 w-[18px] h-[18px] rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
+          className="absolute rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
+          style={cornerButtonStyle()}
         >
-          <Search className="w-[11px] h-[11px]" />
+          <Search style={{ width: cq(ICON_ATTACH.btnGlyph), height: cq(ICON_ATTACH.btnGlyph) }} />
         </button>
       </div>
     );

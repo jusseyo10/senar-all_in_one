@@ -4,7 +4,7 @@ import React from "react";
 import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor } from "@/components/decks/DrawnDecor";
 import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
-import HeroIcon, { StarBand, PET_STAR_TRANSCENDENCE, heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
+import HeroIcon, { StarBand, PET_STAR_TRANSCENDENCE, heroPortraitSrc, useHeroPortraits, cq, ICON_ATTACH, cornerButtonStyle, cornerBadgeStyle } from "@/components/heroes/HeroIcon";
 import FormationIcon from "@/components/decks/FormationIcon";
 import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
 import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
@@ -266,7 +266,9 @@ export default function InGameTeamCard({
     return (
       <div
         key={s.slot}
-        className={`relative group ${isDraggingThis ? "opacity-50" : ""}`}
+        // 바깥 칸 = 아이콘과 같은 폭의 컨테이너 → 돋보기·배지도 아이콘 크기 비율 (사용자 2026-12-10 09:06Z)
+        className={`relative group ${tileSize.split(" ")[0]} ${isDraggingThis ? "opacity-50" : ""}`}
+        style={{ containerType: "inline-size" }}
         onDragOver={(e) => {
           if (readOnly) return;
           if (isBlocked && e.dataTransfer.types.includes("application/x-sim-hero")) return;
@@ -426,20 +428,20 @@ export default function InGameTeamCard({
 
               {/* 시뮬레이터 편성 판(ingameFrame)은 '각' 표시·속공 숫자 없이 (사용자 2026-12-09 19:00Z). 덱 편성 탭은 그대로 */}
               {!ingameFrame && (
-                <span className="absolute top-0.5 right-0.5 px-0.5 rounded bg-black/75 text-[8px] font-bold text-amber-200">
+                <span className="absolute px-0.5 rounded bg-black/75 font-bold text-amber-200" style={cornerBadgeStyle("right")}>
                   {spd}
                 </span>
               )}
 
               {s.form === "각성" && !isDup && !ingameFrame && (
-                <span className="absolute top-0.5 left-0.5 px-0.5 rounded bg-purple-600/95 text-[7px] font-black text-white">
+                <span className="absolute px-0.5 rounded bg-purple-600/95 font-black text-white" style={cornerBadgeStyle()}>
                   각
                 </span>
               )}
 
               {isDup && (
-                <span className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-red-600 text-white grid place-items-center">
-                  <AlertTriangle className="w-2.5 h-2.5" />
+                <span className="absolute rounded-full bg-red-600 text-white grid place-items-center" style={{ top: cq(ICON_ATTACH.badgeInset), left: cq(ICON_ATTACH.badgeInset), width: cq(0.21), height: cq(0.21) }}>
+                  <AlertTriangle style={{ width: cq(0.15), height: cq(0.15) }} />
                 </span>
               )}
 
@@ -466,9 +468,10 @@ export default function InGameTeamCard({
               onOpenHeroInfo(idx);
             }}
             title="영웅 상세 정보 보기"
-            className={`absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10`}
+            className={`absolute rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10`}
+            style={cornerButtonStyle()}
           >
-            <Search className="w-[15px] h-[15px]" />
+            <Search style={{ width: cq(ICON_ATTACH.btnGlyph), height: cq(ICON_ATTACH.btnGlyph) }} />
           </button>
         )}
       </div>
@@ -590,7 +593,8 @@ export default function InGameTeamCard({
         <div className="flex flex-col items-center justify-evenly h-full shrink-0">
           {/* Pet Tile with Portrait + ⚙ Settings Button (아래 펫 줄에서 끌어다 놓기 가능) */}
           <div
-            className={`relative rounded-xl transition ${petDragOver ? "ring-2 ring-cyan-300 scale-[1.06]" : ""}`}
+            className={`relative rounded-xl transition ${petBoxSize.split(" ")[0]} ${petDragOver ? "ring-2 ring-cyan-300 scale-[1.06]" : ""}`}
+            style={{ containerType: "inline-size" }}
             onDragOver={(e) => {
               if (readOnly || !onDropPet || !e.dataTransfer.types.includes("application/x-sim-pet")) return;
               e.preventDefault();
@@ -663,7 +667,7 @@ export default function InGameTeamCard({
                   </div>
                   {/* 펫도 영웅과 같은 자리에 별 줄 (사용자 2026-12-10). 펫은 초월이 없어 테두리 없는 별 6개 */}
                   <StarBand transcendence={PET_STAR_TRANSCENDENCE} />
-                  <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
+                  <span className="absolute px-1 rounded bg-black/80 font-black text-emerald-300" style={cornerBadgeStyle()}>
                     {team.petSkillLevel}강
                   </span>
                   {/* 시뮬레이터 편성 판은 펫 이름 띠도 뺌 (사용자 2026-12-09 17:57Z) */}
@@ -696,9 +700,10 @@ export default function InGameTeamCard({
                   onOpenPetModal?.();
                 }}
                 title="펫 스킬강화(0~3강) · 잠재능력 4슬롯 세부 설정"
-                className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
+                className="absolute rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
+                style={cornerButtonStyle()}
               >
-                <Settings2 className="w-[15px] h-[15px]" />
+                <Settings2 style={{ width: cq(ICON_ATTACH.btnGlyph), height: cq(ICON_ATTACH.btnGlyph) }} />
               </button>
             )}
           </div>
