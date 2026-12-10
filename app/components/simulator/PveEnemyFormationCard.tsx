@@ -10,6 +10,7 @@ import {
   SIEGE_DAYS,
   type SiegeDay,
   type SiegeEnemyDef,
+  type SiegeRoundDef,
   withSiegeBossPassive,
 } from "@/lib/simulator/pve/siegeData";
 import { resolveSiegeEnemyVisuals } from "@/lib/simulator/pve/siege";
@@ -29,8 +30,9 @@ interface HeroVisualRef {
 export interface PveEnemyFormationCardProps {
   day: SiegeDay;
   onChangeDay: (day: SiegeDay) => void;
-  selectedRound: 1 | 2 | 3;
-  onSelectRound: (round: 1 | 2 | 3) => void;
+  /** 예전 라운드 탭용 (세 라운드를 한 화면에 보이게 바뀌어 지금은 안 씀) */
+  selectedRound?: 1 | 2 | 3;
+  onSelectRound?: (round: 1 | 2 | 3) => void;
   heroes: ReadonlyArray<HeroVisualRef>;
   /** 효과 사전 (상세 창 스킬 설명의 효과 풀이) */
   effectGlossary?: GlossaryDictItem[];
@@ -49,35 +51,28 @@ const DAY_SHORT: Record<SiegeDay, string> = {
 export default function PveEnemyFormationCard({
   day,
   onChangeDay,
-  selectedRound,
-  onSelectRound,
   heroes,
   effectGlossary,
 }: PveEnemyFormationCardProps) {
-  const [inspectEnemy, setInspectEnemy] = useState<SiegeEnemyDef | null>(null);
+  const [inspectEnemy, setInspectEnemyRaw] = useState<SiegeEnemyDef | null>(null);
+  const [inspectRound, setInspectRound] = useState<1 | 2 | 3>(1);
   // 스킬 순서 아이콘을 누르면 그 스킬 설명 카드만 (사용자 2026-12-10)
   const [inspectSkill, setInspectSkill] = useState<{ owner: SiegeEnemyDef; name: string } | null>(null);
   const heroPortraits = useHeroPortraits();
   const dayDef = useMemo(() => getSiegeDay(day), [day]);
-  const roundDef = useMemo(
-    () => dayDef.rounds.find((r) => r.round === selectedRound) ?? dayDef.rounds[0],
-    [dayDef, selectedRound],
-  );
-  const totalSpeed = useMemo(
-    () => roundDef.units.reduce((s, u) => s + u.stats.speed, 0),
-    [roundDef],
-  );
   const reduction = DAY_REDUCTION[day];
 
-  const frontUnits = roundDef.units.filter((u) => u.row === "front").sort((a, b) => a.slot - b.slot);
-  const backUnits = roundDef.units.filter((u) => u.row === "back").sort((a, b) => a.slot - b.slot);
-
-  const renderEnemySlot = (u: SiegeEnemyDef | null, key: string, rowLabel: string) => {
+  // 세 라운드를 한 화면에 (사용자 2026-12-10): 영웅 칸을 줄임(74 → 52px)
+  const renderEnemySlot = (round: 1 | 2 | 3, u: SiegeEnemyDef | null, key: string, rowLabel: string) => {
+    const setInspectEnemy = (e: SiegeEnemyDef) => {
+      setInspectRound(round);
+      setInspectEnemyRaw(e);
+    };
     if (!u) {
       return (
         <div
           key={key}
-          className="w-[74px] h-[74px] rounded-xl border border-white/15 bg-black/25 flex flex-col items-center justify-center text-[10px] font-bold text-slate-500 select-none"
+          className="w-[52px] h-[52px] rounded-lg border border-white/15 bg-black/25 flex flex-col items-center justify-center text-[9px] font-bold text-slate-500 select-none"
         >
           <span>{rowLabel}</span>
         </div>
@@ -85,17 +80,17 @@ export default function PveEnemyFormationCard({
     }
     const vis = resolveSiegeEnemyVisuals(u, heroes);
     const matched = vis.matchedHeroId ? heroes.find((h) => h.id === vis.matchedHeroId) : undefined;
-    const isR3 = selectedRound === 3;
+    const isR3 = round === 3;
     // 편성 판 영웅 칸과 같은 공용 아이콘: 크롭 사진 + 직접 그린 반짝이·배경 + 별 줄 + 레벨(인게임 목록 위치 = 사진 오른쪽 아래) (사용자 2026-12-10)
     // 공성전 적은 초월 정보가 없어 테두리 없는 별 6개
     return (
       <div key={key} className="relative group">
         <div
           onClick={() => setInspectEnemy(u)}
-          className={`relative w-[74px] h-[74px] overflow-hidden cursor-pointer transition shadow-md ${
+          className={`relative w-[52px] h-[52px] overflow-hidden cursor-pointer transition shadow-md ${
             u.mainBoss ? "ring-2 ring-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.45)]" : "hover:brightness-110"
           }`}
-          style={{ borderRadius: "13px 3px 13px 3px" }}
+          style={{ borderRadius: "10px 3px 10px 3px" }}
           title={`${u.name} (LV.${u.level}) — 클릭하여 스탯/스킬 확인`}
         >
           <HeroIcon
@@ -115,7 +110,7 @@ export default function PveEnemyFormationCard({
           {/* 보스 표시 = 왼쪽 위 */}
           {isR3 && (
             <span
-              className={`absolute top-1 left-1 px-1 py-0.5 rounded text-[8px] font-black leading-none text-white ${
+              className={`absolute top-0.5 left-0.5 px-0.5 py-px rounded text-[7px] font-black leading-none text-white ${
                 u.mainBoss ? "bg-rose-600/95" : "bg-amber-600/90"
               }`}
             >
@@ -131,22 +126,77 @@ export default function PveEnemyFormationCard({
             setInspectEnemy(u);
           }}
           aria-label={`${u.name} 상세 보기`}
-          className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
+          className="absolute -top-1 -right-1 w-[18px] h-[18px] rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
         >
-          <Search className="w-[15px] h-[15px]" />
+          <Search className="w-[11px] h-[11px]" />
         </button>
       </div>
     );
   };
 
-  // Arrange mirrored 밸런스 진형 (전3/후2) by exact slot numbers top-to-bottom:
-  // Front: [3 (top), 2 (center), 1 (bottom)], Back: [5 (top), 4 (bottom)]
-  const frontSlots: Array<SiegeEnemyDef | null> = [3, 2, 1].map(
-    (s) => frontUnits.find((u) => u.slot === s) ?? null,
-  );
-  const backSlots: Array<SiegeEnemyDef | null> = [5, 4].map(
-    (s) => backUnits.find((u) => u.slot === s) ?? null,
-  );
+  // 밸런스 진형 (전3/후2) 위→아래: 전열 3·2·1, 후열 5·4
+  const slotsOf = (r: SiegeRoundDef) => ({
+    front: [3, 2, 1].map((n) => r.units.find((u) => u.row === "front" && u.slot === n) ?? null),
+    back: [5, 4].map((n) => r.units.find((u) => u.row === "back" && u.slot === n) ?? null),
+  });
+
+  /** 라운드 한 칸: 위 가운데 'N라운드' · 배치 · 아래 스킬 예약(랜덤 / 스킬 아이콘 > 순서). 세 칸 크기 같음 */
+  const renderRound = (r: SiegeRoundDef) => {
+    const rn = r.round;
+    const { front, back } = slotsOf(r);
+    const speed = r.units.reduce((sum, u) => sum + u.stats.speed, 0);
+    return (
+      <div key={rn} className="h-full min-w-0 flex flex-col gap-2 rounded-xl bg-black/20 border border-white/10 px-2 pt-2 pb-2.5">
+        <div className="relative flex items-center justify-center">
+          <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black">{rn}라운드</span>
+          <span className="absolute right-0 text-[9px] font-bold text-amber-200/90 tabular-nums">속공 {speed}</span>
+        </div>
+        <div className="flex items-center justify-center gap-2.5">
+          <div className="flex flex-col items-center gap-1">
+            <span className="text-[9px] font-bold text-sky-300">전열</span>
+            {front.map((u, i) => renderEnemySlot(rn, u, `r${rn}-front-${i}`, "전열"))}
+          </div>
+          <div className="flex flex-col items-center gap-1">
+            <span className="text-[9px] font-bold text-rose-300">후열</span>
+            {back.map((u, i) => renderEnemySlot(rn, u, `r${rn}-back-${i}`, "후열"))}
+          </div>
+        </div>
+        <div className="mt-auto pt-1.5 border-t border-white/10 min-h-[44px] flex flex-col items-center gap-1">
+          <span className="text-[9px] font-bold text-rose-200">스킬 예약</span>
+          {r.skillPriority?.length ? (
+            <div className="flex flex-wrap items-center justify-center gap-0.5">
+              {r.skillPriority.map((name, idx) => {
+                const owner = [...r.units]
+                  .sort((a, b) => Number(Boolean(b.mainBoss)) - Number(Boolean(a.mainBoss)))
+                  .find((u) => u.skills.some((sk) => sk.name === name));
+                const sk = owner?.skills.find((x) => x.name === name);
+                const icon = owner && sk ? siegeEnemySkillIcon(day, owner, sk, heroes) : null;
+                return (
+                  <React.Fragment key={`${name}-${idx}`}>
+                    {idx > 0 && <ChevronRight className="w-3 h-3 text-amber-500 shrink-0" strokeWidth={3} />}
+                    <button
+                      type="button"
+                      onClick={() => owner && setInspectSkill({ owner, name })}
+                      title={`${idx + 1}순: ${owner?.name ?? ""} · ${name} — 눌러서 스킬 설명`}
+                      className="relative w-7 h-7 rounded-md overflow-hidden border-[1.5px] border-amber-400 shadow-[0_0_6px_rgba(251,191,36,.45)] bg-slate-800 hover:scale-110 transition shrink-0"
+                    >
+                      {icon ? (
+                        <img src={icon} alt={name} className="w-full h-full object-cover" draggable={false} />
+                      ) : (
+                        <span className="w-full h-full grid place-items-center text-[7px] font-bold text-white leading-tight">{name.slice(0, 2)}</span>
+                      )}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="text-[11px] font-bold text-slate-200">랜덤</span>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-3">
@@ -174,93 +224,29 @@ export default function PveEnemyFormationCard({
         className="rounded-[16px] border-[1.5px] border-[#a5a3c9]/80 shadow-[0_6px_20px_rgba(0,0,0,.35)] p-3.5 space-y-3"
         style={{ background: "linear-gradient(180deg,rgba(74,78,108,.55) 0%,rgba(40,43,64,.68) 100%)", backdropFilter: "blur(2px)" }}
       >
-        {/* Round Tabs + Total Speed */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 bg-black/40 p-1 rounded-lg border border-white/10">
-            {([1, 2, 3] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => onSelectRound(r)}
-                className={`px-3 py-1 rounded-md text-xs font-extrabold transition cursor-pointer ${
-                  selectedRound === r
-                    ? "bg-amber-400 text-slate-950 shadow-xs"
-                    : "text-slate-300 hover:text-white hover:bg-white/10"
-                }`}
-              >
-                {r}라운드
-              </button>
-            ))}
-          </div>
-
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/50 border border-amber-300/35 text-xs font-extrabold text-amber-200 tabular-nums">
-            <span>속공</span>
-            <span className="text-white">{totalSpeed}</span>
-          </div>
+        {/* 세 라운드 한 화면: 1라운드 > 2라운드 > 3라운드, 칸 크기 같음 (사용자 2026-12-10) */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)] items-stretch gap-1">
+          {dayDef.rounds.map((r, i) => (
+            <React.Fragment key={r.round}>
+              {i > 0 && (
+                <div className="flex items-center">
+                  <ChevronRight className="w-4 h-4 text-amber-400" strokeWidth={3} />
+                </div>
+              )}
+              {renderRound(r)}
+            </React.Fragment>
+          ))}
         </div>
 
-        {/* Mirrored 5-Slot Grid (Front on Left facing ally, Back on Right) */}
-        <div className="flex items-center justify-center gap-5 py-2 px-3 rounded-xl bg-black/20 border border-white/10">
-          <div className="flex flex-col items-center gap-2">
-            <span className="text-[10px] font-bold text-sky-300">전열</span>
-            <div className="flex flex-col gap-2">
-              {frontSlots.map((u, i) => renderEnemySlot(u, `front-${i}`, "전열"))}
-            </div>
-          </div>
-          <div className="flex flex-col items-center gap-2">
-            <span className="text-[10px] font-bold text-rose-300">후열</span>
-            <div className="flex flex-col gap-2">
-              {backSlots.map((u, i) => renderEnemySlot(u, `back-${i}`, "후열"))}
-            </div>
-          </div>
-        </div>
-
-        {/* Round Info Summary */}
-        <div className="rounded-lg bg-black/25 border border-white/10 px-3 py-2 space-y-1 text-[11px] text-slate-200">
+        <div className="rounded-lg bg-black/25 border border-white/10 px-3 py-1.5 space-y-0.5 text-[11px] text-slate-200">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-bold text-amber-200">{SIEGE_DAY_LABEL[day]} · {selectedRound}R</span>
-            <span className="text-[10px] text-slate-400">돋보기 클릭 → 스탯·스킬 확인</span>
+            <span className="font-bold text-amber-200">{SIEGE_DAY_LABEL[day]}</span>
+            <span className="text-[10px] text-slate-400">돋보기 → 스탯·스킬 · 스킬 아이콘 → 스킬 설명</span>
           </div>
-          {roundDef.skillPriority?.length ? (
-            // 스킬 순서 = 공성전 적군 전용 스킬 아이콘 → 화살표 (아군 예약 스킬 순서 줄과 같은 모양, 사용자 2026-12-10). 누르면 그 적군 정보 창
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <span className="text-rose-200 font-semibold mr-0.5">스킬 순서</span>
-              {roundDef.skillPriority.map((name, idx) => {
-                const owner = [...roundDef.units]
-                  .sort((a, b) => Number(Boolean(b.mainBoss)) - Number(Boolean(a.mainBoss)))
-                  .find((u) => u.skills.some((sk) => sk.name === name));
-                const sk = owner?.skills.find((x) => x.name === name);
-                const icon = owner && sk ? siegeEnemySkillIcon(day, owner, sk, heroes) : null;
-                return (
-                  <React.Fragment key={`${name}-${idx}`}>
-                    {idx > 0 && <ChevronRight className="w-4 h-4 text-amber-500 shrink-0" strokeWidth={3} />}
-                    <button
-                      type="button"
-                      onClick={() => owner && setInspectSkill({ owner, name })}
-                      title={`${idx + 1}순: ${owner?.name ?? ""} · ${name} — 눌러서 스킬 설명`}
-                      className="relative w-10 h-10 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.45)] bg-slate-800 hover:scale-105 transition shrink-0"
-                    >
-                      {icon ? (
-                        <img src={icon} alt={name} className="w-full h-full object-cover" draggable={false} />
-                      ) : (
-                        <span className="w-full h-full grid place-items-center text-[9px] font-bold text-white p-0.5 text-center leading-tight">
-                          {name.slice(0, 4)}
-                        </span>
-                      )}
-                    </button>
-                  </React.Fragment>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="text-slate-300">스킬 AI: 사용 가능한 스킬 중 랜덤</div>
-          )}
-          {selectedRound === 3 && (
-            <div className="flex items-center gap-1.5 text-[10px] text-amber-300/90">
-              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
-              <span>3R 전원 보스 · CC/처형 면역 · 전열 HP 하한 20% / 후열 25% · 30턴 광폭화</span>
-            </div>
-          )}
+          <div className="flex items-center gap-1.5 text-[10px] text-amber-300/90">
+            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+            <span>3R 전원 보스 · CC/처형 면역 · 전열 HP 하한 20% / 후열 25% · 30턴 광폭화</span>
+          </div>
         </div>
       </div>
 
@@ -294,7 +280,7 @@ export default function PveEnemyFormationCard({
         return (
           <PveEnemyInfoModal
             enemy={shown}
-            round={selectedRound}
+            round={inspectRound}
             dayLabel={SIEGE_DAY_LABEL[day]}
             reduction={inspectEnemy.mainBoss ? reduction.boss : reduction.minion}
             matchedHeroId={vis.matchedHeroId}
@@ -304,7 +290,7 @@ export default function PveEnemyFormationCard({
               shown.skills.map((sk) => [sk.name, siegeEnemySkillIcon(day, shown, sk, heroes)]),
             )}
             effectGlossary={effectGlossary}
-            onClose={() => setInspectEnemy(null)}
+            onClose={() => setInspectEnemyRaw(null)}
           />
         );
       })()}
