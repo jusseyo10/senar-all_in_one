@@ -2,6 +2,7 @@ import { runNvsNBattle } from "./battleEngine";
 import type {
   CompiledTeamSpec,
   MonteCarloSummary,
+  PveBattleConfig,
   SimTuningConfig,
 } from "./simTypes";
 
@@ -19,6 +20,7 @@ interface AccumHero {
 export async function runMonteCarloBatch(params: {
   allyTeam: CompiledTeamSpec;
   enemyTeam: CompiledTeamSpec;
+  pve?: PveBattleConfig;
   runs: number;
   baseSeed?: number;
   tuning?: Partial<SimTuningConfig>;
@@ -29,6 +31,7 @@ export async function runMonteCarloBatch(params: {
   const {
     allyTeam,
     enemyTeam,
+    pve,
     runs,
     baseSeed = 1000,
     tuning,
@@ -50,8 +53,19 @@ export async function runMonteCarloBatch(params: {
   let winSampleSeed: number | null = null;
   let lossSampleSeed: number | null = null;
 
+  // PvE batch accumulators
+  let pveRunCount = 0;
+  let pveScoreSum = 0;
+  let pveMaxScore = -Infinity;
+  let pveMinScore = Infinity;
+  let pveMaxScoreSeed: number | null = null;
+  let pveMinScoreSeed: number | null = null;
+  let pveKillsSum = 0;
+  let pveRoundSum = 0;
+  let pveAllClearCount = 0;
+
   const heroMap = new Map<string, AccumHero>();
-  for (const u of [...allyTeam.units, ...enemyTeam.units]) {
+  for (const u of [...allyTeam.units, ...(pve ? [] : enemyTeam.units)]) {
     heroMap.set(u.unitId, {
       unitId: u.unitId,
       side: u.side,
@@ -70,6 +84,7 @@ export async function runMonteCarloBatch(params: {
     const res = runNvsNBattle({
       allyTeam,
       enemyTeam,
+      pve,
       seed,
       tuning,
       captureSnapshots: false,
@@ -98,13 +113,32 @@ export async function runMonteCarloBatch(params: {
     totalTurnsSum += res.totalTurns;
     totalDurationSum += res.elapsedSec;
 
+    let runAllyKills = 0;
     for (const us of res.unitStats) {
+      if (us.side === "ally") runAllyKills += us.kills;
       const h = heroMap.get(us.unitId);
       if (!h) continue;
       h.damageSum += us.damageDealt;
       h.healSum += us.healingDone;
       if (us.alive) h.survivedCount += 1;
       h.killsSum += us.kills;
+    }
+
+    if (res.pveResult) {
+      const score = Math.round(res.pveResult.totalDamage);
+      pveRunCount++;
+      pveScoreSum += score;
+      if (score > pveMaxScore) {
+        pveMaxScore = score;
+        pveMaxScoreSeed = seed;
+      }
+      if (score < pveMinScore) {
+        pveMinScore = score;
+        pveMinScoreSeed = seed;
+      }
+      pveKillsSum += runAllyKills;
+      pveRoundSum += res.pveResult.roundReached;
+      if (res.pveResult.allCleared) pveAllClearCount++;
     }
 
     if ((i + 1) % chunkSize === 0 || i + 1 === runs) {
@@ -140,5 +174,19 @@ export async function runMonteCarloBatch(params: {
       survivalRate: Math.round((h.survivedCount / completed) * 1000) / 10,
       avgKills: Math.round((h.killsSum / completed) * 100) / 100,
     })),
+    ...(pveRunCount > 0
+      ? {
+          pveSummary: {
+            avgScore: Math.round(pveScoreSum / pveRunCount),
+            maxScore: pveMaxScore,
+            minScore: pveMinScore,
+            maxScoreSeed: pveMaxScoreSeed,
+            minScoreSeed: pveMinScoreSeed,
+            avgKills: Math.round((pveKillsSum / pveRunCount) * 100) / 100,
+            avgRoundReached: Math.round((pveRoundSum / pveRunCount) * 100) / 100,
+            allClearRate: Math.round((pveAllClearCount / pveRunCount) * 1000) / 10,
+          },
+        }
+      : {}),
   };
 }

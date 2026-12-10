@@ -60,7 +60,9 @@ export function opDamage(r: SkillOpRun): void {
               singleMiss = false; // 고정 피해 = 빗나감 불가 (인게임 도움말)
               rawHitDmg = Math.max(0, Math.floor((skill.fixedDamagePerHit ?? 0) * powerScale));
               baseBd = {
+                attackerUnitId: caster.spec.unitId,
                 attackerName: caster.spec.name,
+                defenderUnitId: target.spec.unitId,
                 defenderName: target.spec.name,
                 atk: r.casterSnap.atk,
                 def: defSnap.def,
@@ -111,7 +113,7 @@ export function opDamage(r: SkillOpRun): void {
                 isMiss: hitIsMiss,
                 precomputedMiss: hitIsMiss,
                 isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-                aoeTargetCount: r.orderedEnemyTargets.length,
+                aoeTargetCount: skill.targetKind === "all_enemies" || skill.targetCount >= 5 ? 5 : skill.targetCount,
               });
               rawHitDmg = single.damage;
               singleMiss = single.isMiss;
@@ -384,8 +386,6 @@ export function opRowSplashDamage(r: SkillOpRun): void {
           breakdowns,
           notes
         );
-        // 분할 추가 피해 블록(+1.0s)
-        ctx.elapseHook?.(1.0);
         ctx.activeEffectNotes = prevNotes;
         ctx.queue.activeStackQueue = prevStack;
         endTransfer();

@@ -276,6 +276,7 @@ export function installMods(ctx: BattleContext): void {
           defaultMaxStacks === 1 &&
           (m.maxStacks ?? 1) === 1 &&
           tpl.stat !== "shield" &&
+          tpl.stat !== "status_immunity" &&
           tpl.stat !== "mana_backflow" &&
           tpl.stat !== "collect_stack" &&
           tpl.kind !== "dot" &&

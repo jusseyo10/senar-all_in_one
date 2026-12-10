@@ -11,7 +11,31 @@ import { canCastSkill, syncUnitMaxHp } from "./unitState";
 export function installTurn(ctx: BattleContext): void {
   ctx.pickSkillForSide = (side: SimSide): { caster: UnitState; skill: CompiledSkillSpec } | null => {
     ctx.syncTransforms();
+
+    // 0. 실시간 수동 조작 모드 (아군 스킬 차례 직접 클릭)
+    if (side === "ally" && ctx.manualSkillChoice) {
+      const choice = ctx.manualSkillChoice;
+      ctx.manualSkillChoice = null;
+      if (choice === "skip") {
+        ctx.pushLog("reserve_cancel", "아군 스킬 차례 넘김 (수동)", "사용자가 아군 스킬 차례를 건너뛰었습니다.");
+        return null;
+      }
+      for (const u of ctx.units) {
+        if (u.spec.side !== "ally" || !u.alive || isUnitCrowdControlled(u)) continue;
+        const found =
+          u.spec.awakeningSkill?.skillId === choice.skillId
+            ? u.spec.awakeningSkill
+            : u.spec.activeSkills.find((s) => s.skillId === choice.skillId);
+        if (found && canCastSkill(u, found, ctx.units, ctx.tuning, true).ok) {
+          return { caster: u, skill: found };
+        }
+      }
+      return null;
+    }
+
     const queue = ctx.pendingReserved[side];
+    const teamSpec = side === "ally" ? ctx.params.allyTeam : ctx.params.enemyTeam;
+    const randomFallbackOnFail = teamSpec.reservationFallbackMode === "random_and_log";
 
     // 1. Scan pending reserved queue from front
     while (queue.length > 0) {
@@ -34,11 +58,28 @@ export function installTurn(ctx: BattleContext): void {
 
       if (!owner || !skill || !owner.alive) {
         // Owner dead -> discard reservation
+        if (randomFallbackOnFail && owner && skill) {
+          ctx.pushLog(
+            "reserve_cancel",
+            `[공략 스킬 불가] ${owner.spec.name} [${skill.name}]`,
+            `시전자 사망 → 해당 공략 단계 건너뜀 (대체 스킬 진행)`,
+            owner
+          );
+        }
         queue.shift();
         continue;
       }
 
       if (isUnitCrowdControlled(owner)) {
+        if (randomFallbackOnFail) {
+          ctx.pushLog(
+            "reserve_cancel",
+            `[공략 스킬 불가] ${owner.spec.name} [${skill.name}]`,
+            `행동불가 상태 → 대체 랜덤 스킬 사용 (공략 순서 유지)`,
+            owner
+          );
+          break;
+        }
         queue.shift();
         ctx.pushLog(
           "reserve_cancel",
@@ -50,11 +91,30 @@ export function installTurn(ctx: BattleContext): void {
       }
 
       if (skill.slot !== "awakening" && (owner.cooldowns[skill.skillId] ?? 0) > 0.01) {
+        if (randomFallbackOnFail) {
+          const rem = (owner.cooldowns[skill.skillId] ?? 0).toFixed(1);
+          ctx.pushLog(
+            "reserve_cancel",
+            `[공략 스킬 불가] ${owner.spec.name} [${skill.name}]`,
+            `쿨타임 ${rem}초 남음 → 대체 랜덤 스킬 사용 (공략 순서 유지)`,
+            owner
+          );
+          break;
+        }
         // 예약 스킬이 쿨타임 중이면 다른 스킬을 대신 사용하지 않고 해당 스킬 턴을 넘김
         return null;
       }
 
       if (skill.slot === "awakening" && ctx.teamAwakeningLockSkillTurns[side] > 0) {
+        if (randomFallbackOnFail) {
+          ctx.pushLog(
+            "reserve_cancel",
+            `[공략 스킬 불가] ${owner.spec.name} [${skill.name}]`,
+            `팀 각성기 잠금 중 → 대체 랜덤 스킬 사용 (공략 순서 유지)`,
+            owner
+          );
+          break;
+        }
         return null;
       }
 
@@ -63,6 +123,15 @@ export function installTurn(ctx: BattleContext): void {
         queue.shift();
         return { caster: owner, skill };
       } else {
+        if (randomFallbackOnFail) {
+          ctx.pushLog(
+            "reserve_cancel",
+            `[공략 스킬 불가] ${owner.spec.name} [${skill.name}]`,
+            `발동 불가 (${check.failReason}) → 대체 랜덤 스킬 사용 (공략 순서 유지)`,
+            owner
+          );
+          break;
+        }
         // 발동 조건 불충족 시 예약 자동 해제
         queue.shift();
         ctx.pushLog(
@@ -120,12 +189,17 @@ export function installTurn(ctx: BattleContext): void {
     return { caster: picked.caster, skill: picked.skill };
   };
 
-  ctx.elapseCooldowns = (dtSec: number) => {
+  ctx.elapseCooldowns = (dtSec: number, exclude?: { unitId: string; skillId: string; selfDt?: number }) => {
     ctx.elapsedSec += dtSec;
     ctx.hookRt.elapsedSec = ctx.elapsedSec;
     for (const u of ctx.units) {
-      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다
+      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다 (방금 시전한 스킬 자체는 자기 후딜 selfDt만 경과)
       for (const id of Object.keys(u.cooldowns)) {
+        if (exclude && u.spec.unitId === exclude.unitId && id === exclude.skillId) {
+          const selfDt = exclude.selfDt ?? 0;
+          if (selfDt > 0 && u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - selfDt);
+          continue;
+        }
         if (u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - dtSec);
       }
     }
@@ -202,6 +276,7 @@ export function installTurn(ctx: BattleContext): void {
               casterMaxHp: caster.maxHp,
               casterDefIgnorePct: cSnap.defIgnorePct,
               casterDmgUpPct: cSnap.dmgUpPct,
+              casterDamageAmp: cSnap.damageAmp,
               target: actor,
               targetSnap: aSnap,
               dotBasis: mod.dotBasis ?? "atk_pct",
@@ -406,6 +481,7 @@ export function installTurn(ctx: BattleContext): void {
       const sa = computeUnitCombatSnapshot(a).speed;
       const sb = computeUnitCombatSnapshot(b).speed;
       if (sb !== sa) return sb - sa;
+      if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
       return ctx.rng.next() - 0.5;
     });
     ctx.basicQueue = alive.map((u) => u.spec.unitId);

@@ -304,6 +304,8 @@ export function installDamage(ctx: BattleContext): void {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -315,6 +317,8 @@ export function installDamage(ctx: BattleContext): void {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -409,6 +413,8 @@ export function installDamage(ctx: BattleContext): void {
     if (!baseBreakdown) return null;
     return {
       ...baseBreakdown,
+      attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+      defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
       linkSharedDamage: linkShared > 0 ? linkShared : undefined,
       shieldAbsorbed: res.shieldAbsorbed,
       finalHpLoss: res.hpLoss,
@@ -476,6 +482,10 @@ export function installDamage(ctx: BattleContext): void {
       if (defender.shield <= 0) {
         defender.shieldMax = 0;
         defender.fifoMods = defender.fifoMods.filter((m) => m.stat !== "shield");
+      }
+      if (defender.spec.pve?.hpFloorRatio && shieldAbsorbed > 0) {
+        if (attacker) attacker.totalDamageDealt += shieldAbsorbed;
+        defender.totalDamageTaken += shieldAbsorbed;
       }
     }
 
@@ -705,11 +715,12 @@ export function installDamage(ctx: BattleContext): void {
       if (deadBackflows.length) ctx.transferBackflow(defender, deadBackflows, "사망");
       ctx.basicQueueOnDeath(defender);
       ctx.applyDeathAwakeningLoss(defender);
+      const dealtAmt = defender.spec.pve ? prevHp : remaining;
       if (attacker) {
-        attacker.totalDamageDealt += remaining;
+        attacker.totalDamageDealt += dealtAmt;
         attacker.kills += 1;
       }
-      defender.totalDamageTaken += remaining;
+      defender.totalDamageTaken += dealtAmt;
       const emit = () => {
         ctx.pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         ctx.checkSurvivorCamouflageStrip(defender.spec.side);

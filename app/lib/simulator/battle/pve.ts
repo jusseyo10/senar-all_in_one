@@ -95,6 +95,9 @@ export function installPve(ctx: BattleContext): void {
     if (ctx.turn >= ctx.tuning.maxTurns) return false;
 
     st.round += 1;
+    if ((ctx.tuning.dtWaveClearSec ?? 0) > 0) {
+      ctx.elapseCooldowns(ctx.tuning.dtWaveClearSec!);
+    }
     ctx.pushLog("init", `${cur.round}라운드 클리어`, `${ctx.turn}턴 · 적군 전멸 → ${next.pveRound ?? st.round}라운드 시작 (턴·쿨타임 유지)`);
 
     // 1) 적군 교체 (같은 배열 객체를 고쳐서 hookRt.units·감시표가 그대로 봄)

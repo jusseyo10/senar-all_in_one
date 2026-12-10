@@ -167,6 +167,12 @@ export function getPreHitConditionalMult(
     const curHpRatio = Math.max(0, Math.min(1, defender.hp / Math.max(1, defender.maxHp)));
     condMult *= 1 + (skill.hpRatioDmgUpMaxPct / 100) * curHpRatio;
   }
+  // 대상이 잃은 생명력에 비례해 최대 N%만큼 피해량 증가 (잃은 HP%와 maxPct 중 작은 값 적용, 별도 곱연산)
+  if (skill.missingHpDmgUpMaxPct && skill.missingHpDmgUpMaxPct > 0) {
+    const lostHpPct = Math.max(0, Math.min(100, (1 - defender.hp / Math.max(1, defender.maxHp)) * 100));
+    const bonusPct = Math.min(skill.missingHpDmgUpMaxPct, lostHpPct);
+    condMult *= 1 + bonusPct / 100;
+  }
   // 대상 디버프(버프) 1개당 피해량 증가 (세인). 패시브 것은 모든 공격에
   const countStatus = (p: NonNullable<CompiledSkillSpec["dmgUpPerTargetStatus"]>) => {
     // 개수 = 걸린 효과 인스턴스 수. 겹쳐 하나로 합쳐지는 효과(같은 스탯 턴제 버프·중첩형)는 엔진에서 이미 1개,

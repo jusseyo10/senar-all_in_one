@@ -123,6 +123,8 @@ export interface BattleContext {
   snapshotDispelRules: { [x: string]: string; };
   units: UnitState[];
   pendingReserved: Record<SimSide, string[]>;
+  /** 실시간 수동 조작 모드: 다음 아군 스킬 차례에 강제 실행할 스킬 ID 또는 'skip' */
+  manualSkillChoice?: { skillId: string } | "skip" | null;
   logs: BattleEventLog[];
   mechCache: Map<string, Record<string, number>>;
   mp: (effect: string, slot: string, def: number) => number;
@@ -227,7 +229,7 @@ export interface BattleContext {
   initQueueOps: BattleQueueOp[];
   teamAwakeningLockSkillTurns: Record<SimSide, number>;
   pickSkillForSide: (side: SimSide) => { caster: UnitState; skill: CompiledSkillSpec; } | null;
-  elapseCooldowns: (dtSec: number) => void;
+  elapseCooldowns: (dtSec: number, exclude?: { unitId: string; skillId: string; selfDt?: number }) => void;
   runPersonalTurn: (actor: UnitState) => void;
   refillBasicQueue: () => void;
   resultOutcome: { winner: SimSide | "draw"; reason: "wipeout" | "timeout" };
