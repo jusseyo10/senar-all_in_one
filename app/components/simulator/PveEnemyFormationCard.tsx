@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRight, Search, ShieldAlert } from "lucide-react";
 import HeroIcon, { heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
 import {
@@ -258,9 +259,9 @@ export default function PveEnemyFormationCard({
         const shown = inspectSkill.owner.mainBoss ? withSiegeBossPassive(day, inspectSkill.owner) : inspectSkill.owner;
         const sk = shown.skills.find((x) => x.name === inspectSkill.name);
         if (!sk) return null;
-        return (
+        return createPortal(
           <div
-            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3"
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3"
             onClick={() => setInspectSkill(null)}
           >
             <div className="w-[720px] max-w-[94vw]" onClick={(e) => e.stopPropagation()}>
@@ -273,7 +274,7 @@ export default function PveEnemyFormationCard({
               />
             </div>
           </div>
-        );
+        , document.body);
       })()}
 
       {inspectEnemy && (() => {

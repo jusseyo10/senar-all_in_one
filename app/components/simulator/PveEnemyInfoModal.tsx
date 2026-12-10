@@ -2,6 +2,7 @@
 
 import TranscendStars from "@/components/heroes/TranscendStars";
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import HeroIcon, { HERO_ROLE_ICONS, heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
 import SkillCardDisplay, { type GlossaryDictItem, type SkillCompItem } from "@/components/decks/SkillCardDisplay";
@@ -119,7 +120,8 @@ export default function PveEnemyInfoModal({
 
   const portrait = heroPortraitSrc(heroPortraits, matchedHeroId, imagePath) || imagePath || "";
 
-  return (
+  // 공성전 적군 판이 zoom·z-index 묶음 안에 있어 아래 영웅 목록이 위로 겹침 → body 로 띄움 (사용자 2026-12-10)
+  return createPortal(
     <div
       onClick={() => {
         if (selected) setSelectedIdx(null);
@@ -305,7 +307,7 @@ export default function PveEnemyInfoModal({
         )}
       </div>
     </div>
-  );
+  , document.body);
 }
 
 /** 공성전 적군 스킬 설명 카드 하나 (SkillCardDisplay + 닫기). 상세 창 안 팝업·스킬 순서 아이콘 팝업에서 같이 씀 */
