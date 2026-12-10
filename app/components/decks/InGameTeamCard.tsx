@@ -9,6 +9,7 @@ import HeroIcon, { heroPortraitSrc, useHeroPortraits } from "@/components/heroes
 import FormationIcon from "@/components/decks/FormationIcon";
 import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
 import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
+import { petCropSrc, hasPetCrop } from "@/components/pets/petCrop";
 
 function slotFormId(hero: HeroListItem, form: string): string | undefined {
   return hero.forms?.find((f) => f.form === form)?.id;
@@ -732,10 +733,14 @@ export default function InGameTeamCard({
                   <div className={`relative w-full overflow-hidden ${ingameFrame ? "h-full" : "h-[calc(100%-15px)]"}`}>
                     <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 h-full aspect-square">
                       <img
-                        src={matchedPet.image_path}
+                        src={petCropSrc(matchedPet.image_path)}
                         alt={matchedPet.name}
                         className="absolute max-w-none drop-shadow-[0_2px_3px_rgba(0,0,0,.45)]"
-                        style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                        style={
+                          hasPetCrop(matchedPet.image_path)
+                            ? { width: "100%", height: "100%", left: 0, top: 0, objectFit: "cover" }
+                            : { width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }
+                        }
                         draggable={false}
                       />
                     </div>

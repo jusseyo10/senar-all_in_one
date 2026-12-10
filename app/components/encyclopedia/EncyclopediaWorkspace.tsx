@@ -13,6 +13,7 @@ import type { HeroSkillMicroOpsOverride } from "@/lib/simulator/simTypes";
 import { mountEncyclopedia } from "@/components/encyclopedia/encyclopediaEngine";
 import { HeroMetaEditor, NamuImporter, SkillTextEditor } from "@/components/encyclopedia/EncyclopediaTools";
 import "./encyclopedia.css";
+import { petCropSrc } from "@/components/pets/petCrop";
 
 type Row = Record<string, any>;
 
@@ -144,7 +145,7 @@ function buildData(
     const i = GEAR_SET_ORDER.indexOf(g.name);
     return { ...g, icon: `/icons/set-${i >= 0 ? i : 0}.png` };
   });
-  const pets = (catalog.pets as Row[]).map((p) => ({ ...p, img: p.image_path || "" }));
+  const pets = (catalog.pets as Row[]).map((p) => ({ ...p, img: petCropSrc(p.image_path) }));
 
   const statIcons: Record<string, string> = {};
   for (const k of [
