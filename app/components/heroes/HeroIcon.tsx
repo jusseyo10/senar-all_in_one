@@ -249,26 +249,29 @@ export default function HeroIcon({
 }
 
 /**
- * 인게임 영웅·펫 목록 카드 비율 (2026-12-10 인게임 캡처 실측, 카드 폭 W = 58.5px 기준).
- * - 사진(카드 위 ~ 이름 띠 위) = 1.128W, 이름 띠 = 0.222W → 카드 세로 = 1.35W, 모서리 ≈ 0.1W
- * - 별 6개 중심 간격 = 0.157W (첫 별 중심 0.09W, 끝 별 중심 0.875W) → 가로에 꽉 맞음(좌우 여백 거의 0)
- * - 별 크기 = 보이는 높이 0.145W(별 그림의 36/46) → 그림 크기 0.185W. 별끼리 겹치지 않고 살짝 띄움
- * - 별의 보이는 아래 끝(그림 높이의 42/46)이 이름 띠 위 끝에 닿음 → 사진 아래에 얹힘
- * - 이름 글씨 = 띠 가운데, 글자 높이 ≈ 0.135W → 글씨 크기 ≈ 0.145W
+ * 인게임 영웅·펫 목록 카드 비율 (2026-12-10 인게임 캡처 실측, 카드 폭 W = 58.5px·세로 79px 기준).
+ * - 별 간격은 예전 목업 그대로 = 별 크기의 0.72 (서로 살짝 겹침, 사용자 08:32Z). 간격을 벌려 폭을 채우지 않음
+ * - 별 6개 = 카드 가로에 꽉: 인게임 별 중심 간격 9.2px = 0.72 × 별 12.8px → 별 크기 = W / (1 + 5×0.72) = W / 4.6 (인게임 별:카드 비율과 같음 → 카드 크기는 그대로)
+ * - 이름 띠 = 별 사이 틈에서 검정이 시작되는 줄(126.5px)부터 → 0.265W, 사진 = 1.085W (카드 세로 1.35W)
+ * - 별 그림 아래 끝 = 카드 아래에서 0.203W → 별이 띠 위로 보이는 높이의 약 1/4 걸침
+ * - 이름 글씨 = 글자 높이 8px(0.137W) → 크기 ≈ 0.155W, 별 아래쪽 띠 가운데
  */
 export function listCardMetrics(w: number) {
-  const starSize = w * 0.185;
-  const bandH = Math.round(w * 0.222);
+  const starSize = w / 4.6;
+  const bandH = Math.round(w * 0.265);
+  const starBottom = w * 0.203;
   return {
-    photoH: Math.round(w * 1.128),
+    photoH: Math.round(w * 1.085),
     bandH,
     starSize,
-    starPitch: w * 0.157,
-    starBottom: bandH - starSize * (4 / 46),
-    fontSize: Math.round(w * 0.145 * 10) / 10,
+    starPitch: starSize * 0.72,
+    starBottom,
+    /** 이름 글씨 줄: 띠 안에서 별 그림 아래 끝 밑 */
+    namePadTop: Math.max(0, Math.round(bandH - starBottom) - 1),
+    fontSize: Math.round(w * 0.155 * 10) / 10,
     radius: Math.round(w * 0.1),
-    /** 속성 아이콘을 별(보이는 높이 = 별 크기 36/46) 위로 올릴 높이 */
-    roleLift: Math.round(starSize * (36 / 46)) + 1,
+    /** 속성 아이콘을 별 위로 올릴 높이 (사진 아래 기준, 별이 띠 위로 나온 만큼) */
+    roleLift: Math.max(0, Math.round(starBottom + starSize * (42 / 46) - bandH)) + 1,
   };
 }
 
@@ -370,7 +373,7 @@ export function NameBand({ text, className, cardWidth }: { text: string; classNa
   return (
     <div
       className={`w-full shrink-0 bg-black/95 text-center font-black text-white truncate px-0.5 ${m ? "" : "text-[10px]"} ${className ?? ""}`}
-      style={m ? { height: m.bandH, lineHeight: `${m.bandH}px`, fontSize: m.fontSize } : { lineHeight: "15px" }}
+      style={m ? { height: m.bandH, paddingTop: m.namePadTop, lineHeight: `${m.bandH - m.namePadTop}px`, fontSize: m.fontSize } : { lineHeight: "15px" }}
     >
       {text}
     </div>
