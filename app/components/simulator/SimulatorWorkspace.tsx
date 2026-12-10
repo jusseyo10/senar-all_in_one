@@ -4089,18 +4089,8 @@ export default function SimulatorWorkspace({
                                 }}
                               >
                                 <div className="w-full max-w-[520px] max-h-[90vh] overflow-y-auto rounded-2xl border border-[#efcf8d]/50 bg-[#141827] p-4 space-y-3 shadow-[0_10px_40px_rgba(0,0,0,.6)]">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="text-sm font-extrabold text-slate-100">프리셋 추가</span>
-                                    <span
-                                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                        activeSide === "ally" ? "bg-sky-500/30 text-sky-100" : "bg-rose-500/30 text-rose-100"
-                                      }`}
-                                    >
-                                      지금 {activeSide === "ally" ? "아군" : "적군"} 편성 · {presetAddHeroCount}명
-                                    </span>
-                                  </div>
                                   <div className="flex flex-wrap items-center gap-1">
-                                    <span className="text-[11px] text-slate-400 mr-0.5">넣을 콘텐츠</span>
+                                    <span className="text-sm font-extrabold text-slate-100 mr-1.5">프리셋 추가</span>
                                     {PRESET_CONTENTS.map((c) => {
                                       const on = presetAddTargets.includes(c.id);
                                       const tooMany = presetAddHeroCount > c.maxHeroes;
