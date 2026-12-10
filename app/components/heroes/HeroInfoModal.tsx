@@ -309,13 +309,13 @@ function GearSlotDots() {
   );
 }
 
-/** 장비 칸 오른쪽 +15 — 인게임 캡처 기준: 밝은 연두 + 굵은 진녹색 테두리(테두리는 글자 바깥에만 그림) */
-function GearPlus15() {
+/** 장비 칸 오른쪽 +15 — 인게임 캡처 기준: 밝은 연두 + 진녹색 테두리(테두리는 글자 바깥에만 그림), 별 줄 바로 위 (사용자 2026-12-10) */
+function GearPlus15({ className = "bottom-[22%]" }: { className?: string }) {
   return (
     <span
-      className="absolute right-[5%] top-[50%] text-[12px] font-bold leading-none text-[#aef58c] pointer-events-none"
+      className={`absolute right-[6%] text-[10px] font-bold leading-none text-[#aef58c] pointer-events-none ${className}`}
       style={{
-        WebkitTextStroke: "2px #0c2a07",
+        WebkitTextStroke: "1.75px #0c2a07",
         paintOrder: "stroke fill",
         textShadow: "0 0 1px rgba(0,0,0,.7)",
       }}
@@ -325,12 +325,64 @@ function GearPlus15() {
   );
 }
 
+/**
+ * 장비 세트 표시 (사용자 2026-12-10): 인게임처럼 진보라 네모 + 분홍 무늬가 네모를 거의 채움.
+ * 무늬 = public/icons/set-glyph-N.png (set-N.png 에서 바깥 테두리를 뺀 흰 무늬) 를 mask 로 쓰고 분홍 그라데이션으로 칠함.
+ * 색은 인게임 캡처 기준(무늬 #f0a0d0 계열), 그림자 없이 조금 밝게 (사용자 2026-12-10 06:09Z)
+ */
+export function GearSetBadge({ setName, className = "", title }: { setName: string; className?: string; title?: string }) {
+  const glyph = getGearSetIconPath(setName).replace("/set-", "/set-glyph-");
+  return (
+    <span
+      title={title ?? setName}
+      className={`grid place-items-center rounded-[3px] ${className}`}
+      style={{ background: "linear-gradient(180deg,#702a5e 0%,#561c48 100%)", boxShadow: "inset 0 0 0 1px rgba(190,90,160,.45)" }}
+    >
+      <span
+        className="w-[86%] h-[86%]"
+        style={{
+          background: "linear-gradient(160deg,#ffd0ec 0%,#f6a8d6 45%,#d585b8 100%)",
+          WebkitMask: `url("${glyph}") center / contain no-repeat`,
+          mask: `url("${glyph}") center / contain no-repeat`,
+        }}
+      />
+    </span>
+  );
+}
+
+/** 장신구 세공 표시 (인게임: 칸 왼쪽 아래 동그라미 + 마름모). 세공한 반지 등급별 흰/녹/파/금 = 일반/고급/희귀/전설 (사용자 2026-12-10) */
+const REFINE_MARK_COLORS: Record<string, { rim: string; fill: string; dia: string; diaStroke: string }> = {
+  일반: { rim: "#ffffff", fill: "#b9c1c9", dia: "#ffffff", diaStroke: "#6f7a85" },
+  고급: { rim: "#e3fbdc", fill: "#86dc8f", dia: "#0f6e26", diaStroke: "#0a4a18" },
+  희귀: { rim: "#d6e6ee", fill: "#8cc4f4", dia: "#0a1d84", diaStroke: "#06125a" },
+  전설: { rim: "#fff1c2", fill: "#ffc95a", dia: "#b0560a", diaStroke: "#7a3a04" },
+};
+
+export function ringRarityName(cat: string): "일반" | "고급" | "희귀" | "전설" {
+  if (cat.includes("전설")) return "전설";
+  if (cat.includes("특수 패시브")) return "희귀";
+  if (cat.includes("기본 공격")) return "고급";
+  return "일반";
+}
+
+export function RingRefineMark({ category, className = "", title }: { category: string; className?: string; title?: string }) {
+  const c = REFINE_MARK_COLORS[ringRarityName(category)];
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-label={title} role="img">
+      {title && <title>{title}</title>}
+      <circle cx="16" cy="16" r="14.6" fill={c.fill} stroke={c.rim} strokeWidth="2.4" />
+      <circle cx="16" cy="16" r="15.6" fill="none" stroke="rgba(0,0,0,.45)" strokeWidth="0.8" />
+      <path d="M16 7.2 L24.8 16 L16 24.8 L7.2 16 Z" fill={c.dia} stroke={c.diaStroke} strokeWidth="1" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
 /** 장비 칸 아래 별 6개 줄 — 영웅 별(TranscendStars)처럼 서로 약간 겹친 노란 별, 아래 어두운 갈색 띠 위 */
 function GearStarStrip() {
   return (
     <span
       className="absolute inset-x-0 bottom-0 h-[24%] flex items-center justify-center rounded-b-[inherit] pointer-events-none"
-      style={{ background: "linear-gradient(to bottom, rgba(70,40,8,0) 0%, rgba(70,40,8,.75) 45%, rgba(45,25,6,.9) 100%)" }}
+      style={{ background: "linear-gradient(to bottom, rgba(110,72,24,0) 0%, rgba(110,72,24,.82) 22%, rgba(100,66,22,.88) 100%)" }}
     >
       {Array.from({ length: 6 }, (_, i) => (
         <img
@@ -671,19 +723,11 @@ export default function HeroInfoModal({
           <img
             src={info.iconPath}
             alt={info.itemName}
-            className="absolute left-[2%] top-[-4%] w-[100%] h-[100%] object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.55)]"
+            className="absolute left-[2%] top-[-4%] w-[100%] h-[100%] object-contain"
           />
         </span>
         <GearSlotDots />
-        {info.setObj && (
-          <span className="absolute left-[-1px] top-[54%] w-[27%] aspect-square rounded-[3px] bg-[#3a1632]/95 border border-fuchsia-300/80 grid place-items-center shadow">
-            <img
-              src={getGearSetIconPath(info.setObj.name)}
-              alt={info.setObj.name}
-              className="w-[80%] h-[80%] object-contain"
-            />
-          </span>
-        )}
+        {info.setObj && <GearSetBadge setName={info.setObj.name} className="absolute left-0 top-[55%] w-[25%] aspect-square" />}
         <GearPlus15 />
         <GearStarStrip />
       </button>
@@ -694,7 +738,6 @@ export default function HeroInfoModal({
   const displayRingGrade = mainRingFam ? mainGrade : refGrade;
   const displayRingAcc = mainRingAcc || refRingAcc;
   const ringStyle = displayRingFam ? ringRarityFrame(displayRingFam.category) : null;
-  const refRingStyle = refRingFam ? ringRarityFrame(refRingFam.category) : null;
 
   return (
     <div
@@ -923,20 +966,11 @@ export default function HeroInfoModal({
                 <span className="text-[15px] font-bold text-[#f0708c] truncate">{team.teamLabel}</span>
               </span>
               {setObj1 && (
-                <span
-                  title={
-                    isFourSet
-                      ? `${setObj1.name} 4세트`
-                      : `${setObj1.name} 2 + ${setObj2?.name || ""} 2`
-                  }
-                  className="w-[26px] h-[26px] rounded-[5px] bg-[#3a1632] border border-fuchsia-300/80 grid place-items-center shrink-0"
-                >
-                  <img
-                    src={getGearSetIconPath(setObj1.name)}
-                    alt={setObj1.name}
-                    className="w-[18px] h-[18px] object-contain"
-                  />
-                </span>
+                <GearSetBadge
+                  setName={setObj1.name}
+                  title={isFourSet ? `${setObj1.name} 4세트` : `${setObj1.name} 2 + ${setObj2?.name || ""} 2`}
+                  className="w-[26px] h-[26px] shrink-0"
+                />
               )}
             </div>
 
@@ -992,7 +1026,7 @@ export default function HeroInfoModal({
                       <img
                         src={displayRingFam.byGrade[displayRingGrade]?.image_path || displayRingFam.image_path}
                         alt={displayRingFam.base_name}
-                        className="absolute left-[2%] top-[-4%] w-full h-full object-contain drop-shadow"
+                        className="absolute left-[2%] top-[-4%] w-full h-full object-contain"
                       />
                     </span>
                   ) : (
@@ -1002,13 +1036,12 @@ export default function HeroInfoModal({
                   )}
                   {displayRingFam && ringStyle && (
                     <>
-                      <span
-                        className={`absolute top-[50%] left-[6%] w-2.5 h-2.5 rotate-45 rounded-[2px] border ${ringStyle.dot} shadow`}
-                      />
-                      {refRingFam && refRingStyle && (
-                        <span
-                          className={`absolute top-1 left-1 w-2.5 h-2.5 rounded-full border ${refRingStyle.dot} shadow`}
-                          title={`세공: ${refGrade}성 ${refRingFam.base_name}`}
+                      {/* 세공 표시: 인게임처럼 왼쪽 아래 동그라미+마름모, 세공한 반지 등급 색 (사용자 2026-12-10) */}
+                      {refRingFam && (
+                        <RingRefineMark
+                          category={refRingFam.category}
+                          title={`세공: ${ringRarityName(refRingFam.category)} ${refRingFam.base_name}`}
+                          className="absolute left-[1%] top-[55%] w-[19%] h-[19%] drop-shadow-[0_1px_1px_rgba(0,0,0,.6)]"
                         />
                       )}
                       <GearPlus15 />
@@ -1027,13 +1060,15 @@ export default function HeroInfoModal({
                     e.stopPropagation();
                     toggleEquipDetail("exclusive");
                   }}
-                  className={`relative w-[58px] h-[58px] rounded-md border-[1.5px] overflow-hidden cursor-pointer select-none hover:brightness-110 transition ${
+                  className={`relative w-[58px] h-[58px] rounded-[6px] border overflow-hidden cursor-pointer select-none hover:brightness-110 transition shadow-[0_2px_4px_rgba(0,0,0,.5)] ${
                     selectedDetail?.kind === "equip" && selectedDetail.slotKey === "exclusive"
                       ? "border-amber-200 ring-2 ring-amber-300 scale-105"
                       : exEquipped
-                      ? "border-rose-300 bg-gradient-to-b from-rose-500/65 via-pink-700/75 to-rose-950"
-                      : "border-white/15 bg-[#161412] opacity-45"
+                      ? "border-[#ffd27a]/80"
+                      : "border-white/15 opacity-45"
                   }`}
+                  // 영웅 사진 뒤 = 장비 칸과 같은 주황 무늬 배경 (사용자 2026-12-10)
+                  style={{ background: `url("${gradeBg("Item_GradeBG04.png")}") center / cover` }}
                 >
                   {hero.image_path ? (
                     <HeroPortraitImg heroId={hero.id} fallback={hero.image_path} alt={`${hero.name} 전용장비`} className="w-full h-full object-cover" />
@@ -1042,14 +1077,11 @@ export default function HeroInfoModal({
                       {hero.name}
                     </div>
                   )}
-                  <div className="absolute inset-x-0 bottom-0 bg-black/85 py-[1px] text-center text-[8.5px] font-bold text-rose-100 truncate px-0.5">
+                  {/* 이름 띠: 인게임처럼 얇고 반투명 (사용자 2026-12-10: 높이 처음의 75%) */}
+                  <div className="absolute inset-x-0 bottom-0 bg-black/40 h-[16.5%] flex items-center justify-center text-[8px] leading-none font-bold text-white truncate px-0.5 [text-shadow:0_0_2px_rgba(0,0,0,.9)]">
                     {hero.name}
                   </div>
-                  {exEquipped && (
-                    <span className="absolute bottom-[14px] right-0.5 text-[11px] font-bold text-[#a3e635] drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)] leading-none">
-                      +15
-                    </span>
-                  )}
+                  {exEquipped && <GearPlus15 className="bottom-[19%]" />}
                 </button>
               </div>
             </div>
@@ -1233,8 +1265,8 @@ export default function HeroInfoModal({
                         className="w-full h-full object-contain p-1"
                       />
                     )}
-                    {ringStyle && (
-                      <span className={`absolute bottom-1 left-1 w-2.5 h-2.5 rounded-full border ${ringStyle.dot}`} />
+                    {refRingFam && (
+                      <RingRefineMark category={refRingFam.category} className="absolute bottom-1 left-1 w-3.5 h-3.5" />
                     )}
                     <span className="absolute bottom-0.5 right-0.5 text-[11px] font-bold text-[#a3e635]">
                       +15
@@ -1254,7 +1286,7 @@ export default function HeroInfoModal({
 
                 {refRingFam && refRingAcc && (
                   <div className="p-2.5 rounded-lg bg-[#2b251f] border border-amber-400/40 flex items-start gap-2 text-[12px]">
-                    <span className={`mt-1 w-2.5 h-2.5 rounded-full border shrink-0 ${refRingStyle?.dot || "bg-amber-400"}`} />
+                    <RingRefineMark category={refRingFam.category} className="mt-0.5 w-3.5 h-3.5 shrink-0" />
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="text-[11.5px] font-bold text-amber-300">
                         세공 옵션 · {refRingAcc.name}

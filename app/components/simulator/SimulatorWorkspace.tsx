@@ -35,7 +35,7 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
-import HeroIcon, { HERO_ROLE_ICONS, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import HeroIcon, { HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber, { HeroSkillBarOverlay, type ManualTurnState } from "@/components/simulator/BattleTimelineScrubber";
 import PveEnemyFormationCard from "@/components/simulator/PveEnemyFormationCard";
@@ -3349,7 +3349,7 @@ export default function SimulatorWorkspace({
                     const tile = "relative w-9 h-9 shrink-0 overflow-hidden";
                     const tileStyle = (rc?: number): React.CSSProperties => ({
                       borderRadius: "7px 2px 7px 2px",
-                      background: `url("/encyclopedia/assets/herobg-${(rc ?? 4) < 4 ? "blue" : "orange"}.webp") center/cover`,
+                      background: `url("${heroIngameBgSrc(rc ?? 4)}") center/cover`,
                     });
                     const petImg = (name: string) => {
                       const po = petMap.get(name);
@@ -3616,7 +3616,7 @@ export default function SimulatorWorkspace({
                             width: face,
                             height: face,
                             borderRadius: face >= 40 ? "9px 2px 9px 2px" : "7px 2px 7px 2px",
-                            background: `url("/encyclopedia/assets/herobg-${(hm.rarity_code ?? 4) < 4 ? "blue" : "orange"}.webp") center/cover`,
+                            background: `url("${heroIngameBgSrc(hm.rarity_code ?? 4)}") center/cover`,
                           }}
                           title={hm.name}
                         >
@@ -3653,7 +3653,7 @@ export default function SimulatorWorkspace({
                               <>
                                 <span
                                   className="relative w-[18px] h-[18px] shrink-0 rounded-[4px] overflow-hidden"
-                                  style={{ background: 'url("/encyclopedia/assets/herobg-orange.webp") center/cover' }}
+                                  style={{ background: `url("${heroIngameBgSrc()}") center/cover` }}
                                 >
                                   {row.pet?.image_path && (
                                     <img
@@ -4070,7 +4070,7 @@ export default function SimulatorWorkspace({
                       >
                         <div
                           className="relative w-full aspect-square overflow-hidden flex items-center justify-center"
-                          style={{ background: 'url("/encyclopedia/assets/herobg-orange.webp") center/cover' }}
+                          style={{ background: `url("${heroIngameBgSrc()}") center/cover` }}
                         >
                           {p.image_path ? (
                             // 인게임 펫 카드처럼 1.3배 확대, 위쪽 기준으로 잘라 머리가 보이게 (사용자 2026-12-09)
