@@ -202,7 +202,7 @@ export default function HeroIcon({
           title={role}
           draggable={false}
           className="absolute pointer-events-none"
-          style={{ left: small ? 2 : "4%", bottom: small ? 2 : "4%", width: small ? "26%" : "24%" }}
+          style={{ left: small ? 2 : "4%", bottom: (stars !== undefined && nameBand ? overlapRoleLift(starSize) : 0) + (small ? 2 : 4), width: small ? "26%" : "24%" }}
         />
       )}
       {level !== undefined && (
@@ -223,6 +223,16 @@ export default function HeroIcon({
     </HeroPhoto>
   );
   if (stars === undefined && !nameBand) return photo;
+  // 별 + 이름 띠 = 인게임 목록처럼 별 줄이 사진 아래와 이름 띠 위에 걸쳐 살짝 겹침 (사용자 2026-12-10 07:29Z, 두 층 분리 X)
+  if (stars !== undefined && nameBand) {
+    return (
+      <div className={`relative flex flex-col overflow-hidden ${className ?? ""}`}>
+        {photo}
+        <NameBand text={typeof nameBand === "string" ? nameBand : name} topPad={overlapNamePad(starSize)} />
+        <OverlapStars transcendence={stars} awakened={awakened} size={starSize} />
+      </div>
+    );
+  }
   return (
     <div className={`flex flex-col overflow-hidden ${className ?? ""}`}>
       {photo}
@@ -230,6 +240,37 @@ export default function HeroIcon({
       {nameBand && <NameBand text={typeof nameBand === "string" ? nameBand : name} />}
     </div>
   );
+}
+
+/** 이름 띠 높이(px) — NameBand 의 leading-[15px] */
+export const NAME_BAND_HEIGHT = 15;
+
+/** 별이 이름 띠 위로 걸치는 정도: 별 높이의 이만큼이 이름 띠 안으로 들어감 */
+const STAR_OVERLAP_INTO_NAME = 0.35;
+
+/**
+ * 이름 띠 위에 살짝 겹치는 별 줄 (부모가 relative, 맨 아래가 NameBand 일 때).
+ * 인게임 영웅·펫 목록 모양. 별 뒤에 띠 없음.
+ */
+export function OverlapStars({ transcendence, awakened = false, size = 13 }: { transcendence: number; awakened?: boolean; size?: number }) {
+  return (
+    <span
+      className="absolute inset-x-0 flex justify-center pointer-events-none z-[1]"
+      style={{ bottom: NAME_BAND_HEIGHT - 1, filter: "drop-shadow(0 1px 1px rgba(0,0,0,.7))" }}
+    >
+      <TranscendStars transcendence={transcendence} awakened={awakened} size={size} className="" />
+    </span>
+  );
+}
+
+/** 별이 겹칠 때 이름 띠 위쪽 여백 = 별이 걸치는 만큼 (이름 글씨는 안 가림). 펫 목록 등 직접 쓰는 곳도 이 값 */
+export function overlapNamePad(size: number): number {
+  return Math.round(size * STAR_OVERLAP_INTO_NAME);
+}
+
+/** 별을 이름 띠에 겹칠 때 사진 안 왼쪽 아래 속성 아이콘을 별 위로 올릴 높이 */
+function overlapRoleLift(size: number): number {
+  return Math.round(size * (1 - STAR_OVERLAP_INTO_NAME)) + 1;
 }
 
 /** 사진 칸: 크롭 사진 + 직접 그린 반짝이 (+ 옵션 배경). 펫 칸도 이걸 씀 */
@@ -307,9 +348,9 @@ export function StarBand({ transcendence, awakened = false, size = 13, className
 }
 
 /** 옵션: 이름 띠 */
-export function NameBand({ text, className }: { text: string; className?: string }) {
+export function NameBand({ text, className, topPad = 0 }: { text: string; className?: string; topPad?: number }) {
   return (
-    <div className={`w-full shrink-0 bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 leading-[15px] ${className ?? ""}`}>
+    <div className={`w-full shrink-0 bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 ${className ?? ""}`} style={{ lineHeight: `${NAME_BAND_HEIGHT}px`, paddingTop: topPad }}>
       {text}
     </div>
   );
