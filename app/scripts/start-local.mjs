@@ -329,7 +329,10 @@ const extraMigrations = [
   { marker: ".seeded-v90", file: "0068_fix_ailin_awakened_passive_name.sql", msg: "아일린 각성 패시브 이름(불꽃의 화신)을 복구합니다 (v90)..." },
   { marker: ".seeded-v91", file: "0069_pve_enemy_tables.sql", msg: "PvE 적군 DB 표(pve_modes·contents·rounds·enemies·enemy_skills, v91)를 만듭니다..." },
   { marker: ".seeded-v93", file: "0070_seed_pve_advent.sql", msg: "강림원정대(태오·카일·연희·카르마·파괴신) 1·2라운드 적군 스펙·스킬 원문(v93 사용자 답 반영)을 넣습니다..." },
-  { marker: ".seeded-v94", file: "0071_fix_karl_heron_fixed_bonus.sql", msg: "칼 헤론 전뢰의 표식 추가 고정 피해(400·1,700) op 를 바로잡습니다 (v94)..." },
+  { marker: ".seeded-v95", file: "0071_seed_user_presets_and_siege_decks.sql", msg: "영웅 추천 장비 프리셋(33명)·토요일 공성전 공략 덱을 넣습니다 (v95)..." },
+  { marker: ".seeded-v96", file: "0072_fix_avenger_set_stats.sql", msg: "복수자 장비 세트 피해 증폭 오류를 바로잡습니다 (v96)..." },
+  { marker: ".seeded-v97", file: "0073_fix_karl_heron_fixed_bonus.sql", msg: "칼 헤론 전뢰의 표식 추가 고정 피해(400·1,700) op 를 바로잡습니다 (v97)..." },
+  { marker: ".seeded-v98", file: "0074_rudy_awakened_skill_icons.sql", msg: "각성 루디·녹스·벨리카 스킬 아이콘을 6성 재사용에서 각성 전용 아이콘으로 바꿉니다 (v98)..." },
 ];
 for (const m of extraMigrations) {
   const mPath = path.join(dataRoot, m.marker);
