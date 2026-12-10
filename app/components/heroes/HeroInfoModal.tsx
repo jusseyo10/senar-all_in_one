@@ -1077,11 +1077,11 @@ export default function HeroInfoModal({
                       {hero.name}
                     </div>
                   )}
-                  {/* 이름 띠: 인게임처럼 얇고 반투명 (사용자 2026-12-10: 높이 절반) */}
-                  <div className="absolute inset-x-0 bottom-0 bg-black/40 h-[11%] flex items-center justify-center text-[6px] leading-none font-bold text-white truncate px-0.5 [text-shadow:0_0_2px_rgba(0,0,0,.9)]">
+                  {/* 이름 띠: 인게임처럼 얇고 반투명 (사용자 2026-12-10: 높이 처음의 75%) */}
+                  <div className="absolute inset-x-0 bottom-0 bg-black/40 h-[16.5%] flex items-center justify-center text-[8px] leading-none font-bold text-white truncate px-0.5 [text-shadow:0_0_2px_rgba(0,0,0,.9)]">
                     {hero.name}
                   </div>
-                  {exEquipped && <GearPlus15 className="bottom-[14%]" />}
+                  {exEquipped && <GearPlus15 className="bottom-[19%]" />}
                 </button>
               </div>
             </div>
