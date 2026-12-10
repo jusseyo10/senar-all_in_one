@@ -865,15 +865,18 @@ export default function SimulatorWorkspace({
     if (modePreset === "pve_siege") return ["공성전"];
     return presetAddHeroCount <= 3 ? ["길드전"] : ["결투장"];
   };
-  const openPresetAdd = () => {
-    const names = presetAddTeam.slots
+  // forSide: 편성 판 아래 '프리셋 추가' 버튼은 그 판의 편성을 씀 (activeSide 바꾸기 전에 불러도 맞게)
+  const openPresetAdd = (forSide: "ally" | "enemy" = activeSide) => {
+    const addTeam = forSide === "ally" ? allyTeam : enemyTeam;
+    const addCount = getHeroCount(addTeam);
+    const names = addTeam.slots
       .map((sl) => (sl.heroId ? heroMap.get(sl.heroId)?.name : undefined))
       .filter(Boolean)
       .join("·");
     setPresetAddTitle(names);
     setPresetAddTargets(
       defaultPresetTargets().filter(
-        (c) => presetAddHeroCount <= (PRESET_CONTENTS.find((x) => x.id === c)?.maxHeroes ?? 5)
+        (c) => addCount <= (PRESET_CONTENTS.find((x) => x.id === c)?.maxHeroes ?? 5)
       )
     );
     setPresetAddMsg("");
@@ -3537,6 +3540,16 @@ export default function SimulatorWorkspace({
                       setActiveSide(side);
                       setWorkspaceTab("gear");
                     }}
+                    // 편성 판 아래 '프리셋 추가' (덱 프리셋 머리줄 '+추가'를 옮김, 사용자 2026-12-10)
+                    onAddPreset={() => {
+                      if (presetAddOpen && activeSide === side) {
+                        setPresetAddOpen(false);
+                        return;
+                      }
+                      setActiveSide(side);
+                      openPresetAdd(side);
+                    }}
+                    addPresetDisabled={getHeroCount(team) === 0}
                     onResetTeam={() =>
                       // 초기화해도 진형은 그대로 (사용자 2026-12-09 08:53Z)
                       updateSideTeam(side, (cur) => {
@@ -3963,21 +3976,7 @@ export default function SimulatorWorkspace({
                                 → {activeSide === "ally" ? "아군" : "적군"}에 적용
                               </span>
                             )}
-                            {/* 지금 편성(선택한 편성 판)을 프리셋으로 추가 (사용자 2026-12-10) */}
-                            <button
-                              type="button"
-                              onClick={() => (presetAddOpen ? setPresetAddOpen(false) : openPresetAdd())}
-                              disabled={presetAddHeroCount === 0}
-                              title={
-                                presetAddHeroCount === 0
-                                  ? "편성 판에 영웅을 먼저 넣어 주세요"
-                                  : `지금 ${activeSide === "ally" ? "아군" : "적군"} 편성을 프리셋으로 추가`
-                              }
-                              className="ml-auto shrink-0 inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold border border-[#efcf8d]/60 text-[#efcf8d] bg-black/25 hover:bg-[#efcf8d]/15 transition disabled:opacity-40 disabled:cursor-not-allowed"
-                            >
-                              <Plus className="w-3 h-3" strokeWidth={3} />
-                              추가
-                            </button>
+                            {/* '+추가' 버튼은 편성 판 아래 '프리셋 추가'로 옮김 (사용자 2026-12-10) */}
                           </div>
                           {(presetModeContents ? presetModeContents.length > 1 : true) && (
                           <div className="flex flex-wrap items-center gap-1">

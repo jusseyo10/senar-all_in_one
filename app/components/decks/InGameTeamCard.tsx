@@ -171,6 +171,8 @@ export default function InGameTeamCard({
   onOpenFormationModal,
   onOpenSkillReserveModal,
   onOpenGearEdit,
+  onAddPreset,
+  addPresetDisabled,
   onResetTeam,
 }: {
   team: GuideTeamConfig;
@@ -200,6 +202,9 @@ export default function InGameTeamCard({
   onOpenSkillReserveModal?: () => void;
   /** 편성 판 안쪽 아래 '장비·세부 편집' 아이콘 (ingameFrame 일 때만) */
   onOpenGearEdit?: () => void;
+  /** 시뮬레이터 편성 판 아래 '프리셋 추가' 버튼 (장비 편집 왼쪽) */
+  onAddPreset?: () => void;
+  addPresetDisabled?: boolean;
   onResetTeam?: () => void;
   /** 영웅 아이콘 뒤에 인게임 등급 배경(주황/파랑) 깔기 — 시뮬레이터 편성에서만 */
   ingameHeroBg?: boolean;
@@ -786,9 +791,26 @@ export default function InGameTeamCard({
       {ingameFrame ? (
         // 진형 이름 알약은 뺌 (사용자 2026-12-09 08:29Z) — 진형은 오른쪽 원형 버튼으로 바꿈
         // 판 안쪽 아래 = '장비·세부 편집' 아이콘 버튼 (예전 판 위 글자 버튼을 옮김, 사용자 2026-12-10)
-        onOpenGearEdit ? (
-          // 아래 가운데 '장비 편집' 글자 버튼 (사용자 2026-12-10)
-          <div className="flex justify-center">
+        onOpenGearEdit || onAddPreset ? (
+          // 아래 가운데: '프리셋 추가' · '장비 편집' 글자 버튼 (사용자 2026-12-10)
+          <div className="flex justify-center gap-2">
+            {onAddPreset && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAddPreset();
+                }}
+                disabled={addPresetDisabled}
+                title={addPresetDisabled ? "편성 판에 영웅을 먼저 넣어 주세요" : "지금 편성을 덱 프리셋으로 추가"}
+                className="inline-flex items-center gap-1 h-7 px-3 rounded-full text-[12px] font-bold text-white hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ borderStyle: "solid", borderWidth: 0, borderImage: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch' }}
+              >
+                <Plus className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />
+                프리셋 추가
+              </button>
+            )}
+            {onOpenGearEdit && (
             <button
               type="button"
               onClick={(e) => {
@@ -803,6 +825,7 @@ export default function InGameTeamCard({
               <Settings2 className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />
               장비 편집
             </button>
+            )}
           </div>
         ) : (
           <div className="h-1" />
