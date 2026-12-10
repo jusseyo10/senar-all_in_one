@@ -4495,7 +4495,8 @@ export default function SimulatorWorkspace({
           <div className="flex items-stretch">
             {/* 왼쪽 탭: 영웅 / 펫 (인게임 보유 수 칸) */}
             {/* 영웅/펫 탭 폭 30% 늘림 78→101px (사용자 2026-12-10) */}
-            <div className="w-[101px] shrink-0 flex flex-col">
+            {/* 두 탭 합친 높이 = 영웅 카드 세로(68px 카드 ≈ 85px), 카드 위 끝에 맞춤 (사용자 2026-12-10) */}
+            <div className="w-[101px] h-[85px] mt-1 self-start shrink-0 flex flex-col overflow-hidden rounded-[7px]">
               {([
                 ["hero", "영웅", `${quickAssignHeroes.length} / ${heroes.length}`],
                 ["pet", "펫", `${quickAssignPets.length}`],
