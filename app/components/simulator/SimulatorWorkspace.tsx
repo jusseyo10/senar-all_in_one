@@ -19,6 +19,7 @@ import {
   ChevronUp,
   Pause,
   PawPrint,
+  Pencil,
   Plus,
   Play,
   RefreshCw,
@@ -27,6 +28,7 @@ import {
   Shield,
   Sparkles,
   Square,
+  Trash2,
   X,
   Zap,
 } from "lucide-react";
@@ -394,6 +396,14 @@ export default function SimulatorWorkspace({
   const [presetAddTargets, setPresetAddTargets] = useState<PresetContent[]>([]);
   const [presetAddBusy, setPresetAddBusy] = useState<boolean>(false);
   const [presetAddMsg, setPresetAddMsg] = useState<string>("");
+  // 프리셋 수정·삭제·덮어쓰기 (사용자 2026-12-10 09:48Z)
+  const [presetEdit, setPresetEdit] = useState<{ deck: RawDeckRow; team: GuideTeamConfig } | null>(null);
+  const [presetEditSel, setPresetEditSel] = useState<number | null>(null);
+  const [presetEditPetSel, setPresetEditPetSel] = useState<boolean>(false);
+  const [presetEditModal, setPresetEditModal] = useState<"formation" | "skill" | null>(null);
+  const [presetEditQuery, setPresetEditQuery] = useState<string>("");
+  const [presetConfirm, setPresetConfirm] = useState<{ kind: "delete" | "overwrite"; deck: RawDeckRow } | null>(null);
+  const [presetActBusy, setPresetActBusy] = useState<boolean>(false);
   const [quickAllyQuery, setQuickAllyQuery] = useState<string>("");
   const [quickDefQuery, setQuickDefQuery] = useState<string>("");
   const [selectedDefenseDeckId, setSelectedDefenseDeckId] = useState<string>("");
@@ -728,18 +738,21 @@ export default function SimulatorWorkspace({
   };
 
   // 아래 선택 줄에서 끌어다 놓기·클릭 공용 (사용자 2026-12-09 08:40Z: 드래그로 편성)
-  const assignHeroToSlot = (side: "ally" | "enemy", slotIdx: number, heroId: string) => {
-    const maxAllowed = side === "ally" ? allyMaxSize : enemyMaxSize;
+  // 편성 판에 영웅 넣기 (편성 판·프리셋 수정 창 공용): 기본 장비 + 1번 장비 프리셋, 같은 영웅은 원래 칸에서 빠짐
+  const teamWithHeroAssigned = (
+    currentTeam: GuideTeamConfig,
+    slotIdx: number,
+    heroId: string,
+    maxAllowed: number,
+  ): GuideTeamConfig | null => {
     const targetHero = heroMap.get(heroId);
-    if (!targetHero) return;
-
-    const currentTeam = side === "ally" ? allyTeam : enemyTeam;
-    if (currentTeam.slots[slotIdx]?.heroId === heroId) return;
+    if (!targetHero) return null;
+    if (currentTeam.slots[slotIdx]?.heroId === heroId) return null;
     const currentAssigned = currentTeam.slots.filter(
       (s, i) => i !== slotIdx && Boolean(s.heroId) && s.heroId !== heroId,
     ).length;
     if (!currentTeam.slots[slotIdx]?.heroId && currentAssigned >= maxAllowed) {
-      return;
+      return null;
     }
 
     const nextSlots = currentTeam.slots.map((s, i) => {
@@ -764,6 +777,33 @@ export default function SimulatorWorkspace({
       if (s.heroId === heroId) return { ...s, heroId: "" };
       return s;
     });
+    return { ...currentTeam, slots: nextSlots };
+  };
+  // 두 칸 맞바꾸기 (영웅은 장비째 이동, 칸 번호·전열/후열은 자리 것)
+  const teamWithSlotsSwapped = (team: GuideTeamConfig, fromIdx: number, toIdx: number): GuideTeamConfig => {
+    const next = [...team.slots];
+    const a = next[fromIdx];
+    const b = next[toIdx];
+    if (!a || !b) return team;
+    next[fromIdx] = { ...b, slot: a.slot, position: a.position };
+    next[toIdx] = { ...a, slot: b.slot, position: b.position };
+    return { ...team, slots: next };
+  };
+  const teamWithFormation = (t: GuideTeamConfig, label: string): GuideTeamConfig => {
+    const { front } = formationCounts(label);
+    return {
+      ...t,
+      formation: label,
+      slots: t.slots.map((s, i) => ({ ...s, position: i < front ? "전열" : "후열" })),
+    };
+  };
+
+  const assignHeroToSlot = (side: "ally" | "enemy", slotIdx: number, heroId: string) => {
+    const maxAllowed = side === "ally" ? allyMaxSize : enemyMaxSize;
+    const currentTeam = side === "ally" ? allyTeam : enemyTeam;
+    const assigned = teamWithHeroAssigned(currentTeam, slotIdx, heroId, maxAllowed);
+    if (!assigned) return;
+    const nextSlots = assigned.slots;
 
     updateSideTeam(side, (team) => ({ ...team, slots: nextSlots }));
 
@@ -833,15 +873,7 @@ export default function SimulatorWorkspace({
     updateSideTeam(side, (team) => ({ ...team, reservePets: (team.reservePets || []).filter((_, k) => k !== rIdx) }));
 
   const handleMoveOrSwapSlot = (side: "ally" | "enemy", fromIdx: number, toIdx: number) => {
-    updateSideTeam(side, (team) => {
-      const next = [...team.slots];
-      const a = next[fromIdx];
-      const b = next[toIdx];
-      if (!a || !b) return team;
-      next[fromIdx] = { ...b, slot: a.slot, position: a.position };
-      next[toIdx] = { ...a, slot: b.slot, position: b.position };
-      return { ...team, slots: next };
-    });
+    updateSideTeam(side, (team) => teamWithSlotsSwapped(team, fromIdx, toIdx));
     // 교체가 끝나면 선택 해제 → 다음 빈 칸(정원 안)으로, 없으면 선택 없음 (사용자 2026-12-09 17:58Z)
     const cur = side === "ally" ? allyTeam : enemyTeam;
     const maxAllowed = side === "ally" ? allyMaxSize : enemyMaxSize;
@@ -852,15 +884,7 @@ export default function SimulatorWorkspace({
   };
 
   const handleChangeFormation = (side: "ally" | "enemy", label: string) => {
-    const { front } = formationCounts(label);
-    updateSideTeam(side, (t) => ({
-      ...t,
-      formation: label,
-      slots: t.slots.map((s, i) => ({
-        ...s,
-        position: i < front ? "전열" : "후열",
-      })),
-    }));
+    updateSideTeam(side, (t) => teamWithFormation(t, label));
   };
 
   const handleLoadDeck = (side: "ally" | "enemy", deckId: string, teamIndex = 0) => {
@@ -1012,6 +1036,109 @@ export default function SimulatorWorkspace({
       setPresetAddMsg("저장하지 못했어요. 잠시 뒤 다시 해 주세요.");
     } finally {
       setPresetAddBusy(false);
+    }
+  };
+
+  // ── 프리셋 수정·삭제·덮어쓰기 (사용자 2026-12-10 09:48Z) ──
+  const presetMaxHeroes = (d: RawDeckRow) => PRESET_CONTENTS.find((c) => c.id === d.content_type)?.maxHeroes ?? 5;
+  const heroNamesOf = (t: GuideTeamConfig) =>
+    t.slots
+      .map((sl) => (sl.heroId ? heroMap.get(sl.heroId)?.name : undefined))
+      .filter(Boolean)
+      .join("·");
+  // 제목이 영웅 이름 나열 그대로였으면 새 영웅 이름으로, 직접 지은 이름이면 그대로
+  const presetTitleFor = (d: RawDeckRow, next: GuideTeamConfig) => {
+    const oldNames = heroNamesOf(hydrateDeckFirstTeam(d));
+    return !d.title || d.title === oldNames ? heroNamesOf(next) || d.title : d.title;
+  };
+  const savePresetTeam = async (d: RawDeckRow, team: GuideTeamConfig) => {
+    const title = presetTitleFor(d, team);
+    const rest = hydrateDeckTeams(d).slice(1);
+    const t0 = sanitizeReservedSkills({ ...team, teamLabel: title });
+    const res = await fetch("/api/decks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: d.id,
+        title,
+        contentType: d.content_type,
+        subTarget: d.sub_target,
+        roleKind: d.role_kind || "standard",
+        parentDeckId: d.parent_deck_id || "",
+        teamSize: d.content_type === "길드전" ? 3 : 5,
+        formation: t0.formation || "",
+        petName: t0.petName || "",
+        slots: t0.slots,
+        skillOrder: t0.reservedSkills || [],
+        teams: [t0, ...rest],
+        notes: d.notes || "",
+      }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await reloadSavedDecks();
+  };
+  const openPresetEdit = (d: RawDeckRow) => {
+    setPresetEdit({ deck: d, team: hydrateDeckFirstTeam(d) });
+    setPresetEditSel(null);
+    setPresetEditPetSel(false);
+    setPresetEditModal(null);
+    setPresetEditQuery("");
+  };
+  const updatePresetEditTeam = (fn: (t: GuideTeamConfig) => GuideTeamConfig) =>
+    setPresetEdit((cur) => (cur ? { ...cur, team: sanitizeReservedSkills(fn(cur.team)) } : cur));
+  const presetEditAssignHero = (heroId: string, slotIdx?: number) => {
+    if (!presetEdit) return;
+    const max = presetMaxHeroes(presetEdit.deck);
+    const t = presetEdit.team;
+    const filled = t.slots.filter((s) => Boolean(s.heroId)).length;
+    const idx =
+      slotIdx ?? presetEditSel ?? (filled < max ? t.slots.findIndex((s) => !s.heroId) : -1);
+    if (idx === null || idx < 0) return;
+    const next = teamWithHeroAssigned(t, idx, heroId, max);
+    if (!next) return;
+    updatePresetEditTeam(() => next);
+    const nFilled = next.slots.filter((s) => Boolean(s.heroId)).length;
+    const nextEmpty = nFilled < max ? next.slots.findIndex((s) => !s.heroId) : -1;
+    setPresetEditSel(nextEmpty >= 0 ? nextEmpty : null);
+  };
+  const handleSavePresetEdit = async () => {
+    if (!presetEdit) return;
+    setPresetActBusy(true);
+    try {
+      await savePresetTeam(presetEdit.deck, presetEdit.team);
+      setPresetEdit(null);
+    } catch (e) {
+      console.error("Preset edit save error:", e);
+    } finally {
+      setPresetActBusy(false);
+    }
+  };
+  // 수정 창 → 상세 장비 편집: 고친 편성을 선택한 편성 판에 올리고 장비 탭으로 (저장은 덮어쓰기로)
+  const presetEditToGear = () => {
+    if (!presetEdit) return;
+    const side = activeSide;
+    const label = `${side === "ally" ? "아군" : "적군"}: ${presetEdit.deck.title}`;
+    if (side === "ally") setAllyTeam({ ...presetEdit.team, teamLabel: label });
+    else setEnemyTeam({ ...presetEdit.team, teamLabel: label });
+    setPresetEdit(null);
+    setWorkspaceTab("gear");
+  };
+  const handleConfirmPreset = async () => {
+    if (!presetConfirm) return;
+    setPresetActBusy(true);
+    try {
+      if (presetConfirm.kind === "delete") {
+        const res = await fetch(`/api/decks?id=${encodeURIComponent(presetConfirm.deck.id)}`, { method: "DELETE" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        await reloadSavedDecks();
+      } else {
+        await savePresetTeam(presetConfirm.deck, presetAddTeam);
+      }
+      setPresetConfirm(null);
+    } catch (e) {
+      console.error("Preset action error:", e);
+    } finally {
+      setPresetActBusy(false);
     }
   };
 
@@ -3877,40 +4004,10 @@ export default function SimulatorWorkspace({
                         )}
                       </>
                     );
-                    // 공성전 프리셋 줄 (사용자 2026-12-10 07:09Z): 글씨 없이 배치 그대로 — 왼쪽 후열(위)·전열(아래), 가운데 +, 오른쪽 펫
-                    const siegePresetInner = (d: RawDeckRow) => {
-                      const team0 = hydrateDeckFirstTeam(d);
-                      // 아이콘 조금 줄이고 아래에 속공 순서·스킬 순서 (사용자 2026-12-10)
-                      const SZ = 38;
-                      const face = (sl: (typeof team0.slots)[number]) => {
-                        const hm = heroMap.get(sl.heroId);
-                        if (!hm) return null;
-                        return (
-                          <span
-                            key={`${d.id}-${sl.slot}`}
-                            className="relative shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
-                            style={{
-                              width: SZ,
-                              height: SZ,
-                              borderRadius: "9px 2px 9px 2px",
-                              background: `url("${heroIngameBgSrc(hm.rarity_code ?? 4)}") center/cover`,
-                            }}
-                            title={`${hm.name} (${sl.position})`}
-                          >
-                            <img
-                              src={heroPortraitSrc(heroPortraits, hm.id, hm.image_path)}
-                              alt={hm.name}
-                              className="absolute inset-0 w-full h-full object-cover"
-                              draggable={false}
-                            />
-                          </span>
-                        );
-                      };
+                    // 속공 순서 | 스킬 순서 한 줄 (공성전 프리셋 줄·프리셋 수정 창 공용, 사용자 2026-12-10)
+                    const speedSkillStrip = (team0: GuideTeamConfig, keyId: string) => {
+                      const d = { id: keyId };
                       const filled = team0.slots.filter((sl) => Boolean(sl.heroId));
-                      const back = filled.filter((sl) => sl.position === "후열");
-                      const front = filled.filter((sl) => sl.position !== "후열");
-                      const petName = team0.petName || d.pet_name || "";
-                      const pet = petName ? petMap.get(petName) : undefined;
                       // 속공 순서: 빠른 순 > , 같은 속공은 한 테두리 (PR 51 양식)
                       const spdEntries = filled
                         .map((sl) => ({ sl, hm: heroMap.get(sl.heroId)!, speed: calcSlotSpeed(sl) }))
@@ -3938,36 +4035,8 @@ export default function SimulatorWorkspace({
                         </span>
                       );
                       const reserved = team0.reservedSkills ?? [];
+                      // 속공 순서 | 스킬 순서 가로로 나란히, 각자 칸에서 상하·좌우 가운데 (사용자 2026-12-10)
                       return (
-                        <span className="flex w-full flex-col items-center gap-1.5 py-1">
-                        <span className="flex w-full items-center justify-center gap-3">
-                          <span className="flex flex-col items-center gap-1">
-                            {back.length > 0 && <span className="flex gap-1">{back.map(face)}</span>}
-                            {front.length > 0 && <span className="flex gap-1">{front.map(face)}</span>}
-                          </span>
-                          <Plus className="w-5 h-5 shrink-0 text-[#efcf8d]" strokeWidth={3} />
-                          <span
-                            className="relative shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
-                            style={{
-                              width: SZ,
-                              height: SZ,
-                              borderRadius: "9px 2px 9px 2px",
-                              background: `url("${heroIngameBgSrc()}") center/cover`,
-                            }}
-                            title={petName || "펫 없음"}
-                          >
-                            {pet?.image_path && (
-                              <img
-                                src={pet.image_path}
-                                alt={petName}
-                                className="absolute max-w-none"
-                                style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
-                                draggable={false}
-                              />
-                            )}
-                          </span>
-                        </span>
-                        {/* 속공 순서 | 스킬 순서 가로로 나란히, 각자 칸에서 상하·좌우 가운데 (사용자 2026-12-10) */}
                         <span className="grid w-full grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)] items-stretch gap-x-2 border-t border-white/10 pt-1.5">
                           <span className="flex min-w-0 flex-nowrap items-center justify-center gap-1.5" title="속공 순서">
                             {spdGroups.map((g, gi) => (
@@ -4012,6 +4081,72 @@ export default function SimulatorWorkspace({
                           )}
                         </span>
                         </span>
+                      );
+                    };
+                    // 공성전 프리셋 줄 (사용자 2026-12-10 07:09Z): 글씨 없이 배치 그대로 — 왼쪽 후열(위)·전열(아래), 가운데 +, 오른쪽 펫
+                    const siegePresetInner = (d: RawDeckRow) => {
+                      const team0 = hydrateDeckFirstTeam(d);
+                      // 아이콘 조금 줄이고 아래에 속공 순서·스킬 순서 (사용자 2026-12-10)
+                      const SZ = 38;
+                      const face = (sl: (typeof team0.slots)[number]) => {
+                        const hm = heroMap.get(sl.heroId);
+                        if (!hm) return null;
+                        return (
+                          <span
+                            key={`${d.id}-${sl.slot}`}
+                            className="relative shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
+                            style={{
+                              width: SZ,
+                              height: SZ,
+                              borderRadius: "9px 2px 9px 2px",
+                              background: `url("${heroIngameBgSrc(hm.rarity_code ?? 4)}") center/cover`,
+                            }}
+                            title={`${hm.name} (${sl.position})`}
+                          >
+                            <img
+                              src={heroPortraitSrc(heroPortraits, hm.id, hm.image_path)}
+                              alt={hm.name}
+                              className="absolute inset-0 w-full h-full object-cover"
+                              draggable={false}
+                            />
+                          </span>
+                        );
+                      };
+                      const filled = team0.slots.filter((sl) => Boolean(sl.heroId));
+                      const back = filled.filter((sl) => sl.position === "후열");
+                      const front = filled.filter((sl) => sl.position !== "후열");
+                      const petName = team0.petName || d.pet_name || "";
+                      const pet = petName ? petMap.get(petName) : undefined;
+                      return (
+                        <span className="flex w-full flex-col items-center gap-1.5 py-1">
+                        <span className="flex w-full items-center justify-center gap-3">
+                          <span className="flex flex-col items-center gap-1">
+                            {back.length > 0 && <span className="flex gap-1">{back.map(face)}</span>}
+                            {front.length > 0 && <span className="flex gap-1">{front.map(face)}</span>}
+                          </span>
+                          <Plus className="w-5 h-5 shrink-0 text-[#efcf8d]" strokeWidth={3} />
+                          <span
+                            className="relative shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
+                            style={{
+                              width: SZ,
+                              height: SZ,
+                              borderRadius: "9px 2px 9px 2px",
+                              background: `url("${heroIngameBgSrc()}") center/cover`,
+                            }}
+                            title={petName || "펫 없음"}
+                          >
+                            {pet?.image_path && (
+                              <img
+                                src={pet.image_path}
+                                alt={petName}
+                                className="absolute max-w-none"
+                                style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                                draggable={false}
+                              />
+                            )}
+                          </span>
+                        </span>
+                        {speedSkillStrip(team0, d.id)}
                         </span>
                       );
                     };
@@ -4029,6 +4164,305 @@ export default function SimulatorWorkspace({
                         />
                       </div>
                     );
+                    // ── 프리셋 수정·삭제·덮어쓰기 팝업 부품 (사용자 2026-12-10 09:48Z) ──
+                    const deckFromTeam = (base: RawDeckRow, team: GuideTeamConfig, title = base.title): RawDeckRow => ({
+                      ...base,
+                      title,
+                      formation: team.formation || "",
+                      pet_name: team.petName || "",
+                      slots_json: JSON.stringify(team.slots),
+                      skill_order_json: JSON.stringify(team.reservedSkills || []),
+                      teams_json: JSON.stringify([{ ...team, teamLabel: title }]),
+                    });
+                    // 저장된 목록 줄과 같은 그림 (번호 배지 포함)
+                    const presetCard = (d: RawDeckRow, tone: "gold" | "rose" | "plain" = "plain") => (
+                      <div
+                        className={`relative w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-lg border ${
+                          tone === "rose"
+                            ? "border-rose-300/70 bg-rose-400/10"
+                            : tone === "gold"
+                              ? "border-[#efcf8d] bg-[#efcf8d]/10"
+                              : "border-white/15 bg-white/[.04]"
+                        }`}
+                      >
+                        <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
+                          {presetNumberById.get(d.id) ?? "?"}번
+                        </span>
+                        {d.content_type === "공성전" ? siegePresetInner(d) : presetRowInner(presetRow(d))}
+                      </div>
+                    );
+                    const popupShell = (body: React.ReactNode, onClose: () => void, maxW = "max-w-[520px]") =>
+                      typeof document === "undefined"
+                        ? null
+                        : createPortal(
+                            <div
+                              className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4"
+                              onMouseDown={(e) => {
+                                if (e.target === e.currentTarget && !presetActBusy) onClose();
+                              }}
+                            >
+                              <div
+                                className={`w-full ${maxW} max-h-[92vh] overflow-y-auto rounded-2xl border border-[#efcf8d]/50 bg-[#141827] p-4 space-y-3 shadow-[0_10px_40px_rgba(0,0,0,.6)]`}
+                              >
+                                {body}
+                              </div>
+                            </div>,
+                            document.body
+                          );
+                    // 가운데 정렬 아니오/예 (수정 창은 취소/저장) — 세 팝업 같은 배치
+                    const centerButtons = (noLabel: string, onNo: () => void, yesLabel: string, onYes: () => void, yesDisabled = false, danger = false) => (
+                      <div className="flex justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={onNo}
+                          className="min-w-[84px] px-4 py-1.5 rounded-md text-[13px] font-bold border border-white/15 text-slate-200 hover:bg-white/10"
+                        >
+                          {noLabel}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onYes}
+                          disabled={yesDisabled || presetActBusy}
+                          className={`min-w-[84px] px-4 py-1.5 rounded-md text-[13px] font-extrabold disabled:opacity-40 ${
+                            danger ? "bg-rose-500 text-white hover:bg-rose-400" : "bg-[#efcf8d] text-[#1b1e2b]"
+                          }`}
+                        >
+                          {presetActBusy ? "…" : yesLabel}
+                        </button>
+                      </div>
+                    );
+                    // 받침 따라 을/를
+                    const eulReul = (w: string) => {
+                      const c = w.trim().charCodeAt(w.trim().length - 1);
+                      if (c >= 0xac00 && c <= 0xd7a3) return (c - 0xac00) % 28 ? "을" : "를";
+                      return "을";
+                    };
+                    const presetLabel = (d: RawDeckRow) => `프리셋 ${presetNumberById.get(d.id) ?? "?"} - ${d.title}`;
+                    const confirmPopup = () => {
+                      if (!presetConfirm) return null;
+                      const d = savedDecks.find((x) => x.id === presetConfirm.deck.id) ?? presetConfirm.deck;
+                      const close = () => setPresetConfirm(null);
+                      if (presetConfirm.kind === "delete") {
+                        return popupShell(
+                          <>
+                            <div className="pt-1.5">{presetCard(d)}</div>
+                            <p className="text-center text-[14px] font-bold text-slate-100">
+                              {presetLabel(d)}
+                              {eulReul(d.title)} 삭제하시겠습니까?
+                            </p>
+                            {centerButtons("아니오", close, "예", handleConfirmPreset, false, true)}
+                          </>,
+                          close
+                        );
+                      }
+                      const newDeck = deckFromTeam(d, presetAddTeam, presetTitleFor(d, presetAddTeam));
+                      return popupShell(
+                        <>
+                          <div className="flex items-center gap-3 pt-1">
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <div className="text-center text-[12px] font-extrabold text-[#efcf8d]">새 편성</div>
+                              {presetCard(newDeck, "gold")}
+                            </div>
+                            <span className="shrink-0 pt-6 text-3xl font-black text-[#efcf8d]">&gt;</span>
+                            <div className="min-w-0 flex-1 space-y-2 opacity-75">
+                              <div className="text-center text-[12px] font-extrabold text-slate-400">기존</div>
+                              {presetCard(d)}
+                            </div>
+                          </div>
+                          <p className="text-center text-[14px] font-bold text-slate-100">
+                            {presetLabel(d)}
+                            {eulReul(d.title)} 덮어쓰시겠습니까?
+                          </p>
+                          {centerButtons("아니오", close, "예", handleConfirmPreset)}
+                        </>,
+                        close,
+                        "max-w-[920px]"
+                      );
+                    };
+                    const editPopup = () => {
+                      if (!presetEdit) return null;
+                      const d = presetEdit.deck;
+                      const t = presetEdit.team;
+                      const max = presetMaxHeroes(d);
+                      const close = () => setPresetEdit(null);
+                      const q = presetEditQuery.trim().toLowerCase();
+                      const EXCLUDED_PETS = new Set(["믹", "에리", "더지"]);
+                      return popupShell(
+                        <>
+                          <div className="text-sm font-extrabold text-slate-100">{presetLabel(d)}</div>
+                          <div className="flex flex-col md:flex-row items-start gap-4">
+                            <div className="shrink-0" data-keep-selection>
+                              <InGameTeamCard
+                                ingameHeroBg
+                                ingameFrame
+                                team={t}
+                                maxHeroes={max}
+                                teamSize={t.slots.length <= 3 ? 3 : 5}
+                                heroes={heroes}
+                                gearSets={gearSets}
+                                pets={pets}
+                                isActive
+                                selectedSlotIdx={presetEditPetSel ? null : presetEditSel}
+                                isPetSelected={presetEditPetSel}
+                                accent="attack"
+                                onSelectSlot={(idx) => {
+                                  setPresetEditPetSel(false);
+                                  setPresetEditSel(idx);
+                                }}
+                                onRemoveSlot={(idx) =>
+                                  updatePresetEditTeam((cur) => ({
+                                    ...cur,
+                                    slots: cur.slots.map((s, i) => (i === idx ? { ...s, heroId: "" } : s)),
+                                  }))
+                                }
+                                onMoveOrSwapSlot={(from, to) => {
+                                  updatePresetEditTeam((cur) => teamWithSlotsSwapped(cur, from, to));
+                                  setPresetEditSel(null);
+                                }}
+                                onDropHero={(idx, heroId) => presetEditAssignHero(heroId, idx)}
+                                onDropPet={(petName) => updatePresetEditTeam((cur) => ({ ...cur, petName }))}
+                                onSelectPetSlot={() => {
+                                  if (presetEditPetSel && t.petName) {
+                                    updatePresetEditTeam((cur) => ({ ...cur, petName: "" }));
+                                    setPresetEditPetSel(false);
+                                    return;
+                                  }
+                                  setPresetEditPetSel(true);
+                                }}
+                                onOpenFormationModal={() => setPresetEditModal("formation")}
+                                onOpenSkillReserveModal={() => setPresetEditModal("skill")}
+                                onOpenGearEdit={presetEditToGear}
+                              />
+                            </div>
+                            {/* 영웅/펫 고르기: 칸을 고르고 누르면 그 칸에, 아니면 빈 칸에 (끌어다 놓기도 됨) */}
+                            <div className="min-w-0 flex-1 w-full space-y-2" data-keep-selection>
+                              <div className="flex items-center gap-1.5">
+                                {(["hero", "pet"] as const).map((k) => (
+                                  <button
+                                    key={k}
+                                    type="button"
+                                    onClick={() => setPresetEditPetSel(k === "pet")}
+                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                                      (k === "pet") === presetEditPetSel
+                                        ? "bg-[#efcf8d] text-[#1b1e2b] border-[#efcf8d]"
+                                        : "bg-black/25 text-slate-300 border-white/15 hover:border-white/40"
+                                    }`}
+                                  >
+                                    {k === "hero" ? "영웅" : "펫"}
+                                  </button>
+                                ))}
+                                {!presetEditPetSel && searchBox(presetEditQuery, setPresetEditQuery, "영웅 검색")}
+                              </div>
+                              <div className="flex flex-wrap content-start gap-1 h-[300px] overflow-y-auto pr-1">
+                                {presetEditPetSel
+                                  ? pets
+                                      .filter((p) => p.rarity === "전설" && !EXCLUDED_PETS.has(p.name))
+                                      .map((p) => (
+                                        <button
+                                          key={p.id}
+                                          type="button"
+                                          onClick={() => updatePresetEditTeam((cur) => ({ ...cur, petName: p.name }))}
+                                          draggable
+                                          onDragStart={(e) => {
+                                            e.dataTransfer.effectAllowed = "copy";
+                                            e.dataTransfer.setData("application/x-sim-pet", p.name);
+                                          }}
+                                          title={p.name}
+                                          className={`relative w-[56px] h-[56px] shrink-0 rounded-[7px] overflow-hidden border-[1.5px] ${
+                                            t.petName === p.name
+                                              ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
+                                              : "border-[#11141c] hover:border-[#c9b27e]"
+                                          }`}
+                                          style={{ background: `url("${heroIngameBgSrc()}") center/cover` }}
+                                        >
+                                          {p.image_path && (
+                                            <img
+                                              src={petCropSrc(p.image_path)}
+                                              alt={p.name}
+                                              className="absolute max-w-none"
+                                              style={
+                                                hasPetCrop(p.image_path)
+                                                  ? { width: "100%", height: "100%", left: 0, top: 0, objectFit: "cover" }
+                                                  : { width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }
+                                              }
+                                              draggable={false}
+                                            />
+                                          )}
+                                          <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] font-bold text-white truncate">
+                                            {p.name}
+                                          </span>
+                                        </button>
+                                      ))
+                                  : orderedHeroesForSub
+                                      .filter((h) => !q || h.name.toLowerCase().includes(q) || h.role.toLowerCase().includes(q))
+                                      .map((h) => {
+                                        const inTeam = t.slots.some((sl) => sl.heroId === h.id);
+                                        return (
+                                          <button
+                                            key={h.id}
+                                            type="button"
+                                            onClick={() => presetEditAssignHero(h.id)}
+                                            draggable
+                                            onDragStart={(e) => {
+                                              e.dataTransfer.effectAllowed = "copy";
+                                              e.dataTransfer.setData("application/x-sim-hero", h.id);
+                                            }}
+                                            title={h.name}
+                                            style={{ containerType: "inline-size" }}
+                                            className={`relative w-[56px] shrink-0 rounded-[7px] overflow-hidden border-[1.5px] ${
+                                              inTeam
+                                                ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
+                                                : "border-[#11141c] hover:border-[#c9b27e]"
+                                            }`}
+                                          >
+                                            <HeroIcon
+                                              name={h.name}
+                                              role={h.role}
+                                              rarityLabel={h.rarity_label}
+                                              img={heroPortraitSrc(heroPortraits, h.id, h.image_path)}
+                                              awakened={h.forms?.some((f) => f.form === "각성")}
+                                              nameBand
+                                              bg
+                                              rarityCode={h.rarity_code}
+                                              className="w-full"
+                                            />
+                                          </button>
+                                        );
+                                      })}
+                              </div>
+                            </div>
+                          </div>
+                          {/* 배치를 바꾸면 속공 순서도 바로 다시 계산 */}
+                          <div className="rounded-lg border border-white/12 bg-white/[.03] px-2 pb-2">
+                            {speedSkillStrip(t, `edit-${d.id}`)}
+                          </div>
+                          {centerButtons("취소", close, "저장", handleSavePresetEdit, getHeroCount(t) === 0)}
+                          {presetEditModal === "formation" && (
+                            <FormationModal
+                              currentFormation={t.formation}
+                              teamSize={t.slots.length <= 3 ? 3 : 5}
+                              onSelect={(label) => {
+                                updatePresetEditTeam((cur) => teamWithFormation(cur, label));
+                                setPresetEditModal(null);
+                              }}
+                              onClose={() => setPresetEditModal(null)}
+                            />
+                          )}
+                          {presetEditModal === "skill" && (
+                            <SkillReserveModal
+                              team={t}
+                              heroes={heroes}
+                              onChangeReserved={(next) => updatePresetEditTeam((cur) => ({ ...cur, reservedSkills: next }))}
+                              onClose={() => setPresetEditModal(null)}
+                            />
+                          )}
+                        </>,
+                        () => {
+                          if (!presetEditModal) close();
+                        },
+                        "max-w-[900px]"
+                      );
+                    };
                     if (side === "ally") {
                       const q = quickAllyQuery.trim();
                       const list = savedDecks.filter((d) => {
@@ -4077,6 +4511,8 @@ export default function SimulatorWorkspace({
                             ))}
                           </div>
                           )}
+                          {confirmPopup()}
+                          {editPopup()}
                           {/* 프리셋 추가 확인 창 (사용자 2026-12-10): 저장되면 아래 목록에 보일 모습 그대로 미리 보여 주고,
                               콘텐츠마다 완전히 같은 프리셋이 이미 있으면 번호와 함께 알려 줌 */}
                           {presetAddOpen &&
@@ -4214,7 +4650,7 @@ export default function SimulatorWorkspace({
                               </div>,
                               document.body
                             )}
-                          <div className="space-y-2.5 max-h-[260px] overflow-y-auto pr-1 pt-2">
+                          <div className="space-y-3 h-[260px] overflow-y-auto pr-1 pt-2.5">
                             {list.length === 0 && <p className="text-[11px] text-slate-400">저장된 덱이 없어요</p>}
                             {list.map((d) => {
                               const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
@@ -4223,9 +4659,39 @@ export default function SimulatorWorkspace({
                                 tgtTeam.teamLabel === `${tgtPrefix}: ${d.title}` ||
                                 tgtTeam.teamLabel.startsWith(`${tgtPrefix}: ${d.title} · `);
                               const row = presetRow(d);
+                              const overwriteOk = presetAddHeroCount > 0 && presetAddHeroCount <= presetMaxHeroes(d);
+                              const actBtn =
+                                "grid place-items-center h-[18px] rounded border bg-[#141827] transition disabled:opacity-35 disabled:cursor-not-allowed";
                               return (
+                                <div key={d.id} className="relative">
+                                {/* 수정·덮어쓰기·삭제 (사용자 2026-12-10 09:48Z) */}
+                                <span className="absolute -top-2.5 right-2 z-[1] flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => openPresetEdit(d)}
+                                    title="수정"
+                                    className={`${actBtn} w-[18px] border-white/20 text-slate-200 hover:border-[#efcf8d] hover:text-[#efcf8d]`}
+                                  >
+                                    <Pencil className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!overwriteOk}
+                                    onClick={() => setPresetConfirm({ kind: "overwrite", deck: d })}
+                                    className={`${actBtn} px-1 border-white/20 text-[9px] leading-none font-bold text-slate-200 hover:border-[#efcf8d] hover:text-[#efcf8d]`}
+                                  >
+                                    덮어쓰기
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPresetConfirm({ kind: "delete", deck: d })}
+                                    title="삭제"
+                                    className={`${actBtn} w-[18px] border-rose-400/60 text-rose-400 hover:bg-rose-500 hover:text-white`}
+                                  >
+                                    <Trash2 className="w-2.5 h-2.5" />
+                                  </button>
+                                </span>
                                 <button
-                                  key={d.id}
                                   type="button"
                                   onClick={() => handleLoadDeck(activeSide, d.id, 0)}
                                   title={`${d.title} — 눌러서 ${tgtPrefix}(선택한 편성 판)에 넣기`}
@@ -4248,6 +4714,7 @@ export default function SimulatorWorkspace({
                                     ) : undefined
                                   )}
                                 </button>
+                                </div>
                               );
                             })}
                           </div>
