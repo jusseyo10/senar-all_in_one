@@ -3438,14 +3438,7 @@ export default function SimulatorWorkspace({
           if (modePreset === "pve_siege" && side === "enemy") {
             return (
               <div key="enemy-pve-siege" className="relative z-[1] p-3 gap-3 flex flex-col rounded-xl">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-500/25 text-rose-100 border border-rose-300/40">
-                    공성전 적군 (고정 · 편집 불가)
-                  </span>
-                  <span className="text-[11px] font-semibold text-amber-200/90">
-                    {SIEGE_DAY_LABEL[siegeDay]}
-                  </span>
-                </div>
+                {/* '공성전 적군 (고정·편집 불가)' pill·요일 글씨는 뺌 (사용자 2026-12-10) */}
                 {/* 편성 화면 안에서 위·아래 가운데 (사용자 2026-12-10) */}
                 <div className="flex-1 flex flex-col justify-center">
                   <PveEnemyFormationCard
@@ -3465,7 +3458,6 @@ export default function SimulatorWorkspace({
           const compiledSide =
             side === "ally" ? compiledPair?.compiledAlly : compiledPair?.compiledEnemy;
           const maxS = side === "ally" ? allyMaxSize : enemyMaxSize;
-          const curCount = side === "ally" ? allyCount : enemyCount;
 
           // Collect available reserve heroes & pets on this team
           // (예비 영웅·펫 칸은 편성 판 아래 "대체 영웅 / 펫" 칸으로 옮김)
@@ -3475,33 +3467,7 @@ export default function SimulatorWorkspace({
               key={side}
               className="relative z-[1] p-3 gap-3 flex flex-col rounded-xl transition"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-                      side === "ally"
-                        ? "bg-sky-500/25 text-sky-100 border border-sky-300/40"
-                        : "bg-rose-500/25 text-rose-100 border border-rose-300/40"
-                    }`}
-                  >
-                    {side === "ally" ? "아군 (공격)" : "적군 (방어)"} · {curCount}/{maxS}명
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveSide(side);
-                      setWorkspaceTab("gear");
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-white/20 bg-black/25 hover:bg-white/10 text-xs font-semibold text-slate-100"
-                  >
-                    장비·세부 편집 →
-                  </button>
-                </div>
-              </div>
-
+              {/* 위 '아군 (공격)·N/M명' pill·'장비·세부 편집' 글자 버튼은 뺌 → 편집은 편성 판 안쪽 아래 아이콘 (사용자 2026-12-10) */}
               {/* 아군 카드는 오른쪽(가운데 쪽), 적군 카드는 왼쪽(가운데 쪽)에 두고 적군은 좌우 대칭 → 마주보기 (사용자 2026-12-09) */}
               <div
                 className={`flex-1 flex flex-col gap-4 items-center ${
@@ -3557,6 +3523,10 @@ export default function SimulatorWorkspace({
                     onOpenPetModal={() => setPetModalSide(side)}
                     onOpenFormationModal={() => setFormationModalSide(side)}
                     onOpenSkillReserveModal={() => setSkillModalSide(side)}
+                    onOpenGearEdit={() => {
+                      setActiveSide(side);
+                      setWorkspaceTab("gear");
+                    }}
                     onResetTeam={() =>
                       // 초기화해도 진형은 그대로 (사용자 2026-12-09 08:53Z)
                       updateSideTeam(side, (cur) => {
@@ -3571,17 +3541,8 @@ export default function SimulatorWorkspace({
                     }
                   />
                 </div>
-                  <div className="w-full rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-100">예약 스킬 순서 (최대 3개)</span>
-                        <button
-                          type="button"
-                          onClick={() => setSkillModalSide(side)}
-                          className="text-xs font-semibold text-[#efcf8d] hover:underline"
-                        >
-                          순서 변경
-                        </button>
-                      </div>
+                  <div className="w-full flex justify-center rounded-xl bg-[#141827]/70 border border-white/12 px-3 py-2 backdrop-blur-[2px]">
+                      {/* 제목·'순서 변경' 글자는 뺌, 아이콘과 > 만 (사용자 2026-12-10). 순서 변경 = 편성 판의 반짝이(예약) 버튼 */}
                       {team.reservedSkills.length > 0 ? (
                         // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명. 번호·영웅 이름은 표시 안 함 (사용자 2026-12-09 17:54Z)
                         <div className="flex flex-wrap items-center gap-1.5 min-h-12">
