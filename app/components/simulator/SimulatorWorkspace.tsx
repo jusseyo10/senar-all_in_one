@@ -608,7 +608,7 @@ export default function SimulatorWorkspace({
       } else if (e.code === "Digit4") {
         e.preventDefault();
         setWorkspaceTab("montecarlo");
-      } else if (e.code === "Tab" && (workspaceTab === "deck" || workspaceTab === "gear")) {
+      } else if (e.code === "Tab" && modePreset !== "pve_siege" && (workspaceTab === "deck" || workspaceTab === "gear")) {
         e.preventDefault();
         setActiveSide((s) => (s === "ally" ? "enemy" : "ally"));
       } else if (e.code === "KeyR") {
@@ -4406,6 +4406,9 @@ export default function SimulatorWorkspace({
         >
           {/* 도구 줄(한 줄로 압축, 사용자 2026-12-09 08:25Z): 편성 대상 · 진영 전환 · 필터 · 검색 */}
           <div className="flex flex-wrap items-center gap-1.5 px-2 pt-1.5 pb-1">
+            {/* 공성전은 적군 편성이 없어 편성 대상 pill·진영 전환 뺌 → 필터·검색이 맨 왼쪽 (사용자 2026-12-10) */}
+            {modePreset !== "pve_siege" && (
+            <>
             <span
               className={`px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
                 activeSide === "ally" ? "bg-sky-500/30 text-sky-100" : "bg-rose-500/30 text-rose-100"
@@ -4422,6 +4425,8 @@ export default function SimulatorWorkspace({
               <kbd className="px-1 rounded bg-white/15 text-slate-200 text-[9px] font-mono leading-none py-0.5">Tab</kbd>
               진영 전환
             </button>
+            </>
+            )}
             {/* 인게임 원형 버튼: A 검색(HeroInfoMain_01_Sprite_23) · 필터(UI-Kit_01_Sprite_65) */}
             {pickerTab === "hero" && (
               <button
@@ -4489,7 +4494,8 @@ export default function SimulatorWorkspace({
 
           <div className="flex items-stretch">
             {/* 왼쪽 탭: 영웅 / 펫 (인게임 보유 수 칸) */}
-            <div className="w-[78px] shrink-0 flex flex-col">
+            {/* 영웅/펫 탭 폭 30% 늘림 78→101px (사용자 2026-12-10) */}
+            <div className="w-[101px] shrink-0 flex flex-col">
               {([
                 ["hero", "영웅", `${quickAssignHeroes.length} / ${heroes.length}`],
                 ["pet", "펫", `${quickAssignPets.length}`],
