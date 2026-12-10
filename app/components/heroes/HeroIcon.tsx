@@ -145,6 +145,11 @@ export interface HeroIconProps {
   roleLift?: number;
 }
 
+/** 영웅 아이콘 뒤 인게임형 등급 배경 — 직접 그린 무늬(장비 칸 주황 무늬와 같은 것). 희귀(rc<4) = 파랑 (사용자 2026-12-10) */
+export function heroIngameBgSrc(rarityCode?: number): string {
+  return rarityCode !== undefined && rarityCode < 4 ? "/sim-ui/drawn/herobg-blue.png" : "/sim-ui/drawn/herobg-orange.png";
+}
+
 export default function HeroIcon({
   name,
   role,
@@ -160,7 +165,7 @@ export default function HeroIcon({
   roleLift = 0,
 }: HeroIconProps) {
   const bgImg = ingameBg
-    ? A + (rarityCode !== undefined && rarityCode < 4 ? "herobg-blue.webp" : "herobg-orange.webp")
+    ? heroIngameBgSrc(rarityCode)
     : null;
   const sm = pillSize === "sm";
   const sparkMode = useSparkMode();
