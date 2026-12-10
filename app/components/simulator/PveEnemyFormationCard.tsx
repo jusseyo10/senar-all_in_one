@@ -14,7 +14,7 @@ import {
 } from "@/lib/simulator/pve/siegeData";
 import { resolveSiegeEnemyVisuals } from "@/lib/simulator/pve/siege";
 import { siegeEnemySkillIcon } from "@/lib/simulator/pve/siege";
-import PveEnemyInfoModal from "./PveEnemyInfoModal";
+import PveEnemyInfoModal, { SiegeSkillCard } from "./PveEnemyInfoModal";
 import type { GlossaryDictItem } from "@/components/decks/SkillCardDisplay";
 
 interface HeroVisualRef {
@@ -55,6 +55,8 @@ export default function PveEnemyFormationCard({
   effectGlossary,
 }: PveEnemyFormationCardProps) {
   const [inspectEnemy, setInspectEnemy] = useState<SiegeEnemyDef | null>(null);
+  // 스킬 순서 아이콘을 누르면 그 스킬 설명 카드만 (사용자 2026-12-10)
+  const [inspectSkill, setInspectSkill] = useState<{ owner: SiegeEnemyDef; name: string } | null>(null);
   const heroPortraits = useHeroPortraits();
   const dayDef = useMemo(() => getSiegeDay(day), [day]);
   const roundDef = useMemo(
@@ -234,8 +236,8 @@ export default function PveEnemyFormationCard({
                     {idx > 0 && <ChevronRight className="w-4 h-4 text-amber-500 shrink-0" strokeWidth={3} />}
                     <button
                       type="button"
-                      onClick={() => owner && setInspectEnemy(owner)}
-                      title={`${idx + 1}순: ${owner?.name ?? ""} · ${name} — 눌러서 스탯·스킬 확인`}
+                      onClick={() => owner && setInspectSkill({ owner, name })}
+                      title={`${idx + 1}순: ${owner?.name ?? ""} · ${name} — 눌러서 스킬 설명`}
                       className="relative w-10 h-10 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.45)] bg-slate-800 hover:scale-105 transition shrink-0"
                     >
                       {icon ? (
@@ -263,6 +265,28 @@ export default function PveEnemyFormationCard({
       </div>
 
       {/* Magnifying Glass Modal */}
+      {inspectSkill && (() => {
+        const shown = inspectSkill.owner.mainBoss ? withSiegeBossPassive(day, inspectSkill.owner) : inspectSkill.owner;
+        const sk = shown.skills.find((x) => x.name === inspectSkill.name);
+        if (!sk) return null;
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[1px] flex items-center justify-center p-3"
+            onClick={() => setInspectSkill(null)}
+          >
+            <div className="w-[720px] max-w-[94vw]" onClick={(e) => e.stopPropagation()}>
+              <SiegeSkillCard
+                enemyKey={shown.key}
+                skill={sk}
+                iconPath={siegeEnemySkillIcon(day, shown, sk, heroes)}
+                effectGlossary={effectGlossary}
+                onClose={() => setInspectSkill(null)}
+              />
+            </div>
+          </div>
+        );
+      })()}
+
       {inspectEnemy && (() => {
         const vis = resolveSiegeEnemyVisuals(inspectEnemy, heroes);
         // 보스는 공성전 패시브(감쇄·광폭화) 줄을 더해서 보여 줌 (사용자 2026-12-10, 엔진 자료는 그대로)
