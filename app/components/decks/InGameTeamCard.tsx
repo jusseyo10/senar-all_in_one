@@ -422,6 +422,7 @@ export default function InGameTeamCard({
                 stars={s.transcendence}
                 awakened={s.form === "각성"}
                 starSize={compact ? 9 : ingameFrame ? 13 : 11}
+                cardWidth={compact ? 50 : 62}
                 nameBand={!ingameFrame}
                 roleIcon
                 square={false}
