@@ -1,11 +1,10 @@
 "use client";
 
 import React from "react";
-import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor, useUrlFlag } from "@/components/decks/DrawnDecor";
-import TranscendStars from "@/components/heroes/TranscendStars";
+import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor } from "@/components/decks/DrawnDecor";
 import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
-import HeroIcon, { heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
+import HeroIcon, { StarBand, PET_STAR_TRANSCENDENCE, heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
 import FormationIcon from "@/components/decks/FormationIcon";
 import { computeGearSubTotals, GearSetItem, PetItem } from "@/lib/growth";
 import { formationCounts, GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
@@ -15,7 +14,7 @@ function slotFormId(hero: HeroListItem, form: string): string | undefined {
   return hero.forms?.find((f) => f.form === form)?.id;
 }
 
-function calcSlotSpeed(slot: GuideHeroSlot): number {
+export function calcSlotSpeed(slot: GuideHeroSlot): number {
   if (!slot.heroId) return 0;
   const baseSpeed = 28;
   if (slot.compactSubOptions && slot.compactSubOptions.length > 0) {
@@ -209,12 +208,9 @@ export default function InGameTeamCard({
   maxHeroes?: number;
 }) {
   const drawnDecor = useDrawnDecor();
-  // 미리보기(사용자 2026-12-09 19:05Z): ?stars=board 면 편성 판 영웅 칸 아래에 인게임처럼 별 6개 줄
-  const boardStars = useUrlFlag("stars", "board") && Boolean(ingameFrame);
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
   const [petDragOver, setPetDragOver] = React.useState(false);
-  const [showSpeedOrder, setShowSpeedOrder] = React.useState(false);
   const isDraggingRef = React.useRef(false);
   // 팀 속공 말풍선 (사용자 2026-12-09 19:07Z): 속공 알약을 누르면 평타 순서 표시
   const [speedOpen, setSpeedOpen] = React.useState(false);
@@ -234,25 +230,6 @@ export default function InGameTeamCard({
 
   const heroCount = team.slots.filter((s) => Boolean(s.heroId)).length;
   const totalSpeed = team.slots.reduce((sum, s) => sum + calcSlotSpeed(s), 0);
-  const speedOrderEntries = team.slots
-    .map((s, idx) => {
-      const hero = s.heroId ? heroMap.get(s.heroId) : undefined;
-      if (!hero) return null;
-      const spd = calcSlotSpeed(s);
-      const slotNum = idx + 1;
-      const posShort = s.position === "전열" ? "전" : "후";
-      return {
-        idx,
-        slotNum,
-        slotLabel: `${posShort}${slotNum}`,
-        hero,
-        speed: spd,
-      };
-    })
-    .filter((x): x is NonNullable<typeof x> => Boolean(x))
-    .sort((a, b) => b.speed - a.speed || a.slotNum - b.slotNum);
-  const speedCounts = new Map<number, number>();
-  speedOrderEntries.forEach((e) => speedCounts.set(e.speed, (speedCounts.get(e.speed) ?? 0) + 1));
   const { front, back } = formationCounts(team.formation);
 
   const frontSlots = team.slots
@@ -279,7 +256,6 @@ export default function InGameTeamCard({
   const bodyHeight = compact ? "h-[246px]" : "h-[304px]";
   // 시뮬레이터 편성 판(ingameFrame)은 인게임처럼 정사각 (66x70 은 세로로 길어 보임, 사용자 2026-12-09 18:07Z)
   const tileSize = compact ? "w-[54px] h-[56px]" : ingameFrame ? "w-[66px] h-[66px]" : "w-[66px] h-[70px]";
-  const imgHeight = compact ? "h-[40px]" : "h-[52px]";
   const petBoxSize = compact ? "w-[50px] h-[54px]" : ingameFrame ? "w-[62px] h-[62px]" : "w-[60px] h-[64px]";
   const circleSize = compact ? "w-[44px] h-[44px]" : "w-[54px] h-[54px]";
 
@@ -430,7 +406,8 @@ export default function InGameTeamCard({
         >
           {hero ? (
             <>
-              {/* 도감과 같은 영웅 아이콘: 크롭 사진 + 반짝이 + 역할형 + 초월 pill (사용자 2026-12-09) */}
+              {/* 공용 영웅 아이콘: 크롭 사진 + 직접 그린 반짝이 + 별 줄 (초월 pill 없음, 사용자 2026-12-10).
+                  시뮬레이터 편성 판 = 별만, 덱 편성 탭 = 별 + 이름 띠 */}
               <HeroIcon
                 name={hero.name}
                 role={hero.role}
@@ -442,20 +419,17 @@ export default function InGameTeamCard({
                   hero.image_path ||
                   ""
                 }
-                transcendence={boardStars ? undefined : s.transcendence}
+                stars={s.transcendence}
                 awakened={s.form === "각성"}
+                starSize={compact ? 9 : ingameFrame ? 13 : 11}
+                nameBand={!ingameFrame}
+                roleIcon
                 square={false}
-                pillSize="sm"
-                ingameBg={ingameHeroBg}
+                small
+                bg={ingameHeroBg}
                 rarityCode={hero.rarity_code}
-                className={`w-full ${ingameFrame ? (boardStars ? "h-[calc(100%-14px)] shrink-0" : "h-full") : imgHeight}`}
+                className="w-full h-full"
               />
-              {/* 별 줄 = 이름 띠처럼 그림 아래 따로 둔 검은 띠 (그라데이션 없음, 사용자 2026-12-09 19:09Z) */}
-              {boardStars && (
-                <span className="w-full h-[14px] shrink-0 bg-black/95 flex items-center justify-center pointer-events-none">
-                  <TranscendStars transcendence={s.transcendence} awakened={s.form === "각성"} size={13} className="" />
-                </span>
-              )}
 
               {/* 시뮬레이터 편성 판(ingameFrame)은 '각' 표시·속공 숫자 없이 (사용자 2026-12-09 19:00Z). 덱 편성 탭은 그대로 */}
               {!ingameFrame && (
@@ -476,12 +450,6 @@ export default function InGameTeamCard({
                 </span>
               )}
 
-              {/* 시뮬레이터 편성 판(ingameFrame)은 이름 띠 없이 사진만 (사용자 2026-12-09 17:55Z). 덱 편성 탭은 그대로 */}
-              {!ingameFrame && (
-                <div className="w-full h-[16px] bg-black/95 px-0.5 flex items-center justify-center">
-                  <span className="text-[9px] font-black text-white truncate">{hero.name}</span>
-                </div>
-              )}
             </>
           ) : isBlocked ? (
             <IngameBlockedMark />
@@ -505,7 +473,7 @@ export default function InGameTeamCard({
               onOpenHeroInfo(idx);
             }}
             title="영웅 상세 정보 보기"
-            className={`absolute ${boardStars ? "-top-1" : "-bottom-1"} -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10`}
+            className={`absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10`}
           >
             <Search className="w-[15px] h-[15px]" />
           </button>
@@ -650,18 +618,13 @@ export default function InGameTeamCard({
           {team.teamLabel}
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowSpeedOrder((v) => !v);
-            }}
-            title="클릭하여 팀 속공 순서 보기"
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#151824] hover:bg-[#23283d] border border-[#efcf8d]/50 hover:border-[#efcf8d] text-[10px] font-black text-[#efcf8d] transition cursor-pointer"
+          <span
+            title="팀 속공 합계"
+            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#151824] border border-[#efcf8d]/40 text-[10px] font-black text-[#efcf8d]"
           >
             <Footprints className="w-2.5 h-2.5" />
             {totalSpeed}
-          </button>
+          </span>
           {!readOnly && onResetTeam && (
             <button
               type="button"
@@ -750,7 +713,7 @@ export default function InGameTeamCard({
               {matchedPet?.image_path ? (
                 <>
                   {/* 아래 선택 줄 펫 카드와 같은 크롭: 정사각 칸에서 1.3배 확대, 위쪽 기준 (사용자 2026-12-09 09:32Z) */}
-                  <div className={`relative w-full overflow-hidden ${ingameFrame ? "h-full" : "h-[calc(100%-15px)]"}`}>
+                  <div className={`relative w-full overflow-hidden ${ingameFrame ? "h-[calc(100%-14px)]" : "h-[calc(100%-27px)]"}`}>
                     <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 h-full aspect-square">
                       <img
                         src={petCropSrc(matchedPet.image_path)}
@@ -765,7 +728,9 @@ export default function InGameTeamCard({
                       />
                     </div>
                   </div>
-                  <span className="absolute top-0.5 right-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
+                  {/* 펫도 영웅과 같은 자리에 별 줄 (사용자 2026-12-10). 펫은 초월이 없어 테두리 없는 별 6개 */}
+                  <StarBand transcendence={PET_STAR_TRANSCENDENCE} size={ingameFrame ? 13 : 11} />
+                  <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
                     {team.petSkillLevel}강
                   </span>
                   {/* 시뮬레이터 편성 판은 펫 이름 띠도 뺌 (사용자 2026-12-09 17:57Z) */}
@@ -798,7 +763,7 @@ export default function InGameTeamCard({
                   onOpenPetModal?.();
                 }}
                 title="펫 스킬강화(0~3강) · 잠재능력 4슬롯 세부 설정"
-                className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
+                className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition"
               >
                 <Settings2 className="w-[15px] h-[15px]" />
               </button>
@@ -896,80 +861,6 @@ export default function InGameTeamCard({
           {readOnly ? "방어팀" : isActive ? "● 선택" : "선택"}
         </span>
       </div>
-      )}
-
-      {/* Clickable 속공 Popover: Team Speed Order (속공 내림차순 -> 진형번호 오름차순) */}
-      {showSpeedOrder && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="absolute right-0 top-9 z-50 w-[308px] sm:w-[348px] rounded-xl border border-amber-300/80 bg-slate-950/95 backdrop-blur-md p-3 shadow-2xl text-white"
-        >
-          <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/15">
-            <div className="flex items-center gap-1.5 text-xs font-black text-amber-200">
-              <Footprints className="w-3.5 h-3.5 text-amber-300" />
-              <span>팀 속공 순서 (총 {totalSpeed})</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowSpeedOrder(false)}
-              className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-          {speedOrderEntries.length === 0 ? (
-            <div className="text-xs text-slate-400 text-center py-2">배치된 영웅이 없습니다.</div>
-          ) : (
-            <div className="grid grid-cols-5 gap-1.5">
-              {speedOrderEntries.map((entry, orderIdx) => {
-                const isTied = (speedCounts.get(entry.speed) ?? 0) > 1;
-                const portraitSrc = entry.hero.image_path ?? null;
-                return (
-                  <div
-                    key={`spd-ord-${entry.idx}`}
-                    className={`flex flex-col items-center rounded-lg p-1 border ${
-                      isTied
-                        ? "bg-amber-500/15 border-amber-400/80"
-                        : "bg-slate-900/90 border-slate-700"
-                    }`}
-                  >
-                    <div className="relative w-11 h-11 rounded-md overflow-hidden border border-white/30 bg-slate-800 shrink-0">
-                      {portraitSrc ? (
-                        <img
-                          src={portraitSrc}
-                          alt={entry.hero.name}
-                          className="w-full h-full object-cover object-top"
-                          draggable={false}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[10px] font-black">
-                          {entry.hero.name.slice(0, 2)}
-                        </div>
-                      )}
-                      <span className="absolute top-0 left-0 px-1 bg-slate-950/85 text-[10px] font-black text-amber-300 leading-tight rounded-br">
-                        {orderIdx + 1}
-                      </span>
-                      <span className="absolute bottom-0 right-0 px-1 bg-indigo-700/90 text-[9px] font-extrabold text-white leading-tight rounded-tl">
-                        {entry.slotLabel}
-                      </span>
-                    </div>
-                    <span className="mt-1 w-full text-center text-[10px] font-bold text-slate-100 truncate">
-                      {entry.hero.name}
-                    </span>
-                    <span
-                      className={`text-[11px] font-black tabular-nums leading-tight ${
-                        isTied ? "text-amber-300" : "text-cyan-300"
-                      }`}
-                    >
-                      {entry.speed}
-                      {isTied ? "·동속" : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
       )}
     </div>
   );

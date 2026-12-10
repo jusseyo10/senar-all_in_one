@@ -43,7 +43,7 @@
 .enc-root .hslot.sel .ph{box-shadow:0 0 0 3px var(--blue),0 3px 10px rgba(23,38,61,.18)}
 .enc-root .ph .por{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .enc-root .glow{position:absolute;inset:0;background:radial-gradient(circle at 92% 7%,var(--g) 0%,transparent 24%);mix-blend-mode:screen;opacity:.7}
-.enc-root .spk{position:absolute;right:-1px;top:-1px;width:58%;-webkit-mask-image:radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%);mask-image:radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)}
+.enc-root .spk{position:absolute;right:-1px;top:-1px;width:58%;height:58%;pointer-events:none;-webkit-mask-image:radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%);mask-image:radial-gradient(circle at 80% 20%,#000 0%,#000 30%,transparent 62%)}
 .enc-root .role{position:absolute;left:4px;bottom:4px;width:24%}
 .enc-root .tr{position:absolute;right:5px;bottom:6px;height:22px;padding:0 8px;border-radius:11px;font-size:13px;line-height:22px;font-weight:900;letter-spacing:.3px;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 1px 3px rgba(0,0,0,.45)}
 .enc-root .tr.na{background:linear-gradient(#ffe27a,#fbcd20 55%,#e9a800);color:#4a2c00;text-shadow:0 1px 0 rgba(255,255,255,.45)}
@@ -62,6 +62,9 @@
 .enc-root #prof .hslot{cursor:default;width:120px}
 .enc-root #prof .hslot:hover .ph{transform:none;box-shadow:none}
 .enc-root #prof .role{width:22%}
+.enc-root .ph.hasst{border-radius:10px 10px 0 0}
+.enc-root .hstars{border-radius:0 0 10px 10px}
+.enc-root .spk svg{display:block}
 .enc-root #prof .tr{height:26px;line-height:26px;font-size:15px;padding:0 10px;border-radius:13px}
 .enc-root #right{flex:1;min-width:0;overflow-y:auto;display:flex;flex-direction:column;gap:14px;padding-right:4px}
 .enc-root #top{display:flex;gap:14px}
