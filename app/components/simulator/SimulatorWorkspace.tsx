@@ -1751,6 +1751,8 @@ export default function SimulatorWorkspace({
         {workspaceTab === "deck" && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
             <div className="flex flex-wrap items-center gap-2">
+              {/* 3v3 디버그 란은 PvP 에서만 (사용자 2026-12-10) */}
+              {modePreset !== "pve_siege" && (
               <button
                 type="button"
                 onClick={() => setShowDebugArena((v) => !v)}
@@ -1764,6 +1766,7 @@ export default function SimulatorWorkspace({
                 임시 3v3 디버그 란 (5개 조합 · 10매치업)
                 {showDebugArena ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
+              )}
             </div>
 
             <button
@@ -4647,7 +4650,7 @@ export default function SimulatorWorkspace({
       </div>
 
       {/* 3. Bottom: Saved Content Deck Browser & 3v3 Debug Presets */}
-      {showDebugArena && (
+      {showDebugArena && modePreset !== "pve_siege" && (
         <div className="panel-card p-4 border border-rose-200 bg-rose-50/40 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
