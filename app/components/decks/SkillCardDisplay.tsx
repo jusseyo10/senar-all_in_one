@@ -307,6 +307,12 @@ export default function SkillCardDisplay({
 
     const seenKeys = new Set(fromExcerpt.map((g) => g.key));
     const supplemented: ParsedGlossaryEntry[] = [...fromExcerpt];
+    // 부가효과 상세내용에 이미 있는 이름(예: '공성전 감쇄')은 지운 글로 사전을 찾음 → 그 안의 짧은 이름('감쇄')이 따로 잡히지 않게
+    let activeForDict = activeJoined;
+    for (const g of [...fromExcerpt].sort((a, b) => b.name.length - a.name.length)) {
+      const nm = g.name.replace(/\s*\(중첩\)\s*$/, "").replace(/^\[|\]$/g, "").trim();
+      if (nm.length >= 2) activeForDict = activeForDict.split(nm).join(" ");
+    }
 
     // Sort longest name first so '디버프 해제' matches before '버프 해제'
     const sortedDict = [...effectGlossary].sort((a, b) => b.name.length - a.name.length);
@@ -332,7 +338,7 @@ export default function SkillCardDisplay({
 
       // Boundary-safe match in active components (prevents '버프 해제' matching inside '디버프 해제')
       const matchRe = new RegExp(`(?<![가-힣])${escapeRegExp(item.name)}`);
-      if (!matchRe.test(activeJoined)) continue;
+      if (!matchRe.test(activeForDict)) continue;
 
       const resolved = resolveDetailTemplate(tpl, activeTexts, item.name);
       if (!resolved) continue;
