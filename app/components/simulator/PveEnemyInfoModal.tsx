@@ -299,39 +299,66 @@ export default function PveEnemyInfoModal({
         {selected && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute left-1/2 -translate-x-1/2 bottom-[150px] z-50 w-[720px] max-w-[94vw] max-h-[415px] overflow-y-auto rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] border-2 border-[#c7bdb1] bg-[#f8f9fb] text-slate-900"
+            className="absolute left-1/2 -translate-x-1/2 bottom-[150px] z-50 w-[720px] max-w-[94vw]"
           >
-            <button
-              type="button"
-              onClick={() => setSelectedIdx(null)}
-              title="닫기"
-              className="sticky top-2 float-right mr-2 z-10 w-6 h-6 rounded-full bg-slate-800 hover:bg-slate-700 text-white grid place-items-center"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-            <div className="p-2">
-              <SkillCardDisplay
-                skill={{
-                  id: `siege-${enemy.key}-${selectedIdx}`,
-                  slot: selected.slot,
-                  kind: SLOT_KIND[selected.slot],
-                  name: selected.name,
-                  cooldown_seconds: selected.cooldown ?? null,
-                  awakening_gauge_cost: null,
-                  icon_path: iconOf(selected),
-                  raw_excerpt: selected.text,
-                  review_status: "parsed",
-                }}
-                components={siegeTextToComponents(selected.text)}
-                effectGlossary={effectGlossary}
-                transcendence={0}
-                isEditing={false}
-                onToggleEdit={() => {}}
-                hideEditButton
-              />
-            </div>
+            <SiegeSkillCard
+              enemyKey={enemy.key}
+              skill={selected}
+              iconPath={iconOf(selected)}
+              effectGlossary={effectGlossary}
+              onClose={() => setSelectedIdx(null)}
+            />
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** 공성전 적군 스킬 설명 카드 하나 (SkillCardDisplay + 닫기). 상세 창 안 팝업·스킬 순서 아이콘 팝업에서 같이 씀 */
+export function SiegeSkillCard({
+  enemyKey,
+  skill,
+  iconPath,
+  effectGlossary = [],
+  onClose,
+}: {
+  enemyKey: string;
+  skill: SiegeEnemyDef["skills"][number];
+  iconPath: string | null;
+  effectGlossary?: GlossaryDictItem[];
+  onClose: () => void;
+}) {
+  return (
+    <div className="max-h-[415px] overflow-y-auto rounded-2xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] border-2 border-[#c7bdb1] bg-[#f8f9fb] text-slate-900">
+      <button
+        type="button"
+        onClick={onClose}
+        title="닫기"
+        className="sticky top-2 float-right mr-2 z-10 w-6 h-6 rounded-full bg-slate-800 hover:bg-slate-700 text-white grid place-items-center"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+      <div className="p-2">
+        <SkillCardDisplay
+          skill={{
+            id: `siege-${enemyKey}-${skill.slot}-${skill.name}`,
+            slot: skill.slot,
+            kind: SLOT_KIND[skill.slot],
+            name: skill.name,
+            cooldown_seconds: skill.cooldown ?? null,
+            awakening_gauge_cost: null,
+            icon_path: iconPath,
+            raw_excerpt: skill.text,
+            review_status: "parsed",
+          }}
+          components={siegeTextToComponents(skill.text)}
+          effectGlossary={effectGlossary}
+          transcendence={0}
+          isEditing={false}
+          onToggleEdit={() => {}}
+          hideEditButton
+        />
       </div>
     </div>
   );
