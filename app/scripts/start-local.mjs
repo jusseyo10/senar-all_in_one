@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { spawn, spawnSync, execFile } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, utimesSync, watch, writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -47,11 +47,46 @@ function shouldCopy(candidate) {
   );
 }
 
-function syncSource() {
-  cpSync(sourceRoot, localRoot, { recursive: true, filter: shouldCopy });
+// 바뀐 파일만 복사한다 (크기·수정 시각이 같으면 건너뜀). 예전에는 실행·파일 변경 때마다
+// app 폴더 전체(약 2,300개, 100MB 이상, 대부분 그림)를 다시 써서 3~4초가 들고,
+// 켜진 동안 파일 하나만 바뀌어도 개발 서버가 수천 개 변경 알림을 받아 느려졌다 (2026-12-10 측정).
+function syncPath(src) {
+  if (!shouldCopy(src)) return 0;
+  let st;
+  try {
+    st = statSync(src);
+  } catch {
+    return 0; // 그 사이 지워진 파일
+  }
+  const dest = path.join(localRoot, path.relative(sourceRoot, src));
+  if (st.isDirectory()) {
+    mkdirSync(dest, { recursive: true });
+    let copied = 0;
+    for (const name of readdirSync(src)) copied += syncPath(path.join(src, name));
+    return copied;
+  }
+  if (!st.isFile()) return 0;
+  try {
+    const d = statSync(dest);
+    if (d.size === st.size && Math.abs(d.mtimeMs - st.mtimeMs) < 2) return 0;
+  } catch {
+    // 아직 없는 파일
+  }
+  mkdirSync(path.dirname(dest), { recursive: true });
+  copyFileSync(src, dest);
+  utimesSync(dest, st.atime, st.mtime);
+  return 1;
 }
 
-syncSource();
+function syncSource() {
+  return syncPath(sourceRoot);
+}
+
+{
+  const started = Date.now();
+  const copied = syncSource();
+  console.log(`소스 동기화: 바뀐 파일 ${copied}개 복사 (${((Date.now() - started) / 1000).toFixed(1)}초)`);
+}
 
 const targetImageDir = path.join(localRoot, "public", "image");
 if (
@@ -160,7 +195,16 @@ if (!existsSync(seedMarker)) {
   runD1Sql("0001_seed.sql");
   writeFileSync(seedMarker, new Date().toISOString(), "utf8");
 } else {
-  runD1Sql("0000_init.sql");
+  // 0000_init.sql(테이블 만들기, IF NOT EXISTS)은 내용이 바뀌었을 때만 다시 돌린다 (매번 2초 이상 절약).
+  const initHash = createHash("sha256")
+    .update(readFileSync(path.join(localRoot, "drizzle", "0000_init.sql")))
+    .digest("hex");
+  const initMarker = path.join(dataRoot, ".init-hash");
+  const appliedInitHash = existsSync(initMarker) ? readFileSync(initMarker, "utf8").trim() : "";
+  if (appliedInitHash !== initHash) {
+    runD1Sql("0000_init.sql");
+    writeFileSync(initMarker, `${initHash}\n`, "utf8");
+  }
 }
 
 const seedMarkerV2 = path.join(dataRoot, ".seeded-v2");
@@ -353,6 +397,9 @@ const url = `http://127.0.0.1:${port}/`;
 const noBrowser = process.env.NO_OPEN_BROWSER === "1";
 
 let syncTimer;
+// 바뀐 경로만 모아 두었다가 그 경로만 복사한다 (경로를 모르면 전체를 비교해 바뀐 것만 복사).
+const pendingPaths = new Set();
+let pendingFull = false;
 const watcher = watch(sourceRoot, { recursive: true }, (_event, filename) => {
   const relative = filename?.toString() ?? "";
   const firstSegment = relative.split(/[\\/]/, 1)[0];
@@ -361,13 +408,20 @@ const watcher = watch(sourceRoot, { recursive: true }, (_event, filename) => {
     relative.endsWith("next-env.d.ts") ||
     relative.endsWith(".tsbuildinfo")
   ) return;
+  if (relative) pendingPaths.add(path.join(sourceRoot, relative));
+  else pendingFull = true;
 
   clearTimeout(syncTimer);
   syncTimer = setTimeout(() => {
+    const paths = [...pendingPaths];
+    const full = pendingFull;
+    pendingPaths.clear();
+    pendingFull = false;
     try {
-      syncSource();
-      console.log("코드 변경 사항이 로컬 앱에 반영되었습니다.");
+      const copied = full ? syncSource() : paths.reduce((n, p) => n + syncPath(p), 0);
+      if (copied > 0) console.log(`코드 변경 사항이 로컬 앱에 반영되었습니다 (${copied}개 파일).`);
     } catch (error) {
+      pendingFull = true;
       console.warn("소스 동기화 재시도 예정:", error);
     }
   }, 400);
