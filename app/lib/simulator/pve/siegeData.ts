@@ -507,6 +507,44 @@ const SUN_SHIELD: SiegeSkillDef = {
   ops: [onHitReceived(cdDownHighestAtkAlly(15))],
 };
 
+/**
+ * 공성전 보스 패시브 (사용자 2026-12-10): 모든 보스 = <자신> 공성전 감쇄 [상시] · 30턴 후 광폭화 [상시].
+ * 레이첼·델론즈·제이브는 자기 패시브가 더 있음. 이름·아이콘 = 그 영웅 6성 패시브.
+ * 감쇄·광폭화는 엔진 칸(PveUnitFlags reduction·berserk)이 이미 처리 → 여기 줄은 화면 표시용(withSiegeBossPassive)
+ */
+/** 공성전 감쇄는 이름만 같고 수치는 월화수 / 목금토 / 일 다름 (사용자 2026-12-10) → 요일 DAY_REDUCTION 값으로 적음 */
+function bossSiegePassiveLines(day: SiegeDay): string {
+  const r = DAY_REDUCTION[day].boss;
+  const parts = [
+    r.physicalPct ? `받는 물리 피해 ${r.physicalPct}% 감소` : "",
+    r.magicPct ? `받는 마법 피해 ${r.magicPct}% 감소` : "",
+    r.singlePct ? `1인 공격기 피해 ${r.singlePct}% 감소` : "",
+    r.fivePct ? `5인 공격기 피해 ${r.fivePct}% 감소` : "",
+    r.allPct ? `받는 모든 피해 ${r.allPct}% 감소` : "",
+  ].filter(Boolean);
+  return `자신\n- 공성전 감쇄 [상시] (${parts.join(" · ")})\n- 30턴 후 광폭화 [상시]`;
+}
+const BOSS_PASSIVE_NAME: Partial<Record<SiegeDay, string>> = {
+  mon: "견고한 방패",
+  tue: "포디나의 분노",
+  sat: "혹한의 심장",
+  sun: "영혼 흡수",
+};
+/** 화면 표시용 보스(패시브 줄 더함). 엔진 자료(getSiegeDay)는 그대로 — 빈 패시브를 넣으면 원문 해석으로 전투 결과가 바뀜 */
+export function withSiegeBossPassive(day: SiegeDay, unit: SiegeEnemyDef): SiegeEnemyDef {
+  const own = unit.skills.find((sk) => sk.slot === "passive");
+  if (own) {
+    const cut = own.text.indexOf("부가효과 상세내용");
+    const text =
+      cut >= 0
+        ? `${own.text.slice(0, cut).trimEnd()}\n${bossSiegePassiveLines(day)}\n${own.text.slice(cut)}`
+        : `${own.text.trimEnd()}\n${bossSiegePassiveLines(day)}`;
+    return { ...unit, skills: unit.skills.map((sk) => (sk === own ? { ...sk, text } : sk)) };
+  }
+  const name = BOSS_PASSIVE_NAME[day] ?? "공성전 보스";
+  return { ...unit, skills: [...unit.skills, { slot: "passive", name, text: `${name}\n${bossSiegePassiveLines(day)}`, ops: [] }] };
+}
+
 export function getSiegeDay(day: SiegeDay): SiegeDayDef {
   const b = BOSS[day];
   const rounds: SiegeRoundDef[] = [round1(day), round2(day), { round: 3, units: [b.unit, ...round3Minions(day)], skillPriority: b.priority }];

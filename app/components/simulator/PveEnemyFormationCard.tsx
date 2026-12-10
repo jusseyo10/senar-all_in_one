@@ -10,6 +10,7 @@ import {
   SIEGE_DAYS,
   type SiegeDay,
   type SiegeEnemyDef,
+  withSiegeBossPassive,
 } from "@/lib/simulator/pve/siegeData";
 import { resolveSiegeEnemyVisuals } from "@/lib/simulator/pve/siege";
 import { siegeEnemySkillIcon } from "@/lib/simulator/pve/siege";
@@ -280,9 +281,11 @@ export default function PveEnemyFormationCard({
       {/* Magnifying Glass Modal */}
       {inspectEnemy && (() => {
         const vis = resolveSiegeEnemyVisuals(inspectEnemy, heroes);
+        // 보스는 공성전 패시브(감쇄·광폭화) 줄을 더해서 보여 줌 (사용자 2026-12-10, 엔진 자료는 그대로)
+        const shown = inspectEnemy.mainBoss ? withSiegeBossPassive(day, inspectEnemy) : inspectEnemy;
         return (
           <PveEnemyInfoModal
-            enemy={inspectEnemy}
+            enemy={shown}
             round={selectedRound}
             dayLabel={SIEGE_DAY_LABEL[day]}
             reduction={inspectEnemy.mainBoss ? reduction.boss : reduction.minion}
@@ -290,7 +293,7 @@ export default function PveEnemyFormationCard({
             imagePath={vis.imagePath}
             skillIconBySlot={vis.skillIconBySlot}
             skillIconByName={Object.fromEntries(
-              inspectEnemy.skills.map((sk) => [sk.name, siegeEnemySkillIcon(day, inspectEnemy, sk, heroes)]),
+              shown.skills.map((sk) => [sk.name, siegeEnemySkillIcon(day, shown, sk, heroes)]),
             )}
             effectGlossary={effectGlossary}
             onClose={() => setInspectEnemy(null)}

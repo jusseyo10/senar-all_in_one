@@ -5,7 +5,7 @@ import { compileTeamSetup } from "../compiler";
 import type { GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
 import type { CompiledTeamSpec, CompiledUnitSpec, PveBattleConfig, PveUnitFlags, SimCatalog, SimHeroData } from "../simTypes";
 import { siegeSkillIconPath } from "./siegeIcons";
-import { DAY_REDUCTION, SIEGE_DAYS, getSiegeDay, type SiegeDay, type SiegeEnemyDef, type SiegeRoundDef } from "./siegeData";
+import { DAY_REDUCTION, SIEGE_DAYS, getSiegeDay, withSiegeBossPassive, type SiegeDay, type SiegeEnemyDef, type SiegeRoundDef } from "./siegeData";
 
 const FORMATION = "밸런스 진형 (전3 / 후2)"; // 진형 버프는 고정 스탯 덮어쓰기로 무시됨, 열은 적군 칸의 row
 
@@ -224,11 +224,19 @@ export function getAllSiegeEnemyHeroes(catalog: SimCatalog): SimHeroData[] {
   return out;
 }
 
-/** 3R 보스 패시브 (전투 재생 상단 보스 스킬 줄 맨 오른쪽 표시용, 사용자 2026-12-10). 공성전 자료에 패시브가 없으면 null */
-export function siegeBossPassive(day: SiegeDay, catalog?: SimCatalog | null): { name: string; iconPath: string | null } | null {
+/**
+ * 3R 보스 패시브 (전투 재생 상단 보스 스킬 줄 맨 오른쪽 표시용, 사용자 2026-12-10).
+ * 모든 보스 = 공성전 감쇄·30턴 후 광폭화 (+ 레이첼·델론즈·제이브는 자기 패시브). 이름·아이콘 = 그 영웅 6성 패시브
+ */
+export function siegeBossPassive(
+  day: SiegeDay,
+  catalog?: SimCatalog | null,
+): { name: string; iconPath: string | null; text: string } | null {
   const r3 = getSiegeDay(day).rounds.find((r) => r.round === 3);
-  const b = r3?.units.find((u) => u.mainBoss);
-  const p = b?.skills.find((sk) => sk.slot === "passive");
-  if (!b || !p) return null;
-  return { name: p.name, iconPath: catalog ? siegeEnemySkillIcon(day, b, p, catalog.heroes) : null };
+  const b0 = r3?.units.find((u) => u.mainBoss);
+  if (!b0) return null;
+  const b = withSiegeBossPassive(day, b0);
+  const p = b.skills.find((sk) => sk.slot === "passive");
+  if (!p) return null;
+  return { name: p.name, iconPath: catalog ? siegeEnemySkillIcon(day, b, p, catalog.heroes) : null, text: p.text };
 }
