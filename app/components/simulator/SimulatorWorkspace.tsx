@@ -17,6 +17,7 @@ import {
   ChevronsLeft,
   ChevronsRight,
   ChevronUp,
+  List,
   Pause,
   PawPrint,
   Pencil,
@@ -93,6 +94,22 @@ interface RawDeckRow {
   skill_order_json: string;
   teams_json?: string;
   notes?: string;
+  updated_at?: string;
+}
+
+// 프리셋 만든 순서 (사용자 2026-12-10 09:58Z: 위에서 아래로 추가 순): 새 프리셋 id 의 시각(deck_<ms>_n),
+// 없으면 마지막 저장 시각. 수정·덮어쓰기해도 id 가 그대로라 순서·번호가 안 바뀜
+function deckCreatedKey(d: RawDeckRow): number {
+  const m = /^deck_(\d{12,})/.exec(d.id);
+  if (m) return Number(m[1]);
+  const t = d.updated_at ? Date.parse(d.updated_at) : NaN;
+  return Number.isFinite(t) ? t : 0;
+}
+function sortDecksByCreated(list: RawDeckRow[]): RawDeckRow[] {
+  return list
+    .map((d, i) => ({ d, i, k: deckCreatedKey(d) }))
+    .sort((a, b) => a.k - b.k || b.i - a.i)
+    .map((x) => x.d);
 }
 
 function safeJson<T>(raw: string | undefined | null, fallback: T): T {
@@ -404,6 +421,7 @@ export default function SimulatorWorkspace({
   const [presetEditQuery, setPresetEditQuery] = useState<string>("");
   const [presetConfirm, setPresetConfirm] = useState<{ kind: "delete" | "overwrite"; deck: RawDeckRow } | null>(null);
   const [presetActBusy, setPresetActBusy] = useState<boolean>(false);
+  const [presetListOpen, setPresetListOpen] = useState<boolean>(false);
   const [quickAllyQuery, setQuickAllyQuery] = useState<string>("");
   const [quickDefQuery, setQuickDefQuery] = useState<string>("");
   const [selectedDefenseDeckId, setSelectedDefenseDeckId] = useState<string>("");
@@ -936,8 +954,7 @@ export default function SimulatorWorkspace({
   const presetNumberById = new Map<string, number>();
   {
     const counts = new Map<string, number>();
-    for (let i = savedDecks.length - 1; i >= 0; i--) {
-      const d = savedDecks[i];
+    for (const d of sortDecksByCreated(savedDecks)) {
       if (d.content_type === "길드전" && d.role_kind === "defense") continue;
       const n = (counts.get(d.content_type) ?? 0) + 1;
       counts.set(d.content_type, n);
@@ -4037,7 +4054,7 @@ export default function SimulatorWorkspace({
                       const reserved = team0.reservedSkills ?? [];
                       // 속공 순서 | 스킬 순서 가로로 나란히, 각자 칸에서 상하·좌우 가운데 (사용자 2026-12-10)
                       return (
-                        <span className="grid w-full grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)] items-stretch gap-x-2 border-t border-white/10 pt-1.5">
+                        <span className="grid w-full grid-cols-[minmax(0,3fr)_auto_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_auto_max-content] items-stretch gap-x-2 border-t border-white/10 pt-1.5">
                           <span className="flex min-w-0 flex-nowrap items-center justify-center gap-1.5" title="속공 순서">
                             {spdGroups.map((g, gi) => (
                               <React.Fragment key={`sg-${gi}`}>
@@ -4054,7 +4071,7 @@ export default function SimulatorWorkspace({
                             ))}
                           </span>
                         <span className="self-stretch w-px bg-white/15" />
-                        <span className="flex min-w-0 flex-wrap items-center justify-center gap-1" title="스킬 순서">
+                        <span className="flex min-w-0 flex-wrap xl:flex-nowrap items-center justify-center gap-1" title="스킬 순서">
                           {reserved.length === 0 ? (
                             <span className="text-[10px] font-bold text-slate-400">스킬 예약 없음</span>
                           ) : (
@@ -4465,11 +4482,110 @@ export default function SimulatorWorkspace({
                     };
                     if (side === "ally") {
                       const q = quickAllyQuery.trim();
-                      const list = savedDecks.filter((d) => {
+                      const list = sortDecksByCreated(savedDecks).filter((d) => {
                         if (d.content_type === "길드전" && d.role_kind === "defense") return false;
                         if (presetTab !== "all" && d.content_type !== presetTab) return false;
                         return !q || deckMatchesQuery(d, q);
                       });
+                      // 목록 한 줄 (옆 목록·전체 목록 창 공용): 누르면 선택한 편성 판에 넣기 + 수정·덮어쓰기·삭제
+                      const presetListItem = (d: RawDeckRow, onPicked?: () => void) => {
+                              const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
+                              const tgtPrefix = activeSide === "ally" ? "아군" : "적군";
+                              const isOn =
+                                tgtTeam.teamLabel === `${tgtPrefix}: ${d.title}` ||
+                                tgtTeam.teamLabel.startsWith(`${tgtPrefix}: ${d.title} · `);
+                              const row = presetRow(d);
+                              const overwriteOk = presetAddHeroCount > 0 && presetAddHeroCount <= presetMaxHeroes(d);
+                              const actBtn =
+                                "grid place-items-center h-[18px] rounded border bg-[#141827] transition disabled:opacity-35 disabled:cursor-not-allowed";
+                              return (
+                                <div key={d.id} className="relative">
+                                {/* 수정·덮어쓰기·삭제 (사용자 2026-12-10 09:48Z) */}
+                                <span className="absolute -top-2.5 right-2 z-[1] flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => openPresetEdit(d)}
+                                    title="수정"
+                                    className={`${actBtn} w-[18px] border-white/20 text-slate-200 hover:border-[#efcf8d] hover:text-[#efcf8d]`}
+                                  >
+                                    <Pencil className="w-2.5 h-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={!overwriteOk}
+                                    onClick={() => setPresetConfirm({ kind: "overwrite", deck: d })}
+                                    className={`${actBtn} px-1 border-white/20 text-[9px] leading-none font-bold text-slate-200 hover:border-[#efcf8d] hover:text-[#efcf8d]`}
+                                  >
+                                    덮어쓰기
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setPresetConfirm({ kind: "delete", deck: d })}
+                                    title="삭제"
+                                    className={`${actBtn} w-[18px] border-rose-400/60 text-rose-400 hover:bg-rose-500 hover:text-white`}
+                                  >
+                                    <Trash2 className="w-2.5 h-2.5" />
+                                  </button>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleLoadDeck(activeSide, d.id, 0);
+                                    onPicked?.();
+                                  }}
+                                  title={`${d.title} — 눌러서 ${tgtPrefix}(선택한 편성 판)에 넣기`}
+                                  className={`relative w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-lg border transition ${
+                                    isOn
+                                      ? "border-[#efcf8d] bg-[#efcf8d]/15"
+                                      : "border-white/10 bg-white/[.04] hover:border-[#efcf8d]/60 hover:bg-white/10"
+                                  }`}
+                                >
+                                  {/* 프리셋 번호 (같은 프리셋 알림에 쓰는 번호, 콘텐츠마다 오래된 것부터 1번) */}
+                                  <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
+                                    {presetNumberById.get(d.id) ?? "?"}번
+                                  </span>
+                                  {d.content_type === "공성전" ? siegePresetInner(d) : presetRowInner(
+                                    row,
+                                    presetTab === "all" ? (
+                                      <span className="shrink-0 px-1.5 rounded bg-white/10 text-[10px] font-bold text-slate-300">
+                                        {presetContentLabel(d.content_type)}
+                                      </span>
+                                    ) : undefined
+                                  )}
+                                </button>
+                                </div>
+                              );
+                      };
+                      // 전체 목록 창 (사용자 2026-12-10 09:59Z): 지금 콘텐츠의 모든 프리셋을 여러 열로
+                      const listPopup = () => {
+                        if (!presetListOpen) return null;
+                        const all = sortDecksByCreated(savedDecks).filter((d) => {
+                          if (d.content_type === "길드전" && d.role_kind === "defense") return false;
+                          return presetTab === "all" || d.content_type === presetTab;
+                        });
+                        const close = () => setPresetListOpen(false);
+                        return popupShell(
+                          <>
+                            <div className="flex items-center gap-2">
+                              <span className="text-sm font-extrabold text-slate-100">
+                                덱 프리셋 · {presetTab === "all" ? "전체" : presetContentLabel(presetTab)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={close}
+                                className="ml-auto grid place-items-center w-7 h-7 rounded-md border border-white/15 text-slate-300 hover:bg-white/10"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-x-3 gap-y-4 pt-2">
+                              {all.map((d) => presetListItem(d, close))}
+                            </div>
+                          </>,
+                          close,
+                          "max-w-[1400px]"
+                        );
+                      };
                       return (
                         <div className={boxCls}>
                           {/* 머리줄 한 줄: 덱 프리셋 · 검색창 · (공성전 아니면 적용 배지) · 추가 (사용자 2026-12-10) */}
@@ -4487,6 +4603,14 @@ export default function SimulatorWorkspace({
                               </span>
                             )}
                             {/* '+추가' 버튼은 편성 판 아래 '프리셋 추가'로 옮김 (사용자 2026-12-10) */}
+                            <button
+                              type="button"
+                              onClick={() => setPresetListOpen(true)}
+                              className="ml-auto inline-flex shrink-0 items-center gap-1 px-2 py-0.5 rounded-md border border-white/15 text-[11px] font-bold text-slate-200 hover:border-[#efcf8d]/70 hover:text-[#efcf8d]"
+                            >
+                              <List className="w-3.5 h-3.5" />
+                              목록
+                            </button>
                           </div>
                           {(presetModeContents ? presetModeContents.length > 1 : true) && (
                           <div className="flex flex-wrap items-center gap-1">
@@ -4511,6 +4635,7 @@ export default function SimulatorWorkspace({
                             ))}
                           </div>
                           )}
+                          {listPopup()}
                           {confirmPopup()}
                           {editPopup()}
                           {/* 프리셋 추가 확인 창 (사용자 2026-12-10): 저장되면 아래 목록에 보일 모습 그대로 미리 보여 주고,
@@ -4650,73 +4775,9 @@ export default function SimulatorWorkspace({
                               </div>,
                               document.body
                             )}
-                          <div className="space-y-3 h-[260px] overflow-y-auto pr-1 pt-2.5">
+                          <div className="space-y-3 h-[260px] overflow-y-auto [scrollbar-gutter:stable] pr-1 pt-2.5">
                             {list.length === 0 && <p className="text-[11px] text-slate-400">저장된 덱이 없어요</p>}
-                            {list.map((d) => {
-                              const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
-                              const tgtPrefix = activeSide === "ally" ? "아군" : "적군";
-                              const isOn =
-                                tgtTeam.teamLabel === `${tgtPrefix}: ${d.title}` ||
-                                tgtTeam.teamLabel.startsWith(`${tgtPrefix}: ${d.title} · `);
-                              const row = presetRow(d);
-                              const overwriteOk = presetAddHeroCount > 0 && presetAddHeroCount <= presetMaxHeroes(d);
-                              const actBtn =
-                                "grid place-items-center h-[18px] rounded border bg-[#141827] transition disabled:opacity-35 disabled:cursor-not-allowed";
-                              return (
-                                <div key={d.id} className="relative">
-                                {/* 수정·덮어쓰기·삭제 (사용자 2026-12-10 09:48Z) */}
-                                <span className="absolute -top-2.5 right-2 z-[1] flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => openPresetEdit(d)}
-                                    title="수정"
-                                    className={`${actBtn} w-[18px] border-white/20 text-slate-200 hover:border-[#efcf8d] hover:text-[#efcf8d]`}
-                                  >
-                                    <Pencil className="w-2.5 h-2.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={!overwriteOk}
-                                    onClick={() => setPresetConfirm({ kind: "overwrite", deck: d })}
-                                    className={`${actBtn} px-1 border-white/20 text-[9px] leading-none font-bold text-slate-200 hover:border-[#efcf8d] hover:text-[#efcf8d]`}
-                                  >
-                                    덮어쓰기
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setPresetConfirm({ kind: "delete", deck: d })}
-                                    title="삭제"
-                                    className={`${actBtn} w-[18px] border-rose-400/60 text-rose-400 hover:bg-rose-500 hover:text-white`}
-                                  >
-                                    <Trash2 className="w-2.5 h-2.5" />
-                                  </button>
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => handleLoadDeck(activeSide, d.id, 0)}
-                                  title={`${d.title} — 눌러서 ${tgtPrefix}(선택한 편성 판)에 넣기`}
-                                  className={`relative w-full text-left flex items-center gap-2.5 px-2 py-2 rounded-lg border transition ${
-                                    isOn
-                                      ? "border-[#efcf8d] bg-[#efcf8d]/15"
-                                      : "border-white/10 bg-white/[.04] hover:border-[#efcf8d]/60 hover:bg-white/10"
-                                  }`}
-                                >
-                                  {/* 프리셋 번호 (같은 프리셋 알림에 쓰는 번호, 콘텐츠마다 오래된 것부터 1번) */}
-                                  <span className="absolute -top-2 left-2 px-1 rounded bg-[#141827] border border-white/15 text-[9px] font-bold tabular-nums text-slate-300">
-                                    {presetNumberById.get(d.id) ?? "?"}번
-                                  </span>
-                                  {d.content_type === "공성전" ? siegePresetInner(d) : presetRowInner(
-                                    row,
-                                    presetTab === "all" ? (
-                                      <span className="shrink-0 px-1.5 rounded bg-white/10 text-[10px] font-bold text-slate-300">
-                                        {presetContentLabel(d.content_type)}
-                                      </span>
-                                    ) : undefined
-                                  )}
-                                </button>
-                                </div>
-                              );
-                            })}
+                            {list.map((d) => presetListItem(d))}
                           </div>
                         </div>
                       );
