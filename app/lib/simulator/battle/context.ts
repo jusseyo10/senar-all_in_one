@@ -113,6 +113,8 @@ export interface BattleContext {
     captureSnapshots?: boolean;
     /** PvE(공성전) 설정. 없으면 PVP 그대로 */
     pve?: PveBattleConfig;
+    /** true 면 수동모드: 예약 스킬을 무시 (PvP는 양 진영 수동, PvE는 아군만 수동) */
+    manualMode?: boolean;
   };
   dictList: { name: string; detail_template?: string | null; sub_ops_json?: string | null; }[];
   bigTeam: boolean;
@@ -123,8 +125,8 @@ export interface BattleContext {
   snapshotDispelRules: { [x: string]: string; };
   units: UnitState[];
   pendingReserved: Record<SimSide, string[]>;
-  /** 실시간 수동 조작 모드: 다음 아군 스킬 차례에 강제 실행할 스킬 ID 또는 'skip' */
-  manualSkillChoice?: { skillId: string } | "skip" | null;
+  /** 실시간 수동 조작 모드: 현재 스킬 차례(아군 또는 PvP 적군)에 강제 실행할 스킬 ID 또는 'skip' */
+  manualSkillChoice?: { side: SimSide; choice: { skillId: string } | "skip" } | null;
   logs: BattleEventLog[];
   mechCache: Map<string, Record<string, number>>;
   mp: (effect: string, slot: string, def: number) => number;

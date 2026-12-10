@@ -12,16 +12,17 @@ export function installTurn(ctx: BattleContext): void {
   ctx.pickSkillForSide = (side: SimSide): { caster: UnitState; skill: CompiledSkillSpec } | null => {
     ctx.syncTransforms();
 
-    // 0. 실시간 수동 조작 모드 (아군 스킬 차례 직접 클릭)
-    if (side === "ally" && ctx.manualSkillChoice) {
-      const choice = ctx.manualSkillChoice;
+    // 0. 실시간 수동 조작 모드 (아군 또는 PvP 적군 스킬 차례 직접 클릭)
+    if (ctx.manualSkillChoice && ctx.manualSkillChoice.side === side) {
+      const choice = ctx.manualSkillChoice.choice;
       ctx.manualSkillChoice = null;
       if (choice === "skip") {
-        ctx.pushLog("reserve_cancel", "아군 스킬 차례 넘김 (수동)", "사용자가 아군 스킬 차례를 건너뛰었습니다.");
+        const sideLabel = side === "ally" ? "아군" : "적군";
+        ctx.pushLog("reserve_cancel", `${sideLabel} 스킬 차례 넘김 (수동)`, `사용자가 ${sideLabel} 스킬 차례를 건너뛰었습니다.`);
         return null;
       }
       for (const u of ctx.units) {
-        if (u.spec.side !== "ally" || !u.alive || isUnitCrowdControlled(u)) continue;
+        if (u.spec.side !== side || !u.alive || isUnitCrowdControlled(u)) continue;
         const found =
           u.spec.awakeningSkill?.skillId === choice.skillId
             ? u.spec.awakeningSkill
