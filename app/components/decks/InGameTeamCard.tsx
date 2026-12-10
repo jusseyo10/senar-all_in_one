@@ -422,7 +422,6 @@ export default function InGameTeamCard({
                 stars={s.transcendence}
                 awakened={s.form === "각성"}
                 starSize={compact ? 9 : ingameFrame ? 13 : 11}
-                cardWidth={compact ? 50 : 62}
                 nameBand={!ingameFrame}
                 roleIcon
                 square={false}
@@ -683,7 +682,7 @@ export default function InGameTeamCard({
                 onSelectTeam?.();
                 if (!readOnly) onSelectPetSlot?.();
               }}
-              style={ingameFrame ? { borderRadius: INGAME_TILE_RADIUS } : undefined}
+              style={{ containerType: "inline-size", ...(ingameFrame ? { borderRadius: INGAME_TILE_RADIUS } : {}) }}
               className={`relative ${petBoxSize} ${ingameFrame ? "" : "rounded-xl"} ${ingameFrame && matchedPet ? "border-0" : "border-2"} overflow-hidden flex flex-col items-center justify-center text-center transition ${
                 isActive && isPetSelected && ingameFrame
                   ? matchedPet
@@ -714,7 +713,7 @@ export default function InGameTeamCard({
               {matchedPet?.image_path ? (
                 <>
                   {/* 아래 선택 줄 펫 카드와 같은 크롭: 정사각 칸에서 1.3배 확대, 위쪽 기준 (사용자 2026-12-09 09:32Z) */}
-                  <div className={`relative w-full overflow-hidden ${ingameFrame ? "h-[calc(100%-14px)]" : "h-[calc(100%-27px)]"}`}>
+                  <div className="relative w-full overflow-hidden flex-1 min-h-0">
                     <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 h-full aspect-square">
                       <img
                         src={petCropSrc(matchedPet.image_path)}
@@ -730,7 +729,7 @@ export default function InGameTeamCard({
                     </div>
                   </div>
                   {/* 펫도 영웅과 같은 자리에 별 줄 (사용자 2026-12-10). 펫은 초월이 없어 테두리 없는 별 6개 */}
-                  <StarBand transcendence={PET_STAR_TRANSCENDENCE} size={ingameFrame ? 13 : 11} />
+                  <StarBand transcendence={PET_STAR_TRANSCENDENCE} />
                   <span className="absolute top-0.5 left-0.5 px-1 rounded bg-black/80 text-[8px] font-black text-emerald-300">
                     {team.petSkillLevel}강
                   </span>
