@@ -249,29 +249,33 @@ export default function HeroIcon({
 }
 
 /**
- * 인게임 영웅·펫 목록 카드 비율 (2026-12-10 인게임 캡처 실측, 카드 폭 W = 58.5px·세로 79px 기준).
+ * 인게임 영웅·펫 목록 카드 비율 (2026-12-10 인게임 129% 확대 캡처 재실측, 쥬리 카드 폭 W = 132px 기준).
  * - 별 간격은 예전 목업 그대로 = 별 크기의 0.72 (서로 살짝 겹침, 사용자 08:32Z). 간격을 벌려 폭을 채우지 않음
- * - 별 6개 = 카드 가로에 꽉: 인게임 별 중심 간격 9.2px = 0.72 × 별 12.8px → 별 크기 = W / (1 + 5×0.72) = W / 4.6 (인게임 별:카드 비율과 같음 → 카드 크기는 그대로)
- * - 이름 띠 = 별 사이 틈에서 검정이 시작되는 줄(126.5px)부터 → 0.265W, 사진 = 1.085W (카드 세로 1.35W)
- * - 별 그림 아래 끝 = 카드 아래에서 0.203W → 별이 띠 위로 보이는 높이의 약 1/4 걸침
- * - 이름 글씨 = 글자 높이 8px(0.137W) → 크기 ≈ 0.155W, 별 아래쪽 띠 가운데
+ * - 별 줄 폭 = 0.92W (인게임 별 줄 = 카드 폭의 약 0.89~0.93, 좌우 여백 약 0.04W) → 별 크기 = 0.92W / (1 + 5×0.72)
+ * - 이름 띠 위 끝 = 별 가운데 (사용자 08:43Z). 카드 위 ~ 별 가운데 = 0.97W(사진), 별 가운데 ~ 카드 아래 = 0.29W(띠)
+ *   → 카드 세로 1.26W (예전 1.35W 보다 살짝 짧게)
+ * - 이름 글씨 가운데 = 띠 위 끝에서 0.165W 아래, 글씨 크기 ≈ 0.155W
  */
 export function listCardMetrics(w: number) {
-  const starSize = w / 4.6;
-  const bandH = Math.round(w * 0.265);
-  const starBottom = w * 0.203;
+  const starSize = (w * 0.92) / 4.6;
+  const bandH = Math.round(w * 0.29);
+  // 별 그림의 보이는 부분 = 위 6/46 ~ 아래 42/46 → 보이는 가운데는 그림 위에서 24/46
+  const starBottom = bandH - starSize * (22 / 46);
+  const fontSize = Math.round(w * 0.155 * 10) / 10;
+  const lineH = Math.round(fontSize * 1.35);
   return {
-    photoH: Math.round(w * 1.085),
+    photoH: Math.round(w * 0.97),
     bandH,
     starSize,
     starPitch: starSize * 0.72,
     starBottom,
-    /** 이름 글씨 줄: 띠 안에서 별 그림 아래 끝 밑 */
-    namePadTop: Math.max(0, Math.round(bandH - starBottom) - 1),
-    fontSize: Math.round(w * 0.155 * 10) / 10,
+    /** 이름 글씨 줄: 글씨 가운데가 띠 위 끝에서 0.165W 아래 */
+    namePadTop: Math.max(0, Math.round(w * 0.165 - lineH / 2)),
+    lineH,
+    fontSize,
     radius: Math.round(w * 0.1),
     /** 속성 아이콘을 별 위로 올릴 높이 (사진 아래 기준, 별이 띠 위로 나온 만큼) */
-    roleLift: Math.max(0, Math.round(starBottom + starSize * (42 / 46) - bandH)) + 1,
+    roleLift: Math.round(starSize * (18 / 46)) + 1,
   };
 }
 
@@ -331,13 +335,13 @@ export function HeroPhoto({
         <>
           <div
             className="absolute inset-0 pointer-events-none"
-            style={{ background: `radial-gradient(circle at 92% 7%,${SPARK_GLOW[tone]} 0%,transparent 24%)`, mixBlendMode: "screen", opacity: 0.7 }}
+            style={{ background: `radial-gradient(circle at 92% 7%,${SPARK_GLOW[tone]} 0%,transparent 29%)`, mixBlendMode: "screen", opacity: 0.7 }}
           />
           {sparkMode === "drawn" ? (
             <DrawnHeroSparkle
               tone={tone}
               className="absolute pointer-events-none"
-              style={{ right: -1, top: -1, width: "58%", height: "58%", WebkitMaskImage: SPARK_MASK, maskImage: SPARK_MASK }}
+              style={{ right: -1, top: -1, width: "70%", height: "70%", WebkitMaskImage: SPARK_MASK, maskImage: SPARK_MASK }}
             />
           ) : (
             <img
@@ -345,7 +349,7 @@ export function HeroPhoto({
               alt=""
               draggable={false}
               className="absolute pointer-events-none"
-              style={{ right: -1, top: -1, width: "58%", WebkitMaskImage: SPARK_MASK, maskImage: SPARK_MASK }}
+              style={{ right: -1, top: -1, width: "70%", WebkitMaskImage: SPARK_MASK, maskImage: SPARK_MASK }}
             />
           )}
         </>
@@ -373,7 +377,7 @@ export function NameBand({ text, className, cardWidth }: { text: string; classNa
   return (
     <div
       className={`w-full shrink-0 bg-black/95 text-center font-black text-white truncate px-0.5 ${m ? "" : "text-[10px]"} ${className ?? ""}`}
-      style={m ? { height: m.bandH, paddingTop: m.namePadTop, lineHeight: `${m.bandH - m.namePadTop}px`, fontSize: m.fontSize } : { lineHeight: "15px" }}
+      style={m ? { height: m.bandH, paddingTop: m.namePadTop, lineHeight: `${m.lineH}px`, fontSize: m.fontSize } : { lineHeight: "15px" }}
     >
       {text}
     </div>
