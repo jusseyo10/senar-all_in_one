@@ -1000,6 +1000,7 @@ export default function SimulatorWorkspace({
       const summary = await runMonteCarloBatch({
         allyTeam: compiledPair.compiledAlly,
         enemyTeam: compiledPair.compiledEnemy,
+        pve: compiledPair.pve,
         runs,
         baseSeed: freshBaseSeed,
         chunkSize: 25,
@@ -1573,8 +1574,90 @@ export default function SimulatorWorkspace({
               )}
             </div>
           )}
-          {workspaceTab === "montecarlo" && mcSummary && (
+          {workspaceTab === "montecarlo" && mcSummary && (() => {
+            const pve = mcSummary.pveSummary;
+            const displayMetrics = pve
+              ? mcSummary.heroMetrics.filter((m) => m.side === "ally")
+              : mcSummary.heroMetrics;
+            const totalAllyAvgDmg = Math.max(
+              1,
+              mcSummary.heroMetrics
+                .filter((m) => m.side === "ally")
+                .reduce((s, m) => s + m.avgDamage, 0),
+            );
+            const totalEnemyAvgDmg = Math.max(
+              1,
+              mcSummary.heroMetrics
+                .filter((m) => m.side === "enemy")
+                .reduce((s, m) => s + m.avgDamage, 0),
+            );
+            return (
             <div className="space-y-5">
+              {pve ? (
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                  <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
+                    <div className="text-xs font-semibold text-indigo-700">평균 점수 ({mcSummary.runs}회)</div>
+                    <div className="text-2xl font-black text-indigo-950 mt-1 tabular-nums">
+                      {Math.round(pve.avgScore).toLocaleString()}
+                    </div>
+                    <div className="text-xs text-indigo-600 mt-1">
+                      평균 도달 {pve.avgRoundReached}R
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col justify-between">
+                    <div>
+                      <div className="text-xs font-semibold text-amber-800">최고 점수</div>
+                      <div className="text-2xl font-black text-amber-950 mt-1 tabular-nums">
+                        {Math.round(pve.maxScore).toLocaleString()}
+                      </div>
+                    </div>
+                    {pve.maxScoreSeed !== null && (
+                      <button
+                        type="button"
+                        onClick={() => handleRunSingleBattle(pve.maxScoreSeed!)}
+                        className="mt-2 self-start px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        최고 리플레이 (#{pve.maxScoreSeed})
+                      </button>
+                    )}
+                  </div>
+                  <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 flex flex-col justify-between">
+                    <div>
+                      <div className="text-xs font-semibold text-rose-800">최저 점수</div>
+                      <div className="text-2xl font-black text-rose-950 mt-1 tabular-nums">
+                        {Math.round(pve.minScore).toLocaleString()}
+                      </div>
+                    </div>
+                    {pve.minScoreSeed !== null && (
+                      <button
+                        type="button"
+                        onClick={() => handleRunSingleBattle(pve.minScoreSeed!)}
+                        className="mt-2 self-start px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        최저 리플레이 (#{pve.minScoreSeed})
+                      </button>
+                    )}
+                  </div>
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-xs font-semibold text-slate-600">평균 턴수 / 시간</div>
+                    <div className="text-2xl font-black text-slate-900 mt-1 tabular-nums">
+                      {mcSummary.avgTurns}턴
+                    </div>
+                    <div className="text-xs text-slate-500 mt-1">
+                      평균 {mcSummary.avgDurationSec}초
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <div className="text-xs font-semibold text-emerald-800">평균 처치</div>
+                    <div className="text-2xl font-black text-emerald-950 mt-1 tabular-nums">
+                      {pve.avgKills.toFixed(2)}마리
+                    </div>
+                    <div className="text-xs text-emerald-700 mt-1">
+                      전 라운드 합산 ({mcSummary.runs}회)
+                    </div>
+                  </div>
+                </div>
+              ) : (
               <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
                 <div className="p-4 rounded-xl bg-indigo-50 border border-indigo-200">
                   <div className="text-xs font-semibold text-indigo-700">아군 종합 승률</div>
@@ -1636,6 +1719,7 @@ export default function SimulatorWorkspace({
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Hero Contribution Table */}
               <div className="overflow-x-auto">
@@ -1644,13 +1728,17 @@ export default function SimulatorWorkspace({
                     <tr className="border-b border-slate-200 text-slate-500 bg-slate-50">
                       <th className="py-2.5 px-3 font-bold">진영 / 영웅</th>
                       <th className="py-2.5 px-3 font-bold text-right">평균 가한 피해</th>
+                      <th className="py-2.5 px-3 font-bold text-right">딜 비중</th>
                       <th className="py-2.5 px-3 font-bold text-right">평균 회복량</th>
                       <th className="py-2.5 px-3 font-bold text-right">생존률</th>
                       <th className="py-2.5 px-3 font-bold text-right">평균 처치</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {mcSummary.heroMetrics.map((m) => (
+                    {displayMetrics.map((m) => {
+                      const denom = m.side === "ally" ? totalAllyAvgDmg : totalEnemyAvgDmg;
+                      const dmgSharePct = (m.avgDamage / denom) * 100;
+                      return (
                       <tr key={m.unitId} className="border-b border-slate-100 hover:bg-slate-50/80">
                         <td className="py-2.5 px-3 flex items-center gap-2.5">
                           <span
@@ -1668,10 +1756,13 @@ export default function SimulatorWorkspace({
                           <span className="font-bold text-slate-800">{m.name}</span>
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-800">
-                          {m.avgDamage.toLocaleString()}
+                          {Math.round(m.avgDamage).toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-indigo-700">
+                          {dmgSharePct.toFixed(1)}%
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-semibold text-emerald-700">
-                          {m.avgHealing.toLocaleString()}
+                          {Math.round(m.avgHealing).toLocaleString()}
                         </td>
                         <td className="py-2.5 px-3 text-right font-bold text-slate-800">
                           {m.survivalRate}%
@@ -1680,12 +1771,14 @@ export default function SimulatorWorkspace({
                           {m.avgKills}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* VIEW B: Step-by-Step Replay Timeline & Battlefield Board Inspector */}
           {workspaceTab === "replay" && !battleResult && (
@@ -1750,6 +1843,31 @@ export default function SimulatorWorkspace({
                             ))}
                           </div>
                         </div>
+                        {(() => {
+                          const allyStats = battleResult.unitStats
+                            .filter((u) => u.side === "ally")
+                            .sort((a, b) => b.damageDealt - a.damageDealt);
+                          const totalDmg = Math.max(1, pr.totalDamage);
+                          if (allyStats.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/10 text-[11px] tabular-nums">
+                              <span className="text-slate-400 font-bold mr-1">영웅별 딜량:</span>
+                              {allyStats.map((u) => {
+                                const share = (u.damageDealt / totalDmg) * 100;
+                                return (
+                                  <span
+                                    key={u.unitId}
+                                    className="px-2 py-0.5 rounded bg-white/10 border border-white/15 text-slate-100"
+                                  >
+                                    <strong className="text-amber-200">{u.name}</strong>{" "}
+                                    {Math.round(u.damageDealt).toLocaleString()}{" "}
+                                    <span className="text-cyan-300 font-bold">({share.toFixed(1)}%)</span>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          );
+                        })()}
                         {missedGuideLogs.length > 0 && (
                           <div className="rounded-lg bg-amber-950/80 border border-amber-400/40 px-3 py-1.5 text-[11px] text-amber-100 space-y-1">
                             <div className="font-extrabold text-amber-300">
