@@ -66,7 +66,7 @@ import { buildSiegeBattle } from "@/lib/simulator/pve/siege";
 import { SIEGE_DAY_LABEL, type SiegeDay } from "@/lib/simulator/pve/siegeData";
 import { runMonteCarloBatch } from "@/lib/simulator/monteCarlo";
 import { compareHeroes } from "@/components/encyclopedia/heroReleaseDates";
-import { getAllSiegeEnemyHeroes } from "@/lib/simulator/pve/siege";
+import { getAllSiegeEnemyHeroes, siegeBossPassive } from "@/lib/simulator/pve/siege";
 import {
   BattleEventLog,
   BattleResult,
@@ -2058,6 +2058,7 @@ export default function SimulatorWorkspace({
                       />
                     }
                     isSiege={isSiegeBattle}
+                    siegeBossPassive={isSiegeBattle ? siegeBossPassive(siegeDay, simCatalog) : null}
                     siegeRound={siegeRound}
                     siegeMaxTurns={70}
                     siegeScore={siegeScore}
@@ -3231,6 +3232,7 @@ export default function SimulatorWorkspace({
                   selectedRound={siegePreviewRound}
                   onSelectRound={setSiegePreviewRound}
                   heroes={heroes}
+                  effectGlossary={simCatalog?.effects ?? []}
                 />
               </div>
             );
