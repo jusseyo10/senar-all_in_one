@@ -135,7 +135,7 @@ function hydrateDeckFirstTeam(d: RawDeckRow): GuideTeamConfig {
 // 여러 콘텐츠에 넣으면 콘텐츠별로 복사본이 따로 생겨, 한쪽을 고쳐도 다른 쪽은 그대로.
 type PresetContent = "길드전" | "결투장" | "총력전" | "공성전";
 // 공성전 편성 화면: 아군 편성 판(예약 스킬 포함)과 적군 3라운드 판의 전체 높이를 비슷하게 (사용자 2026-12-10)
-const SIEGE_ALLY_ZOOM = 0.95;
+const SIEGE_ALLY_ZOOM = 1;
 const SIEGE_ENEMY_ZOOM = 1.03;
 
 const PRESET_CONTENTS: { id: PresetContent; label: string; maxHeroes: number }[] = [
