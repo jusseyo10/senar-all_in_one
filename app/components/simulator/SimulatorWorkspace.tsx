@@ -4175,31 +4175,26 @@ export default function SimulatorWorkspace({
                                             </span>
                                             {contentType === "공성전" ? siegePresetInner(preview) : presetRowInner(presetRow(preview))}
                                           </div>
-                                          {dup && (
-                                            <p className="text-[12px] font-bold text-rose-200">
-                                              이미 존재하는 프리셋입니다. ({presetContentLabel(c!)} {dup.no}번
-                                              {dup.deck.title ? ` · ${dup.deck.title}` : ""})
-                                            </p>
-                                          )}
                                         </div>
                                       );
                                     })}
                                   </div>
-                                  <p className="text-[10px] text-slate-400 leading-snug">
-                                    이름·메모만 빼고 영웅·자리·진형·펫·스킬 순서·장비·전용 장비·장신구 옵션까지 전부 같으면 같은 프리셋으로 봐요.
-                                    {presetAddTargets.length > 1 && " 여러 개 고르면 콘텐츠마다 따로 저장돼요(한쪽을 고쳐도 다른 쪽은 그대로)."}
-                                    {presetAddTargets.includes("길드전") &&
-                                      activeSide === "ally" &&
-                                      selectedDefenseDeckId &&
-                                      " 길드전 공격은 지금 고른 방어덱의 카운터로 연결돼요."}
-                                    {presetAddTargets.includes("공성전") && ` 공성전은 ${SIEGE_DAY_LABEL[siegeDay]} 덱으로 저장돼요.`}
-                                  </p>
                                   {presetAddMsg && <p className="text-[11px] text-rose-300">{presetAddMsg}</p>}
                                   <div className="flex items-center justify-between gap-2 border-t border-white/10 pt-3">
-                                    <span className="text-[13px] font-bold text-slate-100">
-                                      {presetAddTargets.length > 0 && presetAddSaveTargets.length === 0
-                                        ? "이미 존재하는 프리셋입니다."
-                                        : "프리셋으로 추가하시겠습니까?"}
+                                    {/* 같은 프리셋 알림은 버튼 왼쪽 이 자리에만 (사용자 2026-12-10 09:28Z) */}
+                                    <span className="min-w-0 space-y-0.5">
+                                      {presetAddTargets.map((c) => {
+                                        const dup = presetAddDupes.get(c);
+                                        return dup ? (
+                                          <span key={c} className="block text-[13px] font-bold text-rose-200">
+                                            이미 존재하는 프리셋입니다. ({presetContentLabel(c)} {dup.no}번
+                                            {dup.deck.title ? ` · ${dup.deck.title}` : ""})
+                                          </span>
+                                        ) : null;
+                                      })}
+                                      {(presetAddTargets.length === 0 || presetAddSaveTargets.length > 0) && (
+                                        <span className="block text-[13px] font-bold text-slate-100">프리셋으로 추가하시겠습니까?</span>
+                                      )}
                                     </span>
                                     <span className="flex shrink-0 gap-1.5">
                                       <button
