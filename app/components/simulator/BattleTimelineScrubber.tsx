@@ -778,16 +778,16 @@ export function HeroSkillBarOverlay({
     const reservedList = side === "ally" ? allyReserved : enemyReserved;
     const isManualSide = pendingSide === side;
     const portraitCls = isDensePvp
-      ? "w-11 h-11 lg:w-12 lg:h-12"
+      ? "w-[50px] h-[50px] lg:w-[58px] lg:h-[58px]"
       : isCompactPvp
-        ? "w-14 h-14 lg:w-16 lg:h-16"
+        ? "w-[58px] h-[58px] lg:w-[68px] lg:h-[68px]"
         : "w-16 h-16 lg:w-[72px] lg:h-[72px]";
     const skillCls = isDensePvp
-      ? "w-7 h-7 lg:w-8 lg:h-8"
+      ? "w-8 h-8 lg:w-9 lg:h-9"
       : isCompactPvp
-        ? "w-9 h-9 lg:w-10 lg:h-10"
+        ? "w-9 h-9 lg:w-[42px] lg:h-[42px]"
         : "w-11 h-11 lg:w-12 lg:h-12";
-    const cdTextCls = isDensePvp ? "text-xs" : isCompactPvp ? "text-sm" : "text-base lg:text-lg";
+    const cdTextCls = isDensePvp ? "text-sm" : isCompactPvp ? "text-base" : "text-base lg:text-lg";
 
     return (
       <div
@@ -966,8 +966,8 @@ export function HeroSkillBarOverlay({
 
       {isPvp ? (
         <div
-          className={`grid grid-cols-[1fr_auto_1fr] items-end gap-2 ${
-            isCompactPvp ? "max-w-[840px] mx-auto" : "w-full"
+          className={`grid grid-cols-[1fr_auto_1fr] items-end gap-2.5 ${
+            isCompactPvp ? "max-w-[960px] mx-auto" : "w-full max-w-[96%] mx-auto"
           }`}
         >
           <div className="flex items-end justify-end gap-1.5 sm:gap-2">

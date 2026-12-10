@@ -998,24 +998,33 @@ function BattleStage25DInner({
                 {autoSkillMode === "auto" ? (
                   <div
                     title="자동모드에서는 자동 스킬이 고정 활성화됩니다"
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/90 border border-amber-300 text-white text-xs font-black shadow select-none cursor-not-allowed"
+                    className="inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1 rounded-full bg-slate-900/90 border border-amber-400/75 text-amber-300 text-xs font-black shadow-md select-none cursor-not-allowed"
                   >
                     <span>자동 스킬</span>
-                    <span aria-hidden="true">🔒</span>
+                    <span
+                      className="w-6 h-6 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 flex items-center justify-center text-xs shadow-inner"
+                      aria-hidden="true"
+                    >
+                      🔒
+                    </span>
                   </div>
                 ) : (
                   <button
                     type="button"
                     onClick={onToggleAutoSkill}
                     title={autoSkillOn ? "클릭하여 수동 조작으로 전환" : "클릭하여 AI 자동 스킬 켜기"}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-black shadow transition cursor-pointer ${
+                    className={`inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1 rounded-full border text-xs font-black shadow-md transition cursor-pointer ${
                       autoSkillOn
-                        ? "bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white"
-                        : "bg-slate-800 hover:bg-slate-700 border-slate-500 text-slate-200"
+                        ? "bg-amber-500 hover:bg-amber-400 border-amber-300 text-slate-950"
+                        : "bg-slate-800/90 hover:bg-slate-700 border-slate-500 text-slate-200"
                     }`}
                   >
                     <span>자동 스킬</span>
-                    <span className={`px-1.5 py-0.5 rounded text-[10px] ${autoSkillOn ? "bg-white/20" : "bg-black/30"}`}>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                        autoSkillOn ? "bg-slate-950/20 text-slate-950" : "bg-black/40 text-slate-300"
+                      }`}
+                    >
                       {autoSkillOn ? "ON" : "OFF"}
                     </span>
                   </button>
@@ -1150,24 +1159,33 @@ function BattleStage25DInner({
           {autoSkillMode === "auto" ? (
             <div
               title="자동모드에서는 자동 스킬이 고정 활성화됩니다"
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/90 border border-amber-300 text-white text-xs font-black shadow select-none cursor-not-allowed"
+              className="inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1 rounded-full bg-slate-900/90 border border-amber-400/75 text-amber-300 text-xs font-black shadow-md select-none cursor-not-allowed"
             >
               <span>자동 스킬</span>
-              <span aria-hidden="true">🔒</span>
+              <span
+                className="w-6 h-6 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 flex items-center justify-center text-xs shadow-inner"
+                aria-hidden="true"
+              >
+                🔒
+              </span>
             </div>
           ) : (
             <button
               type="button"
               onClick={onToggleAutoSkill}
               title={autoSkillOn ? "클릭하여 수동 조작으로 전환" : "클릭하여 AI 자동 스킬 켜기"}
-              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-black shadow transition cursor-pointer ${
+              className={`inline-flex items-center gap-2 pl-3.5 pr-1.5 py-1 rounded-full border text-xs font-black shadow-md transition cursor-pointer ${
                 autoSkillOn
-                  ? "bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white"
-                  : "bg-slate-800 hover:bg-slate-700 border-slate-500 text-slate-200"
+                  ? "bg-amber-500 hover:bg-amber-400 border-amber-300 text-slate-950"
+                  : "bg-slate-800/90 hover:bg-slate-700 border-slate-500 text-slate-200"
               }`}
             >
               <span>자동 스킬</span>
-              <span className={`px-1.5 py-0.5 rounded text-[10px] ${autoSkillOn ? "bg-white/20" : "bg-black/30"}`}>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                  autoSkillOn ? "bg-slate-950/20 text-slate-950" : "bg-black/40 text-slate-300"
+                }`}
+              >
                 {autoSkillOn ? "ON" : "OFF"}
               </span>
             </button>
