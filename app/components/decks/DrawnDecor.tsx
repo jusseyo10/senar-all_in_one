@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { drawnSparkleSvg, type SparkTone } from "@/components/heroes/heroIconParts";
 
 // 게임 클라이언트 그림 대신 직접 그린 장식 (사용자 2026-12-09 미리보기)
 // 진형·예약 원 테두리, 판 위·아래 ◆, 배경 나침반 무늬, 배경 판을 SVG·CSS 로 재현
@@ -168,49 +169,9 @@ export function useSparkMode(): "client" | "drawn" | "none" {
 }
 
 /** 영웅 카드 오른쪽 위 반짝이 (Hero_L2_SP1 주황 / SP2 보라 대체) — 모서리 빛 + 가는 테두리 빛 + 조각 + 4갈래 별 */
-export function DrawnHeroSparkle({ tone, className = "", style }: { tone: "purple" | "orange"; className?: string; style?: React.CSSProperties }) {
-  const P = tone === "purple";
-  const id = `dhs-${tone}`;
-  const main = P ? "#c77dff" : "#ff9a3c";
-  const deep = P ? "#7b2fd0" : "#c2410c";
-  const edge = P ? "#f5d0ff" : "#ffe0b0";
-  const shards: [number, number, number, number, number, number][] = [
-    [62, 18, 80, 12, 70, 30],
-    [74, 30, 90, 26, 82, 44],
-    [52, 8, 64, 4, 58, 20],
-    [84, 50, 94, 46, 90, 60],
-  ];
-  return (
-    <svg viewBox="0 0 100 100" className={className} style={style} aria-hidden="true">
-      <defs>
-        <radialGradient id={`${id}-g`} cx="1" cy="0" r="1">
-          <stop offset="0" stopColor={main} stopOpacity=".95" />
-          <stop offset=".35" stopColor={deep} stopOpacity=".6" />
-          <stop offset=".75" stopColor={deep} stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id={`${id}-t`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor={edge} stopOpacity="0" />
-          <stop offset="1" stopColor={edge} stopOpacity="1" />
-        </linearGradient>
-        <linearGradient id={`${id}-r`} x1="0" y1="1" x2="0" y2="0">
-          <stop offset="0" stopColor={edge} stopOpacity="0" />
-          <stop offset="1" stopColor={edge} stopOpacity="1" />
-        </linearGradient>
-      </defs>
-      <rect x="0" y="0" width="100" height="100" fill={`url(#${id}-g)`} />
-      {/* 위·오른쪽 가는 빛 테두리 */}
-      <rect x="18" y="1" width="80" height="2.2" rx="1" fill={`url(#${id}-t)`} />
-      <rect x="96.8" y="2" width="2.2" height="76" rx="1" fill={`url(#${id}-r)`} />
-      {/* 조각 */}
-      {shards.map((t, i) => (
-        <polygon key={i} points={`${t[0]},${t[1]} ${t[2]},${t[3]} ${t[4]},${t[5]}`} fill="#fff" opacity={0.28 - i * 0.04} />
-      ))}
-      {/* 모서리 4갈래 별 + 고리 */}
-      <circle cx="86" cy="13" r="9.5" fill="none" stroke={edge} strokeWidth="1.6" opacity=".9" />
-      <path d="M86 2 L88.2 10.8 L97 13 L88.2 15.2 L86 24 L83.8 15.2 L75 13 L83.8 10.8 Z" fill="#fff" />
-      <circle cx="86" cy="13" r="2.2" fill={main} />
-    </svg>
-  );
+export function DrawnHeroSparkle({ tone, className = "", style }: { tone: SparkTone; className?: string; style?: React.CSSProperties }) {
+  // 그림 규칙은 heroIconParts.drawnSparkleSvg 한 곳 (도감 문자열 화면과 공용)
+  return <span aria-hidden="true" className={className} style={style} dangerouslySetInnerHTML={{ __html: drawnSparkleSvg(tone) }} />;
 }
 /** 가운데 VS 글자 (Atl_Arena_Result_01_Sprite_4 대체): 각진 V·S 를 금색 그라데이션으로 */
 export function DrawnVS({ className = "" }: { className?: string }) {

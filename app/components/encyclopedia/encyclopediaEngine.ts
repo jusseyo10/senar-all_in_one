@@ -9,6 +9,7 @@
 import * as G from "@/lib/growth";
 import { sortRingFamiliesOfficial } from "@/lib/guideCatalog";
 import { compareHeroes } from "./heroReleaseDates";
+import { drawnSparkleSvg, SPARK_GLOW, sparkToneOf, starBandHtml } from "@/components/heroes/heroIconParts";
 
 export interface EncyclopediaHooks {
   /** 스킬 목록을 다시 그릴 때마다 호출. host 에 Micro-Ops 패널을 붙인다. */
@@ -236,11 +237,13 @@ function switchPresetTab(nextTab){
   renderEquip();renderStats();
 }
 
-function cardHTML(h,{img,pill,sel,big}){
-  const sp=h.rar==='구세나'?{img:D.spk,g:'rgba(175,120,255,.62)'}:h.rar==='전설 스페셜'?{img:D.spk1,g:'rgba(255,160,90,.55)'}:null;
-  return `<div class="hslot${sel?' sel':''}" data-id="${esc(h.id)}"><div class="ph${h.rc<4?' rare':''}"><img class="por" src="${IMG(img)}" alt="">
-  ${sp?`<div class="glow" style="--g:${sp.g}"></div><img class="spk" src="${IMG(sp.img)}">`:''}
-  <img class="role" src="${IMG(D.roleIcons[h.role])}">${pill||''}</div>${big?'':`<div class="hn">${esc(h.name)}</div>`}</div>`;
+/* 영웅 카드: 크롭 사진 + 직접 그린 반짝이 (+ 옵션 별 줄). 초월 pill 은 없앰 → 상세는 별 줄 (사용자 2026-12-10). 배경은 그대로(밝은 회색) */
+function cardHTML(h,{img,stars,sel,big}){
+  const tone=sparkToneOf(h.rar);
+  const st=stars?starBandHtml(stars.tr,stars.aw,18):'';
+  return `<div class="hslot${sel?' sel':''}" data-id="${esc(h.id)}"><div class="ph${h.rc<4?' rare':''}${st?' hasst':''}"><img class="por" src="${IMG(img)}" alt="">
+  ${tone?`<div class="glow" style="--g:${SPARK_GLOW[tone]}"></div><div class="spk">${drawnSparkleSvg(tone)}</div>`:''}
+  <img class="role" src="${IMG(D.roleIcons[h.role])}"></div>${st}${big?'':`<div class="hn">${esc(h.name)}</div>`}</div>`;
 }
 
 /* ---------------- 왼쪽 ---------------- */
@@ -321,8 +324,7 @@ function renderProfile(){
   const {h,f}=cur();
   const pm=potMax(f);for(const t in S.pot)if(S.pot[t]<0||S.pot[t]>pm)S.pot[t]=pm;
   const aw=f.form==='각성';
-  const pill=`<div class="tr ${aw?'aw':'na'}">${S.tr}초</div>`;
-  $('prof').innerHTML=cardHTML(h,{img:f.img,pill,big:1})+
+  $('prof').innerHTML=cardHTML(h,{img:f.img,stars:{tr:S.tr,aw},big:1})+
    `<div class="meta"><b>${esc(h.name)}</b>${PRIORITY_OPT_HERO_IDS.has(h.id)?' <span title="우선 최적화 대상 영웅 28인" style="padding:1px 6px;border-radius:999px;background:#eef2ff;border:1px solid #c7d2fe;color:#4338ca;font-size:10px;font-weight:800;vertical-align:middle">최적화 대상</span>':''}<br>${esc(h.rar)} · ${esc(h.role)} · ${esc(h.atk)}<br>${esc(h.fac)}</div>
    <div class="ctl">
     ${h.forms.length>1?`<div class="seg" id="formseg">${h.forms.map((x,i)=>`<button data-i="${i}" class="${i===S.form?'on':''}">${esc(x.form)}</button>`).join('')}</div>`:''}
@@ -338,7 +340,7 @@ function renderProfile(){
     const r=e.target.closest('input[type=range]');if(!r)return;const k=r.dataset.k,v=+r.value;
     if(k==='tr'){const om=potMax(f);S.tr=v;const pm=potMax(f);
       for(const t in S.pot){S.pot[t]=S.pot[t]===om?pm:Math.min(S.pot[t],pm);const pr=p.querySelector('input[data-k=pot-'+t+']');pr.max=pm;pr.value=S.pot[t];setSl(pr,S.pot[t]+'/'+pm)}
-      p.querySelector('.tr').textContent=S.tr+'초';setSl(r,S.tr+'초월');renderSkills()}
+      {const hs=p.querySelector('.hstars');if(hs)hs.outerHTML=starBandHtml(S.tr,f.form==='각성',18)}setSl(r,S.tr+'초월');renderSkills()}
     else if(k.startsWith('pot-')){S.pot[k.slice(4)]=v;setSl(r,v+'/'+potMax(f))}
     else if(k==='lv'){S.lv=v;setSl(r,'Lv.'+v)}
     else if(k==='enh'){S.enh=v;setSl(r,'+'+v)}

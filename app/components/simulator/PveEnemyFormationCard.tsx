@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { Search, ShieldAlert } from "lucide-react";
-import { HERO_ROLE_ICONS, HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import HeroIcon, { heroPortraitSrc, useHeroPortraits } from "@/components/heroes/HeroIcon";
 import {
   DAY_REDUCTION,
   getSiegeDay,
@@ -18,6 +18,8 @@ interface HeroVisualRef {
   id: string;
   name: string;
   image_path?: string | null;
+  rarity_label?: string | null;
+  rarity_code?: number | null;
   skills?: ReadonlyArray<{ name: string; slot: string; icon_path?: string | null }>;
 }
 
@@ -47,6 +49,7 @@ export default function PveEnemyFormationCard({
   heroes,
 }: PveEnemyFormationCardProps) {
   const [inspectEnemy, setInspectEnemy] = useState<SiegeEnemyDef | null>(null);
+  const heroPortraits = useHeroPortraits();
   const dayDef = useMemo(() => getSiegeDay(day), [day]);
   const roundDef = useMemo(
     () => dayDef.rounds.find((r) => r.round === selectedRound) ?? dayDef.rounds[0],
@@ -73,65 +76,46 @@ export default function PveEnemyFormationCard({
       );
     }
     const vis = resolveSiegeEnemyVisuals(u, heroes);
-    const roleIcon = HERO_ROLE_ICONS[u.role];
-    const shortName = u.name.trim().split(/\s+/).pop() ?? u.name;
+    const matched = vis.matchedHeroId ? heroes.find((h) => h.id === vis.matchedHeroId) : undefined;
     const isR3 = selectedRound === 3;
+    // 편성 판 영웅 칸과 같은 공용 아이콘: 크롭 사진 + 직접 그린 반짝이·배경 + 별 줄 + 레벨(인게임 목록 위치 = 사진 오른쪽 아래) (사용자 2026-12-10)
+    // 공성전 적은 초월 정보가 없어 테두리 없는 별 6개
     return (
-      <div
-        key={key}
-        onClick={() => setInspectEnemy(u)}
-        className={`relative w-[74px] h-[74px] rounded-xl overflow-hidden border-2 cursor-pointer group transition shadow-md ${
-          u.mainBoss
-            ? "border-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.45)]"
-            : "border-amber-300/70 hover:border-amber-200"
-        } bg-slate-900`}
-        title={`${u.name} (LV.${u.level}) — 클릭하여 스탯/스킬 확인`}
-      >
-        {vis.matchedHeroId || vis.imagePath ? (
-          <HeroPortraitImg
-            heroId={vis.matchedHeroId}
-            fallback={vis.imagePath}
-            alt={u.name}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-            draggable={false}
+      <div key={key} className="relative group">
+        <div
+          onClick={() => setInspectEnemy(u)}
+          className={`relative w-[74px] h-[74px] overflow-hidden cursor-pointer transition shadow-md ${
+            u.mainBoss ? "ring-2 ring-rose-400 shadow-[0_0_12px_rgba(244,63,94,0.45)]" : "hover:brightness-110"
+          }`}
+          style={{ borderRadius: "13px 3px 13px 3px" }}
+          title={`${u.name} (LV.${u.level}) — 클릭하여 스탯/스킬 확인`}
+        >
+          <HeroIcon
+            name={u.name}
+            role={u.role}
+            rarityLabel={matched?.rarity_label ?? ""}
+            rarityCode={matched?.rarity_code ?? undefined}
+            img={heroPortraitSrc(heroPortraits, vis.matchedHeroId, vis.imagePath)}
+            bg
+            stars={0}
+            level={u.level}
+            roleIcon
+            square={false}
+            small
+            className="w-full h-full"
           />
-        ) : (
-          <div className="w-full h-full bg-gradient-to-br from-rose-950 to-slate-900 flex items-center justify-center text-sm font-black text-amber-200">
-            {shortName.slice(0, 2)}
-          </div>
-        )}
-
-        {/* Role icon top-left */}
-        {roleIcon && (
-          <img
-            src={roleIcon}
-            alt={u.role}
-            className="absolute top-1 left-1 w-4 h-4 object-contain drop-shadow"
-          />
-        )}
-
-        {/* Boss badge top-right */}
-        {isR3 && (
-          <span
-            className={`absolute top-1 right-1 px-1 py-0.5 rounded text-[8px] font-black leading-none text-white ${
-              u.mainBoss ? "bg-rose-600/95" : "bg-amber-600/90"
-            }`}
-          >
-            {u.mainBoss ? "보스" : "쫄"}
-          </span>
-        )}
-
-        {/* Bottom gradient + short name & Lv */}
-        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent px-1 pt-2 pb-0.5">
-          <div className="text-[10px] font-black text-white leading-tight truncate pr-4">
-            {shortName}
-          </div>
-          <div className="text-[8px] font-bold text-amber-200/90 leading-none">
-            Lv.{u.level}
-          </div>
+          {/* 보스 표시 = 왼쪽 위 */}
+          {isR3 && (
+            <span
+              className={`absolute top-1 left-1 px-1 py-0.5 rounded text-[8px] font-black leading-none text-white ${
+                u.mainBoss ? "bg-rose-600/95" : "bg-amber-600/90"
+              }`}
+            >
+              {u.mainBoss ? "보스" : "쫄"}
+            </span>
+          )}
         </div>
-
-        {/* Bottom-right magnifying glass icon */}
+        {/* 돋보기 = 편성 판 영웅 칸처럼 오른쪽 위 모서리 */}
         <button
           type="button"
           onClick={(e) => {
@@ -139,9 +123,9 @@ export default function PveEnemyFormationCard({
             setInspectEnemy(u);
           }}
           aria-label={`${u.name} 상세 보기`}
-          className="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-slate-900/90 border border-amber-300/80 text-amber-200 hover:bg-amber-400 hover:text-slate-950 flex items-center justify-center shadow transition cursor-pointer"
+          className="absolute -top-1 -right-1 w-6 h-6 rounded-full bg-[#17263d] hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-300/80 grid place-items-center shadow transition z-10"
         >
-          <Search className="w-3 h-3" />
+          <Search className="w-[15px] h-[15px]" />
         </button>
       </div>
     );

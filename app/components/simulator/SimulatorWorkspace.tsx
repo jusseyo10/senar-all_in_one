@@ -35,7 +35,7 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard, { calcSlotSpeed } from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
-import HeroIcon, { HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import HeroIcon, { NameBand, StarBand, PET_STAR_TRANSCENDENCE, HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber, { HeroSkillBarOverlay, type ManualTurnState } from "@/components/simulator/BattleTimelineScrubber";
 import PveEnemyFormationCard from "@/components/simulator/PveEnemyFormationCard";
@@ -4203,19 +4203,20 @@ export default function SimulatorWorkspace({
                               : "border-[#11141c] hover:border-[#c9b27e]"
                           }`}
                         >
+                          {/* 목록 = 이름 + 별 (사용자 2026-12-10). 편성됐으면 그 칸 초월, 아니면 넣을 때 기본값 6초월 */}
                           <HeroIcon
                             name={h.name}
                             role={h.role}
                             rarityLabel={h.rarity_label}
                             img={iconImg}
                             awakened={iconForm === "각성"}
-                            ingameBg
+                            stars={assignedSlot?.transcendence ?? 6}
+                            nameBand
+                            roleIcon
+                            bg
                             rarityCode={h.rarity_code}
                             className="w-full"
                           />
-                          <div className="w-full bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 leading-[15px]">
-                            {h.name}
-                          </div>
                           {isAssigned && (
                             <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
                               편성
@@ -4268,9 +4269,9 @@ export default function SimulatorWorkspace({
                             <span className="text-xs font-bold text-white">{p.name.slice(0, 3)}</span>
                           )}
                         </div>
-                        <div className="w-full bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 leading-[15px]">
-                          {p.name}
-                        </div>
+                        {/* 펫 목록도 영웅과 같은 자리에 별 줄 + 이름 (사용자 2026-12-10) */}
+                        <StarBand transcendence={PET_STAR_TRANSCENDENCE} size={13} />
+                        <NameBand text={p.name} />
                         {isSelPet && (
                           <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
                             장착
