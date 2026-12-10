@@ -4,14 +4,15 @@
 import { compileTeamSetup } from "../compiler";
 import type { GuideHeroSlot, GuideTeamConfig } from "@/lib/guideCatalog";
 import type { CompiledTeamSpec, CompiledUnitSpec, PveBattleConfig, PveUnitFlags, SimCatalog, SimHeroData } from "../simTypes";
-import { DAY_REDUCTION, SIEGE_DAYS, getSiegeDay, type SiegeDay, type SiegeEnemyDef, type SiegeRoundDef } from "./siegeData";
+import { siegeSkillIconPath } from "./siegeIcons";
+import { DAY_REDUCTION, SIEGE_DAYS, getSiegeDay, withSiegeBossPassive, type SiegeDay, type SiegeEnemyDef, type SiegeRoundDef } from "./siegeData";
 
 const FORMATION = "밸런스 진형 (전3 / 후2)"; // 진형 버프는 고정 스탯 덮어쓰기로 무시됨, 열은 적군 칸의 row
 
 /** PvE 적군 이름(예: '절대 수호자 루디', '친위대 룩')에서 도감 영웅을 범용적으로 찾아 초상화·스킬 아이콘을 재사용 */
 export function resolveSiegeEnemyVisuals(
   e: SiegeEnemyDef,
-  heroes: ReadonlyArray<{ id: string; name: string; image_path?: string | null; skills?: ReadonlyArray<{ name: string; slot: string; icon_path?: string | null }> }>,
+  heroes: ReadonlyArray<{ id: string; name: string; image_path?: string | null; skills?: ReadonlyArray<{ name: string; slot: string; icon_path?: string | null; form_id?: string | null }> }>,
 ): { matchedHeroId: string | null; imagePath: string | null; skillIconBySlot: Record<string, string | null>; skillIconByName: Record<string, string | null> } {
   const tokens = e.name.trim().split(/\s+/);
   const lastWord = tokens[tokens.length - 1] ?? e.name;
@@ -23,10 +24,15 @@ export function resolveSiegeEnemyVisuals(
   const skillIconBySlot: Record<string, string | null> = {};
   const skillIconByName: Record<string, string | null> = {};
   if (matched?.skills) {
-    for (const sk of matched.skills) {
+    // 보스 스킬 = 그 영웅 6성 스킬 아이콘 (사용자 2026-12-10). 6성 형태(form_id …-6)를 먼저 넣고, 이름은 띄어쓰기 무시('방어준비' = '방어 준비')
+    const six = (sk: { form_id?: string | null }) => (sk.form_id ? /-6$/.test(sk.form_id) : false);
+    const ordered = [...matched.skills].sort((a, b) => Number(six(b)) - Number(six(a)));
+    for (const sk of ordered) {
       if (sk.icon_path) {
         if (!skillIconBySlot[sk.slot]) skillIconBySlot[sk.slot] = sk.icon_path;
         if (!skillIconByName[sk.name]) skillIconByName[sk.name] = sk.icon_path;
+        const bare = sk.name.replace(/\s+/g, "");
+        if (!skillIconByName[bare]) skillIconByName[bare] = sk.icon_path;
       }
     }
   }
@@ -36,6 +42,19 @@ export function resolveSiegeEnemyVisuals(
     skillIconBySlot,
     skillIconByName,
   };
+}
+
+/** 공성전 적군 스킬 아이콘: 쫄 = 공성전 전용(siegeIcons), 보스 = 같은 영웅 6성 스킬 아이콘(이름 → 칸 순) */
+export function siegeEnemySkillIcon(
+  day: SiegeDay,
+  e: SiegeEnemyDef,
+  sk: Pick<SiegeEnemyDef["skills"][number], "slot" | "name">,
+  heroes: Parameters<typeof resolveSiegeEnemyVisuals>[1],
+): string | null {
+  const own = siegeSkillIconPath(day, e, sk);
+  if (own) return own;
+  const vis = resolveSiegeEnemyVisuals(e, heroes);
+  return vis.skillIconByName[sk.name] ?? vis.skillIconByName[sk.name.replace(/\s+/g, "")] ?? vis.skillIconBySlot[sk.slot] ?? null;
 }
 
 function enemyHero(day: SiegeDay, round: number, e: SiegeEnemyDef, catalog?: SimCatalog): SimHeroData {
@@ -73,7 +92,8 @@ function enemyHero(day: SiegeDay, round: number, e: SiegeEnemyDef, catalog?: Sim
       name: sk.name,
       cooldown_seconds: sk.cooldown ?? null,
       awakening_gauge_cost: null,
-      icon_path: vis?.skillIconByName[sk.name] ?? vis?.skillIconBySlot[sk.slot] ?? null,
+      // 공성전 적군 전용 아이콘 먼저, 없으면 같은 이름 영웅 아이콘
+      icon_path: catalog ? siegeEnemySkillIcon(day, e, sk, catalog.heroes) : siegeSkillIconPath(day, e, sk),
       raw_excerpt: sk.text,
       components_json: "[]",
       // 엔진이 읽는 op (siegeOps.ts 로 손으로 적은 것). 원문은 표시용
@@ -202,4 +222,21 @@ export function getAllSiegeEnemyHeroes(catalog: SimCatalog): SimHeroData[] {
     }
   }
   return out;
+}
+
+/**
+ * 3R 보스 패시브 (전투 재생 상단 보스 스킬 줄 맨 오른쪽 표시용, 사용자 2026-12-10).
+ * 모든 보스 = 공성전 감쇄·30턴 후 광폭화 (+ 레이첼·델론즈·제이브는 자기 패시브). 이름·아이콘 = 그 영웅 6성 패시브
+ */
+export function siegeBossPassive(
+  day: SiegeDay,
+  catalog?: SimCatalog | null,
+): { name: string; iconPath: string | null; text: string } | null {
+  const r3 = getSiegeDay(day).rounds.find((r) => r.round === 3);
+  const b0 = r3?.units.find((u) => u.mainBoss);
+  if (!b0) return null;
+  const b = withSiegeBossPassive(day, b0);
+  const p = b.skills.find((sk) => sk.slot === "passive");
+  if (!p) return null;
+  return { name: p.name, iconPath: catalog ? siegeEnemySkillIcon(day, b, p, catalog.heroes) : null, text: p.text };
 }

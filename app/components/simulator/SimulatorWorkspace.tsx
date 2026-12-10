@@ -66,7 +66,7 @@ import { buildSiegeBattle } from "@/lib/simulator/pve/siege";
 import { SIEGE_DAY_LABEL, type SiegeDay } from "@/lib/simulator/pve/siegeData";
 import { runMonteCarloBatch } from "@/lib/simulator/monteCarlo";
 import { compareHeroes } from "@/components/encyclopedia/heroReleaseDates";
-import { getAllSiegeEnemyHeroes } from "@/lib/simulator/pve/siege";
+import { getAllSiegeEnemyHeroes, siegeBossPassive } from "@/lib/simulator/pve/siege";
 import {
   BattleEventLog,
   BattleResult,
@@ -2252,6 +2252,7 @@ export default function SimulatorWorkspace({
                       />
                     }
                     isSiege={isSiegeBattle}
+                    siegeBossPassive={isSiegeBattle ? siegeBossPassive(siegeDay, simCatalog) : null}
                     siegeRound={siegeRound}
                     siegeMaxTurns={70}
                     siegeScore={siegeScore}
@@ -2313,10 +2314,30 @@ export default function SimulatorWorkspace({
                       siegeEnemies.find(
                         (h) => h.name === selectedSkillInfo.unit.name,
                       );
+                    const bossPassive =
+                      isSiegeBattle && simCatalog ? siegeBossPassive(siegeDay, simCatalog) : null;
                     const matchedSkill =
                       matchedHero?.skills.find(
                         (s) => s.name === selectedSkillInfo.cd.skillName,
                       ) ??
+                      // 공성전 보스 패시브(감쇄·광폭화 표시용, 엔진 자료엔 없을 수 있음)
+                      (bossPassive && bossPassive.name === selectedSkillInfo.cd.skillName && matchedHero
+                        ? {
+                            id: `${matchedHero.id}-siege-passive`,
+                            form_id: matchedHero.forms[0]?.id ?? "",
+                            hero_id: matchedHero.id,
+                            sort_order: 99,
+                            slot: "passive",
+                            kind: "패시브",
+                            name: bossPassive.name,
+                            cooldown_seconds: null,
+                            awakening_gauge_cost: null,
+                            icon_path: bossPassive.iconPath,
+                            raw_excerpt: bossPassive.text,
+                            components_json: "[]",
+                            micro_ops_json: "[]",
+                          }
+                        : undefined) ??
                       matchedHero?.skills.find(
                         (s) =>
                           selectedSkillInfo.cd.slot &&
@@ -3436,6 +3457,7 @@ export default function SimulatorWorkspace({
                   selectedRound={siegePreviewRound}
                   onSelectRound={setSiegePreviewRound}
                   heroes={heroes}
+                  effectGlossary={simCatalog?.effects ?? []}
                 />
               </div>
             );

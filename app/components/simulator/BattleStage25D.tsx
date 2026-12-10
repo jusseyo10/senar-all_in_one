@@ -31,6 +31,8 @@ interface BattleStage25DProps {
   ) => void;
   bottomOverlay?: React.ReactNode;
   isSiege?: boolean;
+  /** 공성전 3R 보스 패시브 (상단 보스 스킬 줄 맨 오른쪽) */
+  siegeBossPassive?: { name: string; iconPath: string | null } | null;
   siegeRound?: number;
   siegeMaxTurns?: number;
   siegeScore?: number;
@@ -454,6 +456,7 @@ function BattleStage25DInner({
   onSelectSkill,
   bottomOverlay,
   isSiege = false,
+  siegeBossPassive = null,
   siegeRound = 1,
   siegeMaxTurns = 70,
   siegeScore = 0,
@@ -965,6 +968,38 @@ function BattleStage25DInner({
                             </button>
                           );
                         })}
+                        {siegeBossPassive && (() => {
+                          // 보스 패시브 = 스킬 줄 맨 오른쪽, 쿨타임 없음, 2초 길게 누르면 상세 (사용자 2026-12-10)
+                          const pcd: InterpolatedUnitState["cooldowns"][number] = {
+                            skillName: siegeBossPassive.name,
+                            iconPath: siegeBossPassive.iconPath,
+                            remainingSec: 0,
+                          };
+                          return (
+                            <button
+                              key="boss-passive"
+                              type="button"
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                startBossSkillHold(e, bossUnit, pcd);
+                              }}
+                              onPointerUp={cancelBossHold}
+                              onPointerCancel={cancelBossHold}
+                              onPointerLeave={cancelBossHold}
+                              title={`${siegeBossPassive.name} (패시브) · 2초 길게 누르면 상세 보기`}
+                              className="relative w-12 h-12 lg:w-[52px] lg:h-[52px] rounded-md border-2 border-amber-400/90 bg-slate-950 overflow-hidden shrink-0 cursor-pointer shadow-md hover:ring-2 hover:ring-cyan-400 transition"
+                            >
+                              {siegeBossPassive.iconPath ? (
+                                <img src={siegeBossPassive.iconPath} alt={siegeBossPassive.name} className="w-full h-full object-cover" draggable={false} />
+                              ) : (
+                                <span className="w-full h-full grid place-items-center text-[9px] font-bold text-white p-0.5 text-center leading-tight bg-slate-800">
+                                  {siegeBossPassive.name.slice(0, 4)}
+                                </span>
+                              )}
+                              <span className="absolute right-0 top-0 px-1 rounded-bl bg-black/75 text-[9px] font-black text-amber-200 leading-tight">P</span>
+                            </button>
+                          );
+                        })()}
                         <div className="flex flex-wrap items-center gap-1 max-w-[200px]">
                           {bossUnit.fifoBadges.slice(0, 6).map((b, i) => (
                             <span
