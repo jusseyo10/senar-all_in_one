@@ -1541,38 +1541,8 @@ export default function SimulatorWorkspace({
             ))}
           </div>
 
-          {/* 2-Tier Content Switcher: Top-level PvP | PvE -> Content Sub-Tabs */}
+          {/* 2-Tier Content Switcher: Content Sub-Tabs, then PvP | PvE pinned at far right (position fixed across PvP/PvE) */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
-              <button
-                type="button"
-                onClick={() => {
-                  if (modePreset === "pve_siege") handleSelectModePreset("gw_3v3");
-                  else setWorkspaceTab("deck");
-                }}
-                className={`px-3 py-1 rounded-md text-xs font-black transition cursor-pointer ${
-                  modePreset !== "pve_siege"
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                PvP
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectModePreset("pve_siege")}
-                className={`px-3 py-1 rounded-md text-xs font-black transition cursor-pointer ${
-                  modePreset === "pve_siege"
-                    ? "bg-rose-600 text-white shadow-xs"
-                    : "text-slate-600 hover:text-rose-700"
-                }`}
-              >
-                PvE
-              </button>
-            </div>
-
-            <span className="text-slate-300 text-xs select-none">|</span>
-
             {modePreset !== "pve_siege" ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
@@ -1605,6 +1575,36 @@ export default function SimulatorWorkspace({
                 </button>
               </div>
             )}
+
+            <span className="text-slate-300 text-xs select-none">|</span>
+
+            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  if (modePreset === "pve_siege") handleSelectModePreset("gw_3v3");
+                  else setWorkspaceTab("deck");
+                }}
+                className={`px-3 py-1 rounded-md text-xs font-black transition cursor-pointer ${
+                  modePreset !== "pve_siege"
+                    ? "bg-slate-900 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                PvP
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectModePreset("pve_siege")}
+                className={`px-3 py-1 rounded-md text-xs font-black transition cursor-pointer ${
+                  modePreset === "pve_siege"
+                    ? "bg-rose-600 text-white shadow-xs"
+                    : "text-slate-600 hover:text-rose-700"
+                }`}
+              >
+                PvE
+              </button>
+            </div>
           </div>
         </div>
 
