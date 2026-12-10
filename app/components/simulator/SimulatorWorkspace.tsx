@@ -832,10 +832,26 @@ export default function SimulatorWorkspace({
   // ── 덱 프리셋 추가 (사용자 2026-12-10) ──
   // '전체' 탭에서 열면 지금 전투 모드로 기본 콘텐츠를 고름: 길드전 3v3 → 길드전 공격, 결투장 5v5 → 결투장,
   // 공성전 → 공성전, 자유 N vs M → 영웅 3명 이하면 길드전 공격, 아니면 결투장
+  // 콘텐츠 화면(전투 모드)마다 자기 콘텐츠 프리셋만 (사용자 2026-12-10 07:09Z):
+  // 길드전 3v3 → 길드전 공격만, 공성전 → 공성전만, 결투장 5v5 → 결투장·총력전(총력전 전용 모드가 없어 같은 5v5 화면에서 탭으로),
+  // 자유 N vs M → 전체 탭 포함 모두
+  const presetModeContents: PresetContent[] | null =
+    modePreset === "gw_3v3"
+      ? ["길드전"]
+      : modePreset === "pve_siege"
+        ? ["공성전"]
+        : modePreset === "arena_5v5"
+          ? ["결투장", "총력전"]
+          : null;
+  const presetTab: "all" | PresetContent = presetModeContents
+    ? quickAllyType !== "all" && presetModeContents.includes(quickAllyType)
+      ? quickAllyType
+      : presetModeContents[0]
+    : quickAllyType;
   const presetAddTeam = activeSide === "ally" ? allyTeam : enemyTeam;
   const presetAddHeroCount = getHeroCount(presetAddTeam);
   const defaultPresetTargets = (): PresetContent[] => {
-    if (quickAllyType !== "all") return [quickAllyType];
+    if (presetTab !== "all") return [presetTab];
     if (modePreset === "gw_3v3") return ["길드전"];
     if (modePreset === "arena_5v5") return ["결투장"];
     if (modePreset === "pve_siege") return ["공성전"];
@@ -905,7 +921,7 @@ export default function SimulatorWorkspace({
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
       }
       await reloadSavedDecks();
-      if (quickAllyType !== "all" && !presetAddTargets.includes(quickAllyType)) setQuickAllyType(presetAddTargets[0]);
+      if (presetTab !== "all" && !presetAddTargets.includes(presetTab)) setQuickAllyType(presetAddTargets[0]);
       setPresetAddOpen(false);
     } catch (e) {
       console.error("Preset save error:", e);
@@ -3448,208 +3464,6 @@ export default function SimulatorWorkspace({
                       })
                     }
                   />
-                  {/* 대체 영웅 / 펫 (사용자 2026-12-09): 편성된 영웅마다 대체 영웅을 골라 두고 눌러서 1클릭 교체 */}
-                  {(() => {
-                    const filled = team.slots.map((sl, idx) => ({ sl, idx })).filter((x) => Boolean(x.sl.heroId));
-                    const tile = "relative w-9 h-9 shrink-0 overflow-hidden";
-                    const tileStyle = (rc?: number): React.CSSProperties => ({
-                      borderRadius: "7px 2px 7px 2px",
-                      background: `url("${heroIngameBgSrc(rc ?? 4)}") center/cover`,
-                    });
-                    const petImg = (name: string) => {
-                      const po = petMap.get(name);
-                      return po?.image_path ? (
-                        <img
-                          src={po.image_path}
-                          alt={name}
-                          className="absolute max-w-none"
-                          style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
-                          draggable={false}
-                        />
-                      ) : (
-                        <span className="absolute inset-0 grid place-items-center text-[9px] font-bold">{name.slice(0, 2)}</span>
-                      );
-                    };
-                    const addBtn = (target: number | "pet") => {
-                      const open = subPicker?.side === side && subPicker.target === target;
-                      return (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSubQuery("");
-                            setSubPicker(open ? null : { side, target });
-                          }}
-                          title={target === "pet" ? "대체 펫 추가" : "대체 영웅 추가"}
-                          className={`w-9 h-9 shrink-0 grid place-items-center border border-dashed transition ${
-                            open ? "border-[#efcf8d] text-[#efcf8d] bg-[#efcf8d]/10" : "border-white/30 text-slate-300 hover:border-[#efcf8d]/70 hover:text-[#efcf8d]"
-                          }`}
-                          style={{ borderRadius: "7px 2px 7px 2px" }}
-                        >
-                          <Plus className="w-4 h-4" strokeWidth={3} />
-                        </button>
-                      );
-                    };
-                    const xBtn = (onClick: () => void) => (
-                      <span
-                        role="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onClick();
-                        }}
-                        title="대체 목록에서 빼기"
-                        className="absolute -top-1 -right-1 z-[2] hidden group-hover:grid w-4 h-4 place-items-center rounded-full bg-black/80 border border-white/40 text-white"
-                      >
-                        <X className="w-2.5 h-2.5" strokeWidth={3} />
-                      </span>
-                    );
-                    const picker =
-                      subPicker?.side === side
-                        ? (() => {
-                            const q = subQuery.trim().toLowerCase();
-                            if (subPicker.target === "pet") {
-                              const list = pets.filter(
-                                (p) =>
-                                  p.rarity === "전설" &&
-                                  !["믹", "에리", "더지"].includes(p.name) &&
-                                  p.name !== team.petName &&
-                                  !(team.reservePets || []).some((r) => r.petName === p.name) &&
-                                  (!q || p.name.toLowerCase().includes(q))
-                              );
-                              return { kind: "pet" as const, list };
-                            }
-                            const sl = team.slots[subPicker.target];
-                            const used = new Set([
-                              ...team.slots.map((x) => x.heroId).filter(Boolean),
-                              ...(sl?.reserveHeroes || []).map((r) => r.heroId),
-                            ]);
-                            const list = orderedHeroesForSub.filter(
-                              (h) => !used.has(h.id) && (!q || h.name.toLowerCase().includes(q))
-                            );
-                            return { kind: "hero" as const, list };
-                          })()
-                        : null;
-                    return (
-                      <div className="mt-4 w-full max-w-[290px] rounded-xl bg-[#141827]/75 border border-white/12 p-2.5 space-y-1.5 backdrop-blur-[2px]">
-                        <div className="text-xs font-bold text-slate-100">대체 영웅 / 펫</div>
-                        {filled.length === 0 && <p className="text-[11px] text-slate-400">먼저 영웅을 편성해 주세요</p>}
-                        {filled.map(({ sl, idx }) => {
-                          const mh = heroMap.get(sl.heroId);
-                          return (
-                            <div key={sl.slot} className="flex items-center gap-1.5">
-                              <span className={`${tile} ring-1 ring-[#efcf8d]/70`} style={tileStyle(mh?.rarity_code)} title={`편성: ${mh?.name ?? ""}`}>
-                                {mh && (
-                                  <img src={heroPortraitSrc(heroPortraits, mh.id, mh.image_path)} alt={mh.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
-                                )}
-                              </span>
-                              <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                              <div className="flex flex-wrap items-center gap-1 min-w-0">
-                                {(sl.reserveHeroes || []).map((rh, rIdx) => {
-                                  const rm = heroMap.get(rh.heroId);
-                                  return (
-                                    <button
-                                      key={`${rh.heroId}_${rIdx}`}
-                                      type="button"
-                                      onClick={() =>
-                                        updateSideTeam(side, (cur) => ({
-                                          ...cur,
-                                          slots: cur.slots.map((x, xi) => (xi === idx ? swapSlotHeroWithReserve(x, rIdx) : x)),
-                                        }))
-                                      }
-                                      title={`${rm?.name ?? rh.heroId} — 눌러서 ${mh?.name ?? ""} 대신 편성 (세팅 그대로 보존)`}
-                                      className={`group ${tile} opacity-80 hover:opacity-100 hover:ring-2 hover:ring-[#efcf8d] transition`}
-                                      style={tileStyle(rm?.rarity_code)}
-                                    >
-                                      {rm && (
-                                        <img src={heroPortraitSrc(heroPortraits, rm.id, rm.image_path)} alt={rm.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
-                                      )}
-                                      {xBtn(() => removeSubstituteHero(side, idx, rIdx))}
-                                    </button>
-                                  );
-                                })}
-                                {addBtn(idx)}
-                              </div>
-                            </div>
-                          );
-                        })}
-                        <div className="flex items-center gap-1.5 pt-1 border-t border-white/10">
-                          <span className={`${tile} ring-1 ring-[#efcf8d]/70`} style={tileStyle()} title={`펫: ${team.petName || "없음"}`}>
-                            {team.petName ? petImg(team.petName) : <PawPrint className="absolute inset-0 m-auto w-4 h-4 text-white/60" />}
-                          </span>
-                          <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                          <div className="flex flex-wrap items-center gap-1 min-w-0">
-                            {(team.reservePets || []).map((rp, rIdx) => (
-                              <button
-                                key={`${rp.petName}_${rIdx}`}
-                                type="button"
-                                onClick={() => updateSideTeam(side, (cur) => swapTeamPetWithReserve(cur, rIdx))}
-                                title={`${rp.petName} (${rp.petSkillLevel}스강) — 눌러서 지금 펫과 교체`}
-                                className={`group ${tile} opacity-80 hover:opacity-100 hover:ring-2 hover:ring-[#efcf8d] transition`}
-                                style={tileStyle()}
-                              >
-                                {petImg(rp.petName)}
-                                {xBtn(() => removeSubstitutePet(side, rIdx))}
-                              </button>
-                            ))}
-                            {addBtn("pet")}
-                          </div>
-                        </div>
-                        {picker && (
-                          <div className="mt-1 rounded-lg bg-black/40 border border-[#efcf8d]/40 p-1.5 space-y-1.5">
-                            <div className="flex items-center gap-1.5">
-                              <div className="relative flex-1">
-                                <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1.5" />
-                                <input
-                                  autoFocus
-                                  type="text"
-                                  value={subQuery}
-                                  onChange={(e) => setSubQuery(e.target.value)}
-                                  placeholder={picker.kind === "pet" ? "대체 펫 검색" : "대체 영웅 검색"}
-                                  className="w-full pl-6 pr-2 py-0.5 rounded-md bg-black/30 border border-white/15 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#efcf8d]/70"
-                                />
-                              </div>
-                              <button type="button" onClick={() => setSubPicker(null)} title="닫기" className="text-slate-300 hover:text-white">
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <div className="flex flex-wrap gap-1 max-h-[132px] overflow-y-auto">
-                              {picker.kind === "pet"
-                                ? picker.list.map((p) => (
-                                    <button
-                                      key={p.name}
-                                      type="button"
-                                      onClick={() => {
-                                        addSubstitutePet(side, p.name);
-                                        setSubPicker(null);
-                                      }}
-                                      title={p.name}
-                                      className={`${tile} hover:ring-2 hover:ring-[#efcf8d]`}
-                                      style={tileStyle()}
-                                    >
-                                      {petImg(p.name)}
-                                    </button>
-                                  ))
-                                : picker.list.map((h) => (
-                                    <button
-                                      key={h.id}
-                                      type="button"
-                                      onClick={() => {
-                                        if (typeof subPicker?.target === "number") addSubstituteHero(side, subPicker.target, h.id);
-                                        setSubPicker(null);
-                                      }}
-                                      title={h.name}
-                                      className={`${tile} hover:ring-2 hover:ring-[#efcf8d]`}
-                                      style={tileStyle(h.rarity_code)}
-                                    >
-                                      <img src={heroPortraitSrc(heroPortraits, h.id, h.image_path)} alt={h.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
-                                    </button>
-                                  ))}
-                              {picker.list.length === 0 && <span className="text-[11px] text-slate-400">고를 수 있는 게 없어요</span>}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
                 </div>
 
                 {/* Reserve Swapper + Active Team Summary */}
@@ -3798,6 +3612,69 @@ export default function SimulatorWorkspace({
                         )}
                       </>
                     );
+                    // 공성전 프리셋 줄 (사용자 2026-12-10 07:09Z): 글씨 없이 배치 그대로 — 왼쪽 후열(위)·전열(아래), 가운데 +, 오른쪽 펫
+                    const siegePresetInner = (d: RawDeckRow) => {
+                      const team0 = hydrateDeckFirstTeam(d);
+                      const SZ = 46;
+                      const face = (sl: (typeof team0.slots)[number]) => {
+                        const hm = heroMap.get(sl.heroId);
+                        if (!hm) return null;
+                        return (
+                          <span
+                            key={`${d.id}-${sl.slot}`}
+                            className="relative shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
+                            style={{
+                              width: SZ,
+                              height: SZ,
+                              borderRadius: "9px 2px 9px 2px",
+                              background: `url("${heroIngameBgSrc(hm.rarity_code ?? 4)}") center/cover`,
+                            }}
+                            title={`${hm.name} (${sl.position})`}
+                          >
+                            <img
+                              src={heroPortraitSrc(heroPortraits, hm.id, hm.image_path)}
+                              alt={hm.name}
+                              className="absolute inset-0 w-full h-full object-cover"
+                              draggable={false}
+                            />
+                          </span>
+                        );
+                      };
+                      const filled = team0.slots.filter((sl) => Boolean(sl.heroId));
+                      const back = filled.filter((sl) => sl.position === "후열");
+                      const front = filled.filter((sl) => sl.position !== "후열");
+                      const petName = team0.petName || d.pet_name || "";
+                      const pet = petName ? petMap.get(petName) : undefined;
+                      return (
+                        <span className="flex w-full items-center justify-center gap-3 py-1">
+                          <span className="flex flex-col items-center gap-1.5">
+                            {back.length > 0 && <span className="flex gap-1.5">{back.map(face)}</span>}
+                            {front.length > 0 && <span className="flex gap-1.5">{front.map(face)}</span>}
+                          </span>
+                          <Plus className="w-5 h-5 shrink-0 text-[#efcf8d]" strokeWidth={3} />
+                          <span
+                            className="relative shrink-0 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,.6)]"
+                            style={{
+                              width: SZ,
+                              height: SZ,
+                              borderRadius: "9px 2px 9px 2px",
+                              background: `url("${heroIngameBgSrc()}") center/cover`,
+                            }}
+                            title={petName || "펫 없음"}
+                          >
+                            {pet?.image_path && (
+                              <img
+                                src={pet.image_path}
+                                alt={petName}
+                                className="absolute max-w-none"
+                                style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                                draggable={false}
+                              />
+                            )}
+                          </span>
+                        </span>
+                      );
+                    };
                     const boxCls =
                       "rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-2 backdrop-blur-[2px]";
                     const searchBox = (val: string, set: (v: string) => void, ph: string) => (
@@ -3816,7 +3693,7 @@ export default function SimulatorWorkspace({
                       const q = quickAllyQuery.trim();
                       const list = savedDecks.filter((d) => {
                         if (d.content_type === "길드전" && d.role_kind === "defense") return false;
-                        if (quickAllyType !== "all" && d.content_type !== quickAllyType) return false;
+                        if (presetTab !== "all" && d.content_type !== presetTab) return false;
                         return !q || deckMatchesQuery(d, q);
                       });
                       return (
@@ -3836,13 +3713,18 @@ export default function SimulatorWorkspace({
                             {searchBox(quickAllyQuery, setQuickAllyQuery, "영웅·펫·이름")}
                           </div>
                           <div className="flex flex-wrap items-center gap-1">
-                            {(["all", ...PRESET_CONTENTS.map((c) => c.id)] as const).map((t) => (
+                            {(presetModeContents
+                              ? presetModeContents.length > 1
+                                ? presetModeContents
+                                : []
+                              : (["all", ...PRESET_CONTENTS.map((c) => c.id)] as const)
+                            ).map((t) => (
                               <button
                                 key={t}
                                 type="button"
                                 onClick={() => setQuickAllyType(t)}
                                 className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
-                                  quickAllyType === t
+                                  presetTab === t
                                     ? "bg-[#efcf8d] text-[#1b1e2b] border-[#efcf8d]"
                                     : "bg-black/25 text-slate-300 border-white/15 hover:border-white/40"
                                 }`}
@@ -3934,7 +3816,7 @@ export default function SimulatorWorkspace({
                               </div>
                             </div>
                           )}
-                          <div className="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
+                          <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-1">
                             {list.length === 0 && <p className="text-[11px] text-slate-400">저장된 덱이 없어요</p>}
                             {list.map((d) => {
                               const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
@@ -3955,9 +3837,9 @@ export default function SimulatorWorkspace({
                                       : "border-white/10 bg-white/[.04] hover:border-[#efcf8d]/60 hover:bg-white/10"
                                   }`}
                                 >
-                                  {presetRowInner(
+                                  {d.content_type === "공성전" ? siegePresetInner(d) : presetRowInner(
                                     row,
-                                    quickAllyType === "all" ? (
+                                    presetTab === "all" ? (
                                       <span className="shrink-0 px-1.5 rounded bg-white/10 text-[10px] font-bold text-slate-300">
                                         {presetContentLabel(d.content_type)}
                                       </span>
@@ -4043,6 +3925,212 @@ export default function SimulatorWorkspace({
                             );
                           })}
                         </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* 대체 영웅 / 펫 (사용자 2026-12-09): 편성된 영웅마다 대체 영웅을 골라 두고 눌러서 1클릭 교체.
+                      2026-12-10 07:10Z: 덱 프리셋 아래로 옮김, 세로 3줄까지 쌓고 넘치면 오른쪽 열(펫은 맨 끝) */}
+                  {(() => {
+                    const filled = team.slots.map((sl, idx) => ({ sl, idx })).filter((x) => Boolean(x.sl.heroId));
+                    const tile = "relative w-9 h-9 shrink-0 overflow-hidden";
+                    const tileStyle = (rc?: number): React.CSSProperties => ({
+                      borderRadius: "7px 2px 7px 2px",
+                      background: `url("${heroIngameBgSrc(rc ?? 4)}") center/cover`,
+                    });
+                    const petImg = (name: string) => {
+                      const po = petMap.get(name);
+                      return po?.image_path ? (
+                        <img
+                          src={po.image_path}
+                          alt={name}
+                          className="absolute max-w-none"
+                          style={{ width: "130%", height: "130%", left: "-15%", top: "-6%", objectFit: "contain" }}
+                          draggable={false}
+                        />
+                      ) : (
+                        <span className="absolute inset-0 grid place-items-center text-[9px] font-bold">{name.slice(0, 2)}</span>
+                      );
+                    };
+                    const addBtn = (target: number | "pet") => {
+                      const open = subPicker?.side === side && subPicker.target === target;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubQuery("");
+                            setSubPicker(open ? null : { side, target });
+                          }}
+                          title={target === "pet" ? "대체 펫 추가" : "대체 영웅 추가"}
+                          className={`w-9 h-9 shrink-0 grid place-items-center border border-dashed transition ${
+                            open ? "border-[#efcf8d] text-[#efcf8d] bg-[#efcf8d]/10" : "border-white/30 text-slate-300 hover:border-[#efcf8d]/70 hover:text-[#efcf8d]"
+                          }`}
+                          style={{ borderRadius: "7px 2px 7px 2px" }}
+                        >
+                          <Plus className="w-4 h-4" strokeWidth={3} />
+                        </button>
+                      );
+                    };
+                    const xBtn = (onClick: () => void) => (
+                      <span
+                        role="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onClick();
+                        }}
+                        title="대체 목록에서 빼기"
+                        className="absolute -top-1 -right-1 z-[2] hidden group-hover:grid w-4 h-4 place-items-center rounded-full bg-black/80 border border-white/40 text-white"
+                      >
+                        <X className="w-2.5 h-2.5" strokeWidth={3} />
+                      </span>
+                    );
+                    const picker =
+                      subPicker?.side === side
+                        ? (() => {
+                            const q = subQuery.trim().toLowerCase();
+                            if (subPicker.target === "pet") {
+                              const list = pets.filter(
+                                (p) =>
+                                  p.rarity === "전설" &&
+                                  !["믹", "에리", "더지"].includes(p.name) &&
+                                  p.name !== team.petName &&
+                                  !(team.reservePets || []).some((r) => r.petName === p.name) &&
+                                  (!q || p.name.toLowerCase().includes(q))
+                              );
+                              return { kind: "pet" as const, list };
+                            }
+                            const sl = team.slots[subPicker.target];
+                            const used = new Set([
+                              ...team.slots.map((x) => x.heroId).filter(Boolean),
+                              ...(sl?.reserveHeroes || []).map((r) => r.heroId),
+                            ]);
+                            const list = orderedHeroesForSub.filter(
+                              (h) => !used.has(h.id) && (!q || h.name.toLowerCase().includes(q))
+                            );
+                            return { kind: "hero" as const, list };
+                          })()
+                        : null;
+                    return (
+                      <div className="w-full rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
+                        <div className="text-xs font-bold text-slate-100">대체 영웅 / 펫</div>
+                        {filled.length === 0 && <p className="text-[11px] text-slate-400">먼저 영웅을 편성해 주세요</p>}
+                        <div className="grid grid-flow-col grid-rows-3 auto-cols-fr gap-x-3 gap-y-1.5">
+                        {filled.map(({ sl, idx }) => {
+                          const mh = heroMap.get(sl.heroId);
+                          return (
+                            <div key={sl.slot} className="flex items-center gap-1.5">
+                              <span className={`${tile} ring-1 ring-[#efcf8d]/70`} style={tileStyle(mh?.rarity_code)} title={`편성: ${mh?.name ?? ""}`}>
+                                {mh && (
+                                  <img src={heroPortraitSrc(heroPortraits, mh.id, mh.image_path)} alt={mh.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+                                )}
+                              </span>
+                              <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <div className="flex flex-wrap items-center gap-1 min-w-0">
+                                {(sl.reserveHeroes || []).map((rh, rIdx) => {
+                                  const rm = heroMap.get(rh.heroId);
+                                  return (
+                                    <button
+                                      key={`${rh.heroId}_${rIdx}`}
+                                      type="button"
+                                      onClick={() =>
+                                        updateSideTeam(side, (cur) => ({
+                                          ...cur,
+                                          slots: cur.slots.map((x, xi) => (xi === idx ? swapSlotHeroWithReserve(x, rIdx) : x)),
+                                        }))
+                                      }
+                                      title={`${rm?.name ?? rh.heroId} — 눌러서 ${mh?.name ?? ""} 대신 편성 (세팅 그대로 보존)`}
+                                      className={`group ${tile} opacity-80 hover:opacity-100 hover:ring-2 hover:ring-[#efcf8d] transition`}
+                                      style={tileStyle(rm?.rarity_code)}
+                                    >
+                                      {rm && (
+                                        <img src={heroPortraitSrc(heroPortraits, rm.id, rm.image_path)} alt={rm.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+                                      )}
+                                      {xBtn(() => removeSubstituteHero(side, idx, rIdx))}
+                                    </button>
+                                  );
+                                })}
+                                {addBtn(idx)}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        <div className="flex items-center gap-1.5">
+                          <span className={`${tile} ring-1 ring-[#efcf8d]/70`} style={tileStyle()} title={`펫: ${team.petName || "없음"}`}>
+                            {team.petName ? petImg(team.petName) : <PawPrint className="absolute inset-0 m-auto w-4 h-4 text-white/60" />}
+                          </span>
+                          <ArrowLeftRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          <div className="flex flex-wrap items-center gap-1 min-w-0">
+                            {(team.reservePets || []).map((rp, rIdx) => (
+                              <button
+                                key={`${rp.petName}_${rIdx}`}
+                                type="button"
+                                onClick={() => updateSideTeam(side, (cur) => swapTeamPetWithReserve(cur, rIdx))}
+                                title={`${rp.petName} (${rp.petSkillLevel}스강) — 눌러서 지금 펫과 교체`}
+                                className={`group ${tile} opacity-80 hover:opacity-100 hover:ring-2 hover:ring-[#efcf8d] transition`}
+                                style={tileStyle()}
+                              >
+                                {petImg(rp.petName)}
+                                {xBtn(() => removeSubstitutePet(side, rIdx))}
+                              </button>
+                            ))}
+                            {addBtn("pet")}
+                          </div>
+                        </div>
+                        </div>
+                        {picker && (
+                          <div className="mt-1 rounded-lg bg-black/40 border border-[#efcf8d]/40 p-1.5 space-y-1.5">
+                            <div className="flex items-center gap-1.5">
+                              <div className="relative flex-1">
+                                <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1.5" />
+                                <input
+                                  autoFocus
+                                  type="text"
+                                  value={subQuery}
+                                  onChange={(e) => setSubQuery(e.target.value)}
+                                  placeholder={picker.kind === "pet" ? "대체 펫 검색" : "대체 영웅 검색"}
+                                  className="w-full pl-6 pr-2 py-0.5 rounded-md bg-black/30 border border-white/15 text-[11px] text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-[#efcf8d]/70"
+                                />
+                              </div>
+                              <button type="button" onClick={() => setSubPicker(null)} title="닫기" className="text-slate-300 hover:text-white">
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1 max-h-[132px] overflow-y-auto">
+                              {picker.kind === "pet"
+                                ? picker.list.map((p) => (
+                                    <button
+                                      key={p.name}
+                                      type="button"
+                                      onClick={() => {
+                                        addSubstitutePet(side, p.name);
+                                        setSubPicker(null);
+                                      }}
+                                      title={p.name}
+                                      className={`${tile} hover:ring-2 hover:ring-[#efcf8d]`}
+                                      style={tileStyle()}
+                                    >
+                                      {petImg(p.name)}
+                                    </button>
+                                  ))
+                                : picker.list.map((h) => (
+                                    <button
+                                      key={h.id}
+                                      type="button"
+                                      onClick={() => {
+                                        if (typeof subPicker?.target === "number") addSubstituteHero(side, subPicker.target, h.id);
+                                        setSubPicker(null);
+                                      }}
+                                      title={h.name}
+                                      className={`${tile} hover:ring-2 hover:ring-[#efcf8d]`}
+                                      style={tileStyle(h.rarity_code)}
+                                    >
+                                      <img src={heroPortraitSrc(heroPortraits, h.id, h.image_path)} alt={h.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+                                    </button>
+                                  ))}
+                              {picker.list.length === 0 && <span className="text-[11px] text-slate-400">고를 수 있는 게 없어요</span>}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
