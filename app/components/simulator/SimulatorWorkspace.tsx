@@ -134,6 +134,10 @@ function hydrateDeckFirstTeam(d: RawDeckRow): GuideTeamConfig {
 // 덱 프리셋 콘텐츠 구분 (사용자 2026-12-10): 프리셋은 콘텐츠마다 따로 저장(한 콘텐츠 = 한 줄).
 // 여러 콘텐츠에 넣으면 콘텐츠별로 복사본이 따로 생겨, 한쪽을 고쳐도 다른 쪽은 그대로.
 type PresetContent = "길드전" | "결투장" | "총력전" | "공성전";
+// 공성전 편성 화면: 아군 편성 판(예약 스킬 포함)과 적군 3라운드 판의 전체 높이를 비슷하게 (사용자 2026-12-10)
+const SIEGE_ALLY_ZOOM = 1;
+const SIEGE_ENEMY_ZOOM = 1.03;
+
 const PRESET_CONTENTS: { id: PresetContent; label: string; maxHeroes: number }[] = [
   { id: "길드전", label: "길드전 공격", maxHeroes: 3 },
   { id: "결투장", label: "결투장", maxHeroes: 5 },
@@ -3440,7 +3444,8 @@ export default function SimulatorWorkspace({
               <div key="enemy-pve-siege" className="relative z-[1] p-3 gap-3 flex flex-col rounded-xl">
                 {/* '공성전 적군 (고정·편집 불가)' pill·요일 글씨는 뺌 (사용자 2026-12-10) */}
                 {/* 편성 화면 안에서 위·아래 가운데 (사용자 2026-12-10) */}
-                <div className="flex-1 flex flex-col justify-center">
+                {/* 공성전 적군 판은 통째로 조금 키움(비율 유지) — 아군 편성 판과 높이 맞춤 (사용자 2026-12-10) */}
+                <div className="flex-1 flex flex-col justify-center" data-siege-enemy="" style={{ zoom: SIEGE_ENEMY_ZOOM }}>
                   <PveEnemyFormationCard
                     day={siegeDay}
                     onChangeDay={setSiegeDay}
@@ -3474,8 +3479,13 @@ export default function SimulatorWorkspace({
                   side === "ally" ? "md:flex-row-reverse" : "md:flex-row"
                 }`}
               >
-                {/* 편성 판 + 바로 아래 예약 스킬 순서 (사용자 2026-12-10) */}
-                <div className="shrink-0 flex flex-col items-center gap-3">
+                {/* 편성 판 + 바로 아래 예약 스킬 순서 (사용자 2026-12-10).
+                    공성전: 적군 3라운드 판과 높이가 비슷하도록 통째로 조금 줄임(비율 유지, zoom 이라 남는 공간 없음) */}
+                <div
+                  className="shrink-0 flex flex-col items-center gap-3"
+                  data-siege-ally-col={modePreset === "pve_siege" && side === "ally" ? "" : undefined}
+                  style={modePreset === "pve_siege" && side === "ally" ? { zoom: SIEGE_ALLY_ZOOM } : undefined}
+                >
                 <div className="shrink-0 relative z-20" data-keep-selection>
                   <InGameTeamCard
                     ingameHeroBg

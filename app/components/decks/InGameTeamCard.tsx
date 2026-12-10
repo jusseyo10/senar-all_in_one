@@ -245,7 +245,8 @@ export default function InGameTeamCard({
 
   // Fixed dimensions so formation changes NEVER resize the card, and 5 teams fit cleanly in 1 row!
   const cardWidth = compact ? "w-[186px]" : "w-[228px]";
-  const bodyHeight = compact ? "h-[246px]" : "h-[304px]";
+  // 시뮬레이터 편성 판(ingameFrame)은 위아래 남는 공간 줄임: 영웅 4칸(66px×4 + 간격) 높이에 맞춤 (사용자 2026-12-10)
+  const bodyHeight = compact ? "h-[246px]" : ingameFrame ? "h-[284px]" : "h-[304px]";
   // 시뮬레이터 편성 판(ingameFrame)은 인게임처럼 정사각 (66x70 은 세로로 길어 보임, 사용자 2026-12-09 18:07Z)
   const tileSize = compact ? "w-[54px] h-[56px]" : ingameFrame ? "w-[66px] h-[66px]" : "w-[66px] h-[70px]";
   const petBoxSize = compact ? "w-[50px] h-[54px]" : ingameFrame ? "w-[62px] h-[62px]" : "w-[60px] h-[64px]";
@@ -526,7 +527,7 @@ export default function InGameTeamCard({
       {/* Top Bar */}
       {ingameFrame ? (
         // 편성 판 위 속공 알약은 뺌 — 팀 속공은 옆 '팀 속공 순서' 칸에 있음 (사용자 2026-12-10). 되돌리기 버튼만 남기고 위 여백 줄임
-        <div className="relative h-3">
+        <div className="relative h-0">
           {/* 덱 이름 글씨는 뺌 (사용자 2026-12-09 08:29Z) — 되돌리기 버튼만 */}
           {!readOnly && onResetTeam && (
             <button
@@ -536,7 +537,7 @@ export default function InGameTeamCard({
                 onResetTeam();
               }}
               title="팀 초기화"
-              className="absolute -right-4 -top-2 w-8 h-8 rounded-full grid place-items-center hover:brightness-125"
+              className="absolute -right-4 -top-4 w-8 h-8 rounded-full grid place-items-center hover:brightness-125 z-10"
               style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_123.png") center / 100% 100% no-repeat' }}
             >
               {/* 되돌리기 = Atl_UI-Kit_01_Sprite_69, 원형 판 = Atl_UI-Kit_01_Sprite_123 */}
@@ -785,7 +786,8 @@ export default function InGameTeamCard({
         // 진형 이름 알약은 뺌 (사용자 2026-12-09 08:29Z) — 진형은 오른쪽 원형 버튼으로 바꿈
         // 판 안쪽 아래 = '장비·세부 편집' 아이콘 버튼 (예전 판 위 글자 버튼을 옮김, 사용자 2026-12-10)
         onOpenGearEdit ? (
-          <div className={`flex pt-1 ${mirrored ? "justify-start" : "justify-end"}`}>
+          // 아래 가운데 '장비 편집' 글자 버튼 (사용자 2026-12-10)
+          <div className="flex justify-center">
             <button
               type="button"
               onClick={(e) => {
@@ -794,10 +796,11 @@ export default function InGameTeamCard({
               }}
               title="장비·세부 편집"
               aria-label="장비·세부 편집"
-              className="w-8 h-8 rounded-full grid place-items-center hover:brightness-125"
-              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_123.png") center / 100% 100% no-repeat' }}
+              className="inline-flex items-center gap-1 h-7 px-3 rounded-full text-[12px] font-bold text-white hover:brightness-125"
+              style={{ borderStyle: "solid", borderWidth: 0, borderImage: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch' }}
             >
-              <Settings2 className="w-[18px] h-[18px] text-white" strokeWidth={2.5} />
+              <Settings2 className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />
+              장비 편집
             </button>
           </div>
         ) : (
