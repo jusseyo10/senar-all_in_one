@@ -138,11 +138,15 @@ export class Battle {
     // Remaining pending reservations per side (mutated as cast or cancelled)
     // 수동모드(manualMode): PvP는 양 진영 예약 무시, PvE는 아군 예약 무시(적군은 PvE 우선순위 유지)
     const manualMode = Boolean(ctx.params.manualMode);
+    const allyInitReserved =
+      ctx.params.pve && ctx.params.allyTeam.reservedSkillIdsByRound
+        ? (ctx.params.allyTeam.reservedSkillIdsByRound[1] ?? [])
+        : ctx.params.allyTeam.reservedSkillIds;
     ctx.pendingReserved = {
       ally:
         manualMode || ctx.params.allyTeam.controlMode === "full_ai"
           ? []
-          : [...ctx.params.allyTeam.reservedSkillIds],
+          : [...allyInitReserved],
       enemy:
         (manualMode && !ctx.params.pve) || ctx.params.enemyTeam.controlMode === "full_ai"
           ? []

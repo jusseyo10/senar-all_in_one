@@ -582,6 +582,8 @@ export interface CompiledTeamSpec {
   petCheerMods: CompiledModifierTemplate[];
   petEnemyMods: CompiledModifierTemplate[];
   reservedSkillIds: string[]; // ordered skillIds
+  /** PvE 라운드별(1R=1, 2R=2, 3R=3) 예약 스킬 목록 — 라운드 전이 시 이전 라운드 잔여 예약을 버리고 새 라운드 0번부터 실행 */
+  reservedSkillIdsByRound?: Record<number, string[]>;
   /** PvE 공략 순서 모드: 'random_and_log' 이면 예약/공략 스킬이 쿨타임 등으로 불가할 때 로그에 [공략 스킬 불가]를 남기고 랜덤 스킬로 대체(순서 유지) */
   reservationFallbackMode?: "wait" | "random_and_log";
   controlMode: "reservation_then_ai" | "full_ai";

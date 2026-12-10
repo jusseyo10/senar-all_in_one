@@ -5320,6 +5320,45 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
             }
           }
         }
+        // 기본 공격 시 상태이상/지속피해(DoT) 부여 반지 (가시·독사·샐러맨더·기회·설원·공포·꿈·매두사·번뜩이는 반지 등)
+        const basicProcRing = effTxt.match(/기본\s*공격\s*시\s*(\d+(?:\.\d+)?)%\s*확률로\s*(?:(\d+)턴간\s*)?([가-힣]+)\s*효과를\s*부여/);
+        if (basicProcRing) {
+          const chance = Number(basicProcRing[1]);
+          const turns = basicProcRing[2] ? Number(basicProcRing[2]) : 2;
+          const statusName = basicProcRing[3];
+          const RING_STATUS_MAP: Record<string, { kind: "dot" | "cc"; stat: string; value: number; dotBasis?: "atk_pct" | "target_max_hp_pct" }> = {
+            출혈: { kind: "dot", stat: "bleed", value: 55, dotBasis: "atk_pct" },
+            화상: { kind: "dot", stat: "burn", value: 80, dotBasis: "atk_pct" },
+            중독: { kind: "dot", stat: "venom", value: 5, dotBasis: "target_max_hp_pct" },
+            즉사: { kind: "dot", stat: "instant_death", value: 1 },
+            기절: { kind: "cc", stat: "stun", value: 1 },
+            감전: { kind: "cc", stat: "shock", value: 1 },
+            마비: { kind: "cc", stat: "paralysis", value: 1 },
+            빙결: { kind: "cc", stat: "freeze", value: 1 },
+            석화: { kind: "cc", stat: "petrify", value: 1 },
+            수면: { kind: "cc", stat: "sleep", value: 1 },
+            실명: { kind: "cc", stat: "blind", value: 1 },
+            침묵: { kind: "cc", stat: "silence", value: 1 },
+            공포: { kind: "cc", stat: "fear", value: 1 },
+            혼란: { kind: "cc", stat: "confusion", value: 1 },
+          };
+          const spec = RING_STATUS_MAP[statusName];
+          if (spec && chance > 0) {
+            basicSkill.appliedModifiers.push({
+              side: "enemy",
+              mod: {
+                key: `ring_${tag}_basic_${spec.stat}`,
+                label: statusName,
+                kind: spec.kind,
+                stat: spec.stat,
+                value: spec.value,
+                turns,
+                baseChance: chance,
+                ...(spec.dotBasis ? { dotBasis: spec.dotBasis } : {}),
+              },
+            });
+          }
+        }
       }
     }
 
@@ -5464,6 +5503,19 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     }
   }
 
+  const rawReserved = (teamConfig.reservedSkills || []) as Array<{ skillId?: string; teamIndex?: number }>;
+  const hasRoundIdx = rawReserved.some((r) => typeof r.teamIndex === "number");
+  let reservedSkillIdsByRound: Record<number, string[]> | undefined;
+  if (hasRoundIdx) {
+    reservedSkillIdsByRound = {};
+    for (const r of rawReserved) {
+      if (!r.skillId) continue;
+      const roundNum = (typeof r.teamIndex === "number" ? r.teamIndex : 0) + 1;
+      if (!reservedSkillIdsByRound[roundNum]) reservedSkillIdsByRound[roundNum] = [];
+      reservedSkillIdsByRound[roundNum].push(r.skillId);
+    }
+  }
+
   return {
     side,
     formation: formationKey,
@@ -5472,9 +5524,10 @@ export function compileTeamSetup(setup: TeamSetup, catalog: SimCatalog): Compile
     petSkillLevel: teamConfig.petSkillLevel ?? 3,
     petCheerMods: petCompiled.cheerMods,
     petEnemyMods: petCompiled.enemyMods,
-    reservedSkillIds: (teamConfig.reservedSkills || [])
+    reservedSkillIds: rawReserved
       .map((r) => r.skillId)
       .filter((id): id is string => Boolean(id)),
+    ...(reservedSkillIdsByRound ? { reservedSkillIdsByRound } : {}),
     controlMode: setup.controlMode,
     units,
     totalSpeed: units.reduce((acc, u) => acc + u.baseSpeed, 0),

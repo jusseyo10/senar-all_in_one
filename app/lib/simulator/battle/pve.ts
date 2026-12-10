@@ -107,6 +107,11 @@ export function installPve(ctx: BattleContext): void {
     ctx.units.push(...fresh);
     ctx.params.enemyTeam = next;
     ctx.pendingReserved.enemy = next.controlMode === "full_ai" ? [] : [...next.reservedSkillIds];
+    // PvE 라운드별 예약 스킬: 새 라운드 시작 시 이전 라운드 잔여 예약을 버리고 새 라운드(st.round) 0번부터 진행
+    const allyByRound = ctx.params.allyTeam.reservedSkillIdsByRound;
+    if (allyByRound && !ctx.params.manualMode && ctx.params.allyTeam.controlMode !== "full_ai") {
+      ctx.pendingReserved.ally = [...(allyByRound[st.round] ?? [])];
+    }
     ctx.watch?.replaceOwners(old, fresh);
     for (const [k, v] of [...ctx.focusMarkTarget.entries()]) if (old.includes(v)) ctx.focusMarkTarget.delete(k);
 
