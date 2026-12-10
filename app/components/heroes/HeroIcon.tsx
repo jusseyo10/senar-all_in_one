@@ -191,6 +191,8 @@ export default function HeroIcon({
   const overlap = hasStars && hasName;
   // 아래쪽 띠 위로 속성 아이콘·레벨을 올릴 높이 (카드 폭 비율)
   const lift = overlap ? CARD.roleLift : 0;
+  // 속성 아이콘 = 인게임 목록 실측(사용자 09:03Z): 카드 왼쪽 끝에 거의 붙고, 아래 끝이 별 가운데에서 0.094W 위 (별 바로 위)
+  const roleBottom = overlap ? CARD.roleBottomOverStars : hasStars ? 0.015 : 0.02;
   const photo = (
     <HeroPhoto
       name={name}
@@ -214,7 +216,7 @@ export default function HeroIcon({
           title={role}
           draggable={false}
           className="absolute pointer-events-none"
-          style={{ left: cq(0.04), bottom: cq(0.04 + lift), width: cq(0.25) }}
+          style={{ left: cq(CARD.roleLeft), bottom: cq(roleBottom), width: cq(CARD.roleW) }}
         />
       )}
       {level !== undefined && (
@@ -277,8 +279,12 @@ export const CARD = {
   starBandH: STAR * 1.06,
   levelFont: 0.15,
   radius: 0.1,
-  /** 속성 아이콘·레벨을 별 위로 올릴 높이 (사진 아래 기준, 별이 띠 위로 나온 만큼) */
+  /** 레벨을 별 위로 올릴 높이 (사진 아래 기준, 별이 띠 위로 나온 만큼) */
   roleLift: STAR * (18 / 46) + 0.01,
+  /** 속성 아이콘 (인게임 실측: 왼쪽 0.01W, 폭 0.22W, 아래 끝 = 별 가운데 위 0.094W) */
+  roleLeft: 0.01,
+  roleW: 0.22,
+  roleBottomOverStars: 0.094,
 };
 
 /** 예전 px 기준 호출용 (카드 폭 w px) */
