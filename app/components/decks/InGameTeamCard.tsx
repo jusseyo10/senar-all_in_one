@@ -170,6 +170,7 @@ export default function InGameTeamCard({
   onOpenPetModal,
   onOpenFormationModal,
   onOpenSkillReserveModal,
+  onOpenGearEdit,
   onResetTeam,
 }: {
   team: GuideTeamConfig;
@@ -197,6 +198,8 @@ export default function InGameTeamCard({
   onOpenPetModal?: () => void;
   onOpenFormationModal?: () => void;
   onOpenSkillReserveModal?: () => void;
+  /** 편성 판 안쪽 아래 '장비·세부 편집' 아이콘 (ingameFrame 일 때만) */
+  onOpenGearEdit?: () => void;
   onResetTeam?: () => void;
   /** 영웅 아이콘 뒤에 인게임 등급 배경(주황/파랑) 깔기 — 시뮬레이터 편성에서만 */
   ingameHeroBg?: boolean;
@@ -212,17 +215,6 @@ export default function InGameTeamCard({
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
   const [petDragOver, setPetDragOver] = React.useState(false);
   const isDraggingRef = React.useRef(false);
-  // 팀 속공 말풍선 (사용자 2026-12-09 19:07Z): 속공 알약을 누르면 평타 순서 표시
-  const [speedOpen, setSpeedOpen] = React.useState(false);
-  const speedRef = React.useRef<HTMLDivElement | null>(null);
-  React.useEffect(() => {
-    if (!speedOpen) return;
-    const onDown = (e: PointerEvent) => {
-      if (speedRef.current && !speedRef.current.contains(e.target as Node)) setSpeedOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown, true);
-    return () => document.removeEventListener("pointerdown", onDown, true);
-  }, [speedOpen]);
 
   const heroMap = new Map<string, HeroListItem>();
   heroes.forEach((h) => heroMap.set(h.id, h));
@@ -534,68 +526,8 @@ export default function InGameTeamCard({
       )}
       {/* Top Bar */}
       {ingameFrame ? (
-        <div className="relative flex justify-end pt-4 -mb-1">
-          {/* 인게임 속공 알약(사용자 2026-12-09 19:22Z 캡처): 영웅 칸들 위 오른쪽, 폭 ≈ 영웅 칸 1.3배·높이 ≈ 0.55배 */}
-            <div ref={speedRef} className="relative">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setSpeedOpen((v) => !v);
-                }}
-                title="눌러서 평타 순서 보기"
-                className="inline-flex items-center justify-center gap-1 h-[34px] w-[80px] pl-1 pr-2 text-[16px] font-black text-white hover:brightness-125 transition"
-                style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
-              >
-                <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-[24px] h-[24px] object-contain" />
-                {totalSpeed}
-              </button>
-              {speedOpen && (() => {
-                // 평타 줄 = 속공 높은 순, 같으면 진형 번호 순 (사용자 2026-12-09 19:13Z)
-                const order = team.slots
-                  .map((sl, i) => ({ sl, i, h: heroMap.get(sl.heroId), spd: calcSlotSpeed(sl) }))
-                  .filter((x) => x.h)
-                  .sort((a, b) => b.spd - a.spd || a.sl.slot - b.sl.slot);
-                return (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className={`absolute top-full mt-2 z-30 w-[320px] rounded-md bg-white text-slate-800 shadow-[0_8px_24px_rgba(0,0,0,.55)] ${
-                      mirrored ? "left-0" : "right-0"
-                    }`}
-                  >
-                    <div className="px-3 pt-2 pb-1.5 text-[14px] font-black border-b border-slate-200">팀 속공</div>
-                    <div className="px-3 py-2 space-y-2">
-                      <p className="text-[12px] text-slate-600">팀 속공이 높은 팀이 첫 스킬 턴을 가져갑니다.</p>
-                      {order.length === 0 ? (
-                        <p className="text-[12px] text-slate-400">편성된 영웅이 없어요</p>
-                      ) : (
-                        <div className="flex items-center justify-center flex-wrap gap-1">
-                          {order.map((x, k) => (
-                            <React.Fragment key={x.sl.slot}>
-                              {k > 0 && <span className="text-[16px] font-black text-slate-900">&gt;</span>}
-                              <span className="flex flex-col items-center" title={`${x.h!.name} · 속공 ${x.spd}`}>
-                                <span
-                                  className="relative w-12 h-12 overflow-hidden bg-slate-700"
-                                  style={{ borderRadius: "9px 2px 9px 2px" }}
-                                >
-                                  <img
-                                    src={heroPortraitSrc(heroPortraits, x.h!.id, x.h!.image_path)}
-                                    alt={x.h!.name}
-                                    className="absolute inset-0 w-full h-full object-cover"
-                                    draggable={false}
-                                  />
-                                </span>
-                                <span className="text-[9px] font-bold text-slate-500 leading-tight">{x.spd}</span>
-                              </span>
-                            </React.Fragment>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
+        // 편성 판 위 속공 알약은 뺌 — 팀 속공은 옆 '팀 속공 순서' 칸에 있음 (사용자 2026-12-10). 되돌리기 버튼만 남기고 위 여백 줄임
+        <div className="relative h-3">
           {/* 덱 이름 글씨는 뺌 (사용자 2026-12-09 08:29Z) — 되돌리기 버튼만 */}
           {!readOnly && onResetTeam && (
             <button
@@ -852,7 +784,26 @@ export default function InGameTeamCard({
       {/* Bottom Bar */}
       {ingameFrame ? (
         // 진형 이름 알약은 뺌 (사용자 2026-12-09 08:29Z) — 진형은 오른쪽 원형 버튼으로 바꿈
-        <div className="h-1" />
+        // 판 안쪽 아래 = '장비·세부 편집' 아이콘 버튼 (예전 판 위 글자 버튼을 옮김, 사용자 2026-12-10)
+        onOpenGearEdit ? (
+          <div className={`flex pt-1 ${mirrored ? "justify-start" : "justify-end"}`}>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenGearEdit();
+              }}
+              title="장비·세부 편집"
+              aria-label="장비·세부 편집"
+              className="w-8 h-8 rounded-full grid place-items-center hover:brightness-125"
+              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_123.png") center / 100% 100% no-repeat' }}
+            >
+              <Settings2 className="w-[18px] h-[18px] text-white" strokeWidth={2.5} />
+            </button>
+          </div>
+        ) : (
+          <div className="h-1" />
+        )
       ) : (
       <div className="pt-1 border-t border-white/10 flex items-center justify-between text-[9px]">
         <span className="text-slate-400 truncate max-w-[110px]">

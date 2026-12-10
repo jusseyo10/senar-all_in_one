@@ -26,7 +26,6 @@ import {
   Shield,
   Sparkles,
   Square,
-  Swords,
   X,
   Zap,
 } from "lucide-react";
@@ -1491,14 +1490,10 @@ export default function SimulatorWorkspace({
     <div className="space-y-5">
       {/* 1. Top Control Header + 3 Sub-Tabs (덱 편성 / 시뮬레이션 / 통계) */}
       <div className="panel-card p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold border border-indigo-200">
-              <Swords className="w-3.5 h-3.5" /> N vs N 자동전투 물리엔진
-            </span>
-            <h2 className="text-lg font-bold text-slate-900">
-              길드전(3v3) · 결투장(5v5) · 자유 N vs M 시뮬레이터
-            </h2>
+        {/* 3-column grid: title (left) · step tabs (always centered) · mode switcher (right) */}
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+          <div className="flex items-center gap-2 justify-self-start">
+            <h2 className="text-lg font-bold text-slate-900 whitespace-nowrap">전투 시뮬레이터</h2>
           </div>
 
           {/* 4 Clean Top-Level Sub-Tabs ([1]..[4]) */}
@@ -1542,7 +1537,7 @@ export default function SimulatorWorkspace({
           </div>
 
           {/* 2-Tier Content Switcher: Content Sub-Tabs, then PvP | PvE pinned at far right (position fixed across PvP/PvE) */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2 justify-self-end">
             {modePreset !== "pve_siege" ? (
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
@@ -3442,23 +3437,19 @@ export default function SimulatorWorkspace({
           const side = sideOrVs;
           if (modePreset === "pve_siege" && side === "enemy") {
             return (
-              <div key="enemy-pve-siege" className="relative z-[1] p-3 space-y-3 rounded-xl">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-500/25 text-rose-100 border border-rose-300/40">
-                    공성전 적군 (고정 · 편집 불가)
-                  </span>
-                  <span className="text-[11px] font-semibold text-amber-200/90">
-                    {SIEGE_DAY_LABEL[siegeDay]}
-                  </span>
+              <div key="enemy-pve-siege" className="relative z-[1] p-3 gap-3 flex flex-col rounded-xl">
+                {/* '공성전 적군 (고정·편집 불가)' pill·요일 글씨는 뺌 (사용자 2026-12-10) */}
+                {/* 편성 화면 안에서 위·아래 가운데 (사용자 2026-12-10) */}
+                <div className="flex-1 flex flex-col justify-center">
+                  <PveEnemyFormationCard
+                    day={siegeDay}
+                    onChangeDay={setSiegeDay}
+                    selectedRound={siegePreviewRound}
+                    onSelectRound={setSiegePreviewRound}
+                    heroes={heroes}
+                    effectGlossary={simCatalog?.effects ?? []}
+                  />
                 </div>
-                <PveEnemyFormationCard
-                  day={siegeDay}
-                  onChangeDay={setSiegeDay}
-                  selectedRound={siegePreviewRound}
-                  onSelectRound={setSiegePreviewRound}
-                  heroes={heroes}
-                  effectGlossary={simCatalog?.effects ?? []}
-                />
               </div>
             );
           }
@@ -3467,7 +3458,6 @@ export default function SimulatorWorkspace({
           const compiledSide =
             side === "ally" ? compiledPair?.compiledAlly : compiledPair?.compiledEnemy;
           const maxS = side === "ally" ? allyMaxSize : enemyMaxSize;
-          const curCount = side === "ally" ? allyCount : enemyCount;
 
           // Collect available reserve heroes & pets on this team
           // (예비 영웅·펫 칸은 편성 판 아래 "대체 영웅 / 펫" 칸으로 옮김)
@@ -3475,41 +3465,17 @@ export default function SimulatorWorkspace({
           return (
             <div
               key={side}
-              className="relative z-[1] p-3 space-y-3 rounded-xl transition"
+              className="relative z-[1] p-3 gap-3 flex flex-col rounded-xl transition"
             >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`px-2.5 py-1 rounded-lg text-xs font-bold ${
-                      side === "ally"
-                        ? "bg-sky-500/25 text-sky-100 border border-sky-300/40"
-                        : "bg-rose-500/25 text-rose-100 border border-rose-300/40"
-                    }`}
-                  >
-                    {side === "ally" ? "아군 (공격)" : "적군 (방어)"} · {curCount}/{maxS}명
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveSide(side);
-                      setWorkspaceTab("gear");
-                    }}
-                    className="px-2.5 py-1 rounded-lg border border-white/20 bg-black/25 hover:bg-white/10 text-xs font-semibold text-slate-100"
-                  >
-                    장비·세부 편집 →
-                  </button>
-                </div>
-              </div>
-
+              {/* 위 '아군 (공격)·N/M명' pill·'장비·세부 편집' 글자 버튼은 뺌 → 편집은 편성 판 안쪽 아래 아이콘 (사용자 2026-12-10) */}
               {/* 아군 카드는 오른쪽(가운데 쪽), 적군 카드는 왼쪽(가운데 쪽)에 두고 적군은 좌우 대칭 → 마주보기 (사용자 2026-12-09) */}
               <div
-                className={`flex flex-col gap-4 items-center md:items-start ${
+                className={`flex-1 flex flex-col gap-4 items-center ${
                   side === "ally" ? "md:flex-row-reverse" : "md:flex-row"
                 }`}
               >
+                {/* 편성 판 + 바로 아래 예약 스킬 순서 (사용자 2026-12-10) */}
+                <div className="shrink-0 flex flex-col items-center gap-3">
                 <div className="shrink-0 relative z-20" data-keep-selection>
                   <InGameTeamCard
                     ingameHeroBg
@@ -3557,6 +3523,10 @@ export default function SimulatorWorkspace({
                     onOpenPetModal={() => setPetModalSide(side)}
                     onOpenFormationModal={() => setFormationModalSide(side)}
                     onOpenSkillReserveModal={() => setSkillModalSide(side)}
+                    onOpenGearEdit={() => {
+                      setActiveSide(side);
+                      setWorkspaceTab("gear");
+                    }}
                     onResetTeam={() =>
                       // 초기화해도 진형은 그대로 (사용자 2026-12-09 08:53Z)
                       updateSideTeam(side, (cur) => {
@@ -3571,59 +3541,52 @@ export default function SimulatorWorkspace({
                     }
                   />
                 </div>
+                  <div className="w-full flex justify-center rounded-xl bg-[#141827]/70 border border-white/12 px-3 py-2 backdrop-blur-[2px]">
+                      {/* 제목·'순서 변경' 글자는 뺌, 아이콘과 > 만 (사용자 2026-12-10). 순서 변경 = 편성 판의 반짝이(예약) 버튼 */}
+                      {team.reservedSkills.length > 0 ? (
+                        // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명. 번호·영웅 이름은 표시 안 함 (사용자 2026-12-09 17:54Z)
+                        <div className="flex flex-wrap items-center gap-1.5 min-h-12">
+                          {team.reservedSkills.map((rs, idx) => {
+                            const rHero = rs.heroId ? heroMap.get(rs.heroId) : undefined;
+                            const rSkill = rHero?.skills?.find((sk) => sk.id === rs.skillId);
+                            const icon = rs.iconPath || rSkill?.icon_path || null;
+                            return (
+                              <React.Fragment key={`${rs.skillId}_${idx}`}>
+                                {idx > 0 && (
+                                  <ChevronRight className="w-5 h-5 text-amber-500 shrink-0" strokeWidth={3} />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => setReserveSkillInfo({ side, idx })}
+                                  title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName} — 눌러서 스킬 설명`}
+                                  className="relative flex items-center group"
+                                >
+                                  <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition transform-gpu [backface-visibility:hidden]">
+                                    {icon ? (
+                                      <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" />
+                                    ) : (
+                                      <span className="w-full h-full grid place-items-center text-[9px] font-bold text-white p-0.5 text-center">
+                                        {rs.skillName.slice(0, 4)}
+                                      </span>
+                                    )}
+                                  </span>
+                                </button>
+                              </React.Fragment>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        // 예약이 없어도 아이콘 한 줄(48px) 높이 유지 → 화면 흔들림 방지 (사용자 2026-12-09)
+                        <p className="min-h-12 flex items-center text-xs text-slate-400">예약 없음 (AI 우선순위로 자동 발동)</p>
+                      )}
+                  </div>
+                </div>
 
                 {/* Reserve Swapper + Active Team Summary */}
                 <div className="flex-1 w-full min-w-0 space-y-3">
-                  {/* Skill reservation summary */}
+                  {/* 팀 속공 순서 (예약 스킬 순서는 편성 판 아래로 옮김, 사용자 2026-12-10) */}
                   <div className="rounded-xl bg-[#141827]/70 border border-white/12 p-3 space-y-1.5 backdrop-blur-[2px]">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-100">예약 스킬 순서 (최대 3개)</span>
-                      <button
-                        type="button"
-                        onClick={() => setSkillModalSide(side)}
-                        className="text-xs font-semibold text-[#efcf8d] hover:underline"
-                      >
-                        순서 변경
-                      </button>
-                    </div>
-                    {team.reservedSkills.length > 0 ? (
-                      // 예약 순서 = 스킬 아이콘 → 화살표 → 스킬 아이콘, 누르면 스킬 설명. 번호·영웅 이름은 표시 안 함 (사용자 2026-12-09 17:54Z)
-                      <div className="flex flex-wrap items-center gap-1.5 min-h-12">
-                        {team.reservedSkills.map((rs, idx) => {
-                          const rHero = rs.heroId ? heroMap.get(rs.heroId) : undefined;
-                          const rSkill = rHero?.skills?.find((sk) => sk.id === rs.skillId);
-                          const icon = rs.iconPath || rSkill?.icon_path || null;
-                          return (
-                            <React.Fragment key={`${rs.skillId}_${idx}`}>
-                              {idx > 0 && (
-                                <ChevronRight className="w-5 h-5 text-amber-500 shrink-0" strokeWidth={3} />
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setReserveSkillInfo({ side, idx })}
-                                title={`${idx + 1}순: ${rHero?.name ?? ""} · ${rs.skillName} — 눌러서 스킬 설명`}
-                                className="relative flex items-center group"
-                              >
-                                <span className="relative w-12 h-12 rounded-lg overflow-hidden border-2 border-amber-400 shadow-[0_0_8px_rgba(251,191,36,.55)] bg-slate-800 group-hover:scale-105 transition transform-gpu [backface-visibility:hidden]">
-                                  {icon ? (
-                                    <img src={icon} alt={rs.skillName} className="w-full h-full object-cover" />
-                                  ) : (
-                                    <span className="w-full h-full grid place-items-center text-[9px] font-bold text-white p-0.5 text-center">
-                                      {rs.skillName.slice(0, 4)}
-                                    </span>
-                                  )}
-                                </span>
-                              </button>
-                            </React.Fragment>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      // 예약이 없어도 아이콘 한 줄(48px) 높이 유지 → 화면 흔들림 방지 (사용자 2026-12-09)
-                      <p className="min-h-12 flex items-center text-xs text-slate-400">예약 없음 (AI 우선순위로 자동 발동)</p>
-                    )}
-
-                    {/* 팀 속공 순서 (예약 스킬 패널 내부에 깔끔하게 배치 — 잘림 없음) */}
+                    {/* 팀 속공 순서 */}
                     {(() => {
                       const spdEntries = team.slots
                         .map((sl, sIdx) => {
@@ -3633,7 +3596,6 @@ export default function SimulatorWorkspace({
                           return {
                             sIdx,
                             slotNum: sIdx + 1,
-                            slotLabel: `${sl.position === "전열" ? "전" : "후"}${sIdx + 1}`,
                             hero: hm,
                             speed: spd,
                           };
@@ -3641,55 +3603,79 @@ export default function SimulatorWorkspace({
                         .filter((x): x is NonNullable<typeof x> => Boolean(x))
                         .sort((a, b) => b.speed - a.speed || a.slotNum - b.slotNum);
                       if (spdEntries.length === 0) return null;
-                      const spdCounts = new Map<number, number>();
-                      spdEntries.forEach((e) => spdCounts.set(e.speed, (spdCounts.get(e.speed) ?? 0) + 1));
+                      // 같은 속공끼리 묶음(이미 속공 내림차순 → 진형 순서로 정렬됨). 묶음마다 속공 숫자 색 하나 (사용자 2026-12-10)
+                      const spdGroups: (typeof spdEntries)[] = [];
+                      spdEntries.forEach((en) => {
+                        const last = spdGroups[spdGroups.length - 1];
+                        if (last && last[0].speed === en.speed) last.push(en);
+                        else spdGroups.push([en]);
+                      });
+                      const SPD_GROUP_COLORS = [
+                        { text: "text-cyan-300", border: "border-cyan-400/70", bg: "bg-cyan-500/10" },
+                        { text: "text-amber-300", border: "border-amber-400/70", bg: "bg-amber-500/10" },
+                        { text: "text-emerald-300", border: "border-emerald-400/70", bg: "bg-emerald-500/10" },
+                        { text: "text-pink-300", border: "border-pink-400/70", bg: "bg-pink-500/10" },
+                        { text: "text-violet-300", border: "border-violet-400/70", bg: "bg-violet-500/10" },
+                      ];
+                      const gt = (k: string) => (
+                        <span key={k} className="shrink-0 px-0.5 text-[11px] font-black text-slate-400 select-none">&gt;</span>
+                      );
                       const teamSpdSum = spdEntries.reduce((s, e) => s + e.speed, 0);
                       return (
-                        <div className="pt-2.5 mt-2.5 border-t border-white/10 space-y-1.5">
+                        <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-slate-200">팀 속공 순서</span>
-                            <span className="text-[11px] font-black text-amber-300 tabular-nums">
-                              총 속공 {teamSpdSum}
+                            <span className="font-bold text-slate-100">팀 속공 순서</span>
+                            {/* 편성 판 위 속공 알약과 같은 그림(속공 아이콘 + 수치), 조금 작게 (사용자 2026-12-10) */}
+                            <span
+                              title="팀 속공 합계"
+                              className="inline-flex items-center justify-center gap-1 h-[26px] w-[64px] pl-1 pr-1.5 text-[13px] font-black text-white tabular-nums"
+                              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
+                            >
+                              <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-[18px] h-[18px] object-contain" />
+                              {teamSpdSum}
                             </span>
                           </div>
-                          <div className="grid grid-cols-5 gap-1.5">
-                            {spdEntries.map((entry, oIdx) => {
-                              const isTied = (spdCounts.get(entry.speed) ?? 0) > 1;
+                          {/* 빠름 > 중간 > 낮음. 같은 속공은 테두리 하나로 묶고(진형 순서라 묶음 안에도 >), 숫자 색 같게 */}
+                          <div className="flex items-stretch">
+                            {spdGroups.map((group, gIdx) => {
+                              const col = SPD_GROUP_COLORS[gIdx % SPD_GROUP_COLORS.length];
+                              const tied = group.length > 1;
                               return (
-                                <div
-                                  key={`inline-spd-${side}-${entry.sIdx}`}
-                                  className={`flex flex-col items-center rounded-lg p-1 border ${
-                                    isTied
-                                      ? "bg-amber-500/15 border-amber-400/70"
-                                      : "bg-slate-900/80 border-white/10"
-                                  }`}
-                                >
-                                  <div className="relative w-10 h-10 rounded-md overflow-hidden border border-white/25 bg-slate-800 shrink-0">
-                                    <img
-                                      src={heroPortraitSrc(heroPortraits, entry.hero.id, entry.hero.image_path)}
-                                      alt={entry.hero.name}
-                                      className="w-full h-full object-cover object-top"
-                                      draggable={false}
-                                    />
-                                    <span className="absolute top-0 left-0 px-1 bg-slate-950/85 text-[9px] font-black text-amber-300 leading-tight rounded-br">
-                                      {oIdx + 1}
-                                    </span>
-                                    <span className="absolute bottom-0 right-0 px-1 bg-indigo-700/90 text-[9px] font-extrabold text-white leading-tight rounded-tl">
-                                      {entry.slotLabel}
-                                    </span>
-                                  </div>
-                                  <span className="mt-0.5 w-full text-center text-[10px] font-bold text-slate-200 truncate">
-                                    {entry.hero.name}
-                                  </span>
-                                  <span
-                                    className={`text-[10px] font-black tabular-nums leading-tight ${
-                                      isTied ? "text-amber-300" : "text-cyan-300"
+                                <React.Fragment key={`spd-group-${side}-${gIdx}`}>
+                                  {gIdx > 0 && <span className="flex items-center">{gt(`gt-${gIdx}`)}</span>}
+                                  <div
+                                    className={`flex items-center rounded-lg ${
+                                      tied ? `border ${col.border} ${col.bg} px-0.5` : ""
                                     }`}
+                                    style={{ flex: group.length }}
                                   >
-                                    {entry.speed}
-                                    {isTied ? "·동속" : ""}
-                                  </span>
-                                </div>
+                                    {group.map((entry, i) => (
+                                      <React.Fragment key={`inline-spd-${side}-${entry.sIdx}`}>
+                                        {i > 0 && gt(`gt-in-${entry.sIdx}`)}
+                                        <div
+                                          className={`flex-1 min-w-0 flex flex-col items-center rounded-lg p-1 ${
+                                            tied ? "" : "bg-slate-900/80 border border-white/10"
+                                          }`}
+                                        >
+                                          <div className="w-10 h-10 rounded-md overflow-hidden border border-white/25 bg-slate-800 shrink-0">
+                                            <img
+                                              src={heroPortraitSrc(heroPortraits, entry.hero.id, entry.hero.image_path)}
+                                              alt={entry.hero.name}
+                                              className="w-full h-full object-cover object-top"
+                                              draggable={false}
+                                            />
+                                          </div>
+                                          <span className="mt-0.5 w-full text-center text-[10px] font-bold text-slate-200 truncate">
+                                            {entry.hero.name}
+                                          </span>
+                                          <span className={`text-[10px] font-black tabular-nums leading-tight ${col.text}`}>
+                                            {entry.speed}
+                                          </span>
+                                        </div>
+                                      </React.Fragment>
+                                    ))}
+                                  </div>
+                                </React.Fragment>
                               );
                             })}
                           </div>
