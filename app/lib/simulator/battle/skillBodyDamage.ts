@@ -53,7 +53,9 @@ export function stepDamage(r: SkillBodyRun): void {
           // 고정 피해 = 빗나감 불가 (인게임 도움말)
           singleMiss = false;
           baseBd = {
+            attackerUnitId: caster.spec.unitId,
             attackerName: caster.spec.name,
+            defenderUnitId: target.spec.unitId,
             defenderName: target.spec.name,
             atk: casterSnap.atk,
             def: defSnap.def,
@@ -94,7 +96,7 @@ export function stepDamage(r: SkillBodyRun): void {
             isExecution: skill.isExecution,
             isMiss: hitIsMiss,
             isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-            aoeTargetCount: orderedEnemyTargets.length,
+            aoeTargetCount: skill.targetKind === "all_enemies" || skill.targetCount >= 5 ? 5 : skill.targetCount,
           });
           rawHitDmg = single.damage;
           singleMiss = single.isMiss;
@@ -129,15 +131,23 @@ export function stepDamage(r: SkillBodyRun): void {
           nonMissedTargetIds.add(target.spec.unitId);
         }
 
+        // 추가 고정 피해: 같은 타격에 더함 (방어·치명·막기·감소·축복 없음, 사용자 2026-12-09)
+
+        const fixedAdd = Math.max(0, Math.floor(bonus.fixedFlat * powerScale));
+
+        if (fixedAdd > 0) baseBd = { ...baseBd, fixedBonusDamage: fixedAdd };
+
         const fullBreakdown = ctx.applyDamageToTargetWithSurvival(
           caster,
           target,
-          rawHitDmg,
+          rawHitDmg + fixedAdd,
           hookCond.forcePenetrate,
           skill.executionSpec ? false : skill.isExecution,
           baseBd,
           isSkillFixed,
-          painBatch
+          painBatch,
+
+          fixedAdd
         );
         if (fullBreakdown) {
           breakdowns.push(fullBreakdown);

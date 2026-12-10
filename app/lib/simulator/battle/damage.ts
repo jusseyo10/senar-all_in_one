@@ -37,7 +37,7 @@ export function installDamage(ctx: BattleContext): void {
       const cSnap = computeUnitCombatSnapshot(auraCaster);
       const auraDmg = Math.max(0, Math.floor(cSnap.atk * ((am.auraFixedAtkPct ?? ctx.mp("오라", "percentage_1", 15)) / 100)));
       if (auraDmg > 0) {
-        const res = ctx.applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false);
+        const res = ctx.applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false, true); // 오라 = 고정 피해 (축복 무시)
         ctx.activeEffectNotes?.push({
           kind: "debuff",
           text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
@@ -156,7 +156,8 @@ export function installDamage(ctx: BattleContext): void {
     isPenetrate: boolean,
     isExecution: boolean,
     isFixedDamage: boolean,
-    painBatch?: Map<string, number>
+    painBatch?: Map<string, number>,
+    fixedPart = 0
   ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
     if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
@@ -178,7 +179,7 @@ export function installDamage(ctx: BattleContext): void {
       painBatch.set(target.spec.unitId, (painBatch.get(target.spec.unitId) || 0) + Math.max(0, Math.floor(dmg)));
       return { blocked: false, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     }
-    const res = ctx.applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution);
+    const res = ctx.applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution, isFixedDamage, fixedPart);
     return { blocked: false, ...res };
   };
 
@@ -290,7 +291,9 @@ export function installDamage(ctx: BattleContext): void {
       "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered"
     >,
     isFixedDamage = false,
-    painBatch?: Map<string, number>
+    painBatch?: Map<string, number>,
+    /** 같은 타격에 합친 추가 고정 피해 몫 (rawDmg 에 포함, 방호 50% 감쇄·축복 상한 제외) */
+    fixedPart = 0
   ): DamageBreakdown | null => {
     if (!defender.alive) return null;
 
@@ -304,6 +307,8 @@ export function installDamage(ctx: BattleContext): void {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -315,6 +320,8 @@ export function installDamage(ctx: BattleContext): void {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -334,12 +341,18 @@ export function installDamage(ctx: BattleContext): void {
     let guardDmg = 0;
     let guardTakeRaw = 0;
     let linkShared = 0;
+    fixedPart = Math.max(0, Math.min(Math.floor(fixedPart), Math.floor(rawDmg)));
+    let primaryFixed = fixedPart;
+    let guardFixed = 0;
+    let linkFixed = 0;
 
     if (guardian && rawDmg > 0) {
       guardTakeRaw = Math.floor(rawDmg * 0.35);
       primaryDmg = rawDmg - guardTakeRaw;
-      // 고정데미지는 방호의 50% 추가 감쇄 미적용
-      guardDmg = isFixedDamage ? guardTakeRaw : Math.floor(guardTakeRaw * 0.5);
+      guardFixed = Math.min(guardTakeRaw, Math.floor(fixedPart * 0.35));
+      primaryFixed = fixedPart - guardFixed;
+      // 고정데미지는 방호의 50% 추가 감쇄 미적용 (합친 추가 고정 피해 몫도)
+      guardDmg = isFixedDamage ? guardTakeRaw : Math.floor((guardTakeRaw - guardFixed) * 0.5) + guardFixed;
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
       // 링크 감소율 = 링크 효과 수치 (루디 6성 강화 20%·각성 20%, 상세 % 기준). 옛 값 1 은 20% 로
       const linkMod = defender.fifoMods.find((m) => m.stat === "link");
@@ -348,6 +361,8 @@ export function installDamage(ctx: BattleContext): void {
       const perAlly = Math.floor(shareTotal / alliesWithLink.length);
       primaryDmg = perAlly;
       linkShared = perAlly;
+      linkFixed = Math.min(perAlly, Math.floor((fixedPart * (1 - linkPct / 100)) / alliesWithLink.length));
+      primaryFixed = linkFixed;
     }
 
     // 2. Primary target (자신) damage FIRST -> then immediate direct-hit reactions (오라/감전/빙극/빙결/수정결정)
@@ -364,7 +379,7 @@ export function installDamage(ctx: BattleContext): void {
             );
             return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: undefined };
           })()
-        : ctx.applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
+        : ctx.applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution, isFixedDamage, primaryFixed);
 
     if (res.hpLoss + res.shieldAbsorbed > 0) ctx.activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
@@ -379,7 +394,7 @@ export function installDamage(ctx: BattleContext): void {
       ctx.activeHitTrack?.guards.add(guardian);
       const guardedName = defender.spec.name;
       ctx.runTransfer((pb, tally) => {
-        const gRes = ctx.applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb);
+        const gRes = ctx.applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb, guardFixed);
         tally(guardian, "방호", guardedName, gRes);
         if (gRes.survivalTriggered && guardian.alive) {
           ctx.activeEffectNotes?.push({
@@ -396,7 +411,7 @@ export function installDamage(ctx: BattleContext): void {
       for (const ally of alliesWithLink) {
         if (ally.spec.unitId !== defender.spec.unitId) {
           ctx.runTransfer((pb, tally) => {
-            const lRes = ctx.applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
+            const lRes = ctx.applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb, linkFixed);
             tally(ally, "링크", fromName, lRes);
             if (!lRes.blocked && ally.alive) {
               ctx.triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss, false);
@@ -409,6 +424,8 @@ export function installDamage(ctx: BattleContext): void {
     if (!baseBreakdown) return null;
     return {
       ...baseBreakdown,
+      attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+      defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
       linkSharedDamage: linkShared > 0 ? linkShared : undefined,
       shieldAbsorbed: res.shieldAbsorbed,
       finalHpLoss: res.hpLoss,
@@ -422,7 +439,10 @@ export function installDamage(ctx: BattleContext): void {
     defender: UnitState,
     dmg: number,
     isPenetrate: boolean,
-    isExecution: boolean
+    isExecution: boolean,
+    isFixedDamage = false,
+    /** 같은 타격에 합친 추가 고정 피해 몫: 축복 상한은 나머지(일반 피해)에만 */
+    fixedPart = 0
   ): { shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
     if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     // PvE 공성전 3라운드 적군: 처형 면역 → 처형 판정 피해는 일반 피해로 (처형 즉사는 각 처형 자리에서 막음)
@@ -456,13 +476,15 @@ export function installDamage(ctx: BattleContext): void {
     }
 
     // Blessing cap (from buff window blessing_cap_pct or ring/passive survival.blessingRatio), floored
+    // 고정 피해는 축복으로 감소되지 않음 (인게임 도움말, 사용자 2026-12-09). 지속 피해·빙결/석화/폭탄 피해는 고정 피해 아님 → 상한 적용
     let remaining = Math.max(0, Math.floor(dmg));
     const blessingPerm = defender.permanentMods.find((m) => m.stat === "blessing_cap_pct");
     const blessing = blessingPerm
       ? Math.min(defender.spec.survival.blessingRatio ?? 1, blessingPerm.value / 100)
       : defender.spec.survival.blessingRatio;
-    if (blessing && !isExecution && defender.maxHp > 0) {
-      remaining = Math.min(remaining, Math.floor(defender.maxHp * blessing));
+    if (blessing && !isExecution && !isFixedDamage && defender.maxHp > 0) {
+      const fp = Math.max(0, Math.min(Math.floor(fixedPart), remaining));
+      remaining = Math.min(remaining - fp, Math.floor(defender.maxHp * blessing)) + fp;
     }
 
     // 받은 피해(초과분 포함, 사용자 2026-12-09): 축복 상한까지 적용한 뒤 보호막·HP 로 들어온 피해 전체.
@@ -476,6 +498,10 @@ export function installDamage(ctx: BattleContext): void {
       if (defender.shield <= 0) {
         defender.shieldMax = 0;
         defender.fifoMods = defender.fifoMods.filter((m) => m.stat !== "shield");
+      }
+      if (defender.spec.pve?.hpFloorRatio && shieldAbsorbed > 0) {
+        if (attacker) attacker.totalDamageDealt += shieldAbsorbed;
+        defender.totalDamageTaken += shieldAbsorbed;
       }
     }
 
@@ -705,11 +731,12 @@ export function installDamage(ctx: BattleContext): void {
       if (deadBackflows.length) ctx.transferBackflow(defender, deadBackflows, "사망");
       ctx.basicQueueOnDeath(defender);
       ctx.applyDeathAwakeningLoss(defender);
+      const dealtAmt = defender.spec.pve ? prevHp : remaining;
       if (attacker) {
-        attacker.totalDamageDealt += remaining;
+        attacker.totalDamageDealt += dealtAmt;
         attacker.kills += 1;
       }
-      defender.totalDamageTaken += remaining;
+      defender.totalDamageTaken += dealtAmt;
       const emit = () => {
         ctx.pushLog("death", `${defender.spec.name} 사망`, `${attacker ? attacker.spec.name + "에게 " : ""}쓰러짐`, defender);
         ctx.checkSurvivorCamouflageStrip(defender.spec.side);

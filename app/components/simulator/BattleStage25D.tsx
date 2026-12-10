@@ -1,7 +1,8 @@
 "use client";
 
 import { buffClassLabel, classifyFifoBadge } from "@/lib/simulator/buffClass";
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { formationCounts } from "../../lib/guideCatalog";
 import type {
   InterpolatedUnitState,
@@ -20,10 +21,19 @@ interface BattleStage25DProps {
   allyTeamSpeed: number;
   enemyTeamSpeed: number;
   timeoutSec: number;
-  playbackSpeed?: 0.5 | 1 | 2 | 4;
-  onChangeSpeed?: (speed: 0.5 | 1 | 2 | 4) => void;
+  playbackSpeed?: number;
+  onChangeSpeed?: (speed: number) => void;
   selectedUnitId?: string | null;
   onSelectUnit?: (unit: InterpolatedUnitState) => void;
+  onSelectSkill?: (
+    unit: InterpolatedUnitState,
+    cd: InterpolatedUnitState["cooldowns"][number],
+  ) => void;
+  bottomOverlay?: React.ReactNode;
+  isSiege?: boolean;
+  siegeRound?: number;
+  siegeMaxTurns?: number;
+  siegeScore?: number;
 }
 
 function formatClock(sec: number): string {
@@ -438,7 +448,47 @@ function BattleStage25DInner({
   onChangeSpeed,
   selectedUnitId,
   onSelectUnit,
+  onSelectSkill,
+  bottomOverlay,
+  isSiege = false,
+  siegeRound = 1,
+  siegeMaxTurns = 70,
+  siegeScore = 0,
 }: BattleStage25DProps) {
+  const [bossHold, setBossHold] = useState<{ x: number; y: number; progress: number } | null>(null);
+  const bossHoldRafRef = useRef<number | null>(null);
+  const cancelBossHold = () => {
+    if (bossHoldRafRef.current !== null) {
+      cancelAnimationFrame(bossHoldRafRef.current);
+      bossHoldRafRef.current = null;
+    }
+    setBossHold(null);
+  };
+  useEffect(() => () => cancelBossHold(), []);
+  const startBossSkillHold = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    unit: InterpolatedUnitState,
+    cd: InterpolatedUnitState["cooldowns"][number],
+  ) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    cancelBossHold();
+    const startMs = performance.now();
+    const x = e.clientX;
+    const y = e.clientY;
+    setBossHold({ x, y, progress: 0 });
+    const tick = () => {
+      const progress = Math.min(1, (performance.now() - startMs) / 2000);
+      if (progress >= 1) {
+        bossHoldRafRef.current = null;
+        setBossHold(null);
+        onSelectSkill?.(unit, cd);
+        return;
+      }
+      setBossHold({ x, y, progress });
+      bossHoldRafRef.current = requestAnimationFrame(tick);
+    };
+    bossHoldRafRef.current = requestAnimationFrame(tick);
+  };
   const {
     actionCue,
     units,
@@ -496,10 +546,11 @@ function BattleStage25DInner({
           .filter((u) => u.alive)
           .sort((a, b) => (b.liveStats?.speed ?? 0) - (a.liveStats?.speed ?? 0));
 
-  const remainingClockSec = Math.max(0, timeoutSec - playheadSec);
+  const isPveUnlimitedClock = !Number.isFinite(timeoutSec);
+  const remainingClockSec = isPveUnlimitedClock ? playheadSec : Math.max(0, timeoutSec - playheadSec);
   // 시간 초과 (사용자 2026-12-08): 시계가 0초가 돼도 재생은 끝나지 않음. 엔진은 차례가 끝날 때 시간 초과를 판정하므로
   // 마지막 스킬·평타 차례가 끝날 때까지 시계는 00:00 에 두고 '시간 초과' 를 띄운 채 남은 애니메이션을 끝까지 재생
-  const isOvertime = playheadSec >= timeoutSec - 0.0005;
+  const isOvertime = !isPveUnlimitedClock && playheadSec >= timeoutSec - 0.0005;
   const showCutIn = actionCue.isCutInActive && Boolean(actionCue.actorName);
   const isLungeWindow =
     !showCutIn &&
@@ -529,8 +580,8 @@ function BattleStage25DInner({
 
   const cyclePlaybackSpeed = () => {
     if (!onChangeSpeed) return;
-    const order: Array<0.5 | 1 | 2 | 4> = [1, 2, 4, 0.5];
-    const next = order[(order.indexOf(playbackSpeed) + 1) % order.length];
+    const order: number[] = [0.5, 1, 2, 4];
+    const next = order.find((s) => s > playbackSpeed + 0.05) ?? order[0];
     onChangeSpeed(next);
   };
 
@@ -542,7 +593,13 @@ function BattleStage25DInner({
       .filter((p) => p.unitId === u.unitId)
       .map((p) => {
         const b = p.breakdown;
-        const dmgVal = (b.receivedDamage ?? b.finalHpLoss + (b.shieldAbsorbed ?? 0)) || b.rawDamage || 0; // 받은 피해(초과분 포함)
+        // 피해 면역 / 무효화 / 보호막 완전 흡수 -> 반드시 0 피해 표시
+        const isZeroHit =
+          b.finalHpLoss === 0 &&
+          (b.receivedDamage === 0 || (b.shieldAbsorbed ?? 0) > 0 || b.rawDamage === 0);
+        const dmgVal = isZeroHit
+          ? 0
+          : (b.receivedDamage ?? b.finalHpLoss + (b.shieldAbsorbed ?? 0)) || b.rawDamage || 0;
         return {
           id: p.id,
           amount: dmgVal,
@@ -574,7 +631,7 @@ function BattleStage25DInner({
         ageSec: p.ageSec,
         lifetimeSec: p.lifetimeSec,
       }))
-      .filter((p) => p.amount > 0);
+      .filter((p) => (p.kind === "dot" ? p.amount >= 0 : p.amount > 0));
 
     const lungeTransform =
       isActor && isLungeWindow
@@ -653,11 +710,11 @@ function BattleStage25DInner({
             <div className="mb-1 relative z-20 flex flex-col items-center">
               <div className="flex items-center">
                 <RoleTranscendenceCrest roleType={u.roleType} transcendence={tr} />
-                <div className="w-[104px] lg:w-[116px] space-y-[3px]">
+                <div className="w-[84px] lg:w-[94px] space-y-[2px]">
                   {/* Top: Shield Bar (보호막) */}
                   <div
                     title={u.shield > 0 ? `보호막 ${u.shield.toLocaleString()}` : "보호막 없음"}
-                    className="h-2.5 lg:h-3 w-full rounded-sm bg-slate-900/85 border border-slate-400/90 overflow-hidden shadow-sm"
+                    className="h-2 lg:h-2.5 w-full rounded-sm bg-slate-900/85 border border-slate-400/90 overflow-hidden shadow-sm"
                   >
                     {u.shield > 0 && (
                       <div
@@ -670,7 +727,7 @@ function BattleStage25DInner({
                   {/* Middle: Thick HP Bar (생명력) with Transcendence Border */}
                   <div
                     title={`생명력 ${u.hp.toLocaleString()} / ${u.maxHp.toLocaleString()}`}
-                    className={`relative h-3.5 w-full rounded-full bg-slate-900 border-2 ${hpBorderClass} overflow-hidden shadow-md`}
+                    className={`relative h-3 w-full rounded-full bg-slate-900 border-2 ${hpBorderClass} overflow-hidden shadow-md`}
                   >
                     <div
                       className={`h-full transition-all duration-100 ${
@@ -707,14 +764,14 @@ function BattleStage25DInner({
           );
         })()}
 
-        {/* Soft-Faded Vertical-Oval Hero Cutout + Ground Auras + Indomitable Sphere */}
-        <div className="relative w-[108px] h-[116px] lg:w-[124px] lg:h-[132px] flex items-end justify-center">
+        {/* Soft-Faded Vertical-Oval Hero Cutout + Ground Auras + Indomitable Sphere (scaled ~22% down for in-game proportion) */}
+        <div className="relative w-[84px] h-[90px] lg:w-[96px] lg:h-[102px] flex items-end justify-center">
           {/* Ground Auras under hero feet */}
           {showEmeraldAura && <FieldEmeraldGroundAura />}
           {showImmortalityAura && <ImmortalityGroundAura />}
 
           {/* Soft Elliptical Ground Shadow */}
-          <div className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-28 h-4 rounded-full bg-slate-950/45 blur-[5px] pointer-events-none z-0" />
+          <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-22 h-3.5 rounded-full bg-slate-950/35 blur-[4px] pointer-events-none z-0" />
 
           {/* Hero Cutout with Tall Vertical-Oval Soft Alpha Mask (Dead = dark charcoal gray; 위장 = pale-gray stealth) */}
           {u.imagePath ? (
@@ -794,9 +851,148 @@ function BattleStage25DInner({
   };
 
   return (
-    <div className="relative rounded-2xl border-2 border-slate-300 bg-gradient-to-b from-[#e4e9f4] via-[#d5ddeb] to-[#c4cee2] overflow-hidden shadow-xl">
-      {/* Top In-Game Style HUD */}
-      <div className="relative z-20 grid grid-cols-1 xl:grid-cols-[1fr_auto_1fr] items-center gap-3 px-4 py-2.5 bg-gradient-to-b from-slate-900/92 via-slate-900/85 to-slate-900/75 border-b border-slate-400/50 backdrop-blur-md">
+    <div className="relative w-full aspect-video max-h-[820px] min-h-[680px] rounded-xl border border-slate-200 bg-white overflow-hidden shadow-sm flex flex-col justify-between">
+      {/* Top In-Game Style HUD (Siege PvE: ZERO dark top bar, directly on white canvas; PvP: team HP + clock) */}
+      {isSiege ? (
+        (() => {
+          const bossUnit =
+            enemies.find((u) => u.maxHp >= 1_000_000) ??
+            (siegeRound >= 3 ? enemies[0] : undefined);
+          const bossHpPct = bossUnit
+            ? Math.max(0, Math.min(100, Math.round(bossUnit.hpRatio * 100)))
+            : 0;
+          const livePveScore = frame.pveScore ?? siegeScore;
+          return (
+            <div className="absolute top-0 inset-x-0 z-20 grid grid-cols-1 xl:grid-cols-[1fr_auto_1fr] items-start gap-2 px-4 pt-3 pointer-events-none">
+              {/* Top-Left: Large Score (⚔ 4,665,426) + Speed Badge + Action Cue directly on white canvas */}
+              <div className="flex flex-col items-start gap-1.5 min-w-0 pointer-events-auto">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-1.5 text-slate-900 shrink-0">
+                    <span className="text-amber-500 text-2xl leading-none drop-shadow-sm" aria-hidden="true">⚔</span>
+                    <span className="text-2xl lg:text-3xl font-black tabular-nums tracking-tight text-slate-900">
+                      {Math.round(livePveScore).toLocaleString()}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={cyclePlaybackSpeed}
+                    title="재생 배속 변경"
+                    className="w-10 h-10 rounded-full bg-amber-500 hover:bg-amber-400 border-2 border-amber-200 text-white text-xs font-black shadow-md flex items-center justify-center shrink-0 transition cursor-pointer"
+                  >
+                    x{Number.isInteger(playbackSpeed) ? playbackSpeed : playbackSpeed.toFixed(1)}
+                  </button>
+                </div>
+                <span
+                  className="text-xs font-bold text-slate-600 truncate max-w-[240px]"
+                  title={actionCue.title}
+                >
+                  {actionCue.title}
+                </span>
+              </div>
+
+              {/* Top-Center: Large In-Game 3R Boss HUD (Portrait 56-64px + Wide HP Bar + 48-52px Skill Icons + Buffs) */}
+              <div className="flex items-center justify-center pointer-events-auto">
+                {bossUnit ? (
+                  <div className="flex items-start gap-3">
+                    <div className="w-14 h-14 lg:w-16 lg:h-16 rounded-full p-[3px] bg-gradient-to-b from-amber-300 via-amber-500 to-rose-600 shadow-lg shrink-0">
+                      <div className="w-full h-full rounded-full overflow-hidden bg-slate-950">
+                        {bossUnit.imagePath ? (
+                          <UnitPortraitImg
+                            imagePath={bossUnit.imagePath}
+                            alt={bossUnit.name}
+                            className="w-full h-full object-cover"
+                            draggable={false}
+                          />
+                        ) : (
+                          <div className="w-full h-full flex items-center justify-center text-sm font-black text-white">
+                            {bossUnit.name.slice(0, 2)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-col gap-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2 text-sm lg:text-base font-black text-slate-900 leading-none">
+                        <span className="truncate">
+                          <span className="text-purple-700 mr-1.5">Lv.100</span>
+                          {bossUnit.name}
+                        </span>
+                        <span className="text-rose-700 tabular-nums shrink-0">{bossHpPct}%</span>
+                      </div>
+                      <div className="w-72 lg:w-[380px] h-3.5 rounded-sm bg-slate-900 border-2 border-amber-400/90 overflow-hidden shadow">
+                        <div
+                          className="h-full bg-gradient-to-r from-red-700 via-rose-500 to-amber-400 transition-all duration-150"
+                          style={{ width: `${bossHpPct}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {bossUnit.cooldowns.slice(0, 3).map((cd, i) => {
+                          const cooling = !cd.isAwakening && cd.remainingSec > 0.05;
+                          return (
+                            <button
+                              key={`boss-cd-${i}`}
+                              type="button"
+                              onPointerDown={(e) => {
+                                e.stopPropagation();
+                                startBossSkillHold(e, bossUnit, cd);
+                              }}
+                              onPointerUp={cancelBossHold}
+                              onPointerCancel={cancelBossHold}
+                              onPointerLeave={cancelBossHold}
+                              title={`${cd.skillName}${cooling ? ` (${Math.ceil(cd.remainingSec)}초)` : " (준비)"} · 2초 길게 누르면 상세 보기`}
+                              className="relative w-12 h-12 lg:w-[52px] lg:h-[52px] rounded-md border-2 border-amber-400/90 bg-slate-950 overflow-hidden shrink-0 cursor-pointer shadow-md hover:ring-2 hover:ring-cyan-400 transition"
+                            >
+                              {cd.iconPath ? (
+                                <img
+                                  src={cd.iconPath}
+                                  alt={cd.skillName}
+                                  className={`w-full h-full object-cover ${cooling ? "grayscale brightness-50" : ""}`}
+                                  draggable={false}
+                                />
+                              ) : (
+                                <div className="w-full h-full bg-slate-800" />
+                              )}
+                              {cooling && (
+                                <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-lg font-black text-white drop-shadow-[0_2px_3px_rgba(0,0,0,0.98)] tabular-nums">
+                                  {Math.ceil(cd.remainingSec)}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                        <div className="flex flex-wrap items-center gap-1 max-w-[200px]">
+                          {bossUnit.fifoBadges.slice(0, 6).map((b, i) => (
+                            <span
+                              key={`boss-b-${i}`}
+                              className={`px-1.5 py-0.5 rounded text-xs font-extrabold leading-none shadow-sm ${
+                                b.kind === "debuff" || b.kind === "cc"
+                                  ? "bg-rose-600 text-white"
+                                  : "bg-sky-600 text-white"
+                              }`}
+                            >
+                              {b.label.slice(0, 3)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="px-4 py-1 rounded-full bg-slate-100 border border-slate-300 text-sm font-black text-slate-800 tracking-wider shadow-sm">
+                    공성전 · {siegeRound}R / 3R
+                  </div>
+                )}
+              </div>
+
+              {/* Top-Right: Round & Elapsed Sec directly on white canvas */}
+              <div className="flex items-center justify-end gap-2.5 text-sm font-black tabular-nums pointer-events-auto">
+                <span className="text-amber-700">{siegeRound}R / 3R</span>
+                <span className="text-slate-700">{playheadSec.toFixed(2)}s</span>
+              </div>
+            </div>
+          );
+        })()
+      ) : (
+      <div className="relative z-20 grid grid-cols-1 xl:grid-cols-[1fr_auto_1fr] items-center gap-2.5 px-4 py-2 bg-gradient-to-b from-slate-900/92 via-slate-900/85 to-slate-900/75 border-b border-slate-400/50 backdrop-blur-md">
         {/* Top-Left: Speed Circle (x0.5/x1/x2/x4) + Active Action Pill */}
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -927,18 +1123,13 @@ function BattleStage25DInner({
           </span>
         </div>
       </div>
+      )}
 
-      {/* Main 2.5D Bright Sunlit Stone / Lavender-Gray Arena Viewport (generous top headroom for CRIT+WEAK popups) */}
-      <div className="relative min-h-[640px] lg:min-h-[680px] flex items-center justify-center px-6 sm:px-8 lg:pl-32 lg:pr-12 pt-24 pb-10 overflow-hidden">
-        {/* Bright Atmospheric Sunlight & Soft Side Tints (clean uncluttered arena, no slanted floor board) */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute left-1/2 top-0 -translate-x-1/2 w-[540px] h-72 rounded-full bg-white/55 blur-3xl" />
-          <div className="absolute left-1/5 top-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-blue-300/25 blur-3xl" />
-          <div className="absolute right-1/5 top-1/2 -translate-y-1/2 w-80 h-80 rounded-full bg-rose-300/25 blur-3xl" />
-        </div>
+      {/* Main Unified 16:9 Clean White Canvas Viewport (background art removed) */}
+      <div className="relative flex-1 flex items-center justify-center px-6 sm:px-8 lg:pl-32 lg:pr-12 pt-28 pb-32 overflow-hidden bg-white">
 
         {/* Top-Left In-Game Overlay: Frosted 턴 / 스킬 ✦✦ Panel + 평타순 Queue Directly Underneath */}
-        <div className="hidden md:flex flex-col items-start gap-2.5 absolute top-3.5 left-3.5 z-20">
+        <div className={`hidden md:flex flex-col items-start gap-2 absolute ${isSiege ? "top-[78px]" : "top-3.5"} left-3.5 z-20`}>
           {/* Frosted 턴 / 스킬 ✦✦ Banner */}
           <div
             className={`flex items-center gap-3 px-3.5 py-1.5 rounded-xl border backdrop-blur-md shadow-lg transition-colors duration-200 ${
@@ -952,7 +1143,9 @@ function BattleStage25DInner({
                 <path d="M12 1L14.6 9.4L23 12L14.6 14.6L12 23L9.4 14.6L1 12L9.4 9.4L12 1Z" />
               </svg>
               <span className="text-xs font-extrabold tracking-tight text-white/90">턴</span>
-              <span className="text-base font-black tabular-nums leading-none">{hudTurn}</span>
+              <span className="text-base font-black tabular-nums leading-none">
+                {isSiege ? `${hudTurn}/${siegeMaxTurns}` : hudTurn}
+              </span>
             </div>
 
             <div className="flex items-center gap-1.5">
@@ -1127,24 +1320,34 @@ function BattleStage25DInner({
           const descRange = (start: number, count: number) =>
             Array.from({ length: count }, (_, i) => start + count - 1 - i);
 
+          // Exact geometric vertical coordinates (%) for 1..5 slots per column (top-to-bottom)
+          // Guarantees e.g. 밸런스 Front [3:22%, 2:50%, 1:78%] centers slot 2 exactly between Back [5:36%, 4:64%]
+          const SLOT_TOP_PCT: Record<number, number[]> = {
+            1: [50],
+            2: [36, 64],
+            3: [22, 50, 78],
+            4: [14, 38, 62, 86],
+            5: [10, 30, 50, 70, 90],
+          };
+
           const renderFormationColumn = (
             slots: number[],
             rowUnits: InterpolatedUnitState[],
             side: "ally" | "enemy",
             row: "front" | "back",
           ) => {
+            const topPcts =
+              SLOT_TOP_PCT[slots.length] ??
+              slots.map((_, i) => ((i + 0.5) / Math.max(1, slots.length)) * 100);
             return (
-              <div
-                className={`flex flex-col items-center -space-y-8 lg:-space-y-7 ${
-                  row === "front" ? "translate-y-4" : "-translate-y-2"
-                }`}
-              >
+              <div className="relative w-[112px] lg:w-[126px] h-[374px] lg:h-[408px] shrink-0">
                 {slots.map((slotNum, idx) => {
                   const unit = rowUnits.find((u) => u.slot === slotNum);
                   // Top closer to center, bottom further apart (mirrored for enemy)
                   const centerIdx = (slots.length - 1) / 2;
-                  const stepOffset = (centerIdx - idx) * 20;
+                  const stepOffset = (centerIdx - idx) * 18;
                   const staggerX = side === "ally" ? stepOffset : -stepOffset;
+                  const yPct = topPcts[idx] ?? 50;
                   return (
                     <div
                       key={`${side}-${row}-slot-${slotNum}`}
@@ -1152,16 +1355,18 @@ function BattleStage25DInner({
                       data-formation-row={row}
                       data-empty-slot={unit ? "false" : "true"}
                       style={{
-                        transform: `translateX(${staggerX}px)`,
+                        top: `${yPct}%`,
+                        left: "50%",
+                        transform: `translate(-50%, -50%) translateX(${staggerX}px)`,
                         zIndex: 10 + idx,
                       }}
-                      className="relative flex items-center justify-center min-h-[124px] lg:min-h-[132px]"
+                      className="absolute flex items-center justify-center"
                     >
                       {unit ? (
                         renderStandee(unit, side)
                       ) : (
                         <div
-                          className="w-[116px] lg:w-[132px] h-[124px] lg:h-[132px] pointer-events-none"
+                          className="w-[88px] lg:w-[98px] h-[90px] lg:h-[98px] pointer-events-none"
                           aria-hidden="true"
                         />
                       )}
@@ -1245,7 +1450,7 @@ function BattleStage25DInner({
                   isAllyCutIn ? "ml-4 sm:ml-6" : "mr-4 sm:mr-6"
                 } -mb-7`}
               >
-                <div className="relative w-40 h-40 lg:w-48 lg:h-48 flex items-end justify-center">
+                <div className="relative w-48 h-48 lg:w-56 lg:h-56 flex items-end justify-center">
                   {actorUnit?.imagePath ? (
                     <img
                       src={actorUnit.imagePath}
@@ -1258,7 +1463,7 @@ function BattleStage25DInner({
                     />
                   ) : (
                     <div
-                      className={`w-36 h-36 rounded-2xl border-[3px] bg-slate-950 flex items-center justify-center text-xl font-black text-white ${portraitBorder}`}
+                      className={`w-40 h-40 rounded-2xl border-[3px] bg-slate-950 flex items-center justify-center text-xl font-black text-white ${portraitBorder}`}
                     >
                       {actionCue.actorName}
                     </div>
@@ -1274,8 +1479,8 @@ function BattleStage25DInner({
                     ? "polygon(0 0, 100% 14%, 92% 100%, 0 100%)"
                     : "polygon(0 14%, 100% 0, 100% 100%, 8% 100%)",
                 }}
-                className={`relative z-10 min-w-[300px] sm:min-w-[400px] lg:min-w-[460px] pt-7 pb-3 ${
-                  isAllyCutIn ? "pl-6 pr-14 text-left" : "pr-6 pl-14 text-right"
+                className={`relative z-10 min-w-[340px] sm:min-w-[440px] lg:min-w-[520px] pt-7 pb-3.5 ${
+                  isAllyCutIn ? "pl-7 pr-16 text-left" : "pr-7 pl-16 text-right"
                 }`}
               >
                 {/* Glowing Top Edge Energy Line */}
@@ -1316,7 +1521,49 @@ function BattleStage25DInner({
             </>
           );
         })()}
+        {/* Centered Floating Round Transition Badge (5.0s hold without blocking canvas) */}
+        {frame.isRoundTransition && (
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-none">
+            <div className="px-7 py-2.5 rounded-full bg-slate-900/90 border-2 border-amber-300/90 text-amber-200 text-lg lg:text-xl font-black tracking-wide shadow-2xl">
+              ⚔ {frame.roundTransitionLabel ?? `${siegeRound}라운드 진입`}
+            </div>
+          </div>
+        )}
+        {/* Bottom Overlaid In-Game Hero Skill Bar (transparent/borderless directly on 16:9 canvas) */}
+        {bottomOverlay && (
+          <div className="absolute bottom-2 inset-x-0 z-20 px-4 sm:px-6 pointer-events-auto">
+            {bottomOverlay}
+          </div>
+        )}
       </div>
+
+      {/* 2.0s Long-Press Circular Cursor Gauge for Top-Center Boss Skills */}
+      {bossHold &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            style={{ left: bossHold.x, top: bossHold.y }}
+            className="fixed -translate-x-1/2 -translate-y-1/2 z-[120] pointer-events-none"
+            aria-hidden="true"
+          >
+            <svg width="46" height="46" viewBox="0 0 46 46" className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+              <circle cx="23" cy="23" r="18" fill="rgba(15,23,42,0.72)" stroke="rgba(148,163,184,0.35)" strokeWidth="4" />
+              <circle
+                cx="23"
+                cy="23"
+                r="18"
+                fill="none"
+                stroke="#38bdf8"
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray={2 * Math.PI * 18}
+                strokeDashoffset={2 * Math.PI * 18 * (1 - bossHold.progress)}
+                transform="rotate(-90 23 23)"
+              />
+            </svg>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

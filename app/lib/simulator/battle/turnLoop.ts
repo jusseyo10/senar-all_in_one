@@ -87,7 +87,8 @@ export function runSkillTurn(ctx: BattleContext): void {
         ? ctx.tuning.dtAwakeningSec
         : skillChoice.skill.slot === "skill1"
           ? (ctx.tuning.dtSkill1Sec ?? 4.5)
-          : ctx.tuning.dtSkillSec
+          : ctx.tuning.dtSkillSec,
+      { unitId: scCaster.spec.unitId, skillId: scSkill.skillId, selfDt: ctx.tuning.dtSkillSelfTailSec ?? 0 }
     );
     ctx.nextSkillSide = ctx.nextSkillSide === "ally" ? "enemy" : "ally";
   } else {

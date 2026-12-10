@@ -133,6 +133,14 @@ const PERCENT_STATS = new Set([
   "dmg_up_pct",
   "phys_dmg_up_pct",
   "magic_dmg_up_pct",
+  "boss_dmg_up_pct",
+  "nonboss_dmg_up_pct",
+  "boss_vulnerability_pct",
+  "aoe_dmg_up_1",
+  "aoe_dmg_up_2",
+  "aoe_dmg_up_3",
+  "aoe_dmg_up_4",
+  "aoe_dmg_up_5",
   "phys_vuln_pct",
   "magic_vuln_pct",
   "heal_down_pct",
@@ -1056,6 +1064,7 @@ export function runNvsNBattle(params: {
       queuePhase: kind === "init" ? "init" : kind === "end" ? "end" : activeQueuePhase,
       queueSource: kind === "init" || kind === "end" || kind === "turn_start" ? "stage0" : activeQueueSource,
       kind,
+      actorUnitId: actor?.spec.unitId,
       actorSide: actor?.spec.side,
       actorName: actor?.spec.name,
       title,
@@ -1363,6 +1372,7 @@ export function runNvsNBattle(params: {
           defaultMaxStacks === 1 &&
           (m.maxStacks ?? 1) === 1 &&
           tpl.stat !== "shield" &&
+          tpl.stat !== "status_immunity" &&
           tpl.stat !== "mana_backflow" &&
           tpl.stat !== "collect_stack" &&
           tpl.kind !== "dot" &&
@@ -2109,7 +2119,7 @@ export function runNvsNBattle(params: {
       const srcUnit = units.find((u) => u.spec.unitId === cm.sourceUnitId) ?? null;
       const fixedDmg = cm.crystalFixedDmg ?? 2435;
       // 수정 결정 폭발은 도트/상태이상 고정 피해로 방호·링크·고통감내를 거치지 않음
-      const res = applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false);
+      const res = applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false, true); // 고정 피해 (축복 무시)
       activeEffectNotes?.push({
         kind: "debuff",
         text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (받은 피해 ${res.received.toLocaleString()})`,
@@ -2206,7 +2216,7 @@ export function runNvsNBattle(params: {
       const cSnap = computeUnitCombatSnapshot(auraCaster);
       const auraDmg = Math.max(0, Math.floor(cSnap.atk * ((am.auraFixedAtkPct ?? mp("오라", "percentage_1", 15)) / 100)));
       if (auraDmg > 0) {
-        const res = applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false);
+        const res = applyDirectSingleHpDamage(auraCaster, receiver, auraDmg, true, false, true); // 오라 = 고정 피해 (축복 무시)
         activeEffectNotes?.push({
           kind: "debuff",
           text: `[오라 고정 피해] ${receiver.spec.name}: ${auraDmg.toLocaleString()} (받은 피해 ${res.received.toLocaleString()})`,
@@ -2325,7 +2335,8 @@ export function runNvsNBattle(params: {
     isPenetrate: boolean,
     isExecution: boolean,
     isFixedDamage: boolean,
-    painBatch?: Map<string, number>
+    painBatch?: Map<string, number>,
+    fixedPart = 0
   ): { blocked: boolean; shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
     if (!target.alive) return { blocked: true, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     // 관통은 피해 면역만 무시하고 피해 무효화는 차감된다 (사용자 규칙 2026-12-05)
@@ -2347,7 +2358,7 @@ export function runNvsNBattle(params: {
       painBatch.set(target.spec.unitId, (painBatch.get(target.spec.unitId) || 0) + Math.max(0, Math.floor(dmg)));
       return { blocked: false, shieldAbsorbed: 0, hpLoss: 0, received: 0 };
     }
-    const res = applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution);
+    const res = applyDirectSingleHpDamage(attacker, target, dmg, true, isExecution, isFixedDamage, fixedPart);
     return { blocked: false, ...res };
   };
 
@@ -2470,7 +2481,9 @@ export function runNvsNBattle(params: {
       "linkSharedDamage" | "shieldAbsorbed" | "finalHpLoss" | "receivedDamage" | "survivalTriggered"
     >,
     isFixedDamage = false,
-    painBatch?: Map<string, number>
+    painBatch?: Map<string, number>,
+    /** 같은 타격에 합친 추가 고정 피해 몫 (rawDmg 에 포함, 방호 50% 감쇄·축복 상한 제외) */
+    fixedPart = 0
   ): DamageBreakdown | null => {
     if (!defender.alive) return null;
 
@@ -2484,6 +2497,8 @@ export function runNvsNBattle(params: {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -2495,6 +2510,8 @@ export function runNvsNBattle(params: {
       if (!baseBreakdown) return null;
       return {
         ...baseBreakdown,
+        attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+        defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
         shieldAbsorbed: 0,
         finalHpLoss: 0,
         receivedDamage: 0,
@@ -2514,12 +2531,18 @@ export function runNvsNBattle(params: {
     let guardDmg = 0;
     let guardTakeRaw = 0;
     let linkShared = 0;
+    fixedPart = Math.max(0, Math.min(Math.floor(fixedPart), Math.floor(rawDmg)));
+    let primaryFixed = fixedPart;
+    let guardFixed = 0;
+    let linkFixed = 0;
 
     if (guardian && rawDmg > 0) {
       guardTakeRaw = Math.floor(rawDmg * 0.35);
       primaryDmg = rawDmg - guardTakeRaw;
-      // 고정데미지는 방호의 50% 추가 감쇄 미적용
-      guardDmg = isFixedDamage ? guardTakeRaw : Math.floor(guardTakeRaw * 0.5);
+      guardFixed = Math.min(guardTakeRaw, Math.floor(fixedPart * 0.35));
+      primaryFixed = fixedPart - guardFixed;
+      // 고정데미지는 방호의 50% 추가 감쇄 미적용 (합친 추가 고정 피해 몫도)
+      guardDmg = isFixedDamage ? guardTakeRaw : Math.floor((guardTakeRaw - guardFixed) * 0.5) + guardFixed;
     } else if (hasLink && alliesWithLink.length > 1 && rawDmg > 0) {
       // 링크 감소율 = 링크 효과 수치 (루디 6성 강화 20%·각성 20%, 상세 % 기준). 옛 값 1 은 20% 로
       const linkMod = defender.fifoMods.find((m) => m.stat === "link");
@@ -2528,6 +2551,8 @@ export function runNvsNBattle(params: {
       const perAlly = Math.floor(shareTotal / alliesWithLink.length);
       primaryDmg = perAlly;
       linkShared = perAlly;
+      linkFixed = Math.min(perAlly, Math.floor((fixedPart * (1 - linkPct / 100)) / alliesWithLink.length));
+      primaryFixed = linkFixed;
     }
 
     // 2. Primary target (자신) damage FIRST -> then immediate direct-hit reactions (오라/감전/빙극/빙결/수정결정)
@@ -2544,7 +2569,7 @@ export function runNvsNBattle(params: {
             );
             return { shieldAbsorbed: 0, hpLoss: 0, received: 0, survivalTriggered: undefined };
           })()
-        : applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution);
+        : applyDirectSingleHpDamage(attacker, defender, primaryDmg, true, isExecution, isFixedDamage, primaryFixed);
 
     if (res.hpLoss + res.shieldAbsorbed > 0) activeHitTrack?.damaged.add(defender);
     if (defender.alive) {
@@ -2559,7 +2584,7 @@ export function runNvsNBattle(params: {
       activeHitTrack?.guards.add(guardian);
       const guardedName = defender.spec.name;
       runTransfer((pb, tally) => {
-        const gRes = applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb);
+        const gRes = applyHitOrBufferPain(attacker, guardian, guardDmg, false, false, isFixedDamage, pb, guardFixed);
         tally(guardian, "방호", guardedName, gRes);
         if (gRes.survivalTriggered && guardian.alive) {
           activeEffectNotes?.push({
@@ -2576,7 +2601,7 @@ export function runNvsNBattle(params: {
       for (const ally of alliesWithLink) {
         if (ally.spec.unitId !== defender.spec.unitId) {
           runTransfer((pb, tally) => {
-            const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb);
+            const lRes = applyHitOrBufferPain(attacker, ally, linkShared, false, false, isFixedDamage, pb, linkFixed);
             tally(ally, "링크", fromName, lRes);
             if (!lRes.blocked && ally.alive) {
               triggerOnDirectDamageReceived(attacker, ally, lRes.hpLoss, false);
@@ -2589,6 +2614,8 @@ export function runNvsNBattle(params: {
     if (!baseBreakdown) return null;
     return {
       ...baseBreakdown,
+      attackerUnitId: baseBreakdown.attackerUnitId ?? attacker?.spec.unitId,
+      defenderUnitId: baseBreakdown.defenderUnitId ?? defender.spec.unitId,
       linkSharedDamage: linkShared > 0 ? linkShared : undefined,
       shieldAbsorbed: res.shieldAbsorbed,
       finalHpLoss: res.hpLoss,
@@ -2602,7 +2629,10 @@ export function runNvsNBattle(params: {
     defender: UnitState,
     dmg: number,
     isPenetrate: boolean,
-    isExecution: boolean
+    isExecution: boolean,
+    isFixedDamage = false,
+    /** 같은 타격에 합친 추가 고정 피해 몫: 축복 상한은 나머지(일반 피해)에만 */
+    fixedPart = 0
   ): { shieldAbsorbed: number; hpLoss: number; received: number; survivalTriggered?: string } => {
     if (!defender.alive) return { shieldAbsorbed: 0, hpLoss: 0, received: 0 };
 
@@ -2634,13 +2664,15 @@ export function runNvsNBattle(params: {
     }
 
     // Blessing cap (from buff window blessing_cap_pct or ring/passive survival.blessingRatio), floored
+    // 고정 피해는 축복으로 감소되지 않음 (인게임 도움말, 사용자 2026-12-09). 지속 피해·빙결/석화/폭탄 피해는 고정 피해 아님 → 상한 적용
     let remaining = Math.max(0, Math.floor(dmg));
     const blessingPerm = defender.permanentMods.find((m) => m.stat === "blessing_cap_pct");
     const blessing = blessingPerm
       ? Math.min(defender.spec.survival.blessingRatio ?? 1, blessingPerm.value / 100)
       : defender.spec.survival.blessingRatio;
-    if (blessing && !isExecution && defender.maxHp > 0) {
-      remaining = Math.min(remaining, Math.floor(defender.maxHp * blessing));
+    if (blessing && !isExecution && !isFixedDamage && defender.maxHp > 0) {
+      const fp = Math.max(0, Math.min(Math.floor(fixedPart), remaining));
+      remaining = Math.min(remaining - fp, Math.floor(defender.maxHp * blessing)) + fp;
     }
 
     // 받은 피해(초과분 포함, 사용자 2026-12-09) — lib/simulator 와 같은 변경
@@ -4013,7 +4045,9 @@ export function runNvsNBattle(params: {
                 singleMiss = false; // 고정 피해 = 빗나감 불가 (인게임 도움말)
                 rawHitDmg = Math.max(0, Math.floor((skill.fixedDamagePerHit ?? 0) * powerScale));
                 baseBd = {
+                  attackerUnitId: caster.spec.unitId,
                   attackerName: caster.spec.name,
+                  defenderUnitId: target.spec.unitId,
                   defenderName: target.spec.name,
                   atk: casterSnap.atk,
                   def: defSnap.def,
@@ -4064,7 +4098,7 @@ export function runNvsNBattle(params: {
                   isMiss: hitIsMiss,
                   precomputedMiss: hitIsMiss,
                   isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-                  aoeTargetCount: orderedEnemyTargets.length,
+                  aoeTargetCount: skill.targetKind === "all_enemies" || skill.targetCount >= 5 ? 5 : skill.targetCount,
                 });
                 rawHitDmg = single.damage;
                 singleMiss = single.isMiss;
@@ -4093,15 +4127,23 @@ export function runNvsNBattle(params: {
                 hitTable.anyDamageHit = true;
               }
 
+              // 추가 고정 피해: 같은 타격에 더함 (방어·치명·막기·감소·축복 없음, 사용자 2026-12-09)
+
+              const fixedAdd = Math.max(0, Math.floor(bonus.fixedFlat * powerScale));
+
+              if (fixedAdd > 0) baseBd = { ...baseBd, fixedBonusDamage: fixedAdd };
+
               const fullBreakdown = applyDamageToTargetWithSurvival(
                 caster,
                 target,
-                rawHitDmg,
+                rawHitDmg + fixedAdd,
                 hookCond.forcePenetrate,
                 skill.executionSpec ? false : skill.isExecution,
                 baseBd,
                 isSkillFixed,
-                painBatch
+                painBatch,
+
+                fixedAdd
               );
               if (fullBreakdown) {
                 breakdowns.push(fullBreakdown);
@@ -4294,7 +4336,8 @@ export function runNvsNBattle(params: {
               });
               if (!single.isMiss) judgeCounterOnStrike(caster, target, reasonTag);
               if (single.isBlock) emitBlock(target, caster, reasonTag, splash.piercing);
-              const bd = applyDamageToTargetWithSurvival(caster, target, single.damage, splash.piercing, false, single.breakdown, false);
+              const splashFixed = Math.max(0, Math.floor(bonus.fixedFlat * powerScale)); // 추가 고정 피해 (같은 타격)
+            const bd = applyDamageToTargetWithSurvival(caster, target, single.damage + splashFixed, splash.piercing, false, splashFixed > 0 ? { ...single.breakdown, fixedBonusDamage: splashFixed } : single.breakdown, false, undefined, splashFixed);
               if (bd) {
                 breakdowns.push(bd);
                 if (!hitTargets.includes(target)) hitTargets.push(target);
@@ -4330,8 +4373,6 @@ export function runNvsNBattle(params: {
             breakdowns,
             notes
           );
-          // 분할 추가 피해 블록(+1.0s)
-          elapseHook?.(1.0);
           activeEffectNotes = prevNotes;
           activeStackQueue = prevStack;
           endTransfer();
@@ -4447,6 +4488,7 @@ export function runNvsNBattle(params: {
                 casterMaxHp: src.maxHp,
                 casterDefIgnorePct: cSnap.defIgnorePct,
                 casterDmgUpPct: cSnap.dmgUpPct,
+                casterDamageAmp: cSnap.damageAmp,
                 target,
                 targetSnap: aSnap,
                 dotBasis: mod.dotBasis ?? "atk_pct",
@@ -4814,10 +4856,10 @@ export function runNvsNBattle(params: {
         (skill.slot === "awakening" && !skill.isAwakeningPassive);
       if (reasonTag === "reaction") {
         // 타격 반응 공격(막기 성공 시 등): 완전한 공격(발동·적중 O), 반응 시간 = 기본 공격 시간
-        elapseHook?.(tuning.dtCounterSec ?? 2.0);
+        elapseHook?.(tuning.dtCounterSec ?? 1.6);
         declareAttack(caster, false, false);
       } else if (reasonTag === "counter") {
-        elapseHook?.(tuning.dtCounterSec ?? 2.0);
+        elapseHook?.(tuning.dtCounterSec ?? 1.6);
         // 엄호·반격·협공 = 완전한 기본 공격 → 평타 선언
         declareAttack(caster, true, false);
         const nd = caster.spec.nullifyOnDeclare;
@@ -4844,7 +4886,7 @@ export function runNvsNBattle(params: {
           skill.targetMaxHpCoeffPerHit > 0 ||
           (skill.fixedDamagePerHit ?? 0) > 0)
       ) {
-        elapseHook?.(tuning.dtCounterSec ?? 2.0);
+        elapseHook?.(tuning.dtCounterSec ?? 1.6);
       }
     }
 
@@ -5276,7 +5318,9 @@ export function runNvsNBattle(params: {
             // 고정 피해 = 빗나감 불가 (인게임 도움말)
             singleMiss = false;
             baseBd = {
+              attackerUnitId: caster.spec.unitId,
               attackerName: caster.spec.name,
+              defenderUnitId: target.spec.unitId,
               defenderName: target.spec.name,
               atk: casterSnap.atk,
               def: defSnap.def,
@@ -5317,7 +5361,7 @@ export function runNvsNBattle(params: {
               isExecution: skill.isExecution,
               isMiss: hitIsMiss,
               isBasicOrCounter: skill.slot === "basic" || reasonTag === "counter",
-              aoeTargetCount: orderedEnemyTargets.length,
+              aoeTargetCount: skill.targetKind === "all_enemies" || skill.targetCount >= 5 ? 5 : skill.targetCount,
             });
             rawHitDmg = single.damage;
             singleMiss = single.isMiss;
@@ -5352,15 +5396,23 @@ export function runNvsNBattle(params: {
             nonMissedTargetIds.add(target.spec.unitId);
           }
 
+          // 추가 고정 피해: 같은 타격에 더함 (방어·치명·막기·감소·축복 없음, 사용자 2026-12-09)
+
+          const fixedAdd = Math.max(0, Math.floor(bonus.fixedFlat * powerScale));
+
+          if (fixedAdd > 0) baseBd = { ...baseBd, fixedBonusDamage: fixedAdd };
+
           const fullBreakdown = applyDamageToTargetWithSurvival(
             caster,
             target,
-            rawHitDmg,
+            rawHitDmg + fixedAdd,
             hookCond.forcePenetrate,
             skill.executionSpec ? false : skill.isExecution,
             baseBd,
             isSkillFixed,
-            painBatch
+            painBatch,
+
+            fixedAdd
           );
           if (fullBreakdown) {
             breakdowns.push(fullBreakdown);
@@ -6143,12 +6195,17 @@ export function runNvsNBattle(params: {
     return { caster: picked.caster, skill: picked.skill };
   };
 
-  const elapseCooldowns = (dtSec: number) => {
+  const elapseCooldowns = (dtSec: number, exclude?: { unitId: string; skillId: string; selfDt?: number }) => {
     elapsedSec += dtSec;
     hookRt.elapsedSec = elapsedSec;
     for (const u of units) {
-      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다
+      // 교체로 숨은 스킬 칸도 쿨타임은 계속 흐른다 (방금 시전한 스킬 자체는 자기 후딜 selfDt만 경과)
       for (const id of Object.keys(u.cooldowns)) {
+        if (exclude && u.spec.unitId === exclude.unitId && id === exclude.skillId) {
+          const selfDt = exclude.selfDt ?? 0;
+          if (selfDt > 0 && u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - selfDt);
+          continue;
+        }
         if (u.cooldowns[id] > 0) u.cooldowns[id] = Math.max(0, u.cooldowns[id] - dtSec);
       }
     }
@@ -6227,6 +6284,7 @@ export function runNvsNBattle(params: {
               casterMaxHp: caster.maxHp,
               casterDefIgnorePct: cSnap.defIgnorePct,
               casterDmgUpPct: cSnap.dmgUpPct,
+              casterDamageAmp: cSnap.damageAmp,
               target: actor,
               targetSnap: aSnap,
               dotBasis: mod.dotBasis ?? "atk_pct",
@@ -6425,11 +6483,14 @@ export function runNvsNBattle(params: {
 
   const refillBasicQueue = () => {
     const alive = units.filter((u) => u.alive);
+    // 속공 높은 순 → 같으면 진형 번호 순 → 그것도 같으면(아군·적군 같은 번호) 무작위 (사용자 2026-12-09 19:14Z)
+    const tieKey = new Map(alive.map((u) => [u, rng.next()] as const));
     alive.sort((a, b) => {
       const sa = computeUnitCombatSnapshot(a).speed;
       const sb = computeUnitCombatSnapshot(b).speed;
       if (sb !== sa) return sb - sa;
-      return rng.next() - 0.5;
+      if (a.spec.slot !== b.spec.slot) return a.spec.slot - b.spec.slot;
+      return tieKey.get(a)! - tieKey.get(b)!;
     });
     basicQueue = alive.map((u) => u.spec.unitId);
   };
@@ -6569,7 +6630,8 @@ export function runNvsNBattle(params: {
           ? tuning.dtAwakeningSec
           : skillChoice.skill.slot === "skill1"
             ? (tuning.dtSkill1Sec ?? 4.5)
-            : tuning.dtSkillSec
+            : tuning.dtSkillSec,
+        { unitId: skillChoice.caster.spec.unitId, skillId: skillChoice.skill.skillId, selfDt: tuning.dtSkillSelfTailSec ?? 0 }
       );
       nextSkillSide = nextSkillSide === "ally" ? "enemy" : "ally";
     } else {

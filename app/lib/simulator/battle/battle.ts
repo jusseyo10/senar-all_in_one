@@ -8,7 +8,8 @@ import { createWatchTable } from "../opWatch";
 import { SeededRng } from "../prng";
 import { BattleEventLog, BattleResult, CompiledTeamSpec, DEFAULT_SIM_TUNING, PveBattleConfig, SimTuningConfig, UnitState } from "../simTypes";
 import { registerEffectDictionary } from "../effectSubOps";
-import { buildSnapshot, makeUnitState } from "./unitState";
+import { buildSnapshot, canCastSkill, makeUnitState } from "./unitState";
+import { isUnitCrowdControlled } from "../formulas";
 import type { BattleContext, BattleQueue } from "./context";
 import { installEffectRules } from "./effectRules";
 import { installQueue } from "./queue";
@@ -54,6 +55,17 @@ export interface BattleStepResult {
 }
 
 type Phase = "start" | "loop" | "skill" | "basic0" | "basic1" | "end" | "done";
+
+export interface AllyManualSkillOption {
+  unitId: string;
+  unitName: string;
+  skillId: string;
+  skillName: string;
+  slot: "skill1" | "skill2" | "awakening";
+  cooldownSec: number;
+  canCast: boolean;
+  failReason?: string;
+}
 
 export class Battle {
   readonly ctx: BattleContext;
@@ -333,6 +345,118 @@ export class Battle {
   runToEnd(): BattleResult {
     while (this.phase !== "done") this.step();
     return this.result();
+  }
+
+  /** 실시간 수동 조작: 선택된 아군 스킬(또는 skip)을 실행한 뒤, 다음 아군 스킬 차례 또는 전투 종료까지 자동 진행 */
+  stepUntilAllySkill(manualChoice?: { skillId: string } | "skip"): {
+    waitingForAllySkill: boolean;
+    done: boolean;
+    turn: number;
+    elapsedSec: number;
+    round: number;
+  } {
+    const ctx = this.ctx;
+    if (manualChoice && this.phase === "skill" && ctx.nextSkillSide === "ally") {
+      ctx.manualSkillChoice = manualChoice;
+      this.step();
+    }
+    let guard = 0;
+    while (this.phase !== "done" && guard++ < 2000) {
+      if (this.phase === "loop") {
+        if (ctx.pveTryNextWave()) continue;
+        this.phase = ctx.isBattleOver() ? "end" : "skill";
+        continue;
+      }
+      if (this.phase === "skill" && ctx.nextSkillSide === "ally") {
+        return {
+          waitingForAllySkill: true,
+          done: false,
+          turn: ctx.turn,
+          elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
+          round: ctx.pve?.round ?? 1,
+        };
+      }
+      this.step();
+    }
+    return {
+      waitingForAllySkill: false,
+      done: this.phase === "done",
+      turn: ctx.turn,
+      elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
+      round: ctx.pve?.round ?? 1,
+    };
+  }
+
+  /** 현재 시점 아군 스킬 사용 가능 여부 목록 (실시간 수동 조작 버튼용) */
+  getAllyManualOptions(): AllyManualSkillOption[] {
+    const ctx = this.ctx;
+    ctx.syncTransforms();
+    const out: AllyManualSkillOption[] = [];
+    for (const u of ctx.units) {
+      if (u.spec.side !== "ally") continue;
+      const skills = [
+        ...u.spec.activeSkills,
+        ...(u.spec.awakeningSkill && !u.spec.awakeningSkill.isAwakeningPassive ? [u.spec.awakeningSkill] : []),
+      ];
+      for (const sk of skills) {
+        if (sk.slot !== "skill1" && sk.slot !== "skill2" && sk.slot !== "awakening") continue;
+        const cd = Math.max(0, u.cooldowns[sk.skillId] ?? 0);
+        let canCast = false;
+        let failReason: string | undefined;
+        if (!u.alive) {
+          failReason = "사망";
+        } else if (isUnitCrowdControlled(u)) {
+          failReason = "행동불가";
+        } else if (sk.slot === "awakening" && ctx.teamAwakeningLockSkillTurns.ally > 0) {
+          failReason = "팀 각성기 잠금";
+        } else {
+          const check = canCastSkill(u, sk, ctx.units, ctx.tuning, true);
+          canCast = check.ok;
+          failReason = check.failReason;
+        }
+        out.push({
+          unitId: u.spec.unitId,
+          unitName: u.spec.name,
+          skillId: sk.skillId,
+          skillName: sk.name,
+          slot: sk.slot,
+          cooldownSec: Math.round(cd * 10) / 10,
+          canCast,
+          failReason,
+        });
+      }
+    }
+    return out;
+  }
+
+  /** 전투 진행 중에도 현재까지의 로그·스냅샷으로 BattleResult 스냅샷을 만들어 2.5D 무대에 표시 */
+  buildLiveResult(): BattleResult {
+    if (this.finished) return this.finished;
+    const ctx = this.ctx;
+    const pveResult = ctx.pveBuildResult();
+    return {
+      seed: ctx.seed,
+      winner: "draw",
+      reason: "timeout",
+      firstSkillSide: ctx.firstSkillSide,
+      totalTurns: ctx.turn,
+      elapsedSec: Math.round(ctx.elapsedSec * 10) / 10,
+      logs: [...ctx.logs],
+      finalSnapshots: buildSnapshot(ctx.units, ctx.snapshotDispelRules),
+      unitStats: ctx.units.map((u) => ({
+        unitId: u.spec.unitId,
+        side: u.spec.side,
+        name: u.spec.name,
+        imagePath: u.spec.imagePath,
+        alive: u.alive,
+        hpRatio: Math.round((u.hp / Math.max(1, u.maxHp)) * 1000) / 10,
+        damageDealt: u.totalDamageDealt,
+        healingDone: u.totalHealingDone,
+        damageTaken: u.totalDamageTaken,
+        kills: u.kills,
+      })),
+      ...(pveResult ? { pveResult } : {}),
+    };
   }
 
   /** 전투 결과. 아직 안 끝났으면 오류 */

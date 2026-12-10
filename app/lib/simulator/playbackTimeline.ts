@@ -1,7 +1,8 @@
-import type {
-  BattleEventLog,
-  DamageBreakdown,
-  UnitMiniSnapshot,
+import {
+  DEFAULT_SIM_TUNING,
+  type BattleEventLog,
+  type DamageBreakdown,
+  type UnitMiniSnapshot,
 } from "./simTypes";
 
 export interface TimelineMarker {
@@ -28,6 +29,12 @@ export interface TimelineSegment {
   immediateImpact?: boolean;
   /** Skill metadata for the cut-in banner (preserved on the declaration/start segment of the skill window) */
   cutInSkillMeta?: BattleEventLog["skillMeta"];
+  /** Explicit caster identity for the cut-in banner (always sourced from the skill log, never a death/unrelated log) */
+  cutInActor?: {
+    actorName?: string;
+    actorSide?: "ally" | "enemy";
+    actorUnitId?: string;
+  };
   /** Pre-skill snapshot log immediately before the skill window starts (used to freeze ALL hero HP/shield/buff/HP-swap state during cut-in) */
   cutInPreLog?: BattleEventLog;
   /** Pre-basic-turn snapshot log so `basicTurnQueue` keeps the attacking unit at head until the basic-attack damage block begins */
@@ -36,6 +43,8 @@ export interface TimelineSegment {
   cutInPostLog?: BattleEventLog;
   /** Elapsed seconds already ticked in this skill window before this segment starts (keeps cooldown countdown 100% continuous from cut-in -> Pre -> damage) */
   cooldownTickOffsetSec?: number;
+  /** Total duration of this skill window in seconds (used to interpolate newly-cast skill's post-hit self-tail smoothly) */
+  cooldownWindowTotalSec?: number;
   /** Pre-computed HUD state before & after this segment's transition point */
   hudTurnBefore?: number;
   hudTurnAfter?: number;
@@ -54,6 +63,12 @@ export interface TimelineSegment {
   };
   /** unitIds whose death has not yet been reached (`~사망` block is still ahead), so they stay visually alive */
   deferredDeathUnitIds?: Set<string>;
+  /** Real-time cumulative PvE Siege score at the end of this segment */
+  pveScore?: number;
+  /** True during a 5.0s (1x) round transition hold (`2라운드 진입`, `3라운드 진입`) where cooldowns are frozen */
+  isRoundTransition?: boolean;
+  /** Display label during a round transition hold (e.g. `"2라운드 진입"`, `"3라운드 진입"`) */
+  roundTransitionLabel?: string;
 }
 
 export interface ScheduledHitPopup {
@@ -96,6 +111,7 @@ export const TAIL_STEP_SEC = 0.25;
 export const END_HOLD_SEC = 1.0;
 export const SKILL_CUTIN_DURATION_SEC = 3.0;
 export const AWAKENING_CUTIN_DURATION_SEC = 4.0;
+export const ROUND_TRANSITION_HOLD_SEC = 5.0;
 export const VISUAL_MICRO_STEP_SEC = 0.05;
 
 export interface DotHotPopup {
@@ -173,6 +189,12 @@ export interface PlaybackFrame {
     progress: number;
   };
   queuePhase?: string;
+  /** Real-time cumulative PvE Siege score (1R/2R clamped to mob HP, 3R uncapped boss damage, interpolated per hit) */
+  pveScore: number;
+  /** True during a 5.0s (1x) round transition hold where cooldowns are frozen */
+  isRoundTransition: boolean;
+  /** Round transition label (e.g. `"2라운드 진입"`, `"3라운드 진입"`) */
+  roundTransitionLabel?: string;
 }
 
 function lerp(a: number, b: number, t: number): number {
@@ -198,6 +220,7 @@ function extractSkillName(log: BattleEventLog): string | undefined {
 }
 
 function extractUnitIdFromLog(log: BattleEventLog): string | undefined {
+  if (log.actorUnitId) return log.actorUnitId;
   if (!log.actorName) return undefined;
   const matched = log.snapshot.find(
     (u) => u.name === log.actorName && (!log.actorSide || u.side === log.actorSide),
@@ -207,11 +230,13 @@ function extractUnitIdFromLog(log: BattleEventLog): string | undefined {
 
 function parseDotHotPopup(log: BattleEventLog, ageSec: number): DotHotPopup | null {
   if (log.kind !== "dot" && log.kind !== "hot") return null;
-  const target = log.snapshot.find(
-    (u) =>
-      (!log.actorSide || u.side === log.actorSide) &&
-      (log.actorName ? u.name === log.actorName : log.title.includes(u.name)),
-  );
+  const target =
+    (log.actorUnitId ? log.snapshot.find((u) => u.unitId === log.actorUnitId) : undefined) ??
+    log.snapshot.find(
+      (u) =>
+        (!log.actorSide || u.side === log.actorSide) &&
+        (log.actorName ? u.name === log.actorName : log.title.includes(u.name)),
+    );
   if (!target) return null;
   const numMatch = log.detail.match(/(\d[\d,]*)/);
   const amountNum = numMatch ? Number(numMatch[1].replace(/,/g, "")) : undefined;
@@ -260,6 +285,7 @@ function computeImpactStartSec(seg: TimelineSegment): number {
 
 function isDeathLogForUnit(log: BattleEventLog, u: UnitMiniSnapshot): boolean {
   if (log.kind !== "death") return false;
+  if (log.actorUnitId) return log.actorUnitId === u.unitId;
   if (log.actorSide && log.actorSide !== u.side) return false;
   if (log.actorName) return log.actorName === u.name;
   return log.title.includes(u.name);
@@ -378,27 +404,48 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   const cutInDurations = new Array<number>(logs.length).fill(0);
   const immediateImpacts = new Array<boolean>(logs.length).fill(false);
   const cutInSkillMetas = new Array<BattleEventLog["skillMeta"] | undefined>(logs.length).fill(undefined);
+  const cutInActors = new Array<TimelineSegment["cutInActor"]>(logs.length).fill(undefined);
   const cutInPreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const cutInPostLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const basicQueuePreLogs = new Array<BattleEventLog | undefined>(logs.length).fill(undefined);
   const cooldownTickOffsets = new Array<number | undefined>(logs.length).fill(undefined);
+  const cooldownWindowTotals = new Array<number | undefined>(logs.length).fill(undefined);
   const firstSkillDamageIndices = new Set<number>();
   const handledSkillIndices = new Set<number>();
+  let activeCastKey: string | null = null;
 
   for (let i = 0; i < logs.length; i++) {
-    if (handledSkillIndices.has(i)) continue;
     const log = logs[i];
+    if (
+      log.kind === "turn_start" ||
+      log.kind === "init" ||
+      log.kind === "end" ||
+      log.kind === "basic" ||
+      log.kind === "counter" ||
+      log.kind === "chain" ||
+      log.kind === "declare"
+    ) {
+      activeCastKey = null;
+    }
+    if (handledSkillIndices.has(i)) continue;
     if (!log.skillMeta?.isCutInSkill) continue;
+    const castKey = `${log.turn}|${log.depth ?? 0}|${log.actorSide ?? ""}|${log.actorName ?? ""}|${log.skillMeta.skillName}`;
+    // Trailing skill effect logs (e.g. -실명/-도발/-면역 after death logs of the SAME cast) must never spawn a 2nd cut-in!
+    if (activeCastKey === castKey) {
+      handledSkillIndices.add(i);
+      continue;
+    }
+    activeCastKey = castKey;
     const isAwakeningSkill = log.skillMeta.skillSlot === "awakening" || isAwakeningLog(log);
     const baseSkillBudget = isAwakeningSkill
-      ? 6.0
+      ? DEFAULT_SIM_TUNING.dtAwakeningSec
       : log.skillMeta.skillSlot === "skill1"
-        ? 4.5
-        : 5.0;
+        ? DEFAULT_SIM_TUNING.dtSkill1Sec
+        : DEFAULT_SIM_TUNING.dtSkillSec;
 
     // Find contiguous skill window [winStart .. winEnd]
     // Walk backward to include `[스킬 차례]` (`turn_start`) or the start of this skill/chain cast.
-    // Do NOT stop on intermediate `dot` (`0.05s`) or `passive_proc` logs inside the same skill turn!
+    // Never cross into `death` / `survival` / `dot` / `hot` or another actor's logs!
     let winStart = i;
     while (
       winStart > 0 &&
@@ -408,7 +455,13 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       logs[winStart - 1].kind !== "end" &&
       logs[winStart - 1].kind !== "basic" &&
       logs[winStart - 1].kind !== "counter" &&
-      logs[winStart - 1].kind !== "chain"
+      logs[winStart - 1].kind !== "chain" &&
+      logs[winStart - 1].kind !== "death" &&
+      logs[winStart - 1].kind !== "survival" &&
+      logs[winStart - 1].kind !== "dot" &&
+      logs[winStart - 1].kind !== "hot" &&
+      (!logs[winStart - 1].actorSide || logs[winStart - 1].actorSide === log.actorSide) &&
+      (!logs[winStart - 1].actorName || logs[winStart - 1].actorName === log.actorName)
     ) {
       winStart--;
     }
@@ -416,7 +469,9 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       winStart > 0 &&
       !handledSkillIndices.has(winStart - 1) &&
       logs[winStart - 1].kind === "turn_start" &&
-      logs[winStart - 1].title.includes("[스킬 차례]")
+      logs[winStart - 1].title.includes("[스킬 차례]") &&
+      (!logs[winStart - 1].actorSide || logs[winStart - 1].actorSide === log.actorSide) &&
+      (!logs[winStart - 1].actorName || logs[winStart - 1].actorName === log.actorName)
     ) {
       winStart--;
     }
@@ -480,7 +535,14 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const cutInHostIdx = winStart;
     cutInDurations[cutInHostIdx] = cutInSec;
     cutInSkillMetas[cutInHostIdx] = log.skillMeta;
-    cutInPreLogs[cutInHostIdx] = preWindowLog;
+    cutInActors[cutInHostIdx] = {
+      actorName: log.actorName,
+      actorSide: log.actorSide,
+      actorUnitId: extractUnitIdFromLog(log),
+    };
+    for (let m = winStart; m <= winEnd; m++) {
+      cutInPreLogs[m] = preWindowLog;
+    }
     cutInPostLogs[cutInHostIdx] = logs[dmgIndices[dmgIndices.length - 1]];
     firstSkillDamageIndices.add(dmgIndices[0]);
 
@@ -507,9 +569,14 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
 
     // Track continuous cooldown offset across [winStart + 1 .. winEnd] so cooldowns never bounce back
     let accOffset = cutInSeparateFromFirstDmg ? cutInSec : 0;
-    for (let m = winStart + (cutInSeparateFromFirstDmg ? 1 : 0); m <= winEnd; m++) {
+    const tickStart = winStart + (cutInSeparateFromFirstDmg ? 1 : 0);
+    for (let m = tickStart; m <= winEnd; m++) {
       cooldownTickOffsets[m] = Math.round(accOffset * 1000) / 1000;
       accOffset += durations[m];
+    }
+    const totalWinSec = Math.round(accOffset * 1000) / 1000;
+    for (let m = tickStart; m <= winEnd; m++) {
+      cooldownWindowTotals[m] = totalWinSec;
     }
   }
 
@@ -642,6 +709,43 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     for (let m = t + 1; m < logs.length - 1; m++) visDur[m] = TAIL_STEP_SEC;
   }
 
+  // Pass 1.95: PvE Round Transition 5.0s hold (at 1x speed -> 2.5s real-time at x2) with NO cooldown ticks.
+  // Applied AFTER Pass 1.9 so anchor time-rescaling does not squash the 0-elapsedSec transition hold!
+  const isRoundTransitionFlags = new Array<boolean>(logs.length).fill(false);
+  const roundTransitionLabels = new Array<string | undefined>(logs.length).fill(undefined);
+  for (let i = 0; i < logs.length; i++) {
+    const log = logs[i];
+    if (log.kind === "init") {
+      const rm = log.title.match(/^([2-9]\d*)라운드 전투 시작/);
+      if (rm) {
+        visDur[i] = ROUND_TRANSITION_HOLD_SEC;
+        isRoundTransitionFlags[i] = true;
+        roundTransitionLabels[i] = `${rm[1]}라운드 진입`;
+      }
+    }
+  }
+
+  // Pre-compute cumulative PvE score per log (prefers exact engine `log.pveScore`, falls back to breakdowns/DoT sum)
+  const pveScoreByIdx = new Array<number>(logs.length).fill(0);
+  let fallbackPveScore = 0;
+  for (let i = 0; i < logs.length; i++) {
+    const log = logs[i];
+    if (typeof log.pveScore === "number") {
+      pveScoreByIdx[i] = log.pveScore;
+      fallbackPveScore = log.pveScore;
+    } else {
+      if (log.actorSide === "ally" && log.breakdowns?.length) {
+        for (const bd of log.breakdowns) {
+          fallbackPveScore += bd.survivalTriggered === "사망" ? (bd.finalHpLoss ?? 0) : (bd.receivedDamage ?? bd.rawDamage ?? 0);
+        }
+      } else if (log.kind === "dot" && log.actorSide === "enemy") {
+        const dm = log.detail.match(/([\d,]+)\s*지속\s*피해/);
+        if (dm) fallbackPveScore += Number(dm[1].replace(/,/g, "")) || 0;
+      }
+      pveScoreByIdx[i] = fallbackPveScore;
+    }
+  }
+
   let cursor = 0;
   for (let i = 0; i < logs.length; i++) {
     const log = logs[i];
@@ -658,10 +762,15 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
       cutInDurationSec: cutInDurations[i] > 0 ? cutInDurations[i] : undefined,
       immediateImpact: immediateImpacts[i] || undefined,
       cutInSkillMeta: cutInSkillMetas[i],
+      cutInActor: cutInActors[i],
       cutInPreLog: cutInPreLogs[i],
       cutInPostLog: cutInPostLogs[i],
       basicQueuePreLog: basicQueuePreLogs[i],
       cooldownTickOffsetSec: cooldownTickOffsets[i],
+      cooldownWindowTotalSec: cooldownWindowTotals[i],
+      pveScore: pveScoreByIdx[i],
+      isRoundTransition: isRoundTransitionFlags[i] || undefined,
+      roundTransitionLabel: roundTransitionLabels[i],
     };
     segments.push(seg);
     stepTimeSec.set(log.stepIdx, endSec);
@@ -669,9 +778,11 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     if (seg.cutInDurationSec && seg.cutInDurationSec > 0) {
       const meta = seg.cutInSkillMeta ?? log.skillMeta;
       const aw = isAwakeningLog(log) || meta?.skillSlot === "awakening";
-      const casterUnit = log.actorName
+      const cName = seg.cutInActor?.actorName ?? log.actorName;
+      const cSide = seg.cutInActor?.actorSide ?? log.actorSide;
+      const casterUnit = cName
         ? log.snapshot.find(
-            (u) => u.name === log.actorName && (!log.actorSide || u.side === log.actorSide),
+            (u) => u.name === cName && (!cSide || u.side === cSide),
           )
         : undefined;
       const skName = meta?.skillName ?? extractSkillName(log) ?? log.title;
@@ -679,9 +790,9 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
         stepIdx: log.stepIdx,
         timeSec: startSec,
         kind: aw ? "awakening" : "skill",
-        side: log.actorSide,
+        side: cSide,
         label: skName,
-        heroName: log.actorName,
+        heroName: cName,
         heroImagePath: casterUnit?.imagePath ?? null,
         skillName: skName,
       });
@@ -724,11 +835,32 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
   let curHudTurn = 0;
   let curBasicPips: 0 | 1 | 2 = 0;
   let curSkillTurnSide: "ally" | "enemy" = initSkillSide;
+  let basicTurnCounted = false;
   const accountedDeathLogIndices = new Set<number>();
 
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
     const log = seg.log;
+    if (log.kind === "turn_start" && !log.title.includes("[스킬 차례]")) {
+      basicTurnCounted = false;
+    }
+    if (log.kind === "init" && log.title.includes("라운드 전투 시작")) {
+      basicTurnCounted = false;
+      curBasicPips = 0;
+      if (log.detail.includes("선공: 아군")) {
+        curSkillTurnSide = "ally";
+      } else if (log.detail.includes("선공: 적군")) {
+        curSkillTurnSide = "enemy";
+      } else {
+        const allySpd = log.snapshot
+          .filter((u) => u.side === "ally" && u.alive)
+          .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0);
+        const enemySpd = log.snapshot
+          .filter((u) => u.side === "enemy" && u.alive)
+          .reduce((s, u) => s + (u.liveStats?.speed ?? 0), 0);
+        curSkillTurnSide = allySpd >= enemySpd ? "ally" : "enemy";
+      }
+    }
     seg.hudTurnBefore = curHudTurn;
     seg.basicPipsBefore = curBasicPips;
     seg.skillTurnSideBefore = curSkillTurnSide;
@@ -742,7 +874,8 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     const isCcSkip = log.kind === "cc_skip";
     const isSkillDmg = firstSkillDamageIndices.has(i);
 
-    if (isBasicDmg || isCcSkip) {
+    if (!basicTurnCounted && (isBasicDmg || isCcSkip)) {
+      basicTurnCounted = true;
       curHudTurn += 1;
       curBasicPips = Math.min(2, curBasicPips + 1) as 0 | 1 | 2;
       seg.hudTransitionAtSec = isCcSkip ? seg.endSec : computeImpactStartSec(seg);
@@ -941,7 +1074,7 @@ export function buildPlaybackTimeline(logs: BattleEventLog[]): PlaybackTimeline 
     if (s.log.breakdowns && s.log.breakdowns.length > 0) {
       const byUnit = new Map<string, DamageBreakdown[]>();
       for (const bd of s.log.breakdowns) {
-        const uid = resolveDefenderUnitId(s.log, bd.defenderName);
+        const uid = bd.defenderUnitId ?? resolveDefenderUnitId(s.log, bd.defenderName);
         if (!uid) continue;
         const list = byUnit.get(uid);
         if (list) list.push(bd);
@@ -1188,11 +1321,10 @@ export function sampleTimelineAt(
       const cooldowns = frozenU.cooldowns.map((cd, idx) => {
         const postCd = postU?.cooldowns[idx];
         if (postCd && postCd.skillName === cd.skillName) {
-          // Newly triggered skill cooldown (0 -> >0.5s): start counting down immediately when cut-in begins
+          // Newly triggered skill cooldown (0 -> >0.5s): enters full cooldown immediately at cut-in start and does NOT tick down during its own cast
           if (cd.remainingSec <= 0.05 && postCd.remainingSec > 0.5) {
             return {
               ...postCd,
-              remainingSec: Math.max(0, Math.round((postCd.remainingSec - cutInElapsedSec) * 10) / 10),
             };
           }
           // Awakening used flag flipped immediately
@@ -1221,6 +1353,16 @@ export function sampleTimelineAt(
       };
     }
 
+    if (seg.isRoundTransition) {
+      return {
+        ...currU,
+        hpRatio: currU.maxHp > 0 ? clamp01(currU.hp / currU.maxHp) : 0,
+        shieldRatio: currU.maxHp > 0 ? clamp01(currU.shield / currU.maxHp) : 0,
+        awakeningRatio:
+          currU.awakeningMax > 0 ? clamp01(currU.awakeningGauge / currU.awakeningMax) : 0,
+      };
+    }
+
     const prevU = prevById.get(currU.unitId);
     const hp = prevU ? Math.round(lerp(prevU.hp, currU.hp, dmgT)) : currU.hp;
     const shield = prevU ? Math.round(lerp(prevU.shield, currU.shield, dmgT)) : currU.shield;
@@ -1232,8 +1374,28 @@ export function sampleTimelineAt(
     const isDeferredDeath = Boolean(seg.deferredDeathUnitIds?.has(currU.unitId));
     const visualAlive = currU.alive ? true : isDeferredDeath ? true : false;
 
+    const preWinU = seg.cutInPreLog?.snapshot.find((u) => u.unitId === currU.unitId);
     const cooldowns = currU.cooldowns.map((cd, idx) => {
       if (seg.cooldownTickOffsetSec !== undefined) {
+        const preWinCd = preWinU?.cooldowns[idx];
+        const isJustCastSelf =
+          Boolean(preWinCd) &&
+          preWinCd!.skillName === cd.skillName &&
+          preWinCd!.remainingSec <= 0.05 &&
+          cd.remainingSec > 0.5;
+        if (isJustCastSelf) {
+          const selfTail = DEFAULT_SIM_TUNING.dtSkillSelfTailSec ?? 0;
+          if (selfTail > 0 && seg.cooldownWindowTotalSec && seg.cooldownWindowTotalSec > 0) {
+            const elapsedInWin = seg.cooldownTickOffsetSec + progress * seg.durationSec;
+            const tailStart = Math.max(0, seg.cooldownWindowTotalSec - selfTail);
+            const selfTicked = Math.max(0, Math.min(selfTail, elapsedInWin - tailStart));
+            return {
+              ...cd,
+              remainingSec: Math.max(0, Math.round((cd.remainingSec - selfTicked) * 100) / 100),
+            };
+          }
+          return { ...cd };
+        }
         const ticked = cd.remainingSec > 0.05
           ? Math.max(0, Math.round((cd.remainingSec - (seg.cooldownTickOffsetSec + progress * seg.durationSec)) * 10) / 10)
           : cd.remainingSec;
@@ -1354,6 +1516,16 @@ export function sampleTimelineAt(
     if (elapsed >= dur) break;
   }
 
+  const pveScore = isCutInActive
+    ? (seg.cutInPreLog?.pveScore ?? prevSeg.pveScore ?? 0)
+    : seg.isRoundTransition
+      ? (seg.pveScore ?? prevSeg.pveScore ?? 0)
+      : Math.round(lerp(prevSeg.pveScore ?? 0, seg.pveScore ?? 0, dmgT));
+
+  const resolvedActorName = seg.cutInActor?.actorName ?? currLog.actorName;
+  const resolvedActorSide = seg.cutInActor?.actorSide ?? currLog.actorSide;
+  const resolvedActorUnitId = seg.cutInActor?.actorUnitId ?? extractUnitIdFromLog(currLog);
+
   return {
     playheadSec,
     totalDurationSec,
@@ -1366,9 +1538,9 @@ export function sampleTimelineAt(
     actionCue: {
       stepIdx: currLog.stepIdx,
       kind: currLog.kind,
-      actorName: currLog.actorName,
-      actorSide: currLog.actorSide,
-      actorUnitId: extractUnitIdFromLog(currLog),
+      actorName: resolvedActorName,
+      actorSide: resolvedActorSide,
+      actorUnitId: resolvedActorUnitId,
       skillName: (seg.cutInSkillMeta ?? currLog.skillMeta)?.skillName ?? extractSkillName(currLog),
       isAwakening: aw || (seg.cutInSkillMeta?.skillSlot === "awakening"),
       isSkill,
@@ -1395,5 +1567,8 @@ export function sampleTimelineAt(
     skillTurnSide,
     turnTransition,
     queuePhase: currLog.queuePhase,
+    pveScore,
+    isRoundTransition: Boolean(seg.isRoundTransition),
+    roundTransitionLabel: seg.roundTransitionLabel,
   };
 }

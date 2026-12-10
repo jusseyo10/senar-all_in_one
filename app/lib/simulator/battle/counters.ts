@@ -27,7 +27,7 @@ export function installCounters(ctx: BattleContext): void {
       const srcUnit = ctx.units.find((u) => u.spec.unitId === cm.sourceUnitId) ?? null;
       const fixedDmg = cm.crystalFixedDmg ?? 2435;
       // 수정 결정 폭발은 도트/상태이상 고정 피해로 방호·링크·고통감내를 거치지 않음
-      const res = ctx.applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false);
+      const res = ctx.applyDirectSingleHpDamage(srcUnit, target, fixedDmg, true, false, true); // 고정 피해 (축복 무시)
       ctx.activeEffectNotes?.push({
         kind: "debuff",
         text: `[수정 결정 폭발] ${target.spec.name}: ${fixedDmg.toLocaleString()} 고정 피해 (받은 피해 ${res.received.toLocaleString()})`,

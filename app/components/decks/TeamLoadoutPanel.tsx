@@ -62,6 +62,7 @@ import {
   swapTeamPetWithReserve,
 } from "@/lib/guideCatalog";
 import { HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import { petCropSrc } from "@/components/pets/petCrop";
 
 interface CachedHeroForm {
   form: string;
@@ -634,7 +635,7 @@ export default function TeamLoadoutPanel({
               {matchedPet && (
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-300/40 text-xs font-semibold text-amber-200">
                   {matchedPet.image_path && (
-                    <img src={matchedPet.image_path} alt={matchedPet.name} className="w-4 h-4 object-contain" />
+                    <img src={petCropSrc(matchedPet.image_path)} alt={matchedPet.name} className="w-4 h-4 object-contain" />
                   )}
                   동행 펫: {matchedPet.name} ({team.petSkillLevel}강)
                 </span>
@@ -651,7 +652,7 @@ export default function TeamLoadoutPanel({
                   >
                     <ArrowLeftRight className="w-3 h-3 text-amber-300" />
                     {rpMeta?.image_path && (
-                      <img src={rpMeta.image_path} alt={rp.petName} className="w-4 h-4 object-contain" />
+                      <img src={petCropSrc(rpMeta.image_path)} alt={rp.petName} className="w-4 h-4 object-contain" />
                     )}
                     <span>예비: {rp.petName}</span>
                   </button>
@@ -2507,7 +2508,7 @@ export default function TeamLoadoutPanel({
                   >
                     {matchedPet?.image_path ? (
                       <img
-                        src={matchedPet.image_path}
+                        src={petCropSrc(matchedPet.image_path)}
                         alt={matchedPet.name}
                         className="w-full h-full object-contain p-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]"
                       />
@@ -2696,7 +2697,7 @@ export default function TeamLoadoutPanel({
                             >
                               {rpMeta?.image_path ? (
                                 <img
-                                  src={rpMeta.image_path}
+                                  src={petCropSrc(rpMeta.image_path)}
                                   alt={rp.petName}
                                   className="w-6 h-6 object-contain shrink-0"
                                 />
@@ -2790,7 +2791,7 @@ export default function TeamLoadoutPanel({
                             >
                               {p.image_path ? (
                                 <img
-                                  src={p.image_path}
+                                  src={petCropSrc(p.image_path)}
                                   alt={p.name}
                                   className="w-8 h-8 object-contain"
                                 />
