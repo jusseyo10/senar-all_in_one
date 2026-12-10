@@ -18,6 +18,7 @@ import {
   ChevronsRight,
   ChevronUp,
   List,
+  Lock,
   Pause,
   PawPrint,
   Pencil,
@@ -95,6 +96,14 @@ interface RawDeckRow {
   teams_json?: string;
   notes?: string;
   updated_at?: string;
+  /** 0075: base(기본, 잠금) / personal(개인) / community(공유). 없으면 base */
+  preset_kind?: string;
+  source_deck_id?: string;
+  copy_count?: number;
+}
+// 기본 프리셋(개발자가 넣은 것)은 시뮬레이터에서 수정·덮어쓰기·삭제 잠금 (사용자 2026-12-10 10:10Z)
+function isBasePreset(d: RawDeckRow): boolean {
+  return (d.preset_kind || "base") === "base";
 }
 
 // 프리셋 만든 순서 (사용자 2026-12-10 09:58Z: 위에서 아래로 추가 순): 새 프리셋 id 의 시각(deck_<ms>_n),
@@ -419,7 +428,13 @@ export default function SimulatorWorkspace({
   const [presetEditPetSel, setPresetEditPetSel] = useState<boolean>(false);
   const [presetEditModal, setPresetEditModal] = useState<"formation" | "skill" | null>(null);
   const [presetEditQuery, setPresetEditQuery] = useState<string>("");
-  const [presetConfirm, setPresetConfirm] = useState<{ kind: "delete" | "overwrite"; deck: RawDeckRow } | null>(null);
+  const [presetConfirm, setPresetConfirm] = useState<{
+    kind: "delete" | "overwrite" | "save";
+    deck: RawDeckRow;
+    side: "ally" | "enemy";
+  } | null>(null);
+  // 편성 판마다 불러온 프리셋 id (개인 프리셋이면 편성 판 '저장'이 그 프리셋에 저장, 사용자 2026-12-10 10:10Z)
+  const [loadedPresetId, setLoadedPresetId] = useState<{ ally: string; enemy: string }>({ ally: "", enemy: "" });
   const [presetActBusy, setPresetActBusy] = useState<boolean>(false);
   const [presetListOpen, setPresetListOpen] = useState<boolean>(false);
   const [quickAllyQuery, setQuickAllyQuery] = useState<string>("");
@@ -913,6 +928,7 @@ export default function SimulatorWorkspace({
     const maxS = side === "ally" ? allyMaxSize : enemyMaxSize;
     const adjusted = limitTeamToMaxHeroes(chosen, maxS);
     const suffix = allTeams.length > 1 ? ` · ${teamIndex + 1}팀` : "";
+    setLoadedPresetId((cur) => ({ ...cur, [side]: d.id }));
     if (side === "ally") {
       setAllyTeam({ ...adjusted, teamLabel: `아군: ${d.title}${suffix}` });
       if (d.role_kind === "counter") setSelectedCounterDeckId(d.id);
@@ -1041,10 +1057,13 @@ export default function SimulatorWorkspace({
             skillOrder: team.reservedSkills || [],
             teams: [team],
             notes: "",
+            presetKind: "personal",
           }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
       }
+      // 새로 만든 개인 프리셋을 그 편성 판의 '불러온 프리셋'으로 (다음 '저장'은 여기에)
+      setLoadedPresetId((cur) => ({ ...cur, [activeSide]: `deck_${stamp}_0` }));
       await reloadSavedDecks();
       if (presetTab !== "all" && !targets.includes(presetTab)) setQuickAllyType(targets[0]);
       setPresetAddOpen(false);
@@ -1089,12 +1108,14 @@ export default function SimulatorWorkspace({
         skillOrder: t0.reservedSkills || [],
         teams: [t0, ...rest],
         notes: d.notes || "",
+        presetKind: d.preset_kind || "base",
       }),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     await reloadSavedDecks();
   };
   const openPresetEdit = (d: RawDeckRow) => {
+    if (isBasePreset(d)) return;
     setPresetEdit({ deck: d, team: hydrateDeckFirstTeam(d) });
     setPresetEditSel(null);
     setPresetEditPetSel(false);
@@ -1141,15 +1162,17 @@ export default function SimulatorWorkspace({
     setWorkspaceTab("gear");
   };
   const handleConfirmPreset = async () => {
-    if (!presetConfirm) return;
+    if (!presetConfirm || isBasePreset(presetConfirm.deck)) return;
     setPresetActBusy(true);
     try {
       if (presetConfirm.kind === "delete") {
         const res = await fetch(`/api/decks?id=${encodeURIComponent(presetConfirm.deck.id)}`, { method: "DELETE" });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         await reloadSavedDecks();
+        const gone = presetConfirm.deck.id;
+        setLoadedPresetId((cur) => ({ ally: cur.ally === gone ? "" : cur.ally, enemy: cur.enemy === gone ? "" : cur.enemy }));
       } else {
-        await savePresetTeam(presetConfirm.deck, presetAddTeam);
+        await savePresetTeam(presetConfirm.deck, presetConfirm.side === "ally" ? allyTeam : enemyTeam);
       }
       setPresetConfirm(null);
     } catch (e) {
@@ -3770,7 +3793,19 @@ export default function SimulatorWorkspace({
                       openPresetAdd(side);
                     }}
                     addPresetDisabled={getHeroCount(team) === 0}
-                    onResetTeam={() =>
+                    // 불러온 개인 프리셋이 있으면 '저장'(그 프리셋에) + '다른 프리셋에 저장'(= 프리셋 추가 창) (사용자 2026-12-10 10:10Z)
+                    onSavePreset={(() => {
+                      const ld = savedDecks.find((x) => x.id === loadedPresetId[side]);
+                      if (!ld || isBasePreset(ld)) return undefined;
+                      if (getHeroCount(team) > (PRESET_CONTENTS.find((c) => c.id === ld.content_type)?.maxHeroes ?? 5)) return undefined;
+                      return () => {
+                        setActiveSide(side);
+                        setPresetAddOpen(false);
+                        setPresetConfirm({ kind: "save", deck: ld, side });
+                      };
+                    })()}
+                    onResetTeam={() => {
+                      setLoadedPresetId((cur) => ({ ...cur, [side]: "" }));
                       // 초기화해도 진형은 그대로 (사용자 2026-12-09 08:53Z)
                       updateSideTeam(side, (cur) => {
                         const fresh = makeDefaultTeam(0, side === "ally" ? "아군 (공격팀)" : "적군 (방어팀)", maxS <= 3 ? 3 : 5);
@@ -3780,8 +3815,8 @@ export default function SimulatorWorkspace({
                           formation: cur.formation,
                           slots: fresh.slots.map((sl, i) => ({ ...sl, position: i < front ? "전열" : "후열" })),
                         };
-                      })
-                    }
+                      });
+                    }}
                   />
                 </div>
                   <div className="w-full flex justify-center rounded-xl bg-[#141827]/70 border border-white/12 px-3 py-2 backdrop-blur-[2px]">
@@ -4272,23 +4307,27 @@ export default function SimulatorWorkspace({
                           close
                         );
                       }
-                      const newDeck = deckFromTeam(d, presetAddTeam, presetTitleFor(d, presetAddTeam));
+                      const sideTeam = presetConfirm.side === "ally" ? allyTeam : enemyTeam;
+                      const newDeck = deckFromTeam(d, sideTeam, presetTitleFor(d, sideTeam));
+                      // 기존 > 신규 (사용자 2026-12-10 10:10Z: 새 것이 부등호 오른쪽)
                       return popupShell(
                         <>
                           <div className="flex items-center gap-3 pt-1">
-                            <div className="min-w-0 flex-1 space-y-2">
-                              <div className="text-center text-[12px] font-extrabold text-[#efcf8d]">새 편성</div>
-                              {presetCard(newDeck, "gold")}
-                            </div>
-                            <span className="shrink-0 pt-6 text-3xl font-black text-[#efcf8d]">&gt;</span>
                             <div className="min-w-0 flex-1 space-y-2 opacity-75">
                               <div className="text-center text-[12px] font-extrabold text-slate-400">기존</div>
                               {presetCard(d)}
                             </div>
+                            <span className="shrink-0 pt-6 text-3xl font-black text-[#efcf8d]">&gt;</span>
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <div className="text-center text-[12px] font-extrabold text-[#efcf8d]">
+                                {presetConfirm.kind === "save" ? "변경" : "새 편성"}
+                              </div>
+                              {presetCard(newDeck, "gold")}
+                            </div>
                           </div>
                           <p className="text-center text-[14px] font-bold text-slate-100">
                             {presetLabel(d)}
-                            {eulReul(d.title)} 덮어쓰시겠습니까?
+                            {eulReul(d.title)} {presetConfirm.kind === "save" ? "저장하시겠습니까?" : "덮어쓰시겠습니까?"}
                           </p>
                           {centerButtons("아니오", close, "예", handleConfirmPreset)}
                         </>,
@@ -4502,6 +4541,13 @@ export default function SimulatorWorkspace({
                                 <div key={d.id} className="relative">
                                 {/* 수정·덮어쓰기·삭제 (사용자 2026-12-10 09:48Z) */}
                                 <span className="absolute -top-2.5 right-2 z-[1] flex items-center gap-1">
+                                  {isBasePreset(d) ? (
+                                    // 기본 프리셋 = 잠금 (사용자 2026-12-10 10:10Z)
+                                    <span title="기본 프리셋" className={`${actBtn} w-[18px] border-white/15 text-slate-400`}>
+                                      <Lock className="w-2.5 h-2.5" />
+                                    </span>
+                                  ) : (
+                                  <>
                                   <button
                                     type="button"
                                     onClick={() => openPresetEdit(d)}
@@ -4513,19 +4559,21 @@ export default function SimulatorWorkspace({
                                   <button
                                     type="button"
                                     disabled={!overwriteOk}
-                                    onClick={() => setPresetConfirm({ kind: "overwrite", deck: d })}
+                                    onClick={() => setPresetConfirm({ kind: "overwrite", deck: d, side: activeSide })}
                                     className={`${actBtn} px-1 border-white/20 text-[9px] leading-none font-bold text-slate-200 hover:border-[#efcf8d] hover:text-[#efcf8d]`}
                                   >
                                     덮어쓰기
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => setPresetConfirm({ kind: "delete", deck: d })}
+                                    onClick={() => setPresetConfirm({ kind: "delete", deck: d, side: activeSide })}
                                     title="삭제"
                                     className={`${actBtn} w-[18px] border-rose-400/60 text-rose-400 hover:bg-rose-500 hover:text-white`}
                                   >
                                     <Trash2 className="w-2.5 h-2.5" />
                                   </button>
+                                  </>
+                                  )}
                                 </span>
                                 <button
                                   type="button"
