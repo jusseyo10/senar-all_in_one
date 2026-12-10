@@ -2,7 +2,7 @@
 
 import React from "react";
 import { DrawnDiamond, DrawnRing, DRAWN_RING_GLOW, useDrawnDecor } from "@/components/decks/DrawnDecor";
-import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Search, Settings2 } from "lucide-react";
+import { AlertTriangle, Footprints, PawPrint, Plus, RotateCcw, Save, Search, Settings2 } from "lucide-react";
 import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import HeroIcon, { StarBand, PET_STAR_TRANSCENDENCE, heroPortraitSrc, useHeroPortraits, cq, ICON_ATTACH, cornerButtonStyle, cornerBadgeStyle } from "@/components/heroes/HeroIcon";
 import FormationIcon from "@/components/decks/FormationIcon";
@@ -173,6 +173,7 @@ export default function InGameTeamCard({
   onOpenGearEdit,
   onAddPreset,
   addPresetDisabled,
+  onSavePreset,
   onResetTeam,
 }: {
   team: GuideTeamConfig;
@@ -205,6 +206,8 @@ export default function InGameTeamCard({
   /** 시뮬레이터 편성 판 아래 '프리셋 추가' 버튼 (장비 편집 왼쪽) */
   onAddPreset?: () => void;
   addPresetDisabled?: boolean;
+  /** 불러온 개인 프리셋에 저장 (있으면 '저장' + '다른 프리셋에 저장', 사용자 2026-12-10) */
+  onSavePreset?: () => void;
   onResetTeam?: () => void;
   /** 영웅 아이콘 뒤에 인게임 등급 배경(주황/파랑) 깔기 — 시뮬레이터 편성에서만 */
   ingameHeroBg?: boolean;
@@ -797,7 +800,22 @@ export default function InGameTeamCard({
         // 판 안쪽 아래 = '장비·세부 편집' 아이콘 버튼 (예전 판 위 글자 버튼을 옮김, 사용자 2026-12-10)
         onOpenGearEdit || onAddPreset ? (
           // 아래 가운데: '프리셋 추가' · '장비 편집' 글자 버튼 (사용자 2026-12-10)
-          <div className="flex justify-center gap-2">
+          <div className="flex flex-wrap justify-center gap-x-2 gap-y-1.5">
+            {onSavePreset && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSavePreset();
+                }}
+                disabled={addPresetDisabled}
+                className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full whitespace-nowrap text-[12px] font-bold text-white hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
+                style={{ borderStyle: "solid", borderWidth: 0, borderImage: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch' }}
+              >
+                <Save className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />
+                저장
+              </button>
+            )}
             {onAddPreset && (
               <button
                 type="button"
@@ -807,11 +825,11 @@ export default function InGameTeamCard({
                 }}
                 disabled={addPresetDisabled}
                 title={addPresetDisabled ? "편성 판에 영웅을 먼저 넣어 주세요" : "지금 편성을 덱 프리셋으로 추가"}
-                className="inline-flex items-center gap-1 h-7 px-3 rounded-full text-[12px] font-bold text-white hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full whitespace-nowrap text-[12px] font-bold text-white hover:brightness-125 disabled:opacity-40 disabled:cursor-not-allowed"
                 style={{ borderStyle: "solid", borderWidth: 0, borderImage: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch' }}
               >
                 <Plus className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />
-                프리셋 추가
+                {onSavePreset ? "다른 프리셋에 저장" : "프리셋 추가"}
               </button>
             )}
             {onOpenGearEdit && (
@@ -823,7 +841,7 @@ export default function InGameTeamCard({
               }}
               title="장비·세부 편집"
               aria-label="장비·세부 편집"
-              className="inline-flex items-center gap-1 h-7 px-3 rounded-full text-[12px] font-bold text-white hover:brightness-125"
+              className="inline-flex shrink-0 items-center gap-1 h-7 px-2.5 rounded-full whitespace-nowrap text-[12px] font-bold text-white hover:brightness-125"
               style={{ borderStyle: "solid", borderWidth: 0, borderImage: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") 23 fill / 13px stretch' }}
             >
               <Settings2 className="w-[15px] h-[15px] text-white" strokeWidth={2.5} />

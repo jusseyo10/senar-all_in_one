@@ -36,6 +36,12 @@ export async function POST(request: Request) {
     const teamsJson = JSON.stringify(body.teams || []);
     const notes = String(body.notes || "");
     const author = String(body.author || "추억 길드");
+    // 0075 프리셋 구분: 보낸 경우에만 저장 (덱 편성 탭 등 예전 저장은 그대로 — 새 덱 기본값은 DB 의 'base')
+    const presetKind =
+      body.presetKind === "personal" || body.presetKind === "community" || body.presetKind === "base"
+        ? (body.presetKind as string)
+        : undefined;
+    const sourceDeckId = body.sourceDeckId !== undefined ? String(body.sourceDeckId || "") : undefined;
 
     await db
       .insert(decks)
@@ -56,6 +62,8 @@ export async function POST(request: Request) {
         notes,
         author,
         updatedAt: now,
+        ...(presetKind ? { presetKind } : {}),
+        ...(sourceDeckId !== undefined ? { sourceDeckId } : {}),
       })
       .onConflictDoUpdate({
         target: decks.id,
@@ -75,6 +83,8 @@ export async function POST(request: Request) {
           notes,
           author,
           updatedAt: now,
+          ...(presetKind ? { presetKind } : {}),
+          ...(sourceDeckId !== undefined ? { sourceDeckId } : {}),
         },
       });
 
