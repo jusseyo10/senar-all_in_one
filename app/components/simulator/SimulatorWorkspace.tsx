@@ -35,7 +35,7 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard, { calcSlotSpeed } from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
-import HeroIcon, { NameBand, OverlapStars, overlapNamePad, PET_STAR_TRANSCENDENCE, HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import HeroIcon, { NameBand, OverlapStars, listCardMetrics, PET_STAR_TRANSCENDENCE, HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber, { HeroSkillBarOverlay, type ManualTurnState } from "@/components/simulator/BattleTimelineScrubber";
 import PveEnemyFormationCard from "@/components/simulator/PveEnemyFormationCard";
@@ -4481,7 +4481,7 @@ export default function SimulatorWorkspace({
                             e.dataTransfer.setData("application/x-sim-hero", h.id);
                           }}
                           title={`${h.name} · ${h.role}${isAssigned ? " (편성됨)" : ""}`}
-                          className={`relative w-[68px] shrink-0 rounded overflow-hidden border-[1.5px] transition ${
+                          className={`relative w-[68px] shrink-0 rounded-[7px] overflow-hidden border-[1.5px] transition ${
                             isAssigned
                               ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
                               : "border-[#11141c] hover:border-[#c9b27e]"
@@ -4526,15 +4526,15 @@ export default function SimulatorWorkspace({
                           e.dataTransfer.setData("application/x-sim-pet", p.name);
                         }}
                         title={p.name}
-                        className={`relative w-[68px] shrink-0 rounded overflow-hidden border-[1.5px] transition ${
+                        className={`relative w-[68px] shrink-0 rounded-[7px] overflow-hidden border-[1.5px] transition ${
                           isSelPet
                             ? "border-[#ffd76a] shadow-[0_0_8px_rgba(255,200,70,.8)]"
                             : "border-[#11141c] hover:border-[#c9b27e]"
                         }`}
                       >
                         <div
-                          className="relative w-full aspect-square overflow-hidden flex items-center justify-center"
-                          style={{ background: `url("${heroIngameBgSrc()}") center/cover` }}
+                          className="relative w-full overflow-hidden flex items-center justify-center"
+                          style={{ height: listCardMetrics(65).photoH, background: `url("${heroIngameBgSrc()}") center/cover` }}
                         >
                           {p.image_path ? (
                             // 인게임 펫 카드처럼 1.3배 확대, 위쪽 기준으로 잘라 머리가 보이게 (사용자 2026-12-09)
@@ -4554,8 +4554,8 @@ export default function SimulatorWorkspace({
                           )}
                         </div>
                         {/* 펫 목록도 영웅과 같은 자리에 별 줄 + 이름 (사용자 2026-12-10) */}
-                        <NameBand text={p.name} topPad={overlapNamePad(13)} />
-                        <OverlapStars transcendence={PET_STAR_TRANSCENDENCE} size={13} />
+                        <NameBand text={p.name} cardWidth={65} />
+                        <OverlapStars transcendence={PET_STAR_TRANSCENDENCE} cardWidth={65} />
                         {isSelPet && (
                           <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
                             장착

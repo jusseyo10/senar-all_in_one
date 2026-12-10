@@ -13,15 +13,18 @@ export default function TranscendStars({
   transcendence,
   awakened,
   size = 22,
+  pitch,
   className,
 }: {
   transcendence: number;
   awakened: boolean;
   /** 별 한 개 그림 크기(px) */
   size?: number;
+  /** 별 간격(px). 없으면 별 크기의 0.72 (영웅 상세 실측) */
+  pitch?: number;
   className?: string;
 }) {
-  const overlap = starOverlap(size);
+  const overlap = pitch !== undefined ? size - pitch : starOverlap(size);
   return (
     <span className={`flex items-center ${className ?? "ml-0.5"}`} title={`${transcendence}초월${awakened ? " · 각성" : ""}`}>
       {starKinds(transcendence).map((kind, i) => (

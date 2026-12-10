@@ -148,6 +148,8 @@ export interface HeroIconProps {
   awakened?: boolean;
   /** 별 한 개 크기(px), 기본 13 */
   starSize?: number;
+  /** 별 + 이름 띠 목록 카드의 가로 폭(px, 테두리 안쪽). 인게임 비율로 사진 높이·이름 띠·별 크기를 정함 (기본 65 = 목록 카드 68px - 테두리) */
+  cardWidth?: number;
   /** 옵션: 맨 아래 이름 띠 (true = name, 문자열 = 그 글자) */
   nameBand?: boolean | string;
   /** 옵션: 속성(역할형) 아이콘 — 사진 왼쪽 아래 */
@@ -180,12 +182,15 @@ export default function HeroIcon({
   awakened = false,
   starSize = 13,
   nameBand,
+  cardWidth = 65,
   roleIcon: showRole = false,
   level,
   children,
 }: HeroIconProps) {
   const useBg = bg ?? ingameBg ?? false;
   const roleIcon = showRole ? HERO_ROLE_ICONS[role] : undefined;
+  const overlap = stars !== undefined && Boolean(nameBand);
+  const m = listCardMetrics(cardWidth);
   const photo = (
     <HeroPhoto
       name={name}
@@ -193,7 +198,8 @@ export default function HeroIcon({
       img={img}
       bg={useBg}
       rarityCode={rarityCode}
-      className={stars === undefined && !nameBand ? `${square ? "aspect-square" : ""} ${className ?? ""}` : square ? "w-full aspect-square shrink-0" : "w-full flex-1 min-h-0"}
+      className={stars === undefined && !nameBand ? `${square ? "aspect-square" : ""} ${className ?? ""}` : overlap && square ? "w-full shrink-0" : square ? "w-full aspect-square shrink-0" : "w-full flex-1 min-h-0"}
+      style={overlap && square ? { height: m.photoH } : undefined}
     >
       {roleIcon && (
         <img
@@ -202,7 +208,7 @@ export default function HeroIcon({
           title={role}
           draggable={false}
           className="absolute pointer-events-none"
-          style={{ left: small ? 2 : "4%", bottom: (stars !== undefined && nameBand ? overlapRoleLift(starSize) : 0) + (small ? 2 : 4), width: small ? "26%" : "24%" }}
+          style={{ left: small ? 2 : "4%", bottom: (overlap ? m.roleLift : 0) + (small ? 2 : 4), width: small ? "26%" : "24%" }}
         />
       )}
       {level !== undefined && (
@@ -223,13 +229,13 @@ export default function HeroIcon({
     </HeroPhoto>
   );
   if (stars === undefined && !nameBand) return photo;
-  // 별 + 이름 띠 = 인게임 목록처럼 별 줄이 사진 아래와 이름 띠 위에 걸쳐 살짝 겹침 (사용자 2026-12-10 07:29Z, 두 층 분리 X)
-  if (stars !== undefined && nameBand) {
+  // 별 + 이름 띠 = 인게임 목록 카드 비율 그대로 (사용자 2026-12-10 07:57Z, 인게임 캡처 실측 → listCardMetrics)
+  if (overlap) {
     return (
       <div className={`relative flex flex-col overflow-hidden ${className ?? ""}`}>
         {photo}
-        <NameBand text={typeof nameBand === "string" ? nameBand : name} topPad={overlapNamePad(starSize)} />
-        <OverlapStars transcendence={stars} awakened={awakened} size={starSize} />
+        <NameBand text={typeof nameBand === "string" ? nameBand : name} cardWidth={cardWidth} />
+        <OverlapStars transcendence={stars!} awakened={awakened} cardWidth={cardWidth} />
       </div>
     );
   }
@@ -242,35 +248,44 @@ export default function HeroIcon({
   );
 }
 
-/** 이름 띠 높이(px) — NameBand 의 leading-[15px] */
-export const NAME_BAND_HEIGHT = 15;
-
-/** 별이 이름 띠 위로 걸치는 정도: 별 높이의 이만큼이 이름 띠 안으로 들어감 */
-const STAR_OVERLAP_INTO_NAME = 0.35;
+/**
+ * 인게임 영웅·펫 목록 카드 비율 (2026-12-10 인게임 캡처 실측, 카드 폭 W = 58.5px 기준).
+ * - 사진(카드 위 ~ 이름 띠 위) = 1.128W, 이름 띠 = 0.222W → 카드 세로 = 1.35W, 모서리 ≈ 0.1W
+ * - 별 6개 중심 간격 = 0.157W (첫 별 중심 0.09W, 끝 별 중심 0.875W) → 가로에 꽉 맞음(좌우 여백 거의 0)
+ * - 별 크기 = 보이는 높이 0.145W(별 그림의 36/46) → 그림 크기 0.185W. 별끼리 겹치지 않고 살짝 띄움
+ * - 별의 보이는 아래 끝(그림 높이의 42/46)이 이름 띠 위 끝에 닿음 → 사진 아래에 얹힘
+ * - 이름 글씨 = 띠 가운데, 글자 높이 ≈ 0.135W → 글씨 크기 ≈ 0.145W
+ */
+export function listCardMetrics(w: number) {
+  const starSize = w * 0.185;
+  const bandH = Math.round(w * 0.222);
+  return {
+    photoH: Math.round(w * 1.128),
+    bandH,
+    starSize,
+    starPitch: w * 0.157,
+    starBottom: bandH - starSize * (4 / 46),
+    fontSize: Math.round(w * 0.145 * 10) / 10,
+    radius: Math.round(w * 0.1),
+    /** 속성 아이콘을 별(보이는 높이 = 별 크기 36/46) 위로 올릴 높이 */
+    roleLift: Math.round(starSize * (36 / 46)) + 1,
+  };
+}
 
 /**
- * 이름 띠 위에 살짝 겹치는 별 줄 (부모가 relative, 맨 아래가 NameBand 일 때).
+ * 이름 띠 위에 얹히는 별 줄 (부모가 relative, 맨 아래가 NameBand 일 때). 카드 가로에 꽉 맞음.
  * 인게임 영웅·펫 목록 모양. 별 뒤에 띠 없음.
  */
-export function OverlapStars({ transcendence, awakened = false, size = 13 }: { transcendence: number; awakened?: boolean; size?: number }) {
+export function OverlapStars({ transcendence, awakened = false, cardWidth = 65 }: { transcendence: number; awakened?: boolean; cardWidth?: number }) {
+  const m = listCardMetrics(cardWidth);
   return (
     <span
       className="absolute inset-x-0 flex justify-center pointer-events-none z-[1]"
-      style={{ bottom: NAME_BAND_HEIGHT - 1, filter: "drop-shadow(0 1px 1px rgba(0,0,0,.7))" }}
+      style={{ bottom: m.starBottom, filter: "drop-shadow(0 1px 1px rgba(0,0,0,.6))" }}
     >
-      <TranscendStars transcendence={transcendence} awakened={awakened} size={size} className="" />
+      <TranscendStars transcendence={transcendence} awakened={awakened} size={m.starSize} pitch={m.starPitch} className="" />
     </span>
   );
-}
-
-/** 별이 겹칠 때 이름 띠 위쪽 여백 = 별이 걸치는 만큼 (이름 글씨는 안 가림). 펫 목록 등 직접 쓰는 곳도 이 값 */
-export function overlapNamePad(size: number): number {
-  return Math.round(size * STAR_OVERLAP_INTO_NAME);
-}
-
-/** 별을 이름 띠에 겹칠 때 사진 안 왼쪽 아래 속성 아이콘을 별 위로 올릴 높이 */
-function overlapRoleLift(size: number): number {
-  return Math.round(size * (1 - STAR_OVERLAP_INTO_NAME)) + 1;
 }
 
 /** 사진 칸: 크롭 사진 + 직접 그린 반짝이 (+ 옵션 배경). 펫 칸도 이걸 씀 */
@@ -282,6 +297,7 @@ export function HeroPhoto({
   rarityCode,
   className,
   imgStyle,
+  style,
   children,
 }: {
   name: string;
@@ -292,6 +308,7 @@ export function HeroPhoto({
   className?: string;
   /** 사진 위치를 바꿀 때 (펫 크롭 등) */
   imgStyle?: React.CSSProperties;
+  style?: React.CSSProperties;
   children?: React.ReactNode;
 }) {
   const sparkMode = useSparkMode();
@@ -300,7 +317,7 @@ export function HeroPhoto({
   return (
     <div
       className={`relative overflow-hidden ${className ?? ""}`}
-      style={{ background: bg ? `url("${heroIngameBgSrc(rarityCode)}") center/cover` : "linear-gradient(160deg,#eef2f7,#dfe6ee)" }}
+      style={{ background: bg ? `url("${heroIngameBgSrc(rarityCode)}") center/cover` : "linear-gradient(160deg,#eef2f7,#dfe6ee)", ...style }}
     >
       {img ? (
         <img src={img} alt={name} draggable={false} className="absolute inset-0 w-full h-full object-cover" style={imgStyle} />
@@ -347,10 +364,14 @@ export function StarBand({ transcendence, awakened = false, size = 13, className
   );
 }
 
-/** 옵션: 이름 띠 */
-export function NameBand({ text, className, topPad = 0 }: { text: string; className?: string; topPad?: number }) {
+/** 옵션: 이름 띠. cardWidth 를 주면 인게임 목록 비율(띠 높이 0.222W·글씨 0.165W) */
+export function NameBand({ text, className, cardWidth }: { text: string; className?: string; cardWidth?: number }) {
+  const m = cardWidth ? listCardMetrics(cardWidth) : null;
   return (
-    <div className={`w-full shrink-0 bg-black/95 text-center text-[10px] font-black text-white truncate px-0.5 ${className ?? ""}`} style={{ lineHeight: `${NAME_BAND_HEIGHT}px`, paddingTop: topPad }}>
+    <div
+      className={`w-full shrink-0 bg-black/95 text-center font-black text-white truncate px-0.5 ${m ? "" : "text-[10px]"} ${className ?? ""}`}
+      style={m ? { height: m.bandH, lineHeight: `${m.bandH}px`, fontSize: m.fontSize } : { lineHeight: "15px" }}
+    >
       {text}
     </div>
   );
