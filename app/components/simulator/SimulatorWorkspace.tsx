@@ -120,6 +120,32 @@ function sortDecksByCreated(list: RawDeckRow[]): RawDeckRow[] {
     .sort((a, b) => a.k - b.k || b.i - a.i)
     .map((x) => x.d);
 }
+// 프리셋 제목에 적힌 전적: 카운터 "이름들 (펫) · N전 승률 X%", 방어덱 "이름들 (N전 · 방어 X%)"
+function deckTitleRecord(title: string | undefined | null) {
+  const t = title || "";
+  const mc = /^(.*?)\s*\(([^)]*)\)\s*·\s*([\d,]+)\s*전\s*승률\s*(\d+)\s*%/.exec(t);
+  const md = mc ? null : /^(.*?)\s*\(\s*([\d,]+)\s*전\s*·\s*방어\s*(\d+)\s*%\s*\)/.exec(t);
+  return { mc, md };
+}
+// PvP 프리셋 정렬 (사용자 2026-12-10 16:22Z): 번호(만든 순) / 승률 높은 순 / 판수 많은 순.
+// 전적 없는 프리셋은 맨 아래(만든 순). 번호는 정렬과 상관없이 그대로
+type PresetSort = "made" | "rate" | "games";
+function sortDecksForPreset(list: RawDeckRow[], sort: PresetSort): RawDeckRow[] {
+  const made = sortDecksByCreated(list);
+  if (sort === "made") return made;
+  const rec = made.map((d, i) => {
+    const { mc, md } = deckTitleRecord(d.title);
+    const g = mc?.[3] ?? md?.[2];
+    const r = mc?.[4] ?? md?.[3];
+    return { d, i, games: g ? Number(g.replace(/,/g, "")) : -1, rate: r ? Number(r) : -1 };
+  });
+  rec.sort((a, b) =>
+    sort === "rate"
+      ? b.rate - a.rate || b.games - a.games || a.i - b.i
+      : b.games - a.games || b.rate - a.rate || a.i - b.i
+  );
+  return rec.map((x) => x.d);
+}
 
 function safeJson<T>(raw: string | undefined | null, fallback: T): T {
   if (!raw) return fallback;
@@ -437,6 +463,7 @@ export default function SimulatorWorkspace({
   const [loadedPresetId, setLoadedPresetId] = useState<{ ally: string; enemy: string }>({ ally: "", enemy: "" });
   const [presetActBusy, setPresetActBusy] = useState<boolean>(false);
   const [presetListOpen, setPresetListOpen] = useState<boolean>(false);
+  const [presetSort, setPresetSort] = useState<PresetSort>("made");
   const [quickAllyQuery, setQuickAllyQuery] = useState<string>("");
   const [quickDefQuery, setQuickDefQuery] = useState<string>("");
   const [selectedDefenseDeckId, setSelectedDefenseDeckId] = useState<string>("");
@@ -3991,9 +4018,7 @@ export default function SimulatorWorkspace({
                           />
                         </span>
                       ));
-                      // 제목 형식: 카운터 "이름들 (펫) · N전 승률 X%", 방어덱 "이름들 (N전 · 방어 X%)"
-                      const mc = /^(.*?)\s*\(([^)]*)\)\s*·\s*([\d,]+)\s*전\s*승률\s*(\d+)\s*%/.exec(d.title || "");
-                      const md = mc ? null : /^(.*?)\s*\(\s*([\d,]+)\s*전\s*·\s*방어\s*(\d+)\s*%\s*\)/.exec(d.title || "");
+                      const { mc, md } = deckTitleRecord(d.title);
                       const names = mc?.[1] || md?.[1] || hs.map((x) => x.hm.name).join("·") || d.title;
                       const games = mc?.[3] || md?.[2] || null;
                       const rate = mc ? Number(mc[4]) : md ? Number(md[3]) : null;
@@ -4521,11 +4546,40 @@ export default function SimulatorWorkspace({
                     };
                     if (side === "ally") {
                       const q = quickAllyQuery.trim();
-                      const list = sortDecksByCreated(savedDecks).filter((d) => {
-                        if (d.content_type === "길드전" && d.role_kind === "defense") return false;
-                        if (presetTab !== "all" && d.content_type !== presetTab) return false;
-                        return !q || deckMatchesQuery(d, q);
-                      });
+                      // 정렬은 PvP(공성전 아닌) 목록에만 (사용자 2026-12-10 16:22Z)
+                      const sortOn = presetTab !== "공성전" && modePreset !== "pve_siege";
+                      const sortKey: PresetSort = sortOn ? presetSort : "made";
+                      const list = sortDecksForPreset(
+                        savedDecks.filter((d) => {
+                          if (d.content_type === "길드전" && d.role_kind === "defense") return false;
+                          if (presetTab !== "all" && d.content_type !== presetTab) return false;
+                          return !q || deckMatchesQuery(d, q);
+                        }),
+                        sortKey
+                      );
+                      const sortButtons = () =>
+                        sortOn ? (
+                          <span className="ml-auto inline-flex shrink-0 overflow-hidden rounded-md border border-white/15">
+                            {(
+                              [
+                                ["made", "번호"],
+                                ["rate", "승률"],
+                                ["games", "판수"],
+                              ] as const
+                            ).map(([k, label]) => (
+                              <button
+                                key={k}
+                                type="button"
+                                onClick={() => setPresetSort(k)}
+                                className={`px-1.5 py-0.5 text-[10px] font-bold transition ${
+                                  presetSort === k ? "bg-[#efcf8d] text-[#1b1e2b]" : "text-slate-300 hover:bg-white/10"
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                          </span>
+                        ) : null;
                       // 목록 한 줄 (옆 목록·전체 목록 창 공용): 누르면 선택한 편성 판에 넣기 + 수정·덮어쓰기·삭제
                       const presetListItem = (d: RawDeckRow, onPicked?: () => void) => {
                               const tgtTeam = activeSide === "ally" ? allyTeam : enemyTeam;
@@ -4607,10 +4661,13 @@ export default function SimulatorWorkspace({
                       // 전체 목록 창 (사용자 2026-12-10 09:59Z): 지금 콘텐츠의 모든 프리셋을 여러 열로
                       const listPopup = () => {
                         if (!presetListOpen) return null;
-                        const all = sortDecksByCreated(savedDecks).filter((d) => {
-                          if (d.content_type === "길드전" && d.role_kind === "defense") return false;
-                          return presetTab === "all" || d.content_type === presetTab;
-                        });
+                        const all = sortDecksForPreset(
+                          savedDecks.filter((d) => {
+                            if (d.content_type === "길드전" && d.role_kind === "defense") return false;
+                            return presetTab === "all" || d.content_type === presetTab;
+                          }),
+                          sortKey
+                        );
                         const close = () => setPresetListOpen(false);
                         return popupShell(
                           <>
@@ -4618,10 +4675,11 @@ export default function SimulatorWorkspace({
                               <span className="text-sm font-extrabold text-slate-100">
                                 덱 프리셋 · {presetTab === "all" ? "전체" : presetContentLabel(presetTab)}
                               </span>
+                              {sortButtons()}
                               <button
                                 type="button"
                                 onClick={close}
-                                className="ml-auto grid place-items-center w-7 h-7 rounded-md border border-white/15 text-slate-300 hover:bg-white/10"
+                                className={`${sortOn ? "" : "ml-auto "}grid place-items-center w-7 h-7 rounded-md border border-white/15 text-slate-300 hover:bg-white/10`}
                               >
                                 <X className="w-4 h-4" />
                               </button>
@@ -4660,7 +4718,7 @@ export default function SimulatorWorkspace({
                               목록
                             </button>
                           </div>
-                          {(presetModeContents ? presetModeContents.length > 1 : true) && (
+                          {((presetModeContents ? presetModeContents.length > 1 : true) || sortOn) && (
                           <div className="flex flex-wrap items-center gap-1">
                             {(presetModeContents
                               ? presetModeContents.length > 1
@@ -4681,6 +4739,7 @@ export default function SimulatorWorkspace({
                                 {t === "all" ? "전체" : presetContentLabel(t)}
                               </button>
                             ))}
+                            {sortButtons()}
                           </div>
                           )}
                           {listPopup()}
