@@ -3657,8 +3657,14 @@ export default function SimulatorWorkspace({
                         <div className="pt-2.5 mt-2.5 border-t border-white/10 space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-bold text-slate-200">팀 속공 순서</span>
-                            <span className="text-[11px] font-black text-amber-300 tabular-nums">
-                              총 속공 {teamSpdSum}
+                            {/* 편성 판 위 속공 알약과 같은 그림(속공 아이콘 + 수치), 조금 작게 (사용자 2026-12-10) */}
+                            <span
+                              title="팀 속공 합계"
+                              className="inline-flex items-center justify-center gap-1 h-[26px] w-[64px] pl-1 pr-1.5 text-[13px] font-black text-white tabular-nums"
+                              style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
+                            >
+                              <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-[18px] h-[18px] object-contain" />
+                              {teamSpdSum}
                             </span>
                           </div>
                           {/* 빠름 > 중간 > 낮음. 같은 속공은 테두리 하나로 묶고(진형 순서라 묶음 안에도 >), 숫자 색 같게 */}
