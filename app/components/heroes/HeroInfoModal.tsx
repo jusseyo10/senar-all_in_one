@@ -328,20 +328,20 @@ function GearPlus15({ className = "bottom-[22%]" }: { className?: string }) {
 /**
  * 장비 세트 표시 (사용자 2026-12-10): 인게임처럼 진보라 네모 + 분홍 무늬가 네모를 거의 채움.
  * 무늬 = public/icons/set-glyph-N.png (set-N.png 에서 바깥 테두리를 뺀 흰 무늬) 를 mask 로 쓰고 분홍 그라데이션으로 칠함.
- * 색은 인게임 캡처에서 뽑음: 무늬 #f0a0d0 → #c070a0, 바탕 #501a40 → #3a0d2c
+ * 색은 인게임 캡처 기준(무늬 #f0a0d0 계열), 그림자 없이 조금 밝게 (사용자 2026-12-10 06:09Z)
  */
 export function GearSetBadge({ setName, className = "", title }: { setName: string; className?: string; title?: string }) {
   const glyph = getGearSetIconPath(setName).replace("/set-", "/set-glyph-");
   return (
     <span
       title={title ?? setName}
-      className={`grid place-items-center rounded-[3px] shadow-[0_1px_2px_rgba(0,0,0,.6)] ${className}`}
-      style={{ background: "linear-gradient(180deg,#5a1d49 0%,#3a0d2c 100%)", boxShadow: "inset 0 0 0 1px rgba(150,60,120,.55), 0 1px 2px rgba(0,0,0,.6)" }}
+      className={`grid place-items-center rounded-[3px] ${className}`}
+      style={{ background: "linear-gradient(180deg,#702a5e 0%,#561c48 100%)", boxShadow: "inset 0 0 0 1px rgba(190,90,160,.45)" }}
     >
       <span
         className="w-[86%] h-[86%]"
         style={{
-          background: "linear-gradient(160deg,#f7b6dd 0%,#e690c4 45%,#b45e95 100%)",
+          background: "linear-gradient(160deg,#ffd0ec 0%,#f6a8d6 45%,#d585b8 100%)",
           WebkitMask: `url("${glyph}") center / contain no-repeat`,
           mask: `url("${glyph}") center / contain no-repeat`,
         }}
@@ -382,7 +382,7 @@ function GearStarStrip() {
   return (
     <span
       className="absolute inset-x-0 bottom-0 h-[24%] flex items-center justify-center rounded-b-[inherit] pointer-events-none"
-      style={{ background: "linear-gradient(to bottom, rgba(70,40,8,0) 0%, rgba(70,40,8,.75) 45%, rgba(45,25,6,.9) 100%)" }}
+      style={{ background: "linear-gradient(to bottom, rgba(110,72,24,0) 0%, rgba(110,72,24,.82) 22%, rgba(100,66,22,.88) 100%)" }}
     >
       {Array.from({ length: 6 }, (_, i) => (
         <img
@@ -723,7 +723,7 @@ export default function HeroInfoModal({
           <img
             src={info.iconPath}
             alt={info.itemName}
-            className="absolute left-[2%] top-[-4%] w-[100%] h-[100%] object-contain drop-shadow-[0_2px_3px_rgba(0,0,0,0.55)]"
+            className="absolute left-[2%] top-[-4%] w-[100%] h-[100%] object-contain"
           />
         </span>
         <GearSlotDots />
@@ -1026,7 +1026,7 @@ export default function HeroInfoModal({
                       <img
                         src={displayRingFam.byGrade[displayRingGrade]?.image_path || displayRingFam.image_path}
                         alt={displayRingFam.base_name}
-                        className="absolute left-[2%] top-[-4%] w-full h-full object-contain drop-shadow"
+                        className="absolute left-[2%] top-[-4%] w-full h-full object-contain"
                       />
                     </span>
                   ) : (
@@ -1077,10 +1077,11 @@ export default function HeroInfoModal({
                       {hero.name}
                     </div>
                   )}
-                  <div className="absolute inset-x-0 bottom-0 bg-black/85 py-[1px] text-center text-[8.5px] font-bold text-rose-100 truncate px-0.5">
+                  {/* 이름 띠: 인게임처럼 얇고 반투명 (사용자 2026-12-10: 높이 절반) */}
+                  <div className="absolute inset-x-0 bottom-0 bg-black/40 h-[11%] flex items-center justify-center text-[6px] leading-none font-bold text-white truncate px-0.5 [text-shadow:0_0_2px_rgba(0,0,0,.9)]">
                     {hero.name}
                   </div>
-                  {exEquipped && <GearPlus15 className="bottom-[24%]" />}
+                  {exEquipped && <GearPlus15 className="bottom-[14%]" />}
                 </button>
               </div>
             </div>
