@@ -34,6 +34,9 @@ interface BattleStage25DProps {
   siegeRound?: number;
   siegeMaxTurns?: number;
   siegeScore?: number;
+  autoSkillMode?: "auto" | "manual";
+  autoSkillOn?: boolean;
+  onToggleAutoSkill?: () => void;
 }
 
 function formatClock(sec: number): string {
@@ -454,6 +457,9 @@ function BattleStage25DInner({
   siegeRound = 1,
   siegeMaxTurns = 70,
   siegeScore = 0,
+  autoSkillMode = "auto",
+  autoSkillOn = true,
+  onToggleAutoSkill,
 }: BattleStage25DProps) {
   const [bossHold, setBossHold] = useState<{ x: number; y: number; progress: number } | null>(null);
   const bossHoldRafRef = useRef<number | null>(null);
@@ -983,59 +989,79 @@ function BattleStage25DInner({
                 )}
               </div>
 
-              {/* Top-Right: Round & Elapsed Sec directly on white canvas */}
-              <div className="flex items-center justify-end gap-2.5 text-sm font-black tabular-nums pointer-events-auto">
-                <span className="text-amber-700">{siegeRound}R / 3R</span>
-                <span className="text-slate-700">{playheadSec.toFixed(2)}s</span>
+              {/* Top-Right: Round, Elapsed Sec & In-Game 자동 스킬 Toggle directly on white canvas */}
+              <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
+                <div className="flex items-center justify-end gap-2.5 text-sm font-black tabular-nums">
+                  <span className="text-amber-700">{siegeRound}R / 3R</span>
+                  <span className="text-slate-700">{playheadSec.toFixed(2)}s</span>
+                </div>
+                {autoSkillMode === "auto" ? (
+                  <div
+                    title="자동모드에서는 자동 스킬이 고정 활성화됩니다"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/90 border border-amber-300 text-white text-xs font-black shadow select-none cursor-not-allowed"
+                  >
+                    <span>자동 스킬</span>
+                    <span aria-hidden="true">🔒</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onToggleAutoSkill}
+                    title={autoSkillOn ? "클릭하여 수동 조작으로 전환" : "클릭하여 AI 자동 스킬 켜기"}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-black shadow transition cursor-pointer ${
+                      autoSkillOn
+                        ? "bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white"
+                        : "bg-slate-800 hover:bg-slate-700 border-slate-500 text-slate-200"
+                    }`}
+                  >
+                    <span>자동 스킬</span>
+                    <span className={`px-1.5 py-0.5 rounded text-[10px] ${autoSkillOn ? "bg-white/20" : "bg-black/30"}`}>
+                      {autoSkillOn ? "ON" : "OFF"}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           );
         })()
       ) : (
-      <div className="relative z-20 grid grid-cols-1 xl:grid-cols-[1fr_auto_1fr] items-center gap-2.5 px-4 py-2 bg-gradient-to-b from-slate-900/92 via-slate-900/85 to-slate-900/75 border-b border-slate-400/50 backdrop-blur-md">
-        {/* Top-Left: Speed Circle (x0.5/x1/x2/x4) + Active Action Pill */}
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={cyclePlaybackSpeed}
-            title="재생 배속 변경"
-            className="w-11 h-11 rounded-full bg-gradient-to-b from-amber-400/35 to-amber-700/50 border-2 border-amber-300 text-amber-100 text-sm font-black shadow-md flex items-center justify-center shrink-0 hover:brightness-110 transition"
-          >
-            x{playbackSpeed}
-          </button>
-
-          <div
-            className={`px-3 py-1.5 rounded-full text-xs font-extrabold truncate border shadow-sm max-w-[260px] ${
-              actionCue.isAwakening
-                ? "bg-purple-600/45 text-purple-100 border-purple-300 shadow-[0_0_12px_rgba(192,132,252,0.5)]"
-                : actionCue.isSkill
-                  ? "bg-pink-600/40 text-pink-100 border-pink-300 shadow-[0_0_12px_rgba(244,114,182,0.45)]"
-                  : actionCue.isSurvival
-                    ? "bg-emerald-600/40 text-emerald-100 border-emerald-300"
-                    : "bg-slate-800/95 text-slate-100 border-slate-500"
-            }`}
-            title={actionCue.title}
-          >
-            {actionCue.title}
+      <div className="absolute top-0 inset-x-0 z-20 grid grid-cols-1 xl:grid-cols-[1fr_auto_1fr] items-start gap-2 px-4 pt-3 pointer-events-none">
+        {/* Top-Left: Speed Circle + Subtle Action Cue directly on white canvas */}
+        <div className="flex flex-col items-start gap-1 min-w-0 pointer-events-auto">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={cyclePlaybackSpeed}
+              title="재생 배속 변경"
+              className="w-10 h-10 rounded-full bg-amber-500 hover:bg-amber-400 border-2 border-amber-200 text-white text-xs font-black shadow-md flex items-center justify-center shrink-0 transition cursor-pointer"
+            >
+              x{Number.isInteger(playbackSpeed) ? playbackSpeed : playbackSpeed.toFixed(1)}
+            </button>
+            <span
+              className="text-xs font-bold text-slate-600 truncate max-w-[200px]"
+              title={actionCue.title}
+            >
+              {actionCue.title}
+            </span>
           </div>
         </div>
 
-        {/* Top-Center: 2x Wider Tapered Ally HP Bar + Leader Portrait | MM:SS Clock | Enemy Leader Portrait + Tapered HP Bar */}
-        <div className="flex items-center justify-center gap-2.5">
+        {/* Top-Center: Borderless Tapered Ally HP + Leader | MM:SS Clock | Enemy Leader + Tapered HP */}
+        <div className="flex items-center justify-center gap-2.5 pointer-events-auto">
           {/* Ally Team Tapered HP & Integrated Speed */}
-          <div className="flex flex-col items-end gap-1 w-56 lg:w-80">
+          <div className="flex flex-col items-end gap-1 w-48 lg:w-72">
             <div
-              className="w-full h-4 bg-slate-950/90 border border-slate-300/80 overflow-hidden shadow-inner"
+              className="w-full h-4 bg-slate-900 border border-slate-400 overflow-hidden shadow-sm"
               style={{ clipPath: "polygon(3% 0, 100% 0, 100% 100%, 0 100%)" }}
             >
               <div
-                className="h-full ml-auto bg-gradient-to-l from-blue-500 via-sky-400 to-cyan-100 transition-all duration-150"
+                className="h-full ml-auto bg-gradient-to-l from-blue-600 via-sky-500 to-cyan-200 transition-all duration-150"
                 style={{ width: `${allyHpPct}%` }}
               />
             </div>
             <div className="flex items-center gap-2 text-xs font-black tabular-nums">
-              <span className="text-slate-200">아군 {allyHpPct}%</span>
-              <span className="px-2 py-0.5 rounded-full bg-slate-950/85 border border-blue-400/70 text-blue-200">
+              <span className="text-slate-800">아군 {allyHpPct}%</span>
+              <span className="px-2 py-0.5 rounded-full bg-slate-900 border border-blue-400 text-blue-200 shadow-xs">
                 ⚡ {allyTeamSpeed}
               </span>
             </div>
@@ -1043,7 +1069,7 @@ function BattleStage25DInner({
 
           {/* Ally Leader Portrait */}
           {allyLeader && (
-            <div className="hidden sm:block w-11 h-11 rounded-full p-[2px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-lg shrink-0">
+            <div className="hidden sm:block w-12 h-12 rounded-full p-[2.5px] bg-gradient-to-b from-amber-200 via-yellow-400 to-blue-500 shadow-md shrink-0">
               <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
                 {allyLeader.imagePath ? (
                   <UnitPortraitImg imagePath={allyLeader.imagePath} alt={allyLeader.name} className="w-full h-full object-cover" draggable={false} />
@@ -1058,8 +1084,8 @@ function BattleStage25DInner({
 
           {/* Center Countdown Clock */}
           <div
-            className={`relative px-4 py-1.5 rounded-xl bg-slate-950 border-2 shadow-[0_0_16px_rgba(0,0,0,0.65)] text-center shrink-0 ${
-              isOvertime ? "border-rose-500" : "border-amber-300/80"
+            className={`relative px-4 py-1.5 rounded-xl bg-slate-900 border-2 shadow-lg text-center shrink-0 ${
+              isOvertime ? "border-rose-500" : "border-amber-300/90"
             }`}
           >
             <div
@@ -1078,7 +1104,7 @@ function BattleStage25DInner({
 
           {/* Enemy Leader Portrait */}
           {enemyLeader && (
-            <div className="hidden sm:block w-11 h-11 rounded-full p-[2px] bg-gradient-to-b from-amber-200 via-yellow-400 to-red-500 shadow-lg shrink-0">
+            <div className="hidden sm:block w-12 h-12 rounded-full p-[2.5px] bg-gradient-to-b from-amber-200 via-yellow-400 to-red-500 shadow-md shrink-0">
               <div className="w-full h-full rounded-full overflow-hidden bg-slate-900">
                 {enemyLeader.imagePath ? (
                   <UnitPortraitImg imagePath={enemyLeader.imagePath} alt={enemyLeader.name} className="w-full h-full object-cover" draggable={false} />
@@ -1092,9 +1118,9 @@ function BattleStage25DInner({
           )}
 
           {/* Enemy Team Tapered HP & Integrated Speed */}
-          <div className="flex flex-col items-start gap-1 w-56 lg:w-80">
+          <div className="flex flex-col items-start gap-1 w-48 lg:w-72">
             <div
-              className="w-full h-4 bg-slate-950/90 border border-slate-300/80 overflow-hidden shadow-inner"
+              className="w-full h-4 bg-slate-900 border border-slate-400 overflow-hidden shadow-sm"
               style={{ clipPath: "polygon(0 0, 97% 0, 100% 100%, 0 100%)" }}
             >
               <div
@@ -1103,24 +1129,49 @@ function BattleStage25DInner({
               />
             </div>
             <div className="flex items-center gap-2 text-xs font-black tabular-nums">
-              <span className="px-2 py-0.5 rounded-full bg-slate-950/85 border border-red-400/70 text-red-200">
+              <span className="px-2 py-0.5 rounded-full bg-slate-900 border border-red-400 text-red-200 shadow-xs">
                 ⚡ {enemyTeamSpeed}
               </span>
-              <span className="text-slate-200">적군 {enemyHpPct}%</span>
+              <span className="text-slate-800">적군 {enemyHpPct}%</span>
             </div>
           </div>
         </div>
 
-        {/* Top-Right: Queue Phase Badge & Elapsed Sec */}
-        <div className="flex items-center justify-end gap-2">
-          {queuePhase && (
-            <span className="px-2.5 py-1 rounded-lg bg-indigo-500/35 border border-indigo-300/70 text-indigo-100 text-xs font-bold">
-              {queuePhase}
-            </span>
+        {/* Top-Right: Elapsed Sec + In-Game 자동 스킬 Button */}
+        <div className="flex flex-col items-end gap-1.5 pointer-events-auto">
+          <div className="flex items-center justify-end gap-2 text-xs font-black tabular-nums">
+            {queuePhase && (
+              <span className="px-2 py-0.5 rounded bg-indigo-100 border border-indigo-300 text-indigo-800">
+                {queuePhase}
+              </span>
+            )}
+            <span className="text-slate-700">{playheadSec.toFixed(2)}s</span>
+          </div>
+          {autoSkillMode === "auto" ? (
+            <div
+              title="자동모드에서는 자동 스킬이 고정 활성화됩니다"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/90 border border-amber-300 text-white text-xs font-black shadow select-none cursor-not-allowed"
+            >
+              <span>자동 스킬</span>
+              <span aria-hidden="true">🔒</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleAutoSkill}
+              title={autoSkillOn ? "클릭하여 수동 조작으로 전환" : "클릭하여 AI 자동 스킬 켜기"}
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-black shadow transition cursor-pointer ${
+                autoSkillOn
+                  ? "bg-emerald-600 hover:bg-emerald-500 border-emerald-300 text-white"
+                  : "bg-slate-800 hover:bg-slate-700 border-slate-500 text-slate-200"
+              }`}
+            >
+              <span>자동 스킬</span>
+              <span className={`px-1.5 py-0.5 rounded text-[10px] ${autoSkillOn ? "bg-white/20" : "bg-black/30"}`}>
+                {autoSkillOn ? "ON" : "OFF"}
+              </span>
+            </button>
           )}
-          <span className="px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-600 text-xs font-black text-cyan-300 tabular-nums">
-            {playheadSec.toFixed(2)}s
-          </span>
         </div>
       </div>
       )}
@@ -1129,7 +1180,7 @@ function BattleStage25DInner({
       <div className="relative flex-1 flex items-center justify-center px-6 sm:px-8 lg:pl-32 lg:pr-12 pt-28 pb-32 overflow-hidden bg-white">
 
         {/* Top-Left In-Game Overlay: Frosted 턴 / 스킬 ✦✦ Panel + 평타순 Queue Directly Underneath */}
-        <div className={`hidden md:flex flex-col items-start gap-2 absolute ${isSiege ? "top-[78px]" : "top-3.5"} left-3.5 z-20`}>
+        <div className="hidden md:flex flex-col items-start gap-2 absolute top-[76px] left-3.5 z-20">
           {/* Frosted 턴 / 스킬 ✦✦ Banner */}
           <div
             className={`flex items-center gap-3 px-3.5 py-1.5 rounded-xl border backdrop-blur-md shadow-lg transition-colors duration-200 ${

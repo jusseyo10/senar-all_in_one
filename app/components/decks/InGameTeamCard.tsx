@@ -12,7 +12,7 @@ function slotFormId(hero: HeroListItem, form: string): string | undefined {
   return hero.forms?.find((f) => f.form === form)?.id;
 }
 
-function calcSlotSpeed(slot: GuideHeroSlot): number {
+export function calcSlotSpeed(slot: GuideHeroSlot): number {
   if (!slot.heroId) return 0;
   const baseSpeed = 28;
   if (slot.compactSubOptions && slot.compactSubOptions.length > 0) {
@@ -180,7 +180,6 @@ export default function InGameTeamCard({
   const [dragFromIdx, setDragFromIdx] = React.useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = React.useState<number | null>(null);
   const [petDragOver, setPetDragOver] = React.useState(false);
-  const [showSpeedOrder, setShowSpeedOrder] = React.useState(false);
   const isDraggingRef = React.useRef(false);
 
   const heroMap = new Map<string, HeroListItem>();
@@ -188,25 +187,6 @@ export default function InGameTeamCard({
   const heroPortraits = useHeroPortraits();
 
   const totalSpeed = team.slots.reduce((sum, s) => sum + calcSlotSpeed(s), 0);
-  const speedOrderEntries = team.slots
-    .map((s, idx) => {
-      const hero = s.heroId ? heroMap.get(s.heroId) : undefined;
-      if (!hero) return null;
-      const spd = calcSlotSpeed(s);
-      const slotNum = idx + 1;
-      const posShort = s.position === "전열" ? "전" : "후";
-      return {
-        idx,
-        slotNum,
-        slotLabel: `${posShort}${slotNum}`,
-        hero,
-        speed: spd,
-      };
-    })
-    .filter((x): x is NonNullable<typeof x> => Boolean(x))
-    .sort((a, b) => b.speed - a.speed || a.slotNum - b.slotNum);
-  const speedCounts = new Map<number, number>();
-  speedOrderEntries.forEach((e) => speedCounts.set(e.speed, (speedCounts.get(e.speed) ?? 0) + 1));
   const { front, back } = formationCounts(team.formation);
 
   const frontSlots = team.slots
@@ -482,18 +462,13 @@ export default function InGameTeamCard({
           {team.teamLabel}
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setShowSpeedOrder((v) => !v);
-            }}
-            title="클릭하여 팀 속공 순서 보기"
-            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#151824] hover:bg-[#23283d] border border-[#efcf8d]/50 hover:border-[#efcf8d] text-[10px] font-black text-[#efcf8d] transition cursor-pointer"
+          <span
+            title="팀 속공 합계"
+            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#151824] border border-[#efcf8d]/40 text-[10px] font-black text-[#efcf8d]"
           >
             <Footprints className="w-2.5 h-2.5" />
             {totalSpeed}
-          </button>
+          </span>
           {!readOnly && onResetTeam && (
             <button
               type="button"
@@ -524,21 +499,16 @@ export default function InGameTeamCard({
 
         {/* Right Column: Pet Portrait + ⚙ Detail | 2D Formation | 3-Star Skill Reserve */}
         <div className="flex flex-col items-center justify-evenly h-full shrink-0">
-          {/* 인게임: 속공 합계 알약 (날개 장화 = Atl_HUD_05_Sprite_27) — 클릭 시 팀 속공 순서 표시 */}
+          {/* 인게임: 속공 합계 알약 (날개 장화 = Atl_HUD_05_Sprite_27) */}
           {ingameFrame && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowSpeedOrder((v) => !v);
-              }}
-              title="클릭하여 팀 속공 순서 보기"
-              className="inline-flex items-center gap-1 h-6 pl-1.5 pr-2.5 text-[12px] font-black text-white hover:brightness-115 transition cursor-pointer"
+            <span
+              title="팀 속공 합계"
+              className="inline-flex items-center gap-1 h-6 pl-1.5 pr-2.5 text-[12px] font-black text-white"
               style={{ background: 'url("/sim-ui/Atl_UI-Kit_01_Sprite_164.png") center / 100% 100% no-repeat' }}
             >
               <img src="/sim-ui/Atl_HUD_05_Sprite_27.png" alt="속공" className="w-5 h-5 object-contain" />
               {totalSpeed}
-            </button>
+            </span>
           )}
           {/* Pet Tile with Portrait + ⚙ Settings Button (아래 펫 줄에서 끌어다 놓기 가능) */}
           <div
@@ -714,80 +684,6 @@ export default function InGameTeamCard({
           {readOnly ? "방어팀" : isActive ? "● 선택" : "선택"}
         </span>
       </div>
-      )}
-
-      {/* Clickable 속공 Popover: Team Speed Order (속공 내림차순 -> 진형번호 오름차순) */}
-      {showSpeedOrder && (
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="absolute right-0 top-9 z-50 w-[308px] sm:w-[348px] rounded-xl border border-amber-300/80 bg-slate-950/95 backdrop-blur-md p-3 shadow-2xl text-white"
-        >
-          <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-white/15">
-            <div className="flex items-center gap-1.5 text-xs font-black text-amber-200">
-              <Footprints className="w-3.5 h-3.5 text-amber-300" />
-              <span>팀 속공 순서 (총 {totalSpeed})</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowSpeedOrder(false)}
-              className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[11px] font-bold text-slate-200 cursor-pointer"
-            >
-              ✕
-            </button>
-          </div>
-          {speedOrderEntries.length === 0 ? (
-            <div className="text-xs text-slate-400 text-center py-2">배치된 영웅이 없습니다.</div>
-          ) : (
-            <div className="grid grid-cols-5 gap-1.5">
-              {speedOrderEntries.map((entry, orderIdx) => {
-                const isTied = (speedCounts.get(entry.speed) ?? 0) > 1;
-                const portraitSrc = entry.hero.image_path ?? null;
-                return (
-                  <div
-                    key={`spd-ord-${entry.idx}`}
-                    className={`flex flex-col items-center rounded-lg p-1 border ${
-                      isTied
-                        ? "bg-amber-500/15 border-amber-400/80"
-                        : "bg-slate-900/90 border-slate-700"
-                    }`}
-                  >
-                    <div className="relative w-11 h-11 rounded-md overflow-hidden border border-white/30 bg-slate-800 shrink-0">
-                      {portraitSrc ? (
-                        <img
-                          src={portraitSrc}
-                          alt={entry.hero.name}
-                          className="w-full h-full object-cover object-top"
-                          draggable={false}
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-[10px] font-black">
-                          {entry.hero.name.slice(0, 2)}
-                        </div>
-                      )}
-                      <span className="absolute top-0 left-0 px-1 bg-slate-950/85 text-[10px] font-black text-amber-300 leading-tight rounded-br">
-                        {orderIdx + 1}
-                      </span>
-                      <span className="absolute bottom-0 right-0 px-1 bg-indigo-700/90 text-[9px] font-extrabold text-white leading-tight rounded-tl">
-                        {entry.slotLabel}
-                      </span>
-                    </div>
-                    <span className="mt-1 w-full text-center text-[10px] font-bold text-slate-100 truncate">
-                      {entry.hero.name}
-                    </span>
-                    <span
-                      className={`text-[11px] font-black tabular-nums leading-tight ${
-                        isTied ? "text-amber-300" : "text-cyan-300"
-                      }`}
-                    >
-                      {entry.speed}
-                      {isTied ? "·동속" : ""}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
       )}
     </div>
   );
