@@ -249,6 +249,12 @@ export default function SkillDetailPopover({
 
     const seenKeys = new Set(fromExcerpt.map((g) => g.key));
     const supplemented: ParsedGlossaryEntry[] = [...fromExcerpt];
+    // 부가효과 상세내용에 이미 있는 이름(예: '공성전 감쇄')은 지운 글로 사전을 찾음 → 안의 짧은 이름('감쇄')이 따로 잡히지 않게
+    let activeForDict = activeJoined;
+    for (const g of [...fromExcerpt].sort((a, b) => b.name.length - a.name.length)) {
+      const nm = g.name.replace(/\s*\(중첩\)\s*$/, "").replace(/^\[|\]$/g, "").trim();
+      if (nm.length >= 2) activeForDict = activeForDict.split(nm).join(" ");
+    }
     const sortedDict = [...effectGlossary].sort((a, b) => b.name.length - a.name.length);
     for (const item of sortedDict) {
       const tpl = (item.detail_template || "").trim();
@@ -268,7 +274,7 @@ export default function SkillDetailPopover({
       }
       if (seenKeys.has(normKey) || aliasKeys.some((ak) => seenKeys.has(ak))) continue;
       const matchRe = new RegExp(`(?<![가-힣])${escapeRegExp(item.name)}`);
-      if (!matchRe.test(activeJoined)) continue;
+      if (!matchRe.test(activeForDict)) continue;
       const resolved = resolveDetailTemplate(tpl, activeTexts, item.name);
       if (!resolved) continue;
       seenKeys.add(normKey);
