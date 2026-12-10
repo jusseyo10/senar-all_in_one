@@ -35,7 +35,7 @@ import { HeroListItem } from "@/components/heroes/HeroesWorkspace";
 import InGameTeamCard, { calcSlotSpeed } from "@/components/decks/InGameTeamCard";
 import { FormationModal, PetDetailModal, SkillReserveModal } from "@/components/decks/FormationSkillModals";
 import TeamLoadoutPanel from "@/components/decks/TeamLoadoutPanel";
-import HeroIcon, { NameBand, StarBand, PET_STAR_TRANSCENDENCE, HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
+import HeroIcon, { NameBand, OverlapStars, overlapNamePad, PET_STAR_TRANSCENDENCE, HERO_ROLE_ICONS, heroIngameBgSrc, heroPortraitSrc, useHeroPortraits, UnitPortraitImg, HeroPortraitImg } from "@/components/heroes/HeroIcon";
 import BattleStage25D from "@/components/simulator/BattleStage25D";
 import BattleTimelineScrubber, { HeroSkillBarOverlay, type ManualTurnState } from "@/components/simulator/BattleTimelineScrubber";
 import PveEnemyFormationCard from "@/components/simulator/PveEnemyFormationCard";
@@ -4554,8 +4554,8 @@ export default function SimulatorWorkspace({
                           )}
                         </div>
                         {/* 펫 목록도 영웅과 같은 자리에 별 줄 + 이름 (사용자 2026-12-10) */}
-                        <StarBand transcendence={PET_STAR_TRANSCENDENCE} size={13} />
-                        <NameBand text={p.name} />
+                        <NameBand text={p.name} topPad={overlapNamePad(13)} />
+                        <OverlapStars transcendence={PET_STAR_TRANSCENDENCE} size={13} />
                         {isSelPet && (
                           <span className="absolute top-0.5 left-0.5 px-0.5 rounded-sm bg-black/75 text-[8px] font-black text-[#ffd76a]">
                             장착
